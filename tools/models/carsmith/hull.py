@@ -329,7 +329,27 @@ class Hull(object):
         y3 = F + (B - F) * blend
         # WALL
         s = np.linspace(0, 1, nw + 1)[None, 1:]
-        x4 = G + (R - G) * (s ** st["tumble_exp"]) + st["wall_bulge"] * 4 * s * (1 - s) * np.clip((E - B) / (0.2 * self.H), 0, 1)
+        tall = np.clip((E - B) / (0.2 * self.H), 0, 1)
+        glass = getattr(self, "glass", None)
+        if glass is not None and st["glass_lean"] and nw >= 6:
+            # Seen from above the sprite's side glass fills the whole band between the cabin's foot and the roof: the
+            # wall leans in where the glass is, and stands nearly upright under the sill and at the roof rail. Leaning
+            # evenly, the panes were two thirds of the band (pixelcheck.py: 3221 of 4462 glass pixels without a pane).
+            # Two rows of the lattice lie on the glass's own two edges, where the wall turns.
+            gl = st["glass_lean"]
+            hgt = np.maximum(E - B, 1e-4)
+            s0 = np.clip((glass[0](z)[:, None] - B) / hgt, .05, .45)
+            s1 = np.clip((glass[1](z)[:, None] - B) / hgt, .55, .95)
+            k = np.arange(nw - 2)[None] / float(nw - 3)
+            own = np.concatenate([s0 / 2, s0 + (s1 - s0) * k, s1 * 0 + 1], 1)
+            on = tall * smoothstep(.6, 1, self.up(z))[:, None]
+            s = s + on * (own - s)
+            u = np.clip((s - s0) / (s1 - s0), 0, 1)
+            lean = s ** st["tumble_exp"]
+            lean = lean + on * (gl * u + (1 - gl) * s - lean)
+        else:
+            lean = s ** st["tumble_exp"]
+        x4 = G + (R - G) * lean + st["wall_bulge"] * 4 * s * (1 - s) * tall
         y4 = B + (E - B) * s
         # TOP
         s = np.linspace(0, 1, nt + 1)[None, 1:]

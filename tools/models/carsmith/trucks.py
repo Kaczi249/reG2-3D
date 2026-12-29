@@ -87,7 +87,13 @@ def apron(car, z0, z1, inner, mat="car_paint", y0=.115, lift=.050, top=None):
                                  + [q + ra * np.cos(np.linspace(0, np.pi, 15)) for q in car.rear]))
     z = z[(z >= z0 - 1e-6) & (z <= z1 + 1e-6)]
     top = 2 * r + lift if top is None else top
-    xo = car.o.width(z) - .001
+    # A load is a box: its side is the outline's broad line, not its pixels. (Following them - the bank van's four
+    # bolts a side are a pixel each - the skirt waved, and the handles on it hung in the air over the hollows.)
+    from hull import gauss
+    zf = np.linspace(z0, z1, 200)
+    wf = car.o.width(zf)
+    calm = gauss(wf, min(.08 / max(zf[1] - zf[0], 1e-6), 49.0))
+    xo = np.interp(z, zf, np.minimum(calm, np.percentile(wf, 85))) - .001
     yb = np.full_like(z, y0)
     for q in car.rear:
         d = np.abs(z - q)
@@ -196,6 +202,7 @@ class Truck(Car):
             half = float(self.o.width(z)) - .008 if not self.st.get("rear_half") else self.st["rear_half"] * self.st["cx"]
             axle(self, z, self.st["wheel"], half, self.st["tyre"] * 1.35)
         self.load_z = self.hull.ztl + self.st["tail_d"]
+        self.m.load_z = self.load_z         # (belly.ease: behind it the sides are a box's, straight)
         self.st["load"](self)
 
 

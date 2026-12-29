@@ -39,11 +39,16 @@ def build(number, out, specs, bits=0):
     drawn.apply(mesh, spec)             # from the table's box to the picture as drawn
     import belly
     import trucks
-    belly.trim(mesh, spec)              # what stands outside the picture's outline, onto it
+    boxes = number in trucks.WHOLE or number in trucks.ROWS
+    wreck = spec["name"].startswith("Wreck")
+    # What stands outside the picture's outline, onto it: rail stock, trailers, the tank and wrecks (bent already)
+    # are cut to its steps; sheet metal - a car, a truck - is squeezed to the smooth line they stand for (cut, it
+    # creased behind the arches, at the corners and along the sills).
+    belly.trim(mesh, spec) if number in trucks.WHOLE or wreck else belly.ease(mesh, spec)
     # The floor the picture draws where the model is open; out to the outline for what is built of boxes and frames
     # (rail stock, trailers, the tank, trucks), whose outline is brackets, buffers and steps, and for a wreck, whose
     # panels were bent in from it after the fit: what lies there is its burnt floor.
-    belly.fill(mesh, spec, edge=number in trucks.WHOLE or number in trucks.ROWS or spec["name"].startswith("Wreck"))
+    belly.fill(mesh, spec, edge=boxes or wreck, least=3 if number in trucks.ROWS and not wreck else 1)
     if "eye" in mesh.anchors:
         # The first-person view's eye, settled on the finished cabin: at the windscreen's height, clear of the roof.
         import cabincheck

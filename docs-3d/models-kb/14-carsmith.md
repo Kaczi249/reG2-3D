@@ -22,16 +22,23 @@ The collision box and the top-down mode belong to the sprite, so the model follo
 
 - length and width equal the sprite's (`size_px / 64` cells) — and then `drawn.py` stretches the finished model from
   that box to the picture as drawn, see "The size a car is drawn at" below;
-- the sides of the shell are pulled onto the measured outline station by station;
+- where the shell is narrower than the measured outline its sides are pulled out to it, station by station; where
+  it is wider, what stands outside is pressed in (`footprint.press`): the sheet metal within three times the excess
+  gives way, its slope unbroken, and everything further in stays. One factor for the outer half of a station, as it
+  was, dented the whole flank beside a fender; the excess is evened out along the car over 2.5 px first
+  (`footprint.within`), or a round nose is crumpled onto the steps of its picture's corner. Long triangles under the
+  shell (an arch's liner, a door's frame) are split before the move (`footprint.finer`), or their corners stay where
+  the skin between them went in and they show through it as dark slivers; the shell itself is never split;
 - a truck's load, the trailers and the rail stock are flat boxes that would buckle, so they carry a skirt drawn along
   the outline (`trucks.apron`) and only the cab in front of `load_z` is pulled.
 
-Slab-sided vehicles (family `van`, everything in `trucks.py`) get `Outline2D(slack=1.2)`: the side may stand a
-quarter of that, 0.3 px, to either side of the drawn edge to run straight. Followed to the pixel, the one-pixel steps
-of the art turn a van's wall into corrugated iron, which only shows in the game's light. Passenger cars follow the
-drawn edge (`calm` 0): their steps are waists and arches, a third of the car long. The band used to be the whole
-slack and outwards only (cars 1.0 px), which filled the waists in — `pixelcheck.py` counted 684 pixels too many on
-twelve cars against 254 without it.
+**Smooth sheet metal comes before the pixel** (the owner's rule, 2026-12-29). Every vehicle gets
+`Outline2D(slack=1.2)` (`calm` in `styles.py`): the side may stand a quarter of that, 0.3 px, to either side of the
+drawn edge to run straight. Followed to the pixel, the one-pixel steps of the art turn a wall into corrugated iron
+and a pickup's side into waves, which only show in light. (Cars followed the drawn edge for a day, `calm` 0, for
+`pixelcheck.py`'s count: it cost the smooth flanks.) The hull is drawn on that same line (`flank_smooth` .008; a
+family that smoothed its plan more - .05, .10 - stood a pixel off the outline and was bent back by the fit, which
+showed as a dent in the door).
 
 The axles stay where the game's table puts them. If one is too close to the end of the car, the nose gets shorter, then
 the wheel smaller (to 86 %), and only then does the axle move: car 45 by 0.094 cell, car 7 by 0.080, car 26 by 0.040.
@@ -214,23 +221,34 @@ drawn when the file states its plan, the box for an older file. The A-Type went 
 
 ### Onto the outline, and the floor under open frames (`belly.py`, `belly.json`)
 
-Two steps of `build.py` after the stretch, both against the sprite's opaque pixels. The masks are in `belly.json`
+Steps of `build.py` after the stretch, all against the sprite's opaque pixels. The masks are in `belly.json`
 (`python3 tools/models/carsmith/belly.py` rewrites it from the style file) so the build needs no game data.
 
-`belly.trim` draws in whatever stands outside the picture. A vehicle of boxes (rail stock, trailers, the tank) is as
+`belly.ease` is for sheet metal - cars and trucks: the body is pressed in onto the picture without a cut. The
+outline is the smooth line the pixel steps stand for (`_soft`: within 0.3 px of the steps and 0.1 px outside them; a
+pixel is the model's above half, so the picture stays the same), with room for a slope where the picture steps in by
+more than a pixel from one row to the next (the end of a pontoon fender: sheet metal cannot follow, and pressed onto
+the step it creased). Along the car first - the corners of a nose are set back over the last 0.16 cell, by a pixel at
+most (`SETBACK` .88: more opened the seams of a round nose) - then across with `footprint.press`, the body together
+with what lies on it for four pixels or more (a moulding, a running board; a mirror would press a dimple and is left
+standing out).
+
+`belly.trim` is the hard cut, for rail stock, trailers, the tank and the wrecks only: on sheet metal it left creases
+behind the arches, at the corners and along the sills (it moved the points outside onto the pixels' steps and left
+their neighbours where they were). A vehicle of boxes is as
 wide as its widest row while its picture steps a pixel in and out along the side (ribs, brackets, steps) and rounds
-its corners; a car's ends are a bumper's bar where the picture is a rounded nose. The outline is each side's outermost
+its corners. The outline is each side's outermost
 drawn pixel a row, joined straight from row to row; triangles that reach more than a quarter of a pixel (`SLIVER`)
 outside it are cut at the rows where the outline bends and their points moved in across, the rest have their points
-moved only. Then the same along the car, column by column, for the two ends. Tyres and rims are left round. It costs
-triangles: the fleet went from 2.85 to 3.20 million.
+moved only. Then the same along the car, column by column, for the two ends. Tyres and rims are left round.
 
 `belly.fill` lays a flat `car_trim` plate under every drawn pixel the model leaves open. A sprite is solid: it draws
 dark metal between a tractor's chassis rails and under a transporter's runways, where a model of rails and decks shows
 the road. Each hole's plate lies 0.012 under the low metal round it (the lower quarter of the heights of its
 neighbours, never under y 0.078), so it closes the frame it lies in — one height for all showed from the side as a
 line hanging under the transporter. For a car only inner pixels count (all eight neighbours drawn) and holes of 3
-pixels or more; with `edge=True` — everything in `trucks.WHOLE` and `trucks.ROWS`, and the wrecks, whose panels are
+pixels or more, and the apron: the gap a pixel deep between a bumper's bar and the body, in the three rows at either
+end, which the picture draws through; with `edge=True` — everything in `trucks.WHOLE` and `trucks.ROWS`, and the wrecks, whose panels are
 bent in after the fit — the plates go out to the outline: buffers, brackets, a wreck's burnt floor.
 
 ### Lamps (`lamps.py`, `lamps.json`)
@@ -324,6 +342,15 @@ the taxi's partition and meter, the limousines' lounge, the ambulance's ward, th
   reach it; the dashboard is built afterwards, where the wheel ended. `wheel_of` / `round_wheel` keep it round and rigid when
   `fit` or `taller` stretches the car: use them around any new stretch.
 - `cabincheck.py` flags a gap in the rim (`GAP`, degrees), an oval one (`OVAL`) and one too near the body (`ROOM`).
+- **The cabin is rebuilt with the body, every time**: `furnish` places everything from the hull the car was just drawn
+  with (`Room`: floor, belt, `half(z, y)` from `G` and `R`), so a wall that leans differently or a wider roof moves lining,
+  seats and door panels with it, and the later presses (`drawn.apply`, `footprint.fit`, `belly.ease`) move cabin and shell as
+  one. `cabincheck.py`'s `leak` proves it on the built file: the cabin seen from above, both sides and the front must not
+  stand outside the body (`LEAK_MAX` 25 half pixels; cars read 0, trucks up to 20), and from behind `LEAK_BACK` 150 (a
+  truck's carpet shows under the cab's back wall, 26-128). Run it after any change to the hull, the outline or the presses.
+- The window sill is one straight line fitted to the deck under the glass (`Car._glass_band`). Its slope is clipped, and the
+  intercept is fitted again after the clip: with the steep fit's intercept the tow truck's and the hot dog vans' sill stood
+  above the roof (a front wheel under the cab dips the deck line there) and their doors had no glass at all.
 - node `extras.cockpit`, in cells, model axes (+y up, nose at -z): `seats` (where people sit, the driver's first), `eye` (the
   driver's), `wheel` (its centre), `wheel_axis` (towards the driver), `wheel_r`. The game reads `seats` and `wheel`.
 - **The driver sits at +x.** The level is left-handed, so model +x is the car's left on the screen, the side of door 0 where the
@@ -382,17 +409,40 @@ python3 tools/models/carsmith/pixelcheck.py --cars build/carsmith [--only 42,56]
 
 `pixelcheck.py` counts, per car, the sprite's pixels the model does not cover from above (missing: red on the sheet)
 and the pixels it covers outside the picture (extra: blue), a pixel counting as covered above 50 %; for traced cars
-also the side glass against the traced band (informative: the panes are narrower than the band by the rail and sill).
-It is a measure, not a gate. Fleet on 2026-12-29: 216,463 sprite pixels, 608 missing (0.28 %) and 416 extra (0.19 %);
-before the drawn size, the follow-the-edge outline, the trim and the plates 6500 (3.00 %) and 5099 (2.36 %). What is
-left: transparent pixels inside a picture that the model covers (the flat wagon's and the transporter's slots, 101 and
-70), car 26, and corners a hull rounds more than its picture (Big Bug 35, Pacifier 31).
+also the side glass against the traced band: 4462 pixels, 1874 without a pane (3221 before `glass_lean`: the cabin's
+wall leant evenly from its foot to the roof, so the panes were two thirds of the band; now it leans where the glass is
+(`glass_lean = .95` of the lean between `win_sill` and `win_top`, two lattice rows on those two lines) and stands
+nearly upright under the sill and at the rail. What is left is the band rounded out to whole pixels and the frames).
+It is a measure, not a gate, and second to smooth sheet metal. Fleet on 2026-12-29: 216,463 sprite pixels, 1106
+missing (0.51 %) and 1264 extra (0.58 %) (772 and 1213 before the trucks' loads were straightened, below); with the hard cut on every vehicle 608 and 416, creased; before the drawn
+size, the trim and the plates 6500 (3.00 %) and 5099 (2.36 %). What is left: transparent pixels inside a picture that
+the model covers (the flat wagon's and the transporter's slots, 101 and 70; notches in a tail), car 26, corners a
+hull rounds less than its picture, the ends of pontoon fenders, and a mirror's pixel.
+
+A truck's load is a box, and its side is the outline's broad line (`trucks.apron`: the outline smoothed over five
+pixels and capped at its 85th percentile; `belly.ease` gives the rows behind `mesh.load_z` a whole pixel of room instead
+of a third). Following the pixels - the bank van's bolts are a pixel each - the skirt waved and the handles on it hung
+over the hollows. The dark plates that close the picture (`belly.fill(edge=True, least=3)`) are laid under such a load
+only where the hole is three pixels wide across the car or reaches inside the outline: the gap between cab and load,
+the tail; a plate under every single step of the outline stood beside the straight skirt as a row of dark blocks.
+Cost: 330 pixels more missing on fourteen trucks (the fire truck 74, the SWAT van 60, the bank van 54, a tractor 52).
+Rail stock, trailers, the tank and wrecks keep `least=1`: their outline is brackets, buffers and torn metal.
+
+Normals stay the unpressed sheet's (`Mesh.map_points`): turned with the presses (n' = cof(J) n, tried 2026-12-29) the
+light showed every shallow hollow beside a door that the old normals smooth over.
+
+Creases have an alarm and a judge. The alarm is `carcheck.py`'s `wave`: the body's outline in plan, sliced every half
+pixel, against its own smoothed line (90th percentile, in sprite pixels, outside the sprite's own corners); the fleet
+reads 0.003-0.158, the shell cut to the pixel steps 0.17-0.45 (33 of 83 flagged), the gate is `WAVE_MAX = 0.18`. It
+sees the side only, so the judge stays the eye: `preview.py out.png build/carsmith/car_*.glb --clay --views f,l` (grey
+lacquer shows every dent the livery hides), a sheet of the fleet after any change to `footprint.py`, `belly.py` or
+the outline.
 
 `audit_car_models.py` (`--doubles`, `--overlaps`) reads `assets/models/cars`; its `CARS` constant names the folder.
 Look at the result in the game as well (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=<id> REG2_3D_TESTSKIN=<sprite>`): the
 wavy walls passed every audit and were only visible there.
 
-State on 2026-12-28 (83 cars): 2,830,057 triangles (2,041,569 before the cabins were furnished); length and width equal the sprite's (the wrecks up to
+State on 2026-12-29 (83 cars): 3,097,408 triangles (2,830,057 before the plates and the split liners, 2,041,569 before the cabins were furnished); length and width equal the sprite's (the wrecks up to
 0.004 cell narrower, their panels are bent after the fit); outline overlap (IoU) 0.959 on average, 0.901 at worst (the
 flat wagon, 61), against 0.958 and 0.904 for the Blender fleet; carcheck 0 flagged; 0 doubled triangles. Eight vehicles
 "overhang" in `audit_car_models.py`: buffers, landing legs, smokestacks and the tow frame, all meant.

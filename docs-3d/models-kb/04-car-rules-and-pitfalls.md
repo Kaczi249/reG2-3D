@@ -342,7 +342,8 @@ Cost +94 tris a bar (t874).
 | `carcheck.py` | required materials `car_paint`, `car_trim`, `car_tyre`; optional `car_chrome`, `car_lamp`, `car_lamp_rear`; glass required for `car, sports, compact, van, truck, pickup, limo, bus, tractor` | — |
 | | tyre proud of the flank | `TYRE_PROUD_MAX = 0.020` cells |
 | | windscreen reads flat (model bow) | `BOW_FLAT = 0.004` cells |
-| | plan IoU model half widths vs the sprite's stations | `PLAN_IOU_MIN = 0.90` |
+| | plan IoU model half widths vs the sprite's stations | `PLAN_IOU_MIN = 0.89` |
+| | the flank's ripple in plan (the crease alarm) | `WAVE_MAX = 0.18` sprite px |
 | | door panel end vs measured doorway | `DOOR_SPAN_TOL = 0.030` cells |
 | | doorway ahead of the windscreen band / behind the rear band | `DOOR_BAND_FRONT = 0.050`, `DOOR_BAND_REAR = 0.025` of the length |
 | | split screen gap at the centre line | `POST_GAP_MIN = 0.008` m |

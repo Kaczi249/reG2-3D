@@ -11,6 +11,9 @@ For every car model with a cabin it reports, from the eye point in the built .gl
           dashboard (a rim point with other metal between it and the hub's side of the column)
   rim     the widest gap in the wheel's rim, in degrees (its 32 sides leave 11: more is a piece missing), how far it is
           from round, and the room between it and the nearest thing that is not the wheel
+  leak    how well the cabin fits its body: the furniture seen from above, from both sides and from the front, in
+          half sprite pixels (1/128 cell) where a piece of it stands more than LEAK_AIR outside everything that is not
+          cabin (paint, glass, trim); `back` is the same from behind, where a truck's carpet shows under its cab
 
     python3 tools/models/carsmith/cabincheck.py                 # every car, one line each, the flagged ones marked
     python3 tools/models/carsmith/cabincheck.py 31 --verbose    # one car in detail
@@ -32,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = os.path.join(HERE, "..", "..", "..", "assets", "models", "cars")
 GAP, OVAL, ROOM = 25.0, 0.0012, 0.004       # the rim's limits: degrees, cells, cells
 NEAR = 0.015          # the first-person view's near plane (frame3d.cpp kEyeNear)
+LEAK_AIR, LEAK_MAX, LEAK_BACK = 0.0025, 25, 150      # fleet 2026-12-29: cars 0; trucks up to 20 a side and 128 behind
 CLEAR = 0.028         # the room the eye wants around it: the near plane's corner at the view's edge
 
 
@@ -215,6 +219,44 @@ def rim_state(cockpit, tris, names):
     return gap, float(max(outer) - min(outer)), min(float(point_tri_distance(q, near).min()) for q in rim)
 
 
+def _samples(tris, px):
+    """Points on the triangles, close enough to fill a grid of `px`."""
+    a, b, c = tris[:, 0].astype(float), tris[:, 1].astype(float), tris[:, 2].astype(float)
+    e = np.maximum(np.maximum(np.linalg.norm(b - a, axis=1), np.linalg.norm(c - b, axis=1)), np.linalg.norm(a - c, axis=1))
+    n = np.clip(np.ceil(e / (px * .5)).astype(int), 1, 48)
+    out = []
+    for k in np.unique(n):
+        m = n == k
+        i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1))
+        ok = i + j <= k
+        u, v = (i[ok] / k)[None, :, None], (j[ok] / k)[None, :, None]
+        out.append((a[m][:, None] * (1 - u - v) + b[m][:, None] * u + c[m][:, None] * v).reshape(-1, 3))
+    return np.concatenate(out)
+
+
+def leak(tris, names, px=1 / 128.0):
+    """Where the cabin shows outside its body, per direction of view (see `leak` above)."""
+    cabin = np.char.find(names, "cabin") >= 0
+    if not cabin.any() or cabin.all():
+        return None
+    cab, body = _samples(tris[cabin], px), _samples(tris[~cabin & (np.char.find(names, "impostor") < 0)], px)
+    lo = np.minimum(cab.min(0), body.min(0)) - px
+    dim = np.ceil((np.maximum(cab.max(0), body.max(0)) - lo) / px).astype(int) + 2
+    out = {}
+    for name, ax, sign in (("top", 1, 1), ("right", 0, 1), ("left", 0, -1), ("front", 2, -1), ("back", 2, 1)):
+        o = [i for i in range(3) if i != ax]
+
+        def far(p):
+            g = np.full((dim[o[0]], dim[o[1]]), -np.inf)
+            c = ((p[:, o] - lo[o]) / px).astype(int)
+            np.maximum.at(g, (c[:, 0], c[:, 1]), sign * p[:, ax])
+            return g
+        c, b = far(cab), np.pad(far(body), 1, constant_values=-np.inf)
+        near = np.max([b[1 + i:b.shape[0] - 1 + i, 1 + j:b.shape[1] - 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)
+        out[name] = int((np.isfinite(c) & (c > near + LEAK_AIR)).sum())
+    return out
+
+
 def check(path, verbose=False):
     cockpit, tris, names = load(path)
     if not cockpit or "eye" not in cockpit:
@@ -280,7 +322,12 @@ def check(path, verbose=False):
         flags.append("wheel %.4f from something" % room)
     if seen is not None and seen < 0.5:
         flags.append("wheel %.0f%% seen" % (seen * 100))
-    row = {"near": near, "near_what": near_what, "through": through, "lo": lo, "hi": hi, "level": level_what,
+    fit = leak(tris, names)
+    if fit and max(fit[k] for k in ("top", "right", "left", "front")) > LEAK_MAX:
+        flags.append("cabin outside the body: %s" % ", ".join("%s %d" % (k, v) for k, v in fit.items() if v > LEAK_MAX))
+    if fit and fit["back"] > LEAK_BACK:
+        flags.append("cabin shows %d behind" % fit["back"])
+    row = {"leak": fit, "near": near, "near_what": near_what, "through": through, "lo": lo, "hi": hi, "level": level_what,
            "seen": seen, "sunk": sunk, "gap": gap, "oval": oval, "room": room, "flags": flags, "eye": eye.tolist()}
     if verbose:
         print(json.dumps(row, indent=1))
@@ -304,10 +351,11 @@ def main():
             continue
         number = os.path.basename(path)[4:7]
         screen = "none" if row["lo"] is None else "%+d..%+d" % (row["lo"], row["hi"])
-        print("%s near %.3f %-28s screen %-8s fan %3.0f%% wheel seen %s sunk %s gap %3.0f oval %.4f room %.4f %s" % (
+        print("%s near %.3f %-28s screen %-8s fan %3.0f%% wheel seen %s sunk %s gap %3.0f oval %.4f room %.4f leak %s %s" % (
             number, row["near"], row["near_what"][4:], screen, row["through"] * 100,
             "-" if row["seen"] is None else "%3.0f%%" % (row["seen"] * 100),
             "-" if row["sunk"] is None else "%3.0f%%" % (row["sunk"] * 100), row["gap"], row["oval"], row["room"],
+            "-" if not row["leak"] else "%d/%d" % (max(row["leak"][k] for k in ("top", "right", "left", "front")), row["leak"]["back"]),
             ("  ! " + "; ".join(row["flags"])) if row["flags"] else ""))
         bad += bool(row["flags"])
     print("%d flagged" % bad)

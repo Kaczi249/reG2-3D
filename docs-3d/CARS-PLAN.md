@@ -225,7 +225,8 @@ drzwi w zmierzonych otworach i otwierane jak na sprite'ach.
    52 → **44 par na 3 autach** (17: 16, 22: 14, 30: 14; car_040 z 4 na **0**), `--slivers` 20 754 → **20 551**
    (−203), flota 553 930 → 553 078 tri / 459 081 → 458 612 vert; (c) 12 pontoon cars z szeroką maską (sprite nie
    przechodzi testu catwalk), skrzydło jako powłoka na burcie zamiast ukształtowania kadłuba.
-8. **P9 — plan H83: przerobienie wszystkich 83 aut do klasy hero-referencji — ZAPLANOWANE w t974.**
+8. **P9 — plan H83: przerobienie wszystkich 83 aut do klasy hero-referencji — ZAMKNIĘTE 2026-12-29 (decyzja
+   właściciela: nie robimy; auta w grze buduje carsmith). Poniżej zapis planu z t974.**
    Pięć referencji Gemini (`tools/models/hero/`: z_type, taxi_xpress, g4_bank_van, truck_cab, van) zmierzone
    i opisane w [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md): co budują, jak (loft +
    Subsurf / inset szyby / bryły błotników + Boolean / Shrinkwrap • BVH-snap / owele / sweep), ile (37,7k–184,6k

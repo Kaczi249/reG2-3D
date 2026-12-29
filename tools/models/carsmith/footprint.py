@@ -13,12 +13,68 @@ from hull import gauss
 N = 180
 
 
-def envelope(mesh, zs, skip=("glass",), load=9.0):
-    """The widest |x| the mesh reaches at each z. Mirrors and handles (chrome amidships) are not the body."""
+BODY = ("car_paint", "car_bumper", "car_canvas")
+
+
+def press(x, have, want, k=3.0):
+    """|x| of points at a station whose body reaches `have` and may reach `want`: what stands outside is pressed in
+    onto the outline, and the sheet metal within `k` times the excess of it gives way with it - its slope unbroken
+    where the pressed band begins - while everything further in stays where it is. (One factor for the outer half of
+    the station, as it was, dented the whole flank beside a fender that swept back past the picture's waist.) What
+    stands on the body out there - a mirror, a handle - moves in with it."""
+    exc = np.maximum(have - want, 0)
+    b = np.maximum(k * exc, 1e-9)
+    inner = want - b
+    u = np.clip((x - inner) / (exc + b), 0, 1)
+    y = inner + b * (1 - (1 - u) ** ((exc + b) / b)) + np.maximum(x - have, 0)
+    return np.where((exc > 1e-6) & (x > inner), y, x)
+
+
+def within(have, want, sigma):
+    """Where the body is pressed to: by what it stands outside `want`, evened out along the car over `sigma`
+    samples. Pressed in row by row a round nose was crumpled onto the steps of its picture's corner; the sheet metal
+    is smooth first and on the pixel second."""
+    return np.maximum(have - gauss(np.maximum(have - want, 0), sigma), np.minimum(have, want))      # (never further in than asked)
+
+
+def finer(mesh, fn, tol=.0012, passes=5):
+    """Before the points are moved by `fn`: a triangle the move would bend is split until its pieces follow it. The
+    shell is fine enough; what lies under it is not - an arch's liner, a door's frame are a few long triangles, their
+    corners stayed where the sheet metal between them was pressed in, and they showed through it as dark slivers.
+    `tol`: how far the middle of an edge may be left behind (cells)."""
+    for name, chunks in mesh.parts.items():
+        if "car_tyre" in name or "car_rim" in name or name.startswith(BODY):      # (a split in the shell is a crack)
+            continue
+        for ci, (p, n, u) in enumerate(chunks):
+            v = np.concatenate([np.asarray(p, float), np.asarray(n, float), np.asarray(u, float)], 1).reshape(-1, 3, 8)
+            done = []
+            for _ in range(passes):
+                if not len(v):
+                    break
+                d = (fn(v[:, :, :3].reshape(-1, 3).copy()) - v[:, :, :3].reshape(-1, 3)).reshape(-1, 3, 3)
+                mid = (v + v[:, [1, 2, 0]]) / 2                      # of the edges 0-1, 1-2, 2-0
+                dm = (fn(mid[:, :, :3].reshape(-1, 3).copy()) - mid[:, :, :3].reshape(-1, 3)).reshape(-1, 3, 3)
+                err = np.linalg.norm(dm - (d + d[:, [1, 2, 0]]) / 2, axis=2)
+                bad = err.max(1) > tol
+                done.append(v[~bad])
+                if not bad.any():
+                    v = v[:0]
+                    break
+                t, k = v[bad], err[bad].argmax(1)
+                i = np.arange(len(t))
+                a, b, c, m = t[i, k], t[i, (k + 1) % 3], t[i, (k + 2) % 3], mid[bad][i, k]
+                v = np.concatenate([np.stack([a, m, c], 1), np.stack([m, b, c], 1)])
+            o = np.concatenate(done + [v]).reshape(-1, 8)
+            chunks[ci] = (o[:, :3], o[:, 3:6], o[:, 6:8])
+
+
+def envelope(mesh, zs, skip=("glass",), load=9.0, only=None):
+    """The widest |x| the mesh reaches at each z. Mirrors and handles (chrome amidships) are not the body. `only`:
+    of the parts whose names begin so."""
     a, b = [], []
     zmax = max(abs(zs[0]), abs(zs[-1]))
     for k, v in mesh.parts.items():
-        if any(s in k for s in skip) or ("turret" in k and "paint" not in k):
+        if any(s in k for s in skip) or ("turret" in k and "paint" not in k) or (only and not k.startswith(only)):
             continue
         for p, _, _ in v:
             t = p.reshape(-1, 3, 3)
@@ -66,7 +122,7 @@ def fit(car):
     want = o.width(zs)
     for _ in range(3):
         have = envelope(m, zs, load=getattr(car, "load_z", 9.0))
-        s = np.clip(np.where(have > .01, want / np.maximum(have, .01), 1), .70, 1.30)
+        s = np.clip(np.where(have > .01, want / np.maximum(have, .01), 1), 1.0, 1.30)     # (narrower: `press`, below)
         k = np.exp(-.5 * (np.arange(-8, 9) / 3.0) ** 2)
         s[zs > getattr(car, "load_z", 9.0) - .02] = 1.0
         edge = np.abs(zs) > hz - .024      # a bumper is one bar: its last centimetres move together
@@ -88,6 +144,19 @@ def fit(car):
             p[:, 0] = np.clip(p[:, 0] * (1 + (f - 1) * t * t * (3 - 2 * t)), -hx, hx)
             return p
         m.map_points(pull)
+    # What is wider than the picture is pressed in onto its outline.
+    front = zs <= getattr(car, "load_z", 9.0) - .02
+    for _ in range(2):
+        have = envelope(m, zs, load=getattr(car, "load_z", 9.0), only=BODY)
+        have = np.where(front, have, 0.0)
+        to = within(have, want, 2.5 / 64 / (zs[1] - zs[0]))
+
+        def squeeze(p):
+            p = p.copy()
+            p[:, 0] = np.sign(p[:, 0]) * press(np.abs(p[:, 0]), np.interp(p[:, 2], zs, have), np.interp(p[:, 2], zs, to))
+            return p
+        finer(m, squeeze)
+        m.map_points(squeeze)
     # Exactly as wide as the sprite: the widest station touches the box.
     w = max(np.abs(q[0][:, 0]).max() for v in m.parts.values() for q in v if len(q[0]))
     if w < hx - 1e-5:

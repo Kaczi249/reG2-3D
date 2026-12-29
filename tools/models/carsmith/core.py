@@ -10,6 +10,8 @@ frames, gaskets, door gaps and arch lips are swept along.
 import json
 import struct
 
+import os
+
 import numpy as np
 
 EPS = 1e-9
@@ -138,6 +140,9 @@ class Mesh(object):
         return a.min(0), a.max(0)
 
     def map_points(self, fn):
+        """Moves the points and keeps the normals, on purpose: the presses (footprint.fit, belly.ease) shift a flank by
+        a pixel at most, and with the unpressed sheet's normals the light still falls as on the smooth drawing. Turned
+        with the map (n' = cof(J) n, tried 2026-12-29) every shallow hollow beside a door showed (Big Bug, pickup)."""
         for v in self.parts.values():
             for i, (p, n, u) in enumerate(v):
                 v[i] = (fn(p), n, u)

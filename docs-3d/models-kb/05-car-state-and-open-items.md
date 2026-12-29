@@ -115,7 +115,7 @@ Ordered by value; the detailed text (with the numbers) is in the plan.
      the hull; they keep the wide bonnet because `hood_catwalk` rejects them — §9 in 04);
    - **item 25** — the `CarBuilder` refactor (module-level globals; today only `BODY` is per-build);
    - **item 26/27** — cut the old plan path (`REG2_3D_CARSHEET=0`) after the sheet is accepted.
-3b. **P9 / H83 — hero-grade rework of all 83 cars (planned in t974)**: the five hero references (051, 070, 004,
+3b. **P9 / H83 — hero-grade rework of all 83 cars (planned in t974; closed 2026-12-29, not to be done)**: the five hero references (051, 070, 004,
    063, 068) are measured in [13-hero-car-pipeline.md](13-hero-car-pipeline.md): generator steps G1–G9 (curvature
    by cage, inset glass, fender solids + arch cut, interior kit, wheels v2, front-end vocabulary, trim/seams,
    emblems without 3D text, per-sprite details), then family batches B1–B5, with the per-type triangle budget

@@ -27,6 +27,9 @@ K = 2            # samples across an art column (a sprite pixel is two art colum
 Y = .078         # the plate's least height: under every chassis, over the road
 DROP = .012      # how far under the lowest metal round a hole its plate lies
 SLIVER = .004    # cells: how far outside the outline a triangle may reach uncut (a quarter of a pixel)
+LEAN = .1 / 64   # cells: the smooth outline lies this far outside the pixels' steps (a model short of a pixel's half loses it)
+SETBACK = .88    # the least a corner's distance from where the end begins is squeezed to: more opened the seams of a round nose
+APRON = 3        # pixels: how far from either end the gap behind a bumper is closed
 LEAST = 3        # pixels: smaller holes are the rasteriser's, not the model's
 _masks = None
 
@@ -57,7 +60,7 @@ def trim(mesh, spec):
     Across first: the outline is each side's outermost drawn pixel a row, joined straight from row to row; the
     triangles that cross it are cut at the rows where it bends, so that they can bend with it, and their points are
     moved in. Then the same along the car, column by column, for the two ends. Tyres are left round. Returns the
-    triangles cut."""
+    triangles cut. (For rail stock, trailers, the tank and wrecks only: sheet metal creases under it, see `ease`.)"""
     import drawn
     d = mask(spec["car"])
     if d is None or spec["car"] in drawn.SAME:
@@ -135,9 +138,166 @@ def trim(mesh, spec):
     return count
 
 
-def holes(mesh, spec, edge=False):
+def _soft(stair, room=.3 / 64.0, steps=False):
+    """The smoothest line within `room` of a line of pixel steps (cells): a pixel is the model's when the model covers
+    more than half of it, so a line that stays under half a pixel from the steps draws the same picture - and a slope
+    drawn as a flight of steps is a slope again.
+
+    `steps`: where the picture steps in by more than a pixel from one row to the next - the end of a pontoon fender,
+    a cab before its load - sheet metal cannot follow, and pressed onto the step it creased there; the line has room
+    for a slope across such a step instead, and the picture's corner is left to the pixels."""
+    from hull import gauss
+    stair = stair + LEAN
+    if steps:
+        jump = np.abs(np.diff(stair)) * 64.0
+        jump = np.maximum(np.concatenate([[0.0], jump]), np.concatenate([jump, [0.0]]))
+        over = np.max(np.lib.stride_tricks.sliding_window_view(np.pad(np.maximum(jump - 1.0, 0), 2), 5), 1)
+        room = room + .6 * over / 64.0
+    lo, hi = stair - room, stair + room
+    out = stair.astype(float)
+    for sigma in (8.0, 5.0, 3.0, 1.5):
+        for _ in range(40):
+            out = np.clip(gauss(out, min(sigma, (len(out) - 2) / 4.0)), lo, hi)
+    return out
+
+
+def _extent(tris, ax, at, grid):
+    """How far the triangles reach along `ax` to either side at each place of `grid` along `at`: (plus, minus)."""
+    g0, step, n = grid[0], grid[1] - grid[0], len(grid)
+    plus, minus = np.zeros(n), np.zeros(n)
+    v = tris.reshape(-1, 3)
+    i = np.clip(np.rint((v[:, at] - g0) / step).astype(int), 0, n - 1)
+    np.maximum.at(plus, i, v[:, ax])
+    np.maximum.at(minus, i, -v[:, ax])
+    for k in range(3):
+        a, b = tris[:, k], tris[:, (k + 1) % 3]
+        i0 = np.ceil((np.minimum(a[:, at], b[:, at]) - g0) / step).astype(int)
+        i1 = np.floor((np.maximum(a[:, at], b[:, at]) - g0) / step).astype(int)
+        i0, i1 = np.clip(i0, 0, n), np.clip(i1, -1, n - 1)
+        count = np.maximum(i1 - i0 + 1, 0)
+        e = np.repeat(np.arange(len(a)), count)
+        if not len(e):
+            continue
+        j = np.arange(len(e)) - np.repeat(np.cumsum(count) - count, count) + i0[e]
+        d = b[e, at] - a[e, at]
+        t = np.where(np.abs(d) > 1e-12, (grid[j] - a[e, at]) / np.where(np.abs(d) > 1e-12, d, 1), 0)
+        x = a[e, ax] + (b[e, ax] - a[e, ax]) * np.clip(t, 0, 1)
+        np.maximum.at(plus, j, x)
+        np.maximum.at(minus, j, -x)
+    return plus, minus
+
+
+def ease(mesh, spec, span=.16):
+    """A car's body is drawn in onto its picture without a cut: `trim` moved the points that stood outside onto the
+    steps of the pixels and left the sheet metal round them where it was, which showed as creases behind the arches,
+    at the corners and along the sills. Here the outline is the smooth line the steps stand for (_soft), and the body
+    is pressed in onto it as footprint.fit does (footprint.press): what stands outside comes in, the sheet metal
+    beside it gives way, and nothing is cut.
+
+    Along the car first (a bumper is a bar and the picture's nose is round: the corners are set back over the last
+    `span` of the length, by a pixel at most - a rounder nose than its hull stays the hull's), then across. Tyres are left round; mirrors and handles amidships are not the body.
+
+    A truck's load goes the same way: its boxes take the squeeze as a bend of a third of a pixel, where the cut left
+    dents in the skirt under them."""
+    import drawn
+    d = mask(spec["car"])
+    if d is None or spec["car"] in drawn.SAME:
+        return
+    from hull import gauss
+    h, w = d.shape
+    rows = [np.where(r)[0] for r in d]
+    cols = [np.where(c)[0] for c in d.T]
+    SUB = 4                                             # places a pixel
+
+    def body(only=None):
+        out = []
+        for name, chunks in mesh.parts.items():
+            if "car_tyre" in name or "car_rim" in name or "glass" in name:
+                continue
+            if only and not name.startswith(only):
+                continue
+            for p, _, _ in chunks:
+                t = np.asarray(p, float).reshape(-1, 3, 3)
+                if "chrome" in name:
+                    t = t[np.abs(t[:, :, 2]).min(1) > h / 128.0 - .10]
+                out.append(t)
+        return np.concatenate(out)
+
+    def calm(s):
+        """A factor along the outline without a jump, and nowhere larger than asked."""
+        low = np.min(np.lib.stride_tricks.sliding_window_view(np.pad(s, 1, mode="edge"), 3), 1)
+        return np.minimum(gauss(low, 1.2), s)
+
+    def moved(fn):
+        for name, chunks in mesh.parts.items():
+            if "car_tyre" in name or "car_rim" in name:
+                continue
+            for i, (p, n, u) in enumerate(chunks):
+                chunks[i] = (fn(np.asarray(p, float).copy()), n, u)
+        for k, p in mesh.anchors.items():
+            if k != "eye":
+                mesh.anchors[k] = fn(np.asarray(p, float).copy())
+
+    # -- along: each column's two ends
+    grid = (np.arange(w * SUB) + .5) / SUB / 64.0 - w / 128.0
+    centre = (np.arange(w) + .5 - w / 2.0) / 64.0
+    full = np.array([len(c) > 0 for c in cols])
+    if full.sum() >= 4:
+        far = _soft(np.array([(c.max() + 1 - h / 2.0) / 64.0 for c in cols if len(c)]))
+        near = _soft(np.array([(h / 2.0 - c.min()) / 64.0 for c in cols if len(c)]))
+        ref = h / 128.0 - span
+        plus, minus = _extent(body(), 2, 0, grid)
+        fs = []
+        for have, lim in ((plus, far), (minus, near)):
+            lim = np.interp(grid, centre[full], lim)
+            s = np.where(have > ref + 1e-4, np.clip((lim - ref) / np.maximum(have - ref, 1e-6), SETBACK, 1.0), 1.0)
+            s[(grid < centre[full][0]) | (grid > centre[full][-1])] = 1.0       # (beside the picture: the sides' business)
+            fs.append((have, calm(s)))
+
+        def along(p):
+            for sign, (have, s) in ((1.0, fs[0]), (-1.0, fs[1])):
+                q = sign * p[:, 2] - ref
+                on = q > 0
+                room = np.maximum(np.interp(p[:, 0], grid, have) - ref, 1e-6)
+                u = np.clip(q / room, 0, 1)
+                f = 1 + (np.interp(p[:, 0], grid, s) - 1) * u
+                p[:, 2] = np.where(on, sign * (ref + q * f), p[:, 2])
+            return p
+        moved(along)
+
+    # -- across: each row's two sides
+    grid = (np.arange(h * SUB) + .5) / SUB / 64.0 - h / 128.0
+    centre = (np.arange(h) + .5 - h / 2.0) / 64.0
+    full = np.array([len(c) > 0 for c in rows])
+    # (a truck's load is a box: its side keeps to the steps within a pixel, not a third, and runs straight)
+    room = np.where(centre[full] > getattr(mesh, "load_z", 9.0), 1.0, .3) / 64.0
+    far = _soft(np.array([(c.max() + 1 - w / 2.0) / 64.0 for c in rows if len(c)]), room, steps=True)
+    near = _soft(np.array([(w / 2.0 - c.min()) / 64.0 for c in rows if len(c)]), room, steps=True)
+    import footprint
+    for _ in range(2):
+        # The body, and what lies on it for a length - a moulding, a running board; a mirror or a handle would press
+        # a dimple into the panel under it, and is left standing out (a pixel).
+        fs = []
+        for have, all_, lim in zip(_extent(body(footprint.BODY), 0, 2, grid), _extent(body(), 0, 2, grid), (far, near)):
+            on = np.maximum(all_ - have, 0)
+            win = 4 * SUB + 1
+            low = np.min(np.lib.stride_tricks.sliding_window_view(np.pad(on, win // 2, mode="edge"), win), 1)
+            on = np.max(np.lib.stride_tricks.sliding_window_view(np.pad(low, win // 2, mode="edge"), win), 1)
+            fs.append((have + on, footprint.within(have + on, np.interp(grid, centre[full], lim), 2.5 * SUB)))
+
+        def across(p):
+            for sign, (have, lim) in ((1.0, fs[0]), (-1.0, fs[1])):
+                x = footprint.press(sign * p[:, 0], np.interp(p[:, 2], grid, have), np.interp(p[:, 2], grid, lim))
+                p[:, 0] = np.where(sign * p[:, 0] > 0, sign * x, p[:, 0])
+            return p
+        footprint.finer(mesh, across)
+        moved(across)
+
+
+def holes(mesh, spec, edge=False, least=1):
     """Drawn pixels inside the picture that the model leaves open (rows from the tail, as compare.top draws), as a list
-    of holes: (pixels [(row, col)], the height its plate lies at). `edge`: the picture's outline pixels too."""
+    of holes: (pixels [(row, col)], the height its plate lies at). `edge`: the picture's outline pixels too, where the
+    hole is `least` pixels wide across the car or reaches inside the outline."""
     import compare
     import drawn
     drawn_px = mask(spec["car"])
@@ -160,7 +320,11 @@ def holes(mesh, spec, edge=False):
     for dy in (0, 1, 2):
         for dx in (0, 1, 2):
             inner &= pad[dy:dy + h, dx:dx + w]
-    open_px = (d if edge else inner) & ~body
+    # ... and the apron: between a bumper's bar and the body the picture is drawn through, and the model has a gap a
+    # pixel deep there, on the outline's last rows where no pixel is an inner one.
+    apron = pad[1:-1, :-2] & d & pad[1:-1, 2:]
+    apron[APRON:h - APRON] = False
+    open_px = (d if edge else inner | apron) & ~body
     seen, out = np.zeros_like(open_px), []
     for y, x in zip(*np.where(open_px)):
         if seen[y, x]:
@@ -179,17 +343,20 @@ def holes(mesh, spec, edge=False):
                         stack.append((c, e))
                 elif body[c, e] and np.isfinite(high[c, e]):
                     rim.append(high[c, e])
-        if len(part) >= (1 if edge else LEAST):            # (smaller: the rasteriser's, not the model's)
+        across = max(b for _, b in part) - min(b for _, b in part) + 1
+        if (across >= least or any(inner[a, b] for a, b in part)) if edge else len(part) >= LEAST:            # (smaller: the rasteriser's, not the model's)
             # Just under the low metal round the hole (its lower quarter: one tyre beside it is not the frame), so the plate closes the frame it lies in and does not hang
             # in the air below it (a plate at one height for all showed from the side as a line under the transporter).
             out.append((part, max(Y, (float(np.percentile(rim, 25)) if rim else Y) - DROP)))
     return (h, w), out
 
 
-def fill(mesh, spec, edge=False):
+def fill(mesh, spec, edge=False, least=1):
     """Lays the plates; returns how many pixels they cover. `edge`: out to the picture's outline (a vehicle of boxes,
-    whose outline is brackets and buffers; a car's is its hull's business)."""
-    size, found = holes(mesh, spec, edge)
+    whose outline is brackets and buffers; a car's is its hull's business). `least`: a truck's load is smooth sheet
+    metal with the outline's steps a pixel beside it - a plate under each single step showed from the side as a row of
+    dark ticks beside the skirt, so only what lies across the car is closed there (the gap between cab and load, the tail)."""
+    size, found = holes(mesh, spec, edge, least)
     if not found:
         return 0
     h, w = size

@@ -81,6 +81,9 @@ class Car(object):
         cosE = lambda z: 1 / np.sqrt(1 + np.interp(z, h.E.z, slope) ** 2)
 
         self._glass_band()
+        if st["glass_lean"]:        # the wall leans where the glass is: the lattice is drawn again, now knowing the band
+            h.glass = (self.win_sill, self.win_top)
+            h._grid()
         slopeT = np.abs(np.gradient(self.win_top.v, h.E.z))
         cosT = lambda z: 1 / np.sqrt(1 + np.interp(z, h.E.z, slopeT) ** 2)
 
@@ -273,6 +276,8 @@ class Car(object):
         if m.sum() > 20 and core.sum() > 8:
             k = np.polyfit(z[core], h.B.v[core], 1)
             k[0] = np.clip(k[0], -.10, .03)
+            k[1] = float(np.mean(h.B.v[core] - k[0] * z[core]))     # (the clipped slope kept the steep fit's intercept: the tow
+            # truck's sill stood above its roof, where a front wheel under the cab dips the deck line, and its doors had no glass)
             line = np.polyval(k, z)
             line += max(0.0, float((h.B.v - line)[m].max()) - .5 * st["side_sill"]) + st["side_sill"]
             self.win_sill = Curve(z, line)

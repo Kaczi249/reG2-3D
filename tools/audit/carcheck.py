@@ -28,6 +28,11 @@ The numbers:
           frames measured (spec `door_art` z0/z1), in cells; flagged above DOOR_SPAN_TOL. A lifting door
           (shape `doors = "up"`) is skipped: its frames draw the panel lying over the bonnet, so the builder
           takes the table's span for it.
+    wave  the flank's ripple: how far the body's outline in plan (paint, bumpers, canvas, sliced every half pixel)
+          strays from its own smoothed line (sigma 2 px), 90th percentile over the middle three quarters of the
+          car, in sprite pixels. Rows where the sprite itself turns a corner (a cab against its load, a fender's
+          step) or where the body has no skin are left out. It is the crease alarm: a shell cut or scaled to the
+          pixel steps reads 0.17-0.45 here, a smooth one 0.02-0.16; flagged above WAVE_MAX.
     band  how far the worst side doorway falls outside the cabin band (spec `glass` windscreen / rear_window), as a
           share of the body's length: flagged when the doorway starts more than DOOR_BAND_FRONT ahead of the
           windscreen band or ends more than DOOR_BAND_REAR behind the rear window band (a door on the bonnet/boot, or
@@ -58,7 +63,9 @@ OPTIONAL = ("car_chrome", "car_lamp", "car_lamp_rear")   # a trailer has no lamp
 GLASS_REQUIRED_FOR_KINDS = ("car", "sports", "compact", "van", "truck", "pickup", "limo", "bus", "tractor")
 TYRE_PROUD_MAX = 0.020     # a tyre may sit this far (cells) outside the flank the sprite's own body gives
 BOW_FLAT = 0.004           # below this the screen reads as flat (cells)
-PLAN_IOU_MIN = 0.90        # the model's half width against the sprite's own stations, per car (fleet: 0.909-0.990)
+PLAN_IOU_MIN = 0.89        # the model's half width against the sprite's own stations, per car (fleet: 0.898-0.990; the side is the smooth
+                           # line within a third of a pixel of the drawn steps, and slopes across a pontoon fender's end)
+WAVE_MAX = 0.18            # the flank's ripple in sprite pixels (fleet: 0.003-0.158; the shell cut to the pixel steps: 0.17-0.45)
 DOOR_SPAN_TOL = 0.030      # a door panel's end against the doorway its opening frames measured (cells)
 DOOR_BAND_FRONT = 0.050    # a side doorway's front edge may stand this share of the length ahead of the
 DOOR_BAND_REAR = 0.025     # windscreen band (worst today: the Land Roamers 0.032); the rear edge this far
@@ -154,6 +161,46 @@ def plan_iou(model, spec):
     return round(float(np.minimum(sprite, half).sum()) / union, 4) if union > 0.0 else None
 
 
+def _gauss(y, sigma):
+    n = int(4 * sigma) + 1
+    k = np.exp(-0.5 * (np.arange(-n, n + 1) / sigma) ** 2)
+    return np.convolve(np.pad(np.asarray(y, float), n, mode="edge"), k / k.sum(), "valid")
+
+
+def flank_wave(model, spec, step=1.0 / 128.0):
+    """The ripple of the body's side in plan, in sprite pixels (see `wave` above), or None when too little of the
+    side is plain enough to judge (a wreck, the Big Bug's pontoon fenders, rail stock)."""
+    rows = np.array(spec.get("row_half_widths_px") or [], float)
+    edges = []
+    for name, (pos, tris) in model.items():
+        if name.startswith(("car_paint", "car_bumper", "car_canvas")):
+            a, b, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
+            edges += [np.stack([a, b], 1), np.stack([b, c], 1), np.stack([c, a], 1)]
+    if len(rows) < 8 or not edges:
+        return None
+    e = np.concatenate(edges).astype(float)
+    zs = np.arange(e[:, :, 2].min() + step / 2, e[:, :, 2].max(), step)
+    w = np.zeros(len(zs))
+    i0 = np.searchsorted(zs, e[:, :, 2].min(1))
+    i1 = np.searchsorted(zs, e[:, :, 2].max(1))
+    for k in range(int((i1 - i0).max()) if len(i0) else 0):       # every edge against every plane it crosses
+        m = i0 + k < i1
+        q, i = e[m], i0[m] + k
+        t = (zs[i] - q[:, 0, 2]) / (q[:, 1, 2] - q[:, 0, 2])
+        np.maximum.at(w, i, np.abs(q[:, 0, 0] + (q[:, 1, 0] - q[:, 0, 0]) * t))
+    length = float(spec["size_px"][1]) / 64.0
+    pad = np.concatenate([rows[:1], rows, rows[-1:]])
+    med = np.median(np.stack([pad[:-2], pad[1:-1], pad[2:]]), 0)
+    rz = -length / 2 + (np.arange(len(rows)) + 0.5) / len(rows) * length
+    corner = np.abs(_gauss(med, 2.0) - _gauss(med, 6.0)) * 64 > 0.35          # the sprite's own turn, 3 px around it
+    corner = np.convolve(corner.astype(float), np.ones(13), "same") > 0
+    bare = np.convolve((w < np.interp(zs, rz, _gauss(med, 6.0)) - 1.5 / 64).astype(float), np.ones(13), "same") > 0
+    m = (np.abs(zs) < 0.38 * length) & (np.interp(zs, rz, corner.astype(float)) < 0.5) & ~bare
+    if m.sum() < 20:
+        return None
+    return round(float(np.percentile(np.abs(w - _gauss(w, 4.0))[m] * 64, 90)), 3)
+
+
 def door_span_off(model, spec):
     """The worst end (cells) of a side door panel against the doorway its opening frames measured, or None when
     nothing was measured to compare a door with. A lifting door's art rows are its landing place on the bonnet,
@@ -237,7 +284,7 @@ def measure(model, spec):
     art_rows = float((spec.get("art_px") or spec["size_px"])[1])
     native_rows = float(spec["size_px"][1])
     out = {"bow": None, "bow_sprite": None, "post": None, "post_sprite": bool(g.get("windscreen_split")),
-           "tyre_proud": None, "plan": plan_iou(model, spec), "door_span": door_span_off(model, spec),
+           "tyre_proud": None, "plan": plan_iou(model, spec), "wave": flank_wave(model, spec), "door_span": door_span_off(model, spec),
            "door_band": door_band_off(spec),
            "materials": sorted(parts), "length": round(length, 4)}
     if len(glass_pos):
@@ -334,6 +381,8 @@ def main():
             flags.append("tyre proud %.3f" % m["tyre_proud"])
         if m["plan"] is not None and m["plan"] < PLAN_IOU_MIN:
             flags.append("plan %.3f" % m["plan"])
+        if m["wave"] is not None and m["wave"] > WAVE_MAX:
+            flags.append("wave %.3f" % m["wave"])
         if m["door_span"] is not None and m["door_span"] > DOOR_SPAN_TOL:
             flags.append("door span %.3f" % m["door_span"])
         if m["door_band"] is not None and (m["door_band"]["front"] > DOOR_BAND_FRONT
@@ -343,12 +392,13 @@ def main():
         if flags:
             flagged.append(rows[-1])
 
-    hdr = "%-4s %-22s %-8s %5s %5s %6s %7s %5s %5s %6s %5s  %s"
-    print(hdr % ("#", "car", "type", "plan", "door", "bow", "sprite", "post", "postS", "tyre", "tris", "flags"))
+    hdr = "%-4s %-22s %-8s %5s %5s %5s %6s %7s %5s %5s %6s %5s  %s"
+    print(hdr % ("#", "car", "type", "plan", "wave", "door", "bow", "sprite", "post", "postS", "tyre", "tris", "flags"))
     for r in (rows if args.all else flagged):
         tris = 0
         print(hdr % (r["car"], (r["name"] or "")[:22], r["type"] or "-",
                      "-" if r["plan"] is None else "%.3f" % r["plan"],
+                     "-" if r["wave"] is None else "%.3f" % r["wave"],
                      "-" if r["door_span"] is None else "%.3f" % r["door_span"],
                      "-" if r["bow"] is None else "%.3f" % r["bow"],
                      "-" if r["bow_sprite"] is None else "%.3f" % r["bow_sprite"],
