@@ -48,7 +48,7 @@ log). The numbering is the original one: other entries refer to these numbers.
 
 40. **OPEN — upstream GitHub triage: only the owner's calls are left.** Triaged on 2026-12-29: `reG2-project/reG2` had 66 open PRs
     and 45 open issues. In our tree: the jochenparm series `#232`–`#262` complete, `#266`, `#267`, `#268`, `#263`, `#180`, `#181`,
-    fork PRs `#45`–`#59`, and by hand in turn 1072 `#274`, `#276`, `#282`, `#183`, `#251`, `#196`. **Done by hand in turn 1061:** issues
+    fork PRs `#45`–`#59`, and by hand in turn 1080 `#274`, `#276`, `#282`, `#183`, `#251`, `#196`. **Done by hand in turn 1061:** issues
     `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of `#179` (issue `#170`). `#219` was looked at and left: less
     waiting than after `#243` could change replays. **The owner's call:** `#147` (macOS), `#188` (chain explosions count for car
     frenzies; it changes a rule of the game, so if at all as a switch that is off by default). The netcode PRs (`#195`,
@@ -2895,7 +2895,7 @@ removed off the screen: 75 deaths with the mod menu's teleport, none without a b
 **MOD MENU.** RESET ALL CHEATS leaves BLOOD and EXPLODING SCORES at their options: with CHEATS off, BLOOD was cleared on every
 step. ENTER AS PASSENGER no longer makes him the driver.
 
-## Turn 1072 — six upstream pull requests merged by hand; the ledger check is green
+## Turn 1080 — six upstream pull requests merged by hand; the ledger check is green
 
 - **Date:** 2026-12-29
 - **Area:** input, frontend, effects, build
