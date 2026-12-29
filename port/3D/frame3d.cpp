@@ -14251,7 +14251,6 @@ void PresentTpp()
     // static, and the near cascade — seven times smaller, redrawn every frame — covers the bodies. The snapped
     // centre is the one both cascades sample with (uLightCentre is shared), so the map stays aligned with the shader.
     static PortPass3D::Vec3 sFarBox = {0.0f, 0.0f, 0.0f};
-    static PortPass3D::Vec3 sFarSun = {0.0f, 0.0f, 0.0f};
     static float sFarExtent;
     static unsigned int sFarWorld;
     static bool sFarValid;
@@ -14261,17 +14260,7 @@ void PresentTpp()
     const PortPass3D::Vec3 farBox = {floorf(focus.mX / snap) * snap + snap * 0.5f,
                                      floorf(focus.mY / snap) * snap + snap * 0.5f,
                                      floorf(focus.mZ / snap) * snap + snap * 0.5f};
-    const PortPass3D::Sun farSun = PortPass3D::EffectiveSun();
-    const float farSunDrift = fabsf(farSun.mToSun.mX - sFarSun.mX) + fabsf(farSun.mToSun.mY - sFarSun.mY) +
-                              fabsf(farSun.mToSun.mZ - sFarSun.mZ);
-    // Turn 912: the day clock moves the sun 0.5 deg/s, so the 0.002 drift came up about five times a second and
-    // redrew the whole far map each time (2.4 ms of the frame, with the sun's mesh walk) with nothing else changed.
-    // A sun-only change now waits for the lag; a big jump or any other change goes at once. The Vulkan far map
-    // throttles the same way (vk3d.cpp kFarSunLagNs).
-    static Uint64 sFarDrawnNs;
-    const Uint64 farNowNs = SDL_GetTicksNS();
-    const bool farSunMoved = farSunDrift > 0.002f &&
-                             (farSunDrift > 0.05f || farNowNs - sFarDrawnNs >= 500000000ull);
+    const bool farSunMoved = PortPass3D::StepFarLight();
     const bool shadowsOn = !getenv("REG2_3D_NOSHADOWS") && PortPass3D::SunShadowsEnabled();
     const float farExtent = PortPass3D::ShadowExtent();
     const unsigned int farWorld = PortWorld3D::ShadowVersion();
@@ -14308,11 +14297,9 @@ void PresentTpp()
         }
         PortPass3D::EndShadow();
         sFarBox = farBox;
-        sFarSun = farSun.mToSun;
         sFarExtent = farExtent;
         sFarWorld = farWorld;
         sFarValid = true;
-        sFarDrawnNs = farNowNs;
     }
     // The near cascade: the same sun into a 32-cell box around the character, on a map of its own — the far box
     // leaves each shadow texel 6.8 cm wide, which is why 3D shadows read soft next to the top-down view's 1 cm.
@@ -14358,11 +14345,11 @@ void PresentTpp()
     }();
     static Uint64 sNearDrawNs;
     const Uint64 nearNowNs = SDL_GetTicksNS();
+    // Turn 1083: the map follows every step of the light it is read with (StepFarLight has just made this frame's).
+    const PortPass3D::Vec3 nearSun = PortPass3D::NearLightFwd();
     const bool nearFrameStale = !sNearValid || farBox.mX != sNearBox.mX || farBox.mY != sNearBox.mY ||
                                 farBox.mZ != sNearBox.mZ ||
-                                fabsf(farSun.mToSun.mX - sNearSun.mX) + fabsf(farSun.mToSun.mY - sNearSun.mY) +
-                                        fabsf(farSun.mToSun.mZ - sNearSun.mZ) >
-                                    0.002f ||
+                                nearSun.mX != sNearSun.mX || nearSun.mY != sNearSun.mY || nearSun.mZ != sNearSun.mZ ||
                                 farWorld != sNearWorld || PortPass3D::ModelCaptureArmed();
     const bool nearRateWait = sNearHz > 0 && !vkOnly && !sNoNearCache && sNearDrawNs != 0 &&
                               nearNowNs - sNearDrawNs < 1000000000ULL / static_cast<Uint64>(sNearHz);
@@ -14380,7 +14367,7 @@ void PresentTpp()
         }
         PortPass3D::EndShadowNear();
         sNearBox = farBox;
-        sNearSun = farSun.mToSun;
+        sNearSun = nearSun;
         sNearCasters = nearCasters;
         sNearWorld = farWorld;
         sNearValid = true;

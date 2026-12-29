@@ -6,6 +6,8 @@
 // stores them here; `vk3d.cpp` then draws the same meshes with the same shared GLSL (shader/models.*.glsl).
 #pragma once
 
+#include "pass3d.hpp"
+
 #include <cstdint>
 #include <vector>
 
@@ -179,11 +181,11 @@ const SpriteDraw* GetReflectSpriteDraw(int index);
 
 // The reflection pass's frame values (the mirrored camera, the reflection clip): the same 28 rows as the colour
 // pass, captured while the GL reflection pass runs.
-void SetReflectionFrame(const float rows[28][4], const std::vector<unsigned char>& dynLights,
+void SetReflectionFrame(const float rows[PortPass3D::kWorldFrameRows][4], const std::vector<unsigned char>& dynLights,
                         const std::vector<unsigned char>& lampSlots);
 bool HasReflectionFrame();
 void ClearReflectionFrame();
-void GetReflectionFrame(float rows[28][4], std::vector<unsigned char>* pDynLights,
+void GetReflectionFrame(float rows[PortPass3D::kWorldFrameRows][4], std::vector<unsigned char>* pDynLights,
                         std::vector<unsigned char>* pLampSlots);
 
 // The GL textures the model pass samples, with the exact pixels the GL path uploaded.

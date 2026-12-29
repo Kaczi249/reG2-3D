@@ -54,13 +54,31 @@ bool LowProfileOn()
 // The int precision is spelled out on the GLES side as well: the fragment stage's default int precision is mediump
 // (16 bits), and the lighting indexes its arrays and bit-tests its group counters with ints. Desktop drivers default
 // to highp, phones do not, and a 16-bit index into a 256-light table is how a light loop reads the wrong light.
+// Turn 1083: the smooth shadow taps (ShadowTap in core.glsl) need textureGather: an extension of GLSL 3.30, part of GLSL ES
+// from 3.10 on. A phone's kernel does without, so its programs stay at 3.00.
+bool GlesTakes310()
+{
+#if defined(__ANDROID__)
+    return false;
+#else
+    static const bool sTakes = [] {
+        typedef const GLubyte*(APIENTRY * GetStringFn)(GLenum);
+        const GetStringFn getString = reinterpret_cast<GetStringFn>(SDL_GL_GetProcAddress("glGetString"));
+        const char* pVersion = getString ? reinterpret_cast<const char*>(getString(GL_VERSION)) : nullptr;
+        int major = 0, minor = 0;
+        return pVersion && sscanf(pVersion, "OpenGL ES %d.%d", &major, &minor) == 2 && major * 10 + minor >= 31;
+    }();
+    return sTakes;
+#endif
+}
+
 std::string VersionHeader(bool es)
 {
     // sampler3D too: the 3D view's ambient occlusion (SceneOcclusion in lighting.glsl) samples the top-down view's
     // baked AO volumes, and GLSL ES has no default precision for a 3D sampler.
-    std::string header = es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+    std::string header = es ? std::string(GlesTakes310() ? "#version 310 es" : "#version 300 es") + "\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
                               "precision highp sampler3D;\n"
-                            : "#version 330 core\n";
+                            : "#version 330 core\n#extension GL_ARB_texture_gather : enable\n";
     if (LowProfileOn())
     {
         header += "#define REG2_LOW 1\n";

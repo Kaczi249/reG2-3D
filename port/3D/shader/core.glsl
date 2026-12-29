@@ -48,6 +48,11 @@ uniform float uHdr;
 uniform vec3 uLightRight;
 uniform vec3 uLightUp;
 uniform vec3 uLightFwd;
+// Turn 1083: the far map is drawn twice a second, so it keeps the basis it was drawn with. Read with the newer one its
+// shadows crept away from their casters, a cell at the box's edge, and jumped back.
+uniform vec3 uLightFarRight;
+uniform vec3 uLightFarUp;
+uniform vec3 uLightFarFwd;
 uniform vec2 uLightDepth;
 uniform float uLightExtent;
 uniform vec3 uLightCentre;
@@ -568,6 +573,13 @@ float ShadowCoordAt(vec3 world, vec3 centre, float extent, vec2 depthRange, out 
   uv = vec2(view.x, view.y) / (2.0 * extent) + 0.5;
   return (view.z - depthRange.x) / (depthRange.y - depthRange.x);
 }
+float ShadowFarCoordAt(vec3 world, out vec2 uv)
+{
+  vec3 rel = world - uLightCentre;
+  vec3 view = vec3(dot(rel, uLightFarRight), dot(rel, uLightFarUp), dot(rel, uLightFarFwd));
+  uv = view.xy / (2.0 * uLightExtent) + 0.5;
+  return (view.z - uLightDepth.x) / (uLightDepth.y - uLightDepth.x);
+}
 // 5x5 PCF. The depth a tap is compared against is the receiver's own plane, moved along the light the way the tap
 // moves across it, not the fragment's depth with a bias wide enough for the worst case: on a plane with the normal n,
 // moving across the light by du (across) and dv (up) changes the light-space depth by -(du*n.R + dv*n.U)/(n.F). A
@@ -610,6 +622,21 @@ float ShadowIgn()
 {
   return fract(52.9829189 * fract(dot(REG2_FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 }
+// Turn 1083: how far this pixel's depth lies in front of the map's, weighed between the four texels round the spot. A tap
+// that reads the nearest texel flips whole when the sun's next step moves the grid under it, and every shadow's edge
+// glittered ten times a second; weighed, it changes by what the light moved. Only where the driver has textureGather
+// (Vulkan, GLSL ES 3.10, the extension of 3.30).
+#if REG2_PCF_RADIUS >= 2 && (__VERSION__ >= 400 || (defined(GL_ES) && __VERSION__ >= 310) || defined(GL_ARB_texture_gather))
+#define REG2_SMOOTH_TAPS 1
+float ShadowTap(sampler2D map, vec2 uv, float z, float soft, float texel)
+{
+  vec2 p = uv / texel - 0.5;
+  vec2 f = fract(p);
+  // Asked for at the corner the four share, so that the driver's own rounding cannot pick others than `f` weighs.
+  vec4 d = clamp(0.5 + (textureGather(map, (floor(p) + 1.0) * texel) - z) / soft, 0.0, 1.0);
+  return mix(mix(d.w, d.z, f.x), mix(d.x, d.y, f.x), f.y);
+}
+#endif
 float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl, float extent, vec2 depthRange,
                  float texel, float widen, out float edge)
 {
@@ -639,7 +666,13 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 // too through uVkLook (REG2_3D_GLVK); the top-down view's map lookup folds uVkLook to 0 and keeps its own disk.
     float daySoft = 1.0 + uVkLook * (1.0 - uNight) + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
     float radius = max(uShadowSoft, 1.0) * max(daySoft, 1.0) * (1.0 + 1.4 * widen) * 1.6;
+// Turn 1083: the smooth taps overlap up to a disk of five texels and need no noise there; wider ones are turned per
+// pixel by as much as their gaps ask for.
+#ifdef REG2_SMOOTH_TAPS
+    float ang = (ShadowIgn() - 0.5) * 6.2831853 * clamp((radius - 5.0) / 4.0, 0.0, 1.0);
+#else
     float ang = ShadowIgn() * 6.2831853;
+#endif
     float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * extent * texel) * radius / range;
     float lit = 0.0;
@@ -647,9 +680,13 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
     {
       vec2 v = kVogelDisk[i];
       vec2 offset = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * texel);
+      float at = z + offset.x * kx + offset.y * ky - bias;
+#ifdef REG2_SMOOTH_TAPS
+      lit += ShadowTap(map, uv + offset, at, max(soft, 1e-5), texel);
+#else
       float depth = textureLod(map, uv + offset, 0.0).r;
-      float d = depth - (z + offset.x * kx + offset.y * ky - bias);
-      lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
+      lit += clamp(0.5 + (depth - at) / max(soft, 1e-5), 0.0, 1.0);
+#endif
     }
     return lit / float(REG2_PCF_TAPS);
   }
@@ -700,7 +737,7 @@ float SceneShadow(vec3 world, vec3 n, float ndl)
 // sprite cards beside it (turn 265). 0.02 leaves 3 cm and still clears the kerbs.
   vec3 lifted = world + nn * 0.02;
   vec2 uv;
-  float z = ShadowCoordAt(lifted, uLightCentre, uLightExtent, uLightDepth, uv);
+  float z = ShadowFarCoordAt(lifted, uv);
   float edge;
   float widen = uShadowNearTexel > 0.0 ? clamp((length(world - uEye) - 6.0) / 50.0, 0.0, 1.0) : 0.0;
 // The 3D view's near cascade: a tight 32-cell map over the character. Inside it the shadow is the top-down view's

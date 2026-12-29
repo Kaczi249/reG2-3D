@@ -505,6 +505,10 @@ Vec3 sLightRight = {1.0f, 0.0f, 0.0f};
 Vec3 sLightUp = {0.0f, 1.0f, 0.0f};
 Vec3 sLightFwd = {0.0f, 0.0f, 1.0f};
 Vec3 sLightCentre = {0.0f, 0.0f, 0.0f};
+// Turn 1083: the far map's own basis (StepFarLight).
+Vec3 sLightFarRight = {1.0f, 0.0f, 0.0f};
+Vec3 sLightFarUp = {0.0f, 1.0f, 0.0f};
+Vec3 sLightFarFwd = {0.0f, 0.0f, 1.0f};
 
 
 PortShader::Program sPresentProgram;
@@ -2220,6 +2224,31 @@ void SetShadowLightBasis(const Vec3& centre)
     sLightCentre = centre;
 }
 
+Vec3 NearLightFwd()
+{
+    return sLightFwd;
+}
+
+bool StepFarLight()
+{
+    // Turn 912: the day clock moves the sun half a degree a second, and the far map is the level into 8192 texels a side.
+    // A step of the clock waits half a second; a jump (a cheat, a loaded game) goes at once.
+    static Uint64 sSteppedNs;
+    SetShadowLightBasis(sLightCentre);
+    const float drift = fabsf(sLightFwd.mX - sLightFarFwd.mX) + fabsf(sLightFwd.mY - sLightFarFwd.mY) +
+                        fabsf(sLightFwd.mZ - sLightFarFwd.mZ);
+    const Uint64 now = SDL_GetTicksNS();
+    if (drift <= 0.002f || (drift <= 0.05f && now - sSteppedNs < 500000000ull))
+    {
+        return false;
+    }
+    sSteppedNs = now;
+    sLightFarRight = sLightRight;
+    sLightFarUp = sLightUp;
+    sLightFarFwd = sLightFwd;
+    return true;
+}
+
 void BeginShadowState(const GLFuncs& gl, GLuint fbo, int size)
 {
     gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -2277,6 +2306,13 @@ bool BeginShadow(const Vec3& centre)
         return false;
     }
     SetShadowLightBasis(centre);
+    if (sExtentOverride > 0.0f)
+    {
+        // The top-down view's own small box: one map, drawn whenever the sun has moved.
+        sLightFarRight = sLightRight;
+        sLightFarUp = sLightUp;
+        sLightFarFwd = sLightFwd;
+    }
     sShadowPass = true;
     sShadowNearPass = false;
     if (sShadowGl)
@@ -4112,6 +4148,9 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mSkyColour = PortShader::Uniform(gl, program, "uSkyColour");
     pUniforms->mFogDensity = PortShader::Uniform(gl, program, "uFogDensity");
     pUniforms->mFogFar = PortShader::Uniform(gl, program, "uFogFar");
+    pUniforms->mLightFarRight = PortShader::Uniform(gl, program, "uLightFarRight");
+    pUniforms->mLightFarUp = PortShader::Uniform(gl, program, "uLightFarUp");
+    pUniforms->mLightFarFwd = PortShader::Uniform(gl, program, "uLightFarFwd");
     pUniforms->mLightRight = PortShader::Uniform(gl, program, "uLightRight");
     pUniforms->mLightUp = PortShader::Uniform(gl, program, "uLightUp");
     pUniforms->mLightFwd = PortShader::Uniform(gl, program, "uLightFwd");
@@ -4350,9 +4389,10 @@ void FillFrameValues(FrameValues* p)
     // The lighting mode both views read (port/src/lighting3d.cpp): 1 modern (the sun, its shadows, the glint, the
     // water), 0 classic (the original's flat light).
     p->mModern = PortLighting::Modern() ? 1.0f : 0.0f;
-    p->mLightRight = sLightRight;
-    p->mLightUp = sLightUp;
-    p->mLightFwd = sLightFwd;
+    const bool farPass = sShadowPass && !sShadowNearPass;
+    p->mLightRight = farPass ? sLightFarRight : sLightRight;
+    p->mLightUp = farPass ? sLightFarUp : sLightUp;
+    p->mLightFwd = farPass ? sLightFarFwd : sLightFwd;
     p->mLightCentre = sLightCentre;
     const float extent = ShadowExtentCells();
     p->mLightDepth[0] = -(extent + 20.0f);
@@ -4526,6 +4566,14 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[27][2] = sun.mAmbientGround.mZ;
     // Row 27 w: how hard it rains (uRain).
     pRows[27][3] = sCurrent.mRain;
+    // Rows 28..30: the basis of the far map.
+    const Vec3* farRows[3] = {&sLightFarRight, &sLightFarUp, &sLightFarFwd};
+    for (int i = 0; i < 3; i++)
+    {
+        pRows[28 + i][0] = farRows[i]->mX;
+        pRows[28 + i][1] = farRows[i]->mY;
+        pRows[28 + i][2] = farRows[i]->mZ;
+    }
 }
 
 void DynLightTable(std::vector<unsigned char>* pOut)
@@ -4605,6 +4653,9 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     }
     // The sun's box, the one the depth pass just rendered through. Without a map the texel size stays zero and the
     // shader skips the lookup, so the sun lights everything instead of going dark.
+    gl.glUniform3f(uniforms.mLightFarRight, sLightFarRight.mX, sLightFarRight.mY, sLightFarRight.mZ);
+    gl.glUniform3f(uniforms.mLightFarUp, sLightFarUp.mX, sLightFarUp.mY, sLightFarUp.mZ);
+    gl.glUniform3f(uniforms.mLightFarFwd, sLightFarFwd.mX, sLightFarFwd.mY, sLightFarFwd.mZ);
     gl.glUniform3f(uniforms.mLightRight, v.mLightRight.mX, v.mLightRight.mY, v.mLightRight.mZ);
     gl.glUniform3f(uniforms.mLightUp, v.mLightUp.mX, v.mLightUp.mY, v.mLightUp.mZ);
     gl.glUniform3f(uniforms.mLightFwd, v.mLightFwd.mX, v.mLightFwd.mY, v.mLightFwd.mZ);

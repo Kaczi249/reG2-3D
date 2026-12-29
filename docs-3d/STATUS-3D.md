@@ -2997,6 +2997,31 @@ frames reached 102 ms.
 ambient occlusion again.
 **Left.** A fallback still costs 0.4-0.5 s. `glworld` and `glmodels` give a black picture in OpenGL mode, as they did before.
 
+## Turn 1083 — shadows no longer flicker while the sun moves
+
+- **Date:** 2026-12-29
+- **Area:** renderer
+- **Files:** `port/3D/pass3d.cpp` (`StepFarLight`), `frame3d.cpp`, `vk3d.cpp`, `vk_models.cpp`, `shader_common.cpp`, `shader/core.glsl`
+  (`ShadowFarCoordAt`, `ShadowTap`), `shader/gather.glsl`, `vulkan3d/world_frame.glsl` (rows 28..30)
+- **Verified:** hidden games on bil, Vulkan and OpenGL, near and high views at 9, 13 and 18 h; the views before and after side by
+  side, the top-down view and PATH TRACING too; `check_shaders.py` all sound. **Not checked:** a phone (its near shadows keep the
+  old taps), water reflections by eye, Windows, an OpenGL 3.3 core context (this machine runs OpenGL ES 3.2).
+
+**Problem.** The owner: shadows flicker.
+**Cause.** Two. The far shadow map is drawn twice a second but was read with the newest sun, so everything beyond some 25 cells crept
+off its caster and jumped back each half second. And each shadow tap read the nearest texel: with every step of the sun the texel grid
+moved and the taps flipped, along every edge, ten times a second.
+**Fix.** The far map keeps the light it was drawn with and is read with that; one place decides when it moves on, for both renderers.
+The taps weigh the four texels round them (`textureGather`), and a disk of up to five texels needs no noise per pixel. The OpenGL
+programs are GLSL ES 3.10 where the context has it.
+**Measured.** Pixels that go back and forth by more than 4 of 255 while the clock runs, 13 h: Vulkan near 1.87 to 0.14 %, far 2.91 to
+0.19 %; OpenGL near 1.29 (the far fix alone) to 0.56 %, far 0.28 %. GPU: 1.48 to 1.53 ms a frame at 1706x960. The far map is drawn as
+often as before (36 of 2364 frames).
+**Found.** The mirror's frame was copied with a fixed 28 rows; with a longer block its last rows were zero and the far map was drawn
+in 2014 of 2368 frames. The size is `kWorldFrameRows` everywhere now.
+**Tried and left out.** Fading a lamp's shadow when it wins or loses its slot at night: lamps do trade slots, but no jump could be
+seen in the picture, with 16 slots or with 4.
+
 ## Turn 1082 — the Stinger's windows lie where its sprite draws them
 
 - **Date:** 2026-12-29

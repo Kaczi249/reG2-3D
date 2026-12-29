@@ -1680,14 +1680,6 @@ struct ShotShadowCache
     unsigned long long mFarKey = 0;
     unsigned long long mNearKey = 0;
     unsigned long long mLampKey[16] = {};
-    // Turn 476: the sun's basis the far map was last drawn with (rows 9..11: right, up, fwd). The clock moves the
-    // sun continuously, so hashing the basis forced a redraw of the whole far map every frame; the GL far map holds
-    // until the sun has moved 0.002 (frame3d.cpp farSunMoved) and the map is sampled with the current basis either
-    // way, so the far key checks the same drift against this stored basis.
-    bool mFarBasisValid = false;
-    float mFarBasis[3] = {};
-    // Turn 912: when the far map was last drawn, for the sun-drift throttle (the day clock moves the sun every frame).
-    unsigned long long mFarDrawnNs = 0;
     // Turn 1027: the level alone, without the casters that move: the near cascade and the lamp atlas once more. A
     // walking ped used to cost the whole street's blocks again; now its frame copies the level's depth and draws the
     // bodies over it. Both stay in TRANSFER_SRC_OPTIMAL between shots. Null when the memory is short: the old way.
@@ -1711,9 +1703,6 @@ struct ShotShadowCache
     unsigned long long mNearHeldKey = 0;
     unsigned int mNearDirty[32] = {};
 };
-// Turn 912: how long the far map may lag a sun-only move behind the day clock (the sun moves 0.5 deg/s on the
-// 12-minute day: 0.25 deg over this lag, a couple of the far map's 6.8 cm texels at a shadow's tip).
-const unsigned long long kFarSunLagNs = 500000000ull;
 ShotShadowCache sShadowCache;
 
 void DestroyLevelShadow(VkImage* pImage, GpuMemory* pMemory, VkImageView* pView, VkFramebuffer* pFramebuffer)
@@ -4364,7 +4353,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         };
         if (farSlice >= 0)
         {
-            putRows(farSlice, params.mFrame);
+            float rows[PortPass3D::kWorldFrameRows][4];
+            memcpy(rows, params.mFrame, sizeof(rows));
+            for (int i = 0; i < 3; i++)
+            {
+                memcpy(rows[9 + i], rows[28 + i], sizeof(float) * 3);
+            }
+            putRows(farSlice, rows);
         }
         if (nearSlice >= 0)
         {
@@ -4449,13 +4444,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     auto sliceRows = [&](int slice) {
         return reinterpret_cast<const float*>(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice]);
     };
-    // Turn 476: the far map's key leaves the sun's basis (rows 9..11) out and tests its drift from the basis the map
-    // was drawn with instead. The clock moves the sun every frame, so hashing the exact bits redrew the whole far
-    // map (the 8192² target and ~9 000 world batches) every frame — measured 658 of 1 229 frames on the test map,
-    // where the GL far map holds. The drift test is the GL far cache's own tolerance (frame3d.cpp farSunMoved, 0.002
-    // summed over the three components): the far map is drawn again when the sun has moved that far, and it is
-    // sampled with the current basis in between exactly as the GL map is. The rest of rows 9..13 — the far extent
-    // and texel size, the snapped box centre, the near extent and the depths — is hashed exactly.
+    // Turn 1083: the far map is drawn and sampled with a basis of its own (rows 28..30), which PortPass3D::StepFarLight moves
+    // on twice a second (turns 476 and 912: moving it every frame redrew the whole map every frame), so it is hashed exactly.
     unsigned long long farKey = 0, nearKey = 0;
     unsigned long long lampKey[16] = {};
     // Turn 1027: what the level alone casts: the keys without the casters, with what recordShadowDraws picks its
@@ -4470,13 +4460,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // copies the whole near map every time (to look for a shadow left behind by NearCasterTiles).
     const char* pLevelShadow = getenv("REG2_3D_VKLEVELSHADOW");
     const int levelShadow = pLevelShadow && *pLevelShadow ? atoi(pLevelShadow) : 3;
-    bool farSunDrifted = false;
     if (farSlice >= 0)
     {
         farKey = baseKey;
         const float* pFarRows = sliceRows(farSlice);
-        // The row tails of 9..11 (the far extent, the shadow texel size, unused) and rows 12..13 (the snapped box
-        // centre, the near extent, the depths) are hashed; the basis itself is the drift test below.
+        // The tails of rows 9 and 10 (the far extent, the texel size), the box centre, the near extent, the depths.
         // Not row 11's: it holds the sky's colour, which at dawn and dusk redrew the map every frame.
         for (int row = 9; row <= 10; row++)
         {
@@ -4485,26 +4473,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             mixKey(farKey, u);
         }
         hashRows(farKey, pFarRows, 12, 2);
-        if (!sShadowCache.mFarBasisValid)
-        {
-            farSunDrifted = true;
-        }
-        else
-        {
-            // Row 11 is the light's forward (the negated sun): the same three numbers the GL far cache compares
-            // (frame3d.cpp farSunMoved, summed over the components, 0.002).
-            float drift = 0.0f;
-            for (int c = 0; c < 3; c++)
-            {
-                drift += fabsf(pFarRows[11 * 4 + c] - sShadowCache.mFarBasis[c]);
-            }
-            // Turn 912: the day clock moves the sun 0.5 deg/s, so the 0.002 drift came up about five times a second
-            // and redrew the whole far map each time — compose 4.4 -> 7.5 ms at 1440p, a missed refresh with
-            // nothing else changed. A sun-only change now waits for the lag (a big jump still goes at once).
-            const unsigned long long farNowNs = static_cast<unsigned long long>(SDL_GetTicksNS());
-            const bool sunDue = drift > 0.05f || farNowNs - sShadowCache.mFarDrawnNs >= kFarSunLagNs;
-            farSunDrifted = drift > 0.002f && sunDue;
-        }
+        hashRows(farKey, pFarRows, 28, 3);
         if (params.mShadowOnly)
         {
             farKey ^= CasterPassHash(0, casterModelCount, casterSpriteCount, casterCardCount);
@@ -4540,8 +4509,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         lampKey[slot] *= 1099511628211ULL;
     }
     const bool drawFar = farSlice >= 0 && o.mFarFramebuffer &&
-                         !(shadowCaching && sShadowCache.mFarFresh && sShadowCache.mFarKey == farKey &&
-                           !farSunDrifted);
+                         !(shadowCaching && sShadowCache.mFarFresh && sShadowCache.mFarKey == farKey);
     const bool drawNear = nearSlice >= 0 && o.mNearFramebuffer &&
                           !(shadowCaching && sShadowCache.mNearFresh && sShadowCache.mNearKey == nearKey);
     // Turn 734: the frame's lamp walk may have left slots out — in Vulkan-only mode the 3D view's lamp loop walks
@@ -7172,13 +7140,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             barrierToSampled(o.mFarImage);
             sShadowCache.mFarFresh = true;
             sShadowCache.mFarKey = farKey;
-            // The basis the map was just drawn with, for the next frames' drift test (turn 476).
-            for (int c = 0; c < 3; c++)
-            {
-                sShadowCache.mFarBasis[c] = params.mFrame[11][c];
-            }
-            sShadowCache.mFarBasisValid = true;
-            sShadowCache.mFarDrawnNs = static_cast<unsigned long long>(SDL_GetTicksNS());
         }
         if (drawNear && o.mNearImage)
         {

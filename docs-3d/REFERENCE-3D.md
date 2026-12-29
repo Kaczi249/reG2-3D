@@ -2742,7 +2742,7 @@ lamp l)`. Also documented here for reference: the rat Android port
 swapchain Vulkan 1.1 backend (`wr_vk.c`, frames in flight, no readback) — nothing of it is directly reusable, but
 its resource caching is what the two caches above mirror.
 
-**Vulkan frame path, turn 476.** The far sun map used to be redrawn in 53 % of frames standing still: its key
+**Vulkan frame path, turn 476** (the drift test moved to `PortPass3D::StepFarLight` in turn 1083). The far sun map used to be redrawn in 53 % of frames standing still: its key
 hashed the *bits* of the sun's basis, which the game clock moves every frame. The far key now hashes only the row
 tails and rows 12..13 (extent, texel size, snapped box centre, depths) and lets the map hold until the row-11
 forward (the negated sun) has drifted 0.002 from the one it was drawn with (`ShotShadowCache::mFarBasis`; the GL far
@@ -3370,7 +3370,8 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   every model, 2.4 ms; Vulkan compose 4.4 → 7.5 ms) redrawn with nothing else changing, a dropped frame every 0.2 s
   even standing still. A sun-only change now waits at most 500 ms of lag (0.25°, a couple of the far map's 6.8 cm
   texels at a shadow's tip); a big jump (> 0.05) or any box/extent/world change still redraws at once. Both renderers
-  key the same way (the Vulkan shot cache's `mFarDrawnNs` against the GL path's `sFarDrawnNs`);
+  key the same way. Since turn 1083 `PortPass3D::StepFarLight` decides it for both, and the map is read with the light it was
+  drawn with (`uLightFarRight/Up/Fwd`, frame rows 28..30): read with the newest one, far shadows crept and jumped back;
 - **the Vulkan frame and the near shadow map (turn 913)** ([pass3d.cpp](../port/3D/pass3d.cpp) `NearShadowSize`): in
   the Vulkan renderer (`port_3d_renderer = 1`, the default) the frame is CPU and GPU back to back — the Vulkan shot
   is build 0.4-0.6 + record 0.3-0.5 + a **3.5-4.3 ms wait** on `vkQueueWaitIdle`, and the GL caster walks around it add

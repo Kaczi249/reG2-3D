@@ -564,7 +564,7 @@ frames in a 30 s window against 556 with AO off (no measurable cost); the top-do
 carry the game's eight live face-shade groups (`PortPass3D::FaceShadeGroups`); the world vertex has a fourth attribute
 `aShade` (location 3: the per-face shade code from the captured draw colour, looked up in `SceneFaceShade`), and the
 tile sampler follows `gl_texture_filter` (`CreateTileSampler`, `samplerAnisotropy` enabled when the device has it,
-`sMaxAnisotropy` from the limits). The frame block is 28 rows (turn 329). Measured after the 299 changes: `vkmodels`/`glmodels`
+`sMaxAnisotropy` from the limits). The frame block is 28 rows (turn 329; 31 since turn 1083, the far map's light). Measured after the 299 changes: `vkmodels`/`glmodels`
 **0.011/255**, `vkpost`/`glpost` 0.025.
 
 **Next:** persistent pipelines and descriptor sets, the shadow passes rendered once per frame instead of once per
@@ -934,6 +934,7 @@ rat Android port (`Grand-Theft-Auto-2-Recompiled-Android`): its Vulkan is a 2D r
 backend (`wr_vk.c`), no 3D/shadow code to take; only its cross-frame resource caching informed this.
 
 **Turn 476 — the far shadow map holds while the game clock runs; one bind per opaque run; one readback copy.**
+(Turn 1083: `farSunDrifted` and `mFarBasis` are gone. `PortPass3D::StepFarLight` moves the far light, rows 28..30 hold it, the key hashes them.)
 Turn 470's far key hashed the bits of rows 9..13 of the far slice, and the sun's basis in them moves with the
 clock, so the far map (8192², ~9 061 world batches) was redrawn in 658 of 1 229 frames standing still. The far key
 (`vk3d.cpp` `hashRows` / `farSunDrifted`) now hashes only the row tails and rows 12..13 (extent, texel size, snapped

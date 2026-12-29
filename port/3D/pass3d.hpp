@@ -195,6 +195,11 @@ bool SunShadowsEnabled();
 void SetNight(float night);
 float Night();
 bool BeginShadow(const Vec3& centre);
+// Turn 1083: moves the sun the far map is drawn and sampled with on to the current one, when it is due. True when it moved:
+// a far map drawn before that no longer fits. Once a frame, before the far map's own test.
+bool StepFarLight();
+// The direction the near map is drawn and sampled with; it moves in steps (SetShadowLightBasis).
+Vec3 NearLightFwd();
 void EndShadow();
 bool ShadowPass();
 GLuint ShadowTexture();
@@ -370,6 +375,7 @@ struct LightUniforms
     GLint mNight, mShadowSoft, mSunStrength;
     // Turn 767: the weight of the Vulkan lighting extras in the GL 3D programs (REG2_3D_GLVK; see core.glsl uVkLook).
     GLint mVkLook;
+    GLint mLightFarRight, mLightFarUp, mLightFarFwd;
     GLint mLightRight, mLightUp, mLightFwd, mLightDepth, mLightExtent, mLightCentre, mShadowMap, mShadowTexel;
     GLint mLightNearExtent, mLightNearDepth, mShadowNearMap, mShadowNearTexel;
     // The lamp atlas and the projection of the pass being drawn (the scalar ones are the vertex stage's ProjectLamp).
@@ -407,7 +413,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 // The frame's values as the world shaders see them: 28 vec4 rows in the order of the WorldFrame block in
 // port/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
 // numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
-constexpr int kWorldFrameRows = 28;
+constexpr int kWorldFrameRows = 31;
 void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
 
 // The renderer's baked ambient occlusion volumes (sides, up), their grid and the strength, for the 3D view's own

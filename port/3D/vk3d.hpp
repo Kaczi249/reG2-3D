@@ -57,7 +57,7 @@ bool SharesGlDevice();
 bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPath);
 
 // V1 (docs-3d/VULKAN-3D.md): the world pass. The frame block is the std140 WorldFrame of
-// port/3D/vulkan3d/world_frame.glsl (28 rows, from PortPass3D::GetWorldFrameValues); the two light tables are the
+// port/3D/vulkan3d/world_frame.glsl (31 rows, from PortPass3D::GetWorldFrameValues); the two light tables are the
 // std140 DynLights and LampSlots blocks the GL path uploads. The sky is drawn first with the sky pipeline, then the
 // world geometry (PortWorld3D's retained batches and tiles), and the picture is read back to a PNG.
 // V4 (docs-3d/VULKAN-3D.md): the post pass's inputs — the std140 rows of vulkan3d/post_frame.glsl (16 since turn
@@ -71,7 +71,7 @@ struct PostParams
 struct WorldParams
 {
     SkyParams mSky;
-    float mFrame[28][4];
+    float mFrame[PortPass3D::kWorldFrameRows][4];
     std::vector<unsigned char> mDynLights;
     std::vector<unsigned char> mLampSlots;
     // V2: draw the captured GL model draws (PortVkModels, vk_models.cpp) after the world (the `vkmodels` command).

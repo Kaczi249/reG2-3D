@@ -118,7 +118,7 @@ float GatherSunSeen(vec3 p)
       return step(zn - 0.0006, textureLod(uShadowNearMap, uv, 0.0).r);
     }
   }
-  float z = ShadowCoordAt(p, uLightCentre, uLightExtent, uLightDepth, uv);
+  float z = ShadowFarCoordAt(p, uv);
   if (uv.x < 0.01 || uv.x > 0.99 || uv.y < 0.01 || uv.y > 0.99 || z > 0.999) { return 1.0; }
   return step(z - 0.0006, textureLod(uShadowMap, uv, 0.0).r);
 }

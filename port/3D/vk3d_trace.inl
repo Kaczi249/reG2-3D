@@ -1013,7 +1013,7 @@ struct TracePass
 
     // The colour comes in as the world pass left it (transfer source) and leaves readable by the gather and the post pass.
     // False: the light could not be traced, and the picture has none.
-    bool Record(VkCommandBuffer cmd, const Inputs& in, const float frame[28][4], bool fromAbove)
+    bool Record(VkCommandBuffer cmd, const Inputs& in, const float frame[PortPass3D::kWorldFrameRows][4], bool fromAbove)
     {
         const VkPipelineStageFlags compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         const VkPipelineStageFlags drawn = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;

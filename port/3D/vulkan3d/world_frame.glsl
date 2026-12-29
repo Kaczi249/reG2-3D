@@ -33,6 +33,9 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mFaceShadeB;            // groups 4..7 (lid, diag up-right, slope south, slope east)
     vec4 mAmbientHemiSky;        // xyz global ambient sky colour, w the hemisphere weight (0 by day, 1 at night)
     vec4 mAmbientGroundPad;      // xyz global ambient ground bounce, w how hard it rains (uRain)
+    vec4 mLightFarRight;         // xyz the sun's basis the far map was drawn with (turn 1083)
+    vec4 mLightFarUp;
+    vec4 mLightFarFwd;
 } wf;
 
 #define uEye (wf.mEyeNearFar.xyz)
@@ -63,6 +66,9 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uLightUp (wf.mLightUpTexel.xyz)
 #define uShadowTexel (wf.mLightUpTexel.w)
 #define uLightFwd (wf.mLightFwdPad.xyz)
+#define uLightFarRight (wf.mLightFarRight.xyz)
+#define uLightFarUp (wf.mLightFarUp.xyz)
+#define uLightFarFwd (wf.mLightFarFwd.xyz)
 #define uLightCentre (wf.mLightCentreNearExtent.xyz)
 #define uLightNearExtent (wf.mLightCentreNearExtent.w)
 #define uLightDepth (wf.mLightDepthNearDepth.xy)
