@@ -1371,7 +1371,7 @@ see "Game data folder" below) and never edits the source copy. The same change f
 
 ```sh
 cmake -S port -B build/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_TOOLCHAIN_FILE=$PWD/port/toolchain-linux64-clang.cmake -DGTA2_UPDATE_CHECK=OFF \
+      -DCMAKE_TOOLCHAIN_FILE=$PWD/port/toolchain-linux64-clang.cmake \
       -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$PWD/release/release-linux \
       -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=$PWD/release/release-linux \
       -DREG2_RUNTIME_DIR=$PWD/release/release-linux
@@ -1404,6 +1404,13 @@ tools/build.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
 tools/build.sh android-debug  # the debug APK alone (an emulator: REG2_ANDROID_ABIS=x86_64), no release build
 tools/build.sh all
 ```
+
+**Version and update check** (turn 1084). Every target of `tools/build.sh` takes the version from `$GTA2_VERSION` (or
+`$REG2_VERSION`), else from git: `0.1.3` on the tag `v0.1.3`, `0.1.3-dev` on a commit after it. A value left in a CMake
+cache is replaced. **Build a release on its tag, or set the variable**: a build made before the tag calls itself by the
+release before it, and once the new release is out its menu offers the update to itself. The start menu shows the version
+and what `api.github.com/repos/Kaczi249/reG2-3D/releases/latest` answered; drafts and pre-releases are not in that answer.
+A Linux build needs libcurl's headers; the game loads the library at run time.
 
 - **Windows**: the [reG2 packaging scripts](../port/packaging/) pin the toolchain and the libraries:
   `port/packaging/fetch.sh` downloads llvm-mingw 20261215 (UCRT), SDL3 3.4.22, zlib 1.4, xz 5.8.5, unshield, libarchive and
@@ -1574,7 +1581,7 @@ removed and only `build` remained (~24 MB). Commands to reproduce ASAN:
 
 ```sh
 cmake -S port -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-      -DCMAKE_TOOLCHAIN_FILE=$PWD/port/toolchain-linux64-clang.cmake -DGTA2_UPDATE_CHECK=OFF \
+      -DCMAKE_TOOLCHAIN_FILE=$PWD/port/toolchain-linux64-clang.cmake \
       -DCMAKE_CXX_FLAGS="-fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer" \
       -DCMAKE_C_FLAGS="-fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer"
 cmake --build build-asan -j$(nproc)      # ~184 MB, on demand: rm -rf build-asan

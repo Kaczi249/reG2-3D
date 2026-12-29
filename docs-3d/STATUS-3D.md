@@ -2997,6 +2997,25 @@ frames reached 102 ms.
 ambient occlusion again.
 **Left.** A fallback still costs 0.4-0.5 s. `glworld` and `glmodels` give a black picture in OpenGL mode, as they did before.
 
+## Turn 1084 — the start menu's version is the build's own, and every build looks for a newer release
+
+- **Date:** 2026-12-29
+- **Area:** frontend, build
+- **Files:** `tools/build.sh`, `port/CMakeLists.txt`, `port/src/options_menu.cpp`, `port/src/settings.cpp` (`r2_621` to `r2_623`),
+  `port/resources/translations/*_ui.txt`
+- **Verified:** Linux, hidden runs of the start menu, pictures looked at: the real GitHub answer (0.1.3: UP TO DATE), a test server
+  with 0.1.4, no server, the option off; both menu styles; English, Polish, Russian, Brazilian Portuguese. A failure is not kept.
+  The version by script and by plain CMake: on the tag, after it, from the variable, without git. `ui_translations.py check`:
+  0 problems. **Not checked:** the click, 4:3, Windows and Android builds, the other languages on screen.
+
+**Problem.** Builds of `tools/build.sh` called themselves 0.1.0-dev, whatever had been released since: the version stayed in
+the CMake cache. The Linux one had no update check (`-DGTA2_UPDATE_CHECK=OFF`). The published 0.1.3 Linux package had both right.
+A check without a network was kept as an answer for the whole day, and so was a release's number when another came the same day.
+**Fix.** The version comes from git's last release tag, or from `$GTA2_VERSION`. The Linux build has the check. The menu says
+UPDATE AVAILABLE with the number (red, a click opens the release's page), UP TO DATE or UPDATE CHECK FAILED, in eleven
+languages. It asks at most once an hour, and again at the next start menu after a failure. In MENU STYLE CLASSIC the text has
+its own line: beside the version the Rockstar logo covered it.
+
 ## Turn 1083 — shadows no longer flicker while the sun moves
 
 - **Date:** 2026-12-29

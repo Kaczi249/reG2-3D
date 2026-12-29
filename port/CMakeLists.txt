@@ -19,7 +19,18 @@ endif()
 set(ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 # x.y.z with an optional suffix; the release builds take it from the tag (v0.2.0: 0.2.0).
-set(GTA2_VERSION "0.1.0-dev" CACHE STRING "reG2's version")
+# reG2-3D (turn 1084): without one given, the fork's last release: 0.1.3 on the tag v0.1.3, 0.1.3-dev after it (0.1.0-dev
+# without git). First parents only: the merges bring upstream reG2's own tags. tools/build.sh does the same at every build.
+if(NOT DEFINED GTA2_VERSION)
+    execute_process(COMMAND git -C ${ROOT} describe --tags --first-parent --match "v[0-9]*" OUTPUT_VARIABLE version_tag
+        OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE version_failed ERROR_QUIET)
+    if(version_failed)
+        set(version_tag v0.1.0-dev)
+    endif()
+    string(REGEX REPLACE "^v" "" version_tag "${version_tag}")
+    string(REGEX REPLACE "-[0-9]+-g[0-9a-f]+$" "-dev" version_tag "${version_tag}")
+endif()
+set(GTA2_VERSION "${version_tag}" CACHE STRING "reG2's version")
 if(NOT GTA2_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)")
     message(FATAL_ERROR "GTA2_VERSION ${GTA2_VERSION} does not start with x.y.z")
 endif()

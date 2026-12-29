@@ -88,9 +88,12 @@ s32 VersionNumber(const char* pText)
     return x >= 0 && y >= 0 && z >= 0 ? x * 1000000 + y * 1000 + z : 0;
 }
 
-// The latest release's version number, -1 while it is fetched, and the day it is fetched on.
+// The latest release's version number, or one of these. sFetchHour is the hour (since 1970) it is fetched in.
+const s32 kNotChecked = 0;
+const s32 kFetching = -1;
+const s32 kFetchFailed = -2;
 SDL_AtomicInt sLatest;
-s32 sFetchDay = -1;
+s32 sFetchHour = -1;
 
 // The response's body, at most 64 KB (GitHub's answer is about 10 KB).
 struct UpdateBody
@@ -120,7 +123,7 @@ int SDLCALL FetchLatest(void*)
     UpdateBody* pBody = static_cast<UpdateBody*>(SDL_calloc(1, sizeof(UpdateBody)));
     if (!pBody)
     {
-        SDL_SetAtomicInt(&sLatest, 0);
+        SDL_SetAtomicInt(&sLatest, kFetchFailed);
         return 0;
     }
     // GitHub's API refuses requests without a User-Agent.
@@ -141,7 +144,8 @@ int SDLCALL FetchLatest(void*)
         pTag = SDL_strstr(pBody->mText, "\"tag_name\"");
         pTag = pTag ? SDL_strstr(pTag + 10, "\"v") : NULL;
     }
-    SDL_SetAtomicInt(&sLatest, pTag ? VersionNumber(pTag + 2) : 0);
+    const s32 latest = pTag ? VersionNumber(pTag + 2) : 0;
+    SDL_SetAtomicInt(&sLatest, latest ? latest : kFetchFailed);
     // A response must be complete before it is closed: one still running is left to end on its own, with its body.
     if (!pResponse || naettComplete(pResponse))
     {
@@ -158,47 +162,74 @@ int SDLCALL FetchLatest(void*)
     return 0;
 }
 
-// At most once a day: the last check's day and result are kept in the registry.
+// reG2-3D (turn 1084): at most once an hour (it was a day: two releases on one day went unseen). The last answer and its
+// hour are kept in the registry; a check that failed is not, so the next start menu asks again.
 void StartUpdateCheck()
 {
+    if (!PortSettings::UpdateCheck() || SDL_GetAtomicInt(&sLatest) == kFetching)
+    {
+        return;
+    }
     SDL_Time now = 0;
     SDL_GetCurrentTime(&now);
-    const s32 today = static_cast<s32>(now / (86400 * SDL_NS_PER_SECOND));
-    if (PortSettings::UpdateCheck() && gRegistry.Get_Screen_Setting("update_day", 0) == today)
+    const s32 hour = static_cast<s32>(now / (3600 * SDL_NS_PER_SECOND));
+    const s32 kept = gRegistry.Get_Screen_Setting("update_latest", 0);
+    if (kept > 0 && gRegistry.Get_Screen_Setting("update_hour", 0) == hour)
     {
-        SDL_SetAtomicInt(&sLatest, gRegistry.Get_Screen_Setting("update_latest", 0));
+        SDL_SetAtomicInt(&sLatest, kept);
     }
-    else if (PortSettings::UpdateCheck())
+    else
     {
-        SDL_SetAtomicInt(&sLatest, -1);
-        sFetchDay = today;
+        SDL_SetAtomicInt(&sLatest, kFetching);
+        sFetchHour = hour;
 #if defined(SDL_PLATFORM_ANDROID)
         // naett's Android client is Java's, reached through the app's VM.
         JavaVM* pVm = NULL;
         JNIEnv* pEnv = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
         if (!pEnv || pEnv->GetJavaVM(&pVm) != JNI_OK || !pVm)
         {
-            SDL_SetAtomicInt(&sLatest, 0);
+            SDL_SetAtomicInt(&sLatest, kFetchFailed);
             return;
         }
         naettInit(pVm);
 #else
         naettInit(NULL);
 #endif
-        SDL_DetachThread(SDL_CreateThread(FetchLatest, "update check", NULL));
+        SDL_Thread* pThread = SDL_CreateThread(FetchLatest, "update check", NULL);
+        if (!pThread)
+        {
+            SDL_SetAtomicInt(&sLatest, kFetchFailed);
+        }
+        SDL_DetachThread(pThread);
     }
+}
+
+// sLatest for the start menu, which calls this on every frame: a finished check is kept in the registry, and one starts
+// when CHECK FOR UPDATES has just been turned on. kNotChecked while the option is off.
+s32 LatestRelease()
+{
+    if (!PortSettings::UpdateCheck())
+    {
+        return kNotChecked;
+    }
+    if (SDL_GetAtomicInt(&sLatest) == kNotChecked)
+    {
+        StartUpdateCheck();
+    }
+    const s32 latest = SDL_GetAtomicInt(&sLatest);
+    if (sFetchHour >= 0 && latest > 0)
+    {
+        gRegistry.Set_Screen_Setting("update_hour", sFetchHour);
+        gRegistry.Set_Screen_Setting("update_latest", latest);
+        sFetchHour = -1;
+    }
+    return latest;
 }
 
 // A newer release's version number, else 0.
 s32 NewerRelease()
 {
-    const s32 latest = SDL_GetAtomicInt(&sLatest);
-    if (sFetchDay >= 0 && latest >= 0)
-    {
-        gRegistry.Set_Screen_Setting("update_day", sFetchDay);
-        gRegistry.Set_Screen_Setting("update_latest", latest);
-        sFetchDay = -1;
-    }
+    const s32 latest = LatestRelease();
     return latest > VersionNumber(GTA2_VERSION) ? latest : 0;
 }
 #endif
@@ -273,8 +304,8 @@ void OriginalPageMouse(Frontend* pFrontend)
         return;
     }
 #if defined(GTA2_UPDATE_CHECK)
-    // reG2-3D (turn 1012): from 440, MENU STYLE NEW's footer line
-    if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, 440.0f, 640.0f, 480.0f))
+    // reG2-3D (turn 1012): from 440, MENU STYLE NEW's footer line; CLASSIC's line is at 390 (turn 1084)
+    if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, PortMenu::ModernStyle() ? 440.0f : 385.0f, 640.0f, 480.0f))
     {
         // reG2-3D (turn 1015): the fork's releases page
         port_OpenURL("https://github.com/Kaczi249/reG2-3D/releases/latest");
@@ -656,29 +687,55 @@ void Draw(Frontend* pFrontend)
 void VersionText(wchar_t* pOut)
 {
     char text[32];
-    snprintf(text, sizeof(text), "REG2 %s", GTA2_VERSION);
+    // reG2-3D (turn 1084): the fork's own name before its own version
+    snprintf(text, sizeof(text), "REG2 3D %s", GTA2_VERSION);
     Widen(text, pOut);
 }
 
 void DrawUpdate(wchar_t* pVersion, s16 font)
 {
     // reG2-3D (turn 1012): the line's place is the caller's (MENU STYLE NEW draws it in its footer)
-    DrawUpdateAt(pVersion, font, 300, 460);
+    // reG2-3D (turn 1084): MENU STYLE CLASSIC has it on a line of its own: beside the version, the Rockstar logo covers it
+    (void)pVersion;
+    wchar_t none[1] = {0};
+    DrawUpdateAt(none, font, 300, 390);
 }
 
 void DrawUpdateAt(wchar_t* pVersion, s16 font, s32 x, s32 y)
 {
 #if defined(GTA2_UPDATE_CHECK)
-    if (const s32 newer = NewerRelease())
+    // reG2-3D (turn 1084): what the check found, in the menu's language: a newer release in red, else that there is none,
+    // or that GitHub could not be asked. Nothing while it is asked and when the option is off.
+    const s32 latest = LatestRelease();
+    const s32 newer = NewerRelease();
+    if (latest == kNotChecked || latest == kFetching)
     {
-        char text[32];
-        snprintf(text, sizeof(text), "  %d.%d.%d AVAILABLE!", newer / 1000000, newer / 1000 % 1000, newer % 1000);
-        wchar_t wide[32];
-        Widen(text, wide);
-        // Remap 10 gives this font the red of the selected menu option.
-        // reG2-3D (turn 1012): at the caller's place
-        DrawString(wide, x + Frontend::GetMaxTextWidth(pVersion, font), y, font, 1, palette_types_enum::font_remaps_8, 10, 0, 0);
+        return;
     }
+    wchar_t wide[128];
+    s32 length = 0;
+    while (*pVersion && length < 3)
+    {
+        wide[length++] = ' ';
+    }
+    const wchar_t* pText = PortSettings::Translate(newer ? L"UPDATE AVAILABLE" : latest > 0 ? L"UP TO DATE" : L"UPDATE CHECK FAILED");
+    while (*pText && length < 100)
+    {
+        wide[length++] = *pText++;
+    }
+    wide[length] = 0;
+    x += Frontend::GetMaxTextWidth(pVersion, font);
+    if (!newer)
+    {
+        DrawStringDefaultPalette(wide, x, y, font, 1);
+        return;
+    }
+    char number[24];
+    snprintf(number, sizeof(number), " %d.%d.%d", newer / 1000000, newer / 1000 % 1000, newer % 1000);
+    Widen(number, wide + length);
+    // Remap 10 gives this font the red of the selected menu option.
+    // reG2-3D (turn 1012): at the caller's place
+    DrawString(wide, x, y, font, 1, palette_types_enum::font_remaps_8, 10, 0, 0);
 #endif
 }
 

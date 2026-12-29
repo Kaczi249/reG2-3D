@@ -1822,3 +1822,12 @@ KARAKTER
 
 [r2_620]
 Bulunan Wang Arabaları: %d/%d
+
+[r2_621]
+GÜNCELLEME VAR
+
+[r2_622]
+SÜRÜM GÜNCEL
+
+[r2_623]
+GÜNCELLEME DENETLENEMEDİ

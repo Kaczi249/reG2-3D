@@ -19,6 +19,9 @@
 #   --build-dir D   another runtime folder (default: release/release-<target>)
 #   --cmake-dir D   another CMake tree (default: build/build-<target>)
 #
+# The version (the start menu's corner, the update check, the packages): $GTA2_VERSION if set (0.2.0 or v0.2.0), else
+# from git: 0.1.3 on the tag v0.1.3, 0.1.3-dev on a commit after it. A release is built on its tag or with the variable.
+#
 # The folders, all inside the fork; nothing is written into the game's data folder:
 #   build/build-<target>     the CMake / Gradle build tree
 #   release/release-<target> the runnable output: the binary (or the APKs) with the runtime libraries and the
@@ -37,6 +40,13 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FORK=$(dirname "$SCRIPT_DIR")
 TOOLS="$FORK/build/tools"
 J=$(getconf _NPROCESSORS_ONLN)
+
+# First parents only: the merges bring upstream reG2's own tags. As in port/CMakeLists.txt.
+version() {
+    V=${GTA2_VERSION:-${REG2_VERSION:-}}
+    [ -n "$V" ] || V=$(git -C "$FORK" describe --tags --first-parent --match 'v[0-9]*' 2>/dev/null) || V=0.1.0-dev
+    echo "$V" | sed -E 's/^v//; s/-[0-9]+-g[0-9a-f]+$/-dev/'
+}
 
 usage() { sed -n '2,/^# The folders/{/^# The folders/d;s/^# \{0,1\}//;p;}' "$0"; }
 
@@ -105,7 +115,7 @@ same_dir() {
 prepare_tree() {
     TREE=${CMAKE_DIR:-$FORK/build/build-$1}
     RUNTIME=${RUNTIME_DIR:-$FORK/release/release-$1}
-    echo "[build] $1 -> $TREE, $RUNTIME"
+    echo "[build] $1 $VERSION -> $TREE, $RUNTIME"
     if [ "$CLEAN" = 1 ]; then
         rm -rf "$TREE" "$RUNTIME"
     fi
@@ -120,10 +130,13 @@ prepare_tree() {
             rm -rf "$TREE"
         fi
     fi
-    # A tree is configured when it is new, or when it writes to another runtime folder than the one asked for.
+    # A tree is configured when it is new, when it writes to another runtime folder than the one asked for, or when it
+    # keeps another version or has no update check.
     CONFIGURE=1
     if [ -f "$TREE/CMakeCache.txt" ] &&
-        same_dir "$(sed -n 's/^REG2_RUNTIME_DIR:[A-Z]*=//p' "$TREE/CMakeCache.txt")" "$RUNTIME"; then
+        same_dir "$(sed -n 's/^REG2_RUNTIME_DIR:[A-Z]*=//p' "$TREE/CMakeCache.txt")" "$RUNTIME" &&
+        grep -qxF "GTA2_VERSION:STRING=$VERSION" "$TREE/CMakeCache.txt" &&
+        grep -qx 'GTA2_UPDATE_CHECK:BOOL=ON' "$TREE/CMakeCache.txt"; then
         CONFIGURE=0
     fi
 }
@@ -136,7 +149,8 @@ build_linux() {
     prepare_tree linux
     if [ "$CONFIGURE" = 1 ]; then
         cmake -S "$FORK/port" -B "$TREE" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$FORK/port/toolchain-linux64-clang.cmake" -DGTA2_UPDATE_CHECK=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$FORK/port/toolchain-linux64-clang.cmake" \
+            -DGTA2_VERSION="$VERSION" -DGTA2_UPDATE_CHECK=ON \
             -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$RUNTIME" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$RUNTIME" \
             -DREG2_RUNTIME_DIR="$RUNTIME"
     fi
@@ -157,7 +171,7 @@ build_linux_portable() {
     # checkout refuses. The downloads and the packages alone are outside.
     rm -rf "$WORK/out"
     mkdir -p "$WORK/dl" "$WORK/out" "$OUT"
-    "$RUN" run --rm -e GTA2_VERSION="${GTA2_VERSION:-}" -e GTA2_COMMIT="$(git -C "$FORK" rev-parse HEAD)" \
+    "$RUN" run --rm -e GTA2_VERSION="$VERSION" -e GTA2_COMMIT="$(git -C "$FORK" rev-parse HEAD)" \
         -v "$FORK:/src:ro" -v "$WORK/dl:/work/dl" -v "$WORK/out:/pkg" -w /src docker.io/library/debian:trixie \
         sh -c 'sh port/packaging/ci.sh linux64 /work && cp /work/out/reG2-linux-x86_64.* /pkg/'
     cp "$WORK"/out/reG2-linux-x86_64.* "$OUT/"
@@ -179,7 +193,7 @@ build_windows() {
         cmake -S "$FORK/port" -B "$TREE" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_TOOLCHAIN_FILE="$FORK/port/toolchain-mingw64-clang.cmake" \
             -DSDL3_DIR="$DEPS/lib/cmake/SDL3" -DGTA2_SETUP_DEPS_DIR="$DEPS" -DGTA2_OPENAL_DIR="$DEPS" \
-            -DGTA2_WARN_SHORTEN=ON \
+            -DGTA2_WARN_SHORTEN=ON -DGTA2_VERSION="$VERSION" -DGTA2_UPDATE_CHECK=ON \
             -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$RUNTIME" -DREG2_RUNTIME_DIR="$RUNTIME"
     fi
     # shellcheck disable=SC2086 # a list of targets
@@ -225,7 +239,7 @@ build_android() {
         echo "[build] the android target needs a Linux host" >&2
         return 1
     fi
-    echo "[build] android -> $FORK/build/build-android, $FORK/release/release-android"
+    echo "[build] android $VERSION -> $FORK/build/build-android, $FORK/release/release-android"
     NDK="$TOOLS/android-sdk/ndk/30.0.16248370"
     unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT || true
     JAVA_HOME=$(find_jdk)
@@ -238,7 +252,7 @@ build_android() {
     # finds no android.* packages once the checkout is gone.
     # android-debug: the debug APK alone, for an emulator: no release build, no signing files.
     (cd "$FORK/port/android" && ./gradlew --no-daemon -I "$FORK/tools/android/android-build-dir.gradle" \
-        -Preg2.deps="$TOOLS/deps-android" $1)
+        -Preg2.deps="$TOOLS/deps-android" -Preg2.version="$VERSION" $1)
     mkdir -p "$FORK/release/release-android"
     cp "$FORK/build/build-android/_app/outputs/apk/debug/app-debug.apk" \
        "$FORK/release/release-android/reG2-android-debug.apk"
@@ -293,6 +307,7 @@ esac
 case "$RUNTIME_DIR" in ''|/*|[A-Za-z]:*) ;; *) RUNTIME_DIR=$PWD/$RUNTIME_DIR ;; esac
 case "$CMAKE_DIR" in ''|/*|[A-Za-z]:*) ;; *) CMAKE_DIR=$PWD/$CMAKE_DIR ;; esac
 
+VERSION=$(version)
 case "$TARGET" in
     linux) build_linux ;;
     linux-portable) build_linux_portable ;;

@@ -479,7 +479,7 @@ The releases are 64-bit:
   `xattr -dr com.apple.quarantine reG2.app`). Not tested on a Mac yet.
 
 The file names carry no version, so `releases/latest/download/<name>` always gives the newest. The version
-is CMake's `GTA2_VERSION` (by default `0.1.0-dev`; `build.sh` and `flatpak.sh` take `$GTA2_VERSION`, a tag
+is CMake's `GTA2_VERSION` (by default the last release's tag, `0.1.3` on it and `0.1.3-dev` after it; `build.sh` and `flatpak.sh` take `$GTA2_VERSION`, a tag
 such as `v0.2.0` in CI): the start menu's corner, the Windows file version, the macOS bundle's, and the
 AppStream release, dated the day it is packaged.
 
@@ -491,10 +491,10 @@ To release:
    generated from the pull requests since the last release.
 3. Edit the notes if needed, then Publish release.
 
-The start menu looks for a newer release at most once a day (`api.github.com/repos/reG2-project/reG2/releases/latest`,
+The start menu looks for a newer release at most once an hour (`api.github.com/repos/Kaczi249/reG2-3D/releases/latest`,
 through the system's HTTPS client with [naett](3rdParty/naett/README.md): WinHTTP, NSURLSession, Android's
-`java.net`, or libcurl on Linux when it is installed), and shows it beside the version: a click opens the
-release's page. OPTIONS, GAME, CHECK FOR UPDATES turns it off; `-DGTA2_UPDATE_CHECK=OFF` leaves it out, as in the
+`java.net`, or libcurl on Linux when it is installed), and shows beside the version (CLASSIC: above it) that there is one, that there is
+none, or that the check failed: a click on a newer release opens its page. OPTIONS, GAME, CHECK FOR UPDATES turns it off; `-DGTA2_UPDATE_CHECK=OFF` leaves it out, as in the
 Flatpak. `GTA2_UPDATE_URL` replaces the API's URL, for tests.
 
 <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
