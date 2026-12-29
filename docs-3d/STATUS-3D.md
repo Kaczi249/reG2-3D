@@ -3015,6 +3015,7 @@ A check without a network was kept as an answer for the whole day, and so was a 
 UPDATE AVAILABLE with the number (red, a click opens the release's page), UP TO DATE or UPDATE CHECK FAILED, in eleven
 languages. It asks at most once an hour, and again at the next start menu after a failure. In MENU STYLE CLASSIC the text has
 its own line: beside the version the Rockstar logo covered it.
+**Windows build.** It had stopped compiling: two variables of `frame3d.cpp` were called `far`, a macro of the Windows headers.
 
 ## Turn 1083 — shadows no longer flicker while the sun moves
 

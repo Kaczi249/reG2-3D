@@ -5113,11 +5113,11 @@ struct RocketPoint
 RocketPoint sRocketPath[256];
 unsigned sRocketPoints;
 
-// `far` cells and `old` frames at the most from such a point.
-bool RocketTrailOffset(f32 x, f32 y, f32 z, f32 out[3], f32 far = 0.75f, int old = 300)
+// `reach` cells and `old` frames at the most from such a point.
+bool RocketTrailOffset(f32 x, f32 y, f32 z, f32 out[3], f32 reach = 0.75f, int old = 300)
 {
     const RocketPoint* pBest = nullptr;
-    f32 best = far * far;
+    f32 best = reach * reach;
     for (const RocketPoint& point : sRocketPath)
     {
         const int age = sFrameCounter - point.mFrame;
@@ -7071,9 +7071,9 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
                 // half a cell ahead on the same ray (no lower than the surface) keeps the shot on the crosshair.
                 if (!onThing && fwdFlat > 1e-4f && d < past + 0.55f / sqrtf(fwdFlat))
                 {
-                    const float far = past + 0.55f / sqrtf(fwdFlat);
-                    px = camera.mEye.mX + camera.mFwd.mX * far;
-                    py = camera.mEye.mY + camera.mFwd.mY * far;
+                    const float spot = past + 0.55f / sqrtf(fwdFlat);
+                    px = camera.mEye.mX + camera.mFwd.mX * spot;
+                    py = camera.mEye.mY + camera.mFwd.mY * spot;
                 }
                 const float hx = px - ToF(pViewSprite->mXy.x);
                 const float hy = py - ToF(pViewSprite->mXy.y);
