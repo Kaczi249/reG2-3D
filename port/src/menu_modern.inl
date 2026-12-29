@@ -696,6 +696,34 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
     layout.mBottom = view.mPanel[3];
 }
 
+// Where a row's value starts and its text scale over the page's. The values' column stands after the page's longest
+// name; a value too long for what is left of the panel there starts further left, after its own row's name, and is drawn
+// smaller only if that is not enough (Brazilian Portuguese's LANGUAGE ended past the frame).
+f32 ModernValueX(const Layout& layout, const Item& item, const wchar_t* pValue, f32* pScale)
+{
+    *pScale = 1.0f;
+    const f32 columnX = layout.mColumnX[0];
+    Slider slider;
+    if (layout.mControls || item.mKind == kSave || GetSlider(item, &slider))
+    {
+        return columnX;
+    }
+    const f32 width = Width(pValue, MenuFont());
+    const f32 right = layout.mBlockRight - 16; // the arrow after the value
+    if (width <= 0 || columnX + ModernTextOffset(item) + width <= right)
+    {
+        return columnX;
+    }
+    const f32 nearest = layout.mX + TextAt(ItemName(item), 0, 0, MenuFont(), true, false, false) + 24;
+    const f32 x = Max(nearest < columnX ? nearest : columnX, right - width - ModernTextOffset(item));
+    const f32 room = right - x - ModernTextOffset(item);
+    if (room < width)
+    {
+        *pScale = Max(0.5f, room / width);
+    }
+    return x;
+}
+
 // The row under a canvas point, -1 if none.
 s32 ModernLineAt(const Layout& layout, const ModernView& view, f32 x, f32 y)
 {
@@ -713,8 +741,9 @@ s32 ModernLineAt(const Layout& layout, const ModernView& view, f32 x, f32 y)
     return -1;
 }
 
-// The tab row: where each tab's label starts (by position in the row) and its width.
-void ModernTabsLayout(f32* pX, f32* pWidths)
+// The tab row: where each tab's label starts (by position in the row) and its width. Returns the labels' text scale:
+// 1, or less in a language whose names are too long for the row (Russian: the last tab ended past the frame).
+f32 ModernTabsLayout(f32* pX, f32* pWidths)
 {
     TextScaleScope tabs(1.0f);
     f32 total = 0;
@@ -724,14 +753,22 @@ void ModernTabsLayout(f32* pX, f32* pWidths)
         pWidths[i] = Max(TextAt(pLabel, 0, 0, MenuFont(), false, false, false), TextAt(pLabel, 0, 0, MenuFont(), true, false, false));
         total += pWidths[i];
     }
-    const f32 room = PortMenuShell::Right() - PortMenuShell::Left() - total - 16;
-    const f32 gap = room / (kNumPauseTabs - 1) < kModernTabGap ? Max(6.0f, room / (kNumPauseTabs - 1)) : kModernTabGap;
+    const f32 kTightGap = 10.0f;
+    const f32 most = PortMenuShell::Right() - PortMenuShell::Left() - 16 - kTightGap * (kNumPauseTabs - 1);
+    const f32 scale = total > most ? most / total : 1.0f;
+    for (s32 i = 0; i < kNumPauseTabs; i++)
+    {
+        pWidths[i] *= scale;
+    }
+    const f32 room = PortMenuShell::Right() - PortMenuShell::Left() - total * scale - 16;
+    const f32 gap = room / (kNumPauseTabs - 1) < kModernTabGap ? room / (kNumPauseTabs - 1) : kModernTabGap;
     f32 x = PortMenuShell::Left() + 8;
     for (s32 i = 0; i < kNumPauseTabs; i++)
     {
         pX[i] = x;
         x += pWidths[i] + gap;
     }
+    return scale;
 }
 
 // The tab under a canvas point (a PauseTab), -1 if none.
@@ -759,8 +796,9 @@ void ModernDrawTabs()
 {
     f32 tabX[kNumPauseTabs];
     f32 widths[kNumPauseTabs];
-    ModernTabsLayout(tabX, widths);
-    TextScaleScope tabs(1.0f);
+    const f32 textScale = ModernTabsLayout(tabX, widths);
+    TextScaleScope tabs(textScale);
+    const f32 textY = PortMenuShell::kTabsY + (1.0f - textScale) * 8.0f; // smaller letters stay in the row's middle
     for (s32 i = 0; i < kNumPauseTabs; i++)
     {
         const bool selected = kModernTabs[i] == sPauseTab;
@@ -777,7 +815,7 @@ void ModernDrawTabs()
                                 PortMenuShell::kRed);
         }
         const f32 width = TextAt(pLabel, 0, 0, MenuFont(), selected, false, false);
-        Text(pLabel, tabX[i] + (widths[i] - width) / 2, PortMenuShell::kTabsY, MenuFont(), selected);
+        Text(pLabel, tabX[i] + (widths[i] - width) / 2, textY, MenuFont(), selected);
     }
 }
 
@@ -1003,13 +1041,18 @@ void ModernDraw(f32 scale, f32 left, f32 top)
                 continue;
             }
             Text(ItemName(item), layout.mX, y + textY, normal, selected, dim);
-            const f32 valueX = layout.mColumnX[0] + ModernTextOffset(item);
+            f32 valueScale;
+            const f32 valueLeft = ModernValueX(layout, item, texts[0], &valueScale);
+            const f32 valueX = valueLeft + ModernTextOffset(item);
             Slider slider;
             if (GetSlider(item, &slider))
             {
                 ModernSlider(slider, layout.mColumnX[0], y + (layout.mLineStep - 14) / 2, selected, dim);
             }
-            Text(texts[0], valueX, y + textY, normal, selected, dim);
+            {
+                TextScaleScope fit(sTextScale * valueScale);
+                Text(texts[0], valueX, y + textY + (1.0f - valueScale) * 5.0f, normal, selected, dim);
+            }
             for (s32 c = 1; c < layout.mColumns && (item.mKind == kBinding || item.mKind == kSave); c++)
             {
                 // A pad button's picture, as printed on the pad used last; the directions in words.
@@ -1032,8 +1075,8 @@ void ModernDraw(f32 scale, f32 left, f32 top)
             // arrow sprites carry a black box, which shows on the bar).
             if (selected && !dim && (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kPadView))
             {
-                PortMenuShell::Arrow(layout.mColumnX[0] - 9, y + layout.mLineStep / 2, 8.0f, true, PortMenuShell::kRed);
-                PortMenuShell::Arrow(valueX + Width(texts[0], normal) + 9, y + layout.mLineStep / 2, 8.0f, false, PortMenuShell::kRed);
+                PortMenuShell::Arrow(valueLeft - 9, y + layout.mLineStep / 2, 8.0f, true, PortMenuShell::kRed);
+                PortMenuShell::Arrow(valueX + Width(texts[0], normal) * valueScale + 9, y + layout.mLineStep / 2, 8.0f, false, PortMenuShell::kRed);
             }
         }
         sTextScale = bodyScale;
@@ -1296,11 +1339,13 @@ Result ModernMouse(f32 scale, f32 left, f32 top)
         // The left arrow lowers, the rest of the row raises; SAVE GAME's arrows pick the slot, the rest of it saves.
         wchar_t texts[kMaxTexts][kTextLength];
         ItemValues(item, texts);
-        const f32 valueX = layout.mColumnX[0] + ModernTextOffset(item);
-        const bool lower = x >= layout.mColumnX[0] - 18 && x < layout.mColumnX[0] - 2;
+        f32 valueScale;
+        const f32 valueLeft = ModernValueX(layout, item, texts[0], &valueScale);
+        const f32 valueX = valueLeft + ModernTextOffset(item);
+        const bool lower = x >= valueLeft - 18 && x < valueLeft - 2;
         if (item.mKind == kSaveSlot)
         {
-            const f32 rightX = valueX + Width(texts[0], MenuFont());
+            const f32 rightX = valueX + Width(texts[0], MenuFont()) * valueScale;
             if (lower || (x >= rightX + 2 && x < rightX + 18))
             {
                 PortSaveAny::CycleSlot(lower ? -1 : 1);

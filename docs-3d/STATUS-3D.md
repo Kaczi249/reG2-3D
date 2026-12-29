@@ -2896,6 +2896,22 @@ removed off the screen: 75 deaths with the mod menu's teleport, none without a b
 **MOD MENU.** RESET ALL CHEATS leaves BLOOD and EXPLODING SCORES at their options: with CHEATS off, BLOOD was cleared on every
 step. ENTER AS PASSENGER no longer makes him the driver.
 
+## Turn 1070 — every text of OPTIONS in eleven languages; long texts stay inside the menu's frame
+
+- **Date:** 2026-12-29
+- **Area:** frontend
+- **Files:** `port/src/settings.cpp` (`kTranslations`), `port/resources/translations/*_ui.txt`,
+  `port/src/menu_modern.inl` (`ModernTabsLayout`, `ModernValueX`)
+- **Verified:** `ui_translations.py check`: 0 problems, and every key the code names is in all seven files. Hidden runs in
+  Polish, Russian, Ukrainian, Dutch, Turkish and both Portuguese: pages of OPTIONS looked at. **Not checked:** French, German,
+  Italian and Spanish on screen, the mouse on a moved value's arrows. No native speaker has read the texts.
+
+**Problem.** 36 texts (minimap, speedometer, mod menu, pedals, render scale and their hints) had no translation and stayed
+English; 11 more had only the Polish one, which the check does not report. In Russian the last tab of the pause menu ended past
+the frame, and so did LANGUAGE's value in Portuguese.
+**Fix.** The texts are in (`r2_640` to `r2_675`, and the missing `r2_587` to `r2_600`). A tab row too long for the frame is
+drawn smaller. A value too long for its column starts further left on its own row, and is drawn smaller if that is not enough.
+
 ## Turn 1062 — the camera glides between the views behind the back and from the eyes; six upstream fixes merged
 
 - **Date:** 2026-12-29
