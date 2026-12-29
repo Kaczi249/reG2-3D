@@ -3267,3 +3267,22 @@ a greenish near black (22 31 32). The gang's yellow logo is a picture of its own
 **Fix.** One colour a car, from the bonnet alone. The renderer makes the black variant's paint a neutral black.
 **Measured.** The Z-Type's boot lid at noon: 37 42 45 (turn 1079) -> 44 45 47. The one place paint of turn 1079 is gone.
 **Changed looks.** No lighter roofs on these cars any more; their paint is about a quarter darker than the mixture was.
+
+## Turn 1085 — cars pull away, grip and lean as cars do; the camera goes round the car itself
+
+- **Date:** 2026-12-29
+- **Area:** input
+- **Files:** `port/src/driving.cpp`, `port/src/cameraextras.cpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`,
+  `port/3D/models3d_draw.hpp`, `port/3D/models3d_casters.inl`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs with scripted keys on a flat test field and two ramps of `ste`, models 0, 11, 12, 48, 54, old and
+  new build side by side; screenshots on Vulkan (and one run on OpenGL), first person, bus, tank. **Not verified:** by hand
+  on a pad or with a mouse (the orbit was driven by a virtual right stick); Windows and Android runs; a cab with a trailer.
+
+**Problem.** The user: MODERN should accelerate and grip realistically, the cars should have suspension, and the camera in a
+vehicle catches odd angles, as if its axis hung too far away.
+**Fix.** The engine is strongest from a standstill and limited by its power and the driven tyres; the weight moves between the
+axles and takes the grip with it. `CarSuspension` moves the drawn body over its wheels. The camera's axis is in the middle of
+the car's body (it was over the roof) and LOOK AHEAD leads by 0.5 cells instead of 1.2, only while looking along the road.
+**Measured.** Speed (cells a step) after 1 s and 3 s of gas, before -> after: Romero 0.131, 0.216 -> 0.088, 0.171; Cop Car
+0.242, 0.386 -> 0.151, 0.309; Bus 0.109, 0.191 -> 0.074, 0.149 (ORIGINAL: 0.101, 0.176; 0.175, 0.374; 0.089, 0.164).
+Meteor at full speed into a full-lock bend: largest slip angle 73 -> 27 degrees.

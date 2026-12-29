@@ -131,6 +131,13 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
         {
             r[4][c] = range.mLook.mWheel ? 0.0f : dent[c];
         }
+        if (instance.mSprung)
+        {
+            const bool wheel = range.mLook.mWheel;
+            r[0][2] = instance.mZ - (wheel ? instance.mHeave : 0.0f);
+            r[2][0] = wheel ? instance.mWheelTilt[0] : instance.mTilt[0];
+            r[2][1] = wheel ? instance.mWheelTilt[1] : instance.mTilt[1];
+        }
         r[2][2] = r[3][1] = r[6][0] = r[6][1] = r[11][3] = 0.0f;
         if (range.mDoor >= 0)
         {

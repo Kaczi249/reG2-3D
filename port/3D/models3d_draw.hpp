@@ -256,6 +256,11 @@ struct Instance
     // The car's lean on a slope, in radians: pitch about its own lateral axis (nose up positive) and roll about its
     // length (the right flank up positive). Set by the caller from the map's ramp height field under the wheels.
     float mTilt[2];
+    // The wheels of a car whose body moves on its springs (SetLastSuspension): the lean of the road alone, and how far
+    // the body stands above its rest over them, in cells. mTilt and mZ are the body's.
+    float mWheelTilt[2] = {0.0f, 0.0f};
+    float mHeave = 0.0f;
+    bool mSprung = false;
     float mSkyline[8];  // what stands round a car (SetLastSurroundings)
     float mSkyOpen[2];
     // Which of the pedestrian model's hair styles this body wears (ped_hair_0..10, tools/blender/build_ped.py): the
@@ -419,6 +424,9 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 // The car just added leans with the road it stands on: `pitch` (radians, nose up positive) about its own lateral
 // axis and `roll` (right flank up positive) about its length. Both zero on level ground.
 void AddCarTilt(float pitch, float roll);
+// The car just added has a body on springs: its wheels keep the road's own lean and stand `heave` cells below the height
+// the car was added at (the body's), while AddCarTilt's lean is the body's.
+void SetLastSuspension(float wheelPitch, float wheelRoll, float heave);
 // Turn 1015: what stands round the last car added, for its light and its reflections: the skyline in eight directions from
 // +x every 45 degrees (the sine of its angle), the share of the sky it sees and how much of it is roofed right above.
 void SetLastSurroundings(const float skyline[8], float skyOpen, float roof);

@@ -251,9 +251,11 @@ const float kTankPitch = -0.20f;
 // difference between its lens and ours.
 const float kCarBoomGap = 0.55f;
 const float kCarBoomLens = 0.91f;
-const float kCarPitch = -0.17f; // turn 1033: -0.10 stood it at the roof's height, and the car hid the road
+const float kCarPitch = -0.25f; // the eye stands over the roof, or the car hides the road
 const float kCarRoofMax = 0.70f; // what stands higher is a sign or an aerial (the ice cream van's cone)
-const float kCarFocusOver = 0.03f; // the camera turns about a point this far over a low car's roof
+// The camera turns about the middle of the car's body, at this share of its height. A point over the roof made the car
+// swing round under the camera's axis and slide down the picture as the view was tilted.
+const float kCarFocusShare = 0.62f;
 bool sInTank;
 // Turn 869: the ped the camera follows is in a vehicle this frame (the chase boom's own scale rides on it), read by
 // BuildCamera's on-foot camera offset.
@@ -2734,6 +2736,99 @@ void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, floa
     *pRoll = pSlot->mRoll;
 }
 
+// A car's body on its springs: it leans out of a bend, squats under power, dives under the brakes and goes on for a moment
+// over a kerb, while the wheels keep to the road. Only a picture, made from the velocity the game's physics gives the car:
+// nothing is written back. For every car, in both handlings. REG2_3D_NOSUSPENSION=1 holds the bodies still.
+struct CarSpringSlot
+{
+    const void* mKey;
+    float mX, mY, mZ;
+    float mVelocity[2]; // the car's, a tenth of a second late: what it is behind by is the acceleration
+    float mRoad[2];     // the road's lean in the last frame
+    float mAt[3];       // the body against its wheels: pitch, roll (AddCarTilt's signs) and height
+    float mSpeed[3];
+    float mClimb; // how fast the road takes the car up, in cells a second
+    int mLastFrame;
+};
+CarSpringSlot sCarSpring[kKeptStates];
+
+void CarSuspension(Car* pCar, float x, float y, float z, float angle, const float road[2], float out[3])
+{
+    constexpr float kLate = 0.10f;    // seconds
+    constexpr float kFull = 0.030f;   // the acceleration in a bend (cells per step per step) that leans it all the way
+    constexpr float kFullAlong = 0.009f;
+    constexpr float kMost[3] = {0.075f, 0.105f, 0.030f};
+    static const bool sOff = getenv("REG2_3D_NOSUSPENSION") != nullptr;
+    out[0] = out[1] = out[2] = 0.0f;
+    if (sOff || !pCar->mPhysics || pCar->IsTrainModel() || pCar->IsMaxDamage())
+    {
+        return;
+    }
+    const float v[2] = {ToF(pCar->mPhysics->mLinvel1.x), ToF(pCar->mPhysics->mLinvel1.y)};
+    CarSpringSlot& slot = KeptState(sCarSpring, pCar);
+    const float dx = x - slot.mX, dy = y - slot.mY, dz = z - slot.mZ;
+    if (!slot.mLastFrame || sFrameCounter - slot.mLastFrame > 30 || dx * dx + dy * dy > 1.0f || fabsf(dz) > 1.5f)
+    {
+        slot = CarSpringSlot{pCar, x, y, z, {v[0], v[1]}, {road[0], road[1]}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0};
+    }
+    slot.mLastFrame = sFrameCounter;
+    const float dt = fminf(sWorldDt, 0.1f);
+    if (dt <= 0.0f)
+    {
+        memcpy(out, slot.mAt, sizeof(slot.mAt));
+        return;
+    }
+    const float follow = 1.0f - expf(-dt / kLate);
+    const float ax = (v[0] - slot.mVelocity[0]) / (kLate * 30.0f), ay = (v[1] - slot.mVelocity[1]) / (kLate * 30.0f);
+    slot.mVelocity[0] += (v[0] - slot.mVelocity[0]) * follow;
+    slot.mVelocity[1] += (v[1] - slot.mVelocity[1]) * follow;
+    const float s = sinf(angle), c = cosf(angle);
+    const float along = ax * s + ay * c, side = ax * c - ay * s; // to its left
+
+    // A heavy vehicle rolls slower and farther, a fast one is sprung hard; a tank hardly moves.
+    const float mass = Clamp01((ToF(pCar->GetMass()) - 14.0f) / 20.0f);
+    const float sport = Clamp01((ToF(pCar->GetMaxSpeed()) - 0.24f) / 0.16f);
+    const float soft = pCar->IsTank() ? 0.35f : 1.0f + 0.30f * mass - 0.30f * sport;
+    const float hertz = 1.75f - 0.45f * mass + 0.45f * sport;
+    const float w = 6.2831853f * hertz, damping = 2.0f * 0.42f * w;
+    // Nose up under power, and out of the bend: pushed to the left by the road, the body leans to the right.
+    const float target[3] = {0.045f * soft * tanhf(along / kFullAlong), -0.075f * soft * tanhf(side / kFull), 0.0f};
+    // The road went on without the body: half of its new lean and all of its step are the springs' to take up.
+    // (A car at rest does not bounce: the game shifts its height for a frame when somebody gets in.)
+    const bool moves = v[0] * v[0] + v[1] * v[1] > 0.01f * 0.01f;
+    const float left[3] = {0.5f * (road[0] - slot.mRoad[0]), 0.5f * (road[1] - slot.mRoad[1]), moves ? dz : 0.0f};
+    // The dampers work against the road's own climb: on a long ramp the body stands at its rest.
+    slot.mClimb += (fmaxf(fminf(left[2] / dt, 1.2f), -1.2f) - slot.mClimb) * follow; // a kerb is no ramp
+    slot.mX = x, slot.mY = y, slot.mZ = z;
+    slot.mRoad[0] = road[0], slot.mRoad[1] = road[1];
+    const int steps = 1 + static_cast<int>(dt / 0.008f);
+    const float h = dt / static_cast<float>(steps);
+    for (int i = 0; i < 3; i++)
+    {
+        float at = slot.mAt[i] - left[i], speed = slot.mSpeed[i];
+        const float climb = i == 2 ? slot.mClimb : 0.0f;
+        for (int n = 0; n < steps; n++)
+        {
+            speed += ((target[i] - at) * w * w - (speed - climb) * damping) * h;
+            at += speed * h;
+        }
+        if (fabsf(at) > kMost[i])
+        {
+            // On the stops.
+            at = at > 0.0f ? kMost[i] : -kMost[i];
+            speed = speed * at > 0.0f ? 0.0f : speed;
+        }
+        slot.mAt[i] = at;
+        slot.mSpeed[i] = speed;
+        out[i] = at;
+    }
+    if (FRAME_ENV("REG2_3D_SPRINGDBG") && pCar->mDriver && pCar->mDriver->mPlayer)
+    {
+        LogLine("[spring] f %d along %.4f side %.4f pitch %.4f roll %.4f heave %.4f\n", sFrameCounter, along, side, out[0], out[1],
+                out[2]);
+    }
+}
+
 // The steering wheel follows the front wheels the physics turns (CarPhysics::mPointingAngRad, to the left positive). It is
 // geared so that a small correction at speed shows. The original handling and the traffic jump from straight to
 // the lock in one step, so it is eased. REG2_3D_NOSTEERWHEEL=1 holds it still.
@@ -3432,7 +3527,11 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     // of the car whenever it drove.
     if (sChasing && !sApiCamera)
     {
-        const float lead = PortCameraExtras::LookAheadLead(sChaseSpeed);
+        // Only looking along the road: turned or tilted by the player, the camera looks at the car it goes round.
+        const float turned = fabsf(YawDelta(sYaw, sFocusAngle));
+        const float tilted = fabsf(sViewPitch - kDefaultPitch);
+        const float along = Clamp01(1.25f - turned / 0.8f) * Clamp01(1.15f - tilted / 0.45f);
+        const float lead = PortCameraExtras::LookAheadLead(sChaseSpeed) * along * along * (3.0f - 2.0f * along);
         if (lead > 0.0f)
         {
             // In the bonnet view the eye is already ahead of (and lower than) the focus, so the aim point moves
@@ -3507,6 +3606,15 @@ static void PollAimCam()
 
 // The touch controls' look not yet turned into the view's (AddLook), in radians.
 float sTouchLookX, sTouchLookY;
+
+// The player swings the camera round the car, all the way if he likes. The view goes with his hand at once; only the car's
+// own turns are followed late (kChaseFollowTau).
+static void OrbitCar(float by)
+{
+    sOrbit += by;
+    sOrbit -= sOrbit > 3.14159265f ? 6.28318531f : (sOrbit < -3.14159265f ? -6.28318531f : 0.0f);
+    sYaw += by;
+}
 
 void PollMouse(SDL_Window* pWindow)
 {
@@ -3583,8 +3691,7 @@ void PollMouse(SDL_Window* pWindow)
             const float frames = sWalkDt * 60.0f;
             if (sChasing)
             {
-                sOrbit -= mx * kPadYaw * 1.5f * frames;
-                sOrbit = sOrbit > 2.8f ? 2.8f : (sOrbit < -2.8f ? -2.8f : sOrbit);
+                OrbitCar(-mx * kPadYaw * 1.5f * frames);
             }
             else
             {
@@ -3611,8 +3718,7 @@ void PollMouse(SDL_Window* pWindow)
     if (sChasing)
     {
         // Orbiting around the car: the same sign as a free look, so dragging right swings the view to the right.
-        sOrbit -= dx * kMouseYaw;
-        sOrbit = sOrbit > 2.8f ? 2.8f : (sOrbit < -2.8f ? -2.8f : sOrbit);
+        OrbitCar(-dx * kMouseYaw);
     }
     else
     {
@@ -9881,7 +9987,23 @@ bool HideSprite(void* pSprite)
                             static_cast<int>(pCar->mDamage), pCar->mDamagedAreas.GetRaw(), damage);
                 }
             }
-            const float carZ = SpriteZ(p) + CarLift(p);
+            // The body leans with the ramp under it: the game keeps a car's z on the ramp's height field but the
+            // sprite it draws is a picture from above with no attitude, so the 3D car drove up a ramp level on its
+            // bumper. See CarSlopeTilt for the sampling and the easing. On top of it the body's own play on its springs.
+            const float roadZ = SpriteZ(p) + CarLift(p);
+            float tilt[2] = {0.0f, 0.0f}, road[2] = {0.0f, 0.0f}, spring[3] = {0.0f, 0.0f, 0.0f};
+            if (planWidth > 0.0f && planLength > 0.0f)
+            {
+                CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians,
+                             planLength * scale * 0.5f, planWidth * scale * 0.5f, &road[0], &road[1]);
+                if (!shadowModel)
+                {
+                    CarSuspension(pCar, ToF(p->mXy.x), ToF(p->mXy.y), roadZ, ToF(p->mRotation.rValue) * kAng16ToRadians, road, spring);
+                }
+                tilt[0] = road[0] + spring[0];
+                tilt[1] = road[1] + spring[1];
+            }
+            const float carZ = roadZ + spring[2];
             PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), carZ, scale,
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
@@ -9897,16 +10019,10 @@ bool HideSprite(void* pSprite)
             {
                 PortModels3DDraw::SetLastEmblem(GangIconTexture(pCar));
             }
-            // The body leans with the ramp under it: the game keeps a car's z on the ramp's height field but the
-            // sprite it draws is a picture from above with no attitude, so the 3D car drove up a ramp level on its
-            // bumper. See CarSlopeTilt for the sampling and the easing.
-            float tilt[2] = {0.0f, 0.0f};
-            if (planWidth > 0.0f && planLength > 0.0f)
+            PortModels3DDraw::AddCarTilt(tilt[0], tilt[1]);
+            if (spring[0] != 0.0f || spring[1] != 0.0f || spring[2] != 0.0f)
             {
-                float &tiltPitch = tilt[0], &tiltRoll = tilt[1];
-                CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians,
-                             planLength * scale * 0.5f, planWidth * scale * 0.5f, &tiltPitch, &tiltRoll);
-                PortModels3DDraw::AddCarTilt(tiltPitch, tiltRoll);
+                PortModels3DDraw::SetLastSuspension(road[0], road[1], spring[2]);
             }
             if (shadowModel)
             {
@@ -13078,10 +13194,10 @@ void PresentTpp()
             sChaseSpeed += (targetSpeed - sChaseSpeed) * speedK;
             // The orbit the mouse left is allowed while parked and swings back behind the car once it is actually
             // driving (the same 30 Hz rate at any frame rate).
-            sOrbit *= expf(-(0.004f + 0.030f * sChaseSpeed) * 30.0f * sWalkDt);
-            if (sOrbit > 3.14159265f || sOrbit < -3.14159265f)
+            // Not while the player is still turning it.
+            if (sLookAgo > 0.8f)
             {
-                sOrbit = 0.0f;
+                sOrbit *= expf(-(0.004f + 0.030f * sChaseSpeed) * 30.0f * sWalkDt);
             }
             // Turn 1033: the pitch swings back as well once the look has rested: a glance at the sky or at the pavement
             // on foot stayed for the whole drive, with the camera down at the bumper or the road out of the picture.
@@ -13264,12 +13380,10 @@ void PresentTpp()
         sFrame++;
     }
     PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), FollowedZ(pSprite) + kFocusHeight};
-    // Over the roof of a truck or a bus, whose back would hide the road, and over the tank's turret.
+    // In the middle of a car's body (kCarFocusShare), and over the tank's turret.
     const int vehicle = pPed->get_car() ? PortModels3D::FindCar(pPed->get_car()->mCarInfoIdx) : -1;
-    // Turn 1017: and a low car's point is lower than a walker's (kCarFocusOver), clear of the picture's foot.
     const float roof = vehicle >= 0 ? fminf(ModelTopHeight(vehicle, 1.0f, 0.0f), kCarRoofMax) : 0.0f;
-    const float overCar =
-        roof > 0.0f ? roof + kCarFocusOver + 0.05f * Clamp01((roof - 0.35f) / 0.15f) - kFocusHeight : 0.0f;
+    const float overCar = roof > 0.0f ? roof * kCarFocusShare - kFocusHeight : 0.0f;
     // Not through the deck of a low bridge.
     const gmp_block_info* pBlock = BlockOrNull(static_cast<int>(floorf(focus.mX)), static_cast<int>(floorf(focus.mY)),
                                                static_cast<int>(floorf(focus.mZ)));

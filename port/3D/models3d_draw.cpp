@@ -2468,6 +2468,7 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mTurretAngle = 0.0f;
     instance.mTilt[0] = 0.0f;
     instance.mTilt[1] = 0.0f;
+    instance.mSprung = false;
     memset(instance.mSkyline, 0, sizeof(instance.mSkyline));
     instance.mSkyOpen[0] = instance.mSkyOpen[1] = 0.0f;
     sInstances.push_back(instance);
@@ -2645,6 +2646,18 @@ void AddCarTilt(float pitch, float roll)
     }
     sInstances.back().mTilt[0] = pitch;
     sInstances.back().mTilt[1] = roll;
+}
+
+void SetLastSuspension(float wheelPitch, float wheelRoll, float heave)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mWheelTilt[0] = wheelPitch;
+    sInstances.back().mWheelTilt[1] = wheelRoll;
+    sInstances.back().mHeave = heave;
+    sInstances.back().mSprung = true;
 }
 
 void SetLastSurroundings(const float skyline[8], float skyOpen, float roof)
@@ -3382,6 +3395,12 @@ static unsigned int PoseKey(const Instance& instance)
                           instance.mDoors[2], instance.mDoors[3]})
     {
         mixf(v);
+    }
+    if (instance.mSprung)
+    {
+        mixf(instance.mWheelTilt[0]);
+        mixf(instance.mWheelTilt[1]);
+        mixf(instance.mHeave, 256.0f);
     }
     mix((clip.mMirror ? 1u : 0u) | (clip.mHold ? 2u : 0u) | (instance.mFirstPerson ? 4u : 0u));
     mix(static_cast<unsigned int>(instance.mWeaponModel));
@@ -12608,6 +12627,12 @@ void Draw(const GLFuncs& gl)
             // "rim" is tested with "trim" excluded: the substring is in every seal, grille and arch liner too, and
             // the old test froze those with the wheels while the knocked corner of the body folded in around them.
             const bool wheelMat = look.mWheel;
+            if (instance.mSprung)
+            {
+                const float* pTilt = wheelMat ? instance.mWheelTilt : instance.mTilt;
+                ModelUniform3f(gl, uOffset, instance.mX, instance.mY, instance.mZ - (wheelMat ? instance.mHeave : 0.0f));
+                ModelUniform2f(gl, uTilt, pTilt[0], pTilt[1]);
+            }
             ModelUniform4f(gl, uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
                            wheelMat ? 0.0f : dentRL);
             // Turn 1033: -1 is the inside of a closed cabin and who sits in it (the headlights of the cars around it).

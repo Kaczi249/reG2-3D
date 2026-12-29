@@ -6,9 +6,10 @@ namespace PortCameraExtras
 {
 namespace
 {
-// As the rat port's defaults: +25 % boom and 1.2 blocks of lead at the car's top speed.
+// +25 % boom (the rat port's default) and half a block of lead at the car's top speed. The rat port leads by 1.2 blocks:
+// the camera then turns about a point in front of the bonnet, and the car swings out of the picture.
 const f32 kSpeedDistanceMax = 0.25f;
-const f32 kLeadBlocks = 1.2f;
+const f32 kLeadBlocks = 0.5f;
 
 f32 Clamp01(f32 v)
 {

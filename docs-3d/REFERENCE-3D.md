@@ -7374,9 +7374,13 @@ in MODERN.
 - **MODERN** (`port/src/driving.cpp`) takes the place of `UpdateSteeringAngle`, `ApplyInputsAndIntegratePhysics`,
   `StabilizeVelocityAtSpeed` and `EnforceGearSensitiveMaxSpeed` in state 2 of `ProcessCarPhysicsStateMachine`. Each axle
   holds the road sideways up to its grip and slides past it; the wheels turn as far as the tyres can use at the speed,
-  take a sixth of a second to get there and steer into a slide by themselves; the brakes are a constant deceleration that
-  shifts grip to the front; the handbrake leaves the rear axle 22-36 % of its grip; without gas the car rolls on (1.6 %
-  a step, the original loses about 4-5 %). The stick steers over its whole travel (the original's starts at 60 %).
+  take a sixth of a second to get there and steer into a slide by themselves; the handbrake leaves the rear axle 22-36 %
+  of its grip. The stick steers over its whole travel (the original's starts at 60 %). Since turn 1085:
+  - **Engine**: the full push from a standstill, a constant power past 42 % of the top speed, a drag with the square of the
+    speed that meets it there; two gear changes of 4 steps. More than the driven tyres can pass on spins them.
+    Without gas the car loses 1.2 % a step.
+  - **Weight**: moves up to 13 % of the car between the axles with the acceleration, a moment late (`Carried::mWeight`).
+  - **Grip**: goes with the weight on the axle, less what driving and braking use of it (`Left`), 12 % less while sliding.
 - **Per model** the numbers come from the same `data/nyc.gci` line (`SetupFor`): thrust, gears, top speed, brake friction,
   turn in, turn ratio, rear end stability, handbrake slide value, mass, wheel offsets.
 - **Unchanged in both**: collisions, damage, slopes, skid marks and squeal (fed through `mFrontSkid` / `mRearSkid`), the
@@ -7385,6 +7389,15 @@ in MODERN.
   or spinning on oil, replays and network games (`Applies`, `Modern`).
 - `REG2_3D_DRIVEDBG=1` logs a line per step of the player's car, for either handling: position, speed along and across
   the car, turn, wheels, inputs, skids.
+
+### Car suspension (turn 1085)
+
+`CarSuspension` (`port/3D/frame3d.cpp`): the body of every car in the 3D view leans out of a bend, squats under power, dives
+under the brakes and bounces over a kerb; the wheels stay on the road. Only a picture, made from the car's physics velocity,
+in both handlings; the game reads nothing back. Heavy vehicles roll farther and slower, fast ones are stiff. The body's lean
+is `Instance::mTilt` as before (lamps, riders and the first-person eye follow it); the wheels (`car_tyre`, `car_rim`) are
+drawn with `mWheelTilt` and `mHeave` (`SetLastSuspension`), in OpenGL, Vulkan and both shadow walks.
+`REG2_3D_NOSUSPENSION=1` holds the bodies still, `REG2_3D_SPRINGDBG=1` logs the player's car.
 
 ### PUNCH: the fists with a weapon drawn (turn 492, `PLAN-GTA2-RECOMPILED.md` P2.3)
 
@@ -7570,8 +7583,12 @@ view on and off in network games and replays:
   top-down, not with the API's own `yaw`/`pitch`/`dist` camera).
 - **DISTANCE AT SPEED** (`port_cam_speed_distance`, default ON): in a car the boom grows by up to +25 % as the car
   reaches its top speed.
-- **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the view's **aim point** moves up to 1.2 blocks ahead
-  of the car along the view direction with speed (`PortCameraExtras::LookAheadLead`). The eye, the boom and the
+- **The point the camera goes round** in a vehicle is the middle of the body (`kCarFocusShare`, 62 % of the roof's height;
+  over the roof before turn 1085). The mouse and the right stick swing it all the way round and at once (`OrbitCar`); the
+  view returns behind the car once the look has rested for 0.8 s.
+- **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the view's **aim point** moves up to 0.5 blocks (1.2 before
+  turn 1085) ahead of the car along the view direction with speed, and not at all when the player has turned or tilted the
+  view: with it the camera seemed to turn about a point in front of the bonnet (`PortCameraExtras::LookAheadLead`). The eye, the boom and the
   wall clearance stay on the car's own centre, so the mouse orbit and the chase turn about the car's centre;
   only the camera's aim tilts forward (the car sits lower in the frame, more road ahead is shown). The aim point is
   on the view's own horizontal axis, so the horizontal yaw (and `CameraYaw()`, the minimap) does not change. A
