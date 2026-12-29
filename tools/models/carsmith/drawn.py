@@ -6,17 +6,29 @@ laid out in the box (hull.py, styles.py: every measure is a share of it), so the
 box to the drawn picture here - one place, after the shape is made - and the model says its plan in the node's
 `extras.plan` (cells, width and length), which the renderer projects the sprite with instead of the table's box.
 
-Not the small hot dog dummy (26): it is its big sister's sprite drawn at two thirds, which its box says and its
-picture does not.
+The hot dog dummy with the small box (26) shares its big sister's sprite and the game draws it as large as her, so it is
+built from her measures (`measures`) and needs no stretch.
 """
+import json
+import os
+
 import numpy as np
 
-SAME = (26,)
+SPECS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "specs", "cars")
+SISTER = {26: 23}       # one sprite, drawn at one size, but a collision box of two thirds in the car table
+
+
+def measures(spec, folder=SPECS):
+    """The spec a car is built from: its own, or its sister's where only the box of the car table is smaller."""
+    if spec["car"] not in SISTER:
+        return spec
+    with open(os.path.join(folder, "car_spec_%03d.json" % SISTER[spec["car"]])) as f:
+        return dict(json.load(f), car=spec["car"], name=spec["name"], sprite=spec["sprite"])
 
 
 def stretch(spec):
     """(x, z) factors from the table's box to the drawn picture."""
-    if spec["car"] in SAME or not spec.get("art_px"):
+    if not spec.get("art_px"):
         return 1.0, 1.0
     return spec["art_px"][0] / 2.0 / spec["size_px"][0], spec["art_px"][1] / 2.0 / spec["size_px"][1]
 
@@ -29,6 +41,7 @@ def plan(spec):
 
 def as_drawn(spec):
     """The spec with its box replaced by the drawn picture: what the finished model is checked against."""
+    spec = measures(spec)
     sx, sz = stretch(spec)
     if sx == 1.0 and sz == 1.0:
         return spec
@@ -95,7 +108,6 @@ def apply(mesh, spec):
 def of_glb(spec, path):
     """The spec a built model is checked against: as drawn when the file states its plan, the table's box for an
     older file that does not."""
-    import json
     import struct
     with open(path, "rb") as f:
         head = f.read(20)

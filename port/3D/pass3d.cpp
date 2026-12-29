@@ -1563,7 +1563,28 @@ unsigned int AoVolumeGeneration()
     return pRenderer ? static_cast<unsigned int>(pRenderer->AoGeneration()) : 0u;
 }
 
-bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3])
+int AoVolumeWholeGeneration()
+{
+    GLRenderer* pRenderer = Renderer();
+    return pRenderer ? pRenderer->AoWholeGeneration() : 0;
+}
+
+bool TakeAoVolumeChange(int pBox[4])
+{
+    GLRenderer* pRenderer = Renderer();
+    s32 box[4] = {0, 0, 0, 0};
+    if (!pRenderer || !pRenderer->TakeAoChange(box))
+    {
+        return false;
+    }
+    pBox[0] = box[0];
+    pBox[1] = box[1];
+    pBox[2] = box[2] - box[0];
+    pBox[3] = box[3] - box[1];
+    return true;
+}
+
+bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3], const int* pBox)
 {
     GLRenderer* pRenderer = Renderer();
     if (!pRenderer || index < 0 || index > 1)
@@ -1584,9 +1605,9 @@ bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3]
     }
     if (pPixels)
     {
-        pPixels->resize(static_cast<size_t>(grid[0]) * static_cast<size_t>(grid[1]) *
+        pPixels->resize(static_cast<size_t>(pBox ? pBox[2] : grid[0]) * static_cast<size_t>(pBox ? pBox[3] : grid[1]) *
                         static_cast<size_t>(grid[2]) * 4u);
-        pRenderer->AoVolumeRead(index, &(*pPixels)[0]);
+        pRenderer->AoVolumeRead(index, &(*pPixels)[0], pBox);
     }
     return true;
 }

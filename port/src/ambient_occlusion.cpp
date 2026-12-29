@@ -4,11 +4,13 @@
 #include "gbh_graphics.hpp"
 #include "map_0x370.hpp"
 #include "settings.hpp"
+// reG2-3D: for the sky's share at a point, below
 #include <math.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
 void port_SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 strength);
+void port_UpdateOcclusion(s32 x0, s32 y0, s32 x1, s32 y1); // reG2-3D: only the cells of a box changed
 void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts, const void* pScreenVerts);
 const void* port_ScreenQuadVerts();
 #endif
@@ -103,6 +105,8 @@ void ClassifyRow(s32 y, u8 (*pRows)[kSize])
 }
 } // namespace
 
+// reG2-3D: the tiles' baked sky and ambient occlusion worked out for one point, so that a car in
+// the 3D view stands in the light the ground under it has (turn 1059, port/3D/frame3d.cpp).
 namespace
 {
 // How solid the map is at a point, trilinear between block centres: the bake shader's Solid (kAoBakeFS in
@@ -194,6 +198,52 @@ f32 UpOcclusionAt(f32 x, f32 y, f32 z)
     return sum * 0.125f * kStrength;
 }
 
+// reG2-3D: `count` rows of columns from `first` on, classified again; the renderer works out anew what the changed ones
+// reach. A block changed by a script had the whole map's volumes worked out for it, and again for every two rows of a
+// building.
+static void UpdateRows(s32 first, s32 count)
+{
+    s32 box[4] = {kSize, kSize, -1, -1};
+    for (s32 i = 0; i < count; i++)
+    {
+        const s32 y = (first + i) % kSize;
+        ClassifyRow(y, sRow);
+        for (s32 z = 0; z < kLevels; z++)
+        {
+            for (s32 x = 0; memcmp(sCells[z][y], sRow[z], kSize) && x < kSize; x++)
+            {
+                if (sCells[z][y][x] != sRow[z][x])
+                {
+                    sCells[z][y][x] = sRow[z][x];
+                    box[0] = x < box[0] ? x : box[0];
+                    box[1] = y < box[1] ? y : box[1];
+                    box[2] = x > box[2] ? x : box[2];
+                    box[3] = y > box[3] ? y : box[3];
+                }
+            }
+        }
+    }
+#if defined(GTA2_PORT_SDL)
+    if (box[2] >= 0)
+    {
+        port_UpdateOcclusion(box[0], box[1], box[2], box[3]);
+    }
+#endif
+}
+
+void BlocksChanged()
+{
+    if (sOn && gMap_0x370 && gMap_0x370->mpDmap && spBlocks == gMap_0x370->mpDmap->mBlock)
+    {
+        UpdateRows(0, kSize);
+    }
+}
+
+void ReadAgain()
+{
+    spBlocks = NULL;
+}
+
 void Update()
 {
     if (!PortSettings::AmbientOcclusion())
@@ -230,18 +280,9 @@ void Update()
     }
     else
     {
-        for (s32 i = 0; i < kRowsPerFrame; i++, sNextRow = (sNextRow + 1) % kSize)
-        {
-            ClassifyRow(sNextRow, sRow);
-            for (s32 z = 0; z < kLevels; z++)
-            {
-                if (memcmp(sCells[z][sNextRow], sRow[z], kSize))
-                {
-                    memcpy(sCells[z][sNextRow], sRow[z], kSize);
-                    changed = true;
-                }
-            }
-        }
+        // reG2-3D: by UpdateRows
+        UpdateRows(sNextRow, kRowsPerFrame);
+        sNextRow = (sNextRow + kRowsPerFrame) % kSize;
     }
 #if defined(GTA2_PORT_SDL)
     if (changed)

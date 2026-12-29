@@ -1401,6 +1401,7 @@ tools/build.sh linux      # the default on Linux: for this machine only, it need
 tools/build.sh linux-portable  # the one to publish: port/packaging/ci.sh linux64 in a Debian container (podman or docker)
 tools/build.sh windows    # llvm-mingw cross build (port/toolchain-mingw64-clang.cmake)
 tools/build.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
+tools/build.sh android-debug  # the debug APK alone (an emulator: REG2_ANDROID_ABIS=x86_64), no release build
 tools/build.sh all
 ```
 
@@ -5443,7 +5444,6 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on). The menu's RENDER SCALE (50 / 75 / 100 %, `port_render_scale`) pins it the same way; this switch wins over the menu |
 | `REG2_3D_RENDERSCALE_START=<0.25..1>`, `REG2_3D_RENDERSCALE_MAX=<0.15..1>` | turn 1047: where the adaptation starts and its upper limit (0.5 on a phone before); unlike `REG2_3D_RENDERSCALE` they leave the adaptation on. Set by the device's tier |
 | `REG2_3D_PHONERULES=1` | a phone's frame rate rules on a desktop, for test runs (on Android always): the FRAME LIMIT row has 30 / 60 / SCREEN with 60 as the default, a paused game draws 30 frames a second, a limited frame is not presented again on the refreshes in between, waits are slept to the end, and RENDER SCALE has its AUTO. See "Frame limit and RENDER SCALE" |
-| `REG2_3D_AGENTPISTOLS=1` | the special agent holds two pistols instead of the silenced SMG's shape (`HeldShape`); off, not yet seen in play |
 | `REG2_3D_EYEDIVEAT=<0..1>` | holds the camera at that point of its glide from behind the back into first person (turn 1062); empty lets go |
 | `REG2_3D_REFRESHHZ=<hz>` | the frame loop takes the screen for one of this refresh rate (with VSYNC on). For hidden test runs, whose swaps wait for no screen: `120` with `REG2_3D_PHONERULES=1` paces like a 120 Hz phone |
 | `REG2_3D_TIER=low\|medium\|high\|ultra\|auto\|off` | turn 1047 (`port/3D/device_tier.cpp`): the quality tier. A phone measures itself at the first start (`[tier] measured ...` in the log) and the tier sets every quality switch of this table that is not set already; `auto` measures again now (on a desktop too, which has no tier otherwise), `off` leaves the build's defaults. `REG2_3D_TIER_REF="<screens/s>,<k draws/s>"` replaces the reference scores the thresholds are multiples of |
@@ -5498,6 +5498,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
 | `REG2_3D_MODELSHOTDBG=1` | debug: logs what the V2 model capture held (draws, skinned draws, textures) on every `vkmodels` |
 | `REG2_3D_MODELSKIPGL=0` | turn 727: in Vulkan-only mode the model/sprite draw loop is only a capture walk and issues **no** GL calls (program, textures, samplers, blend/depth, per-instance uniforms are all skipped; the uniform tracking and draw capture still run). `=0` restores the old walk that made every GL call for an A/B — read per call, so the test API's `env` flips it live |
+| `REG2_3D_ONEWALK=0` | in Vulkan-only mode the near sun map and the lamp tiles go back to a full model walk each, instead of the one gathering they share (`models3d_casters.inl`, VULKAN-3D.md); read per call, for an A/B in a running game |
+| `REG2_3D_CASTERCHECK=1` | debug: the shared gathering and the full walk both, compared value by value; what differs is logged (`[castercheck] … N wrong`) |
 | `REG2_3D_VKFRAMEDUMP=<prefix>` | turn 727: dumps the Vulkan frame path's own readback (`sVkFramePixels`, the picture the composite receives) as `<prefix>.NNNNN.png` — frame 30 and every 400th after it. Needs `REG2_3D_VKSHARED=0` (the shared dma-buf frame never comes back through the CPU). The way to see the Vulkan picture of an ordinary frame while Open item 41 (`shot` in Vulkan-only mode) is open |
 | `REG2_3D_VKLAMPPERIOD=<n>` | turn 739: in Vulkan-only mode a lamp shadow tile whose casters moved is walked (captured) once every `n` frames (default **4**, staggered by slot: `(frame + slot) % n == 0`), so a quarter of the lamp tiles are redrawn a frame instead of all of them; a tile whose light moved is always walked at once and a tile nothing changed in is skipped as before. `=1` walks every due tile every frame (the pre-turn-739 behaviour, read per slot so the test API's `env` flips it live). Night: the reflection shot's shadow GPU stage 2.67 → 2.04 ms |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
@@ -7691,7 +7693,12 @@ shows as soon as the menu closes.
 
 **ANALOGUE WALK** (`port_analog_walk`, GAME > PLAYER) also works with the CLASSIC controls in the top-down view: the
 stick still presses the game's FORWARD or BACKWARD key, and `port_WalkPush` (`compat/src/pad.cpp`) gives how far it is
-pushed; under two thirds he walks, past that he runs, and a key always runs. Single player only, as before.
+pushed; under two thirds he walks, past that he runs, and a key always runs. With these controls the walk is a bit of
+the input word (`PortPlayExtras::kWalkInput`, 0x400000, above the original's 22 bits; `Player::SetInputs` takes it out):
+a replay's records carry its changes, and `mFlags[31]` = '1' in the replay's header says so (without it the bit is not
+read, so older files play as before), and a network game's commands carry it once every client has announced it
+(`port/docs/netcode.md`, "Wire format"). The 3D view's and TWIN STICK's walk (its direction, not only its pace) is
+still in no recording. On a phone the CLASSIC controls' touch stick passes the thumb's travel on.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
 LIGHTING option turned on (`ApplyRenderOptions` gives its value to `port_SetRenderOptions` too); the PIXEL LIGHTING row

@@ -3,7 +3,7 @@
 #include "char.hpp"
 #include "sprite.hpp"
 #include "twin_stick.hpp"
-#include <math.h>
+#include "view.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT_SDL)
 #include "../3D/frame3d.hpp"
@@ -27,12 +27,6 @@ struct Flash
 Flash sFlashes[kMaxFlashes];
 s32 sNumFlashes;
 u32 sTick;
-
-s32 LayerOf(Fix16 z)
-{
-    const s32 layer = static_cast<s32>(floorf(z.ToFloat()));
-    return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
-}
 
 // The particle's sprite at sub state <sub>, placed as its update places it on a ped
 void Draw(const Flash& f, s32 sub)
@@ -108,7 +102,7 @@ void DrawLayer(s32 layer)
     {
         const Flash& f = sFlashes[i];
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-        if (LayerOf(f.mpShooter->mZpos) != layer)
+        if (PortView::LayerOf(f.mpShooter) != layer)
         {
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             continue;
@@ -144,6 +138,7 @@ void DrawLayer(s32 layer)
             q.mColour[1] = 0.94f;
             q.mColour[2] = 0.62f;
             q.mColour[3] = 0.95f - 0.62f * t;
+            q.mLayer = layer;
             q.mTexture = 4; // the flash star
             q.mAdditive = true;
             q.mFlat = false;

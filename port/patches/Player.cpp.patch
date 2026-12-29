@@ -3,9 +3,29 @@ body Player::RespawnPlayer() made 70 steps before: it has none when the pools ha
 pool also took it away, see Ped.cpp.patch). Without a body, and not in a car, the respawn is made again at the restart
 zone, without taking a life, and the countdown runs once more (30 steps), until there is one.
 
+ANALOGUE WALK (port/src/playextras.hpp): Player::SetInputs() takes the walk's bit, above the original's 22, out of the
+input word before the game sees it.
+
 --- a/Source/Player.cpp
 +++ b/Source/Player.cpp
-@@ -1924,6 +1924,19 @@
+@@ -10,6 +10,7 @@
+ #include "../port/src/player_looks.hpp"
+ // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
+ #include "../port/src/punch.hpp"
++#include "../port/src/playextras.hpp"
+ #endif
+ #include "car_shop_type.hpp"
+ #include "hud_message_priority.hpp"
+@@ -929,7 +930,7 @@
+ MATCH_FUNC(0x565740)
+ void Player::SetInputs(u32 inputs)
+ {
+-    mInputs = inputs;
++    mInputs = PortPlayExtras::TakeWalk(this, inputs);
+ }
+ 
+ MATCH_FUNC(0x565770)
+@@ -1924,6 +1925,19 @@
          {
              if (mLives.get_value() > 0 || bStartNetworkGame)
              {

@@ -830,6 +830,9 @@ const Translation kTranslations[] = {
     {L"YESTERDAY %d:%02d", NULL, "r2_324", {L"HIER %d:%02d", L"GESTERN %d:%02d", L"IERI %d:%02d", L"AYER %d:%02d"}},
     {L"WHEEL %ls", NULL, "r2_325", {L"MOLETTE %ls", L"RAD %ls", L"ROTELLA %ls", L"RUEDA %ls"}},
     {L"MOUSE %d", NULL, "r2_326", {L"SOURIS %d", L"MAUS %d", L"MOUSE %d", L"RATÓN %d"}},
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): upstream's PR 282 has it as r2_344, a key this fork had given to SAVE ANYWHERE
+    {L"Wang Cars Found: %d/%d", NULL, "r2_620",
+     {L"Wang Cars trouvées: %d/%d", L"Wang Cars gefunden: %d/%d", L"Wang Cars trovate: %d/%d", L"Wang Cars encontrados: %d/%d"}},
     // reG2-3D: HUD STYLE (classic or GTA San Andreas style)
     {L"HUD STYLE", NULL, "r2_505", {L"STYLE DU HUD", L"HUD-STIL", L"STILE HUD", L"ESTILO HUD"}},
     {L"NEW", NULL, "r2_506", {L"NOUVEAU", L"NEU", L"NUOVO", L"NUEVO"}},
@@ -4237,10 +4240,12 @@ void Change(Id id, s32 delta)
             const s32* pValues = PhoneRules() ? kPhoneMaxFpsValues : kMaxFpsValues;
             const s32 count = PhoneRules() ? kNumPhoneMaxFpsValues : kNumMaxFpsValues;
             s32 i = 0;
+            // reG2-3D: from the list chosen above
             while (i < count - 1 && pValues[i] != MaxFps())
             {
                 i++;
             }
+            // reG2-3D: from the same list
             gRegistry.Set_Screen_Setting(ScreenName(id), pValues[Wrap(i + delta, count)]);
             PortFrameLoop::ApplySettings();
             break;

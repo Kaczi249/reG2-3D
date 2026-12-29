@@ -574,6 +574,9 @@ bool Broken3D()
 unsigned int sBakedEdits;
 unsigned int sLastEdits;
 u32 sLastEditStep;
+// The step of the first change not baked yet, and whether a run of changes waits for its last one.
+u32 sFirstEditStep;
+bool sWaitForLastEdit;
 bool sTopDownShadowValid;
 bool sReportedModelFailure;
 
@@ -2770,10 +2773,13 @@ float CarSteering(const Car* pCar)
 
 // Turn 1015: what stands round a car, read off the map: how high the houses rise in eight directions and what is right
 // above it. Its lacquer mirrors that skyline and the sky lights it by what is left open (models.frag.glsl).
+// Goes up with every bake of changed blocks: what was worked out from the blocks round a car is worked out again.
+unsigned int sWorldEdits;
 struct CarSurround
 {
     const void* mKey;
     float mX, mY, mZ;      // where it was read last
+    unsigned int mWorldEdits; // and of which blocks (sWorldEdits)
     float mTo[10];         // the skyline's eight sines, the open share of the sky, the roof above
     float mNow[10];        // the same, eased
     int mLastFrame;
@@ -2844,11 +2850,12 @@ void SetCarSurroundings(const void* pKey, float x, float y, float z)
     CarSurround& state = KeptState(sCarSurround, pKey);
     const bool fresh = !state.mLastFrame;
     // Read again only after a fifth of a cell: a parked car costs nothing.
-    if (fresh || fabsf(x - state.mX) + fabsf(y - state.mY) + fabsf(z - state.mZ) > 0.2f)
+    if (fresh || state.mWorldEdits != sWorldEdits || fabsf(x - state.mX) + fabsf(y - state.mY) + fabsf(z - state.mZ) > 0.2f)
     {
         state.mX = x;
         state.mY = y;
         state.mZ = z;
+        state.mWorldEdits = sWorldEdits;
         ReadCarSurround(x, y, z + 0.2f, state.mTo);
     }
     state.mLastFrame = sFrameCounter;
@@ -5901,9 +5908,45 @@ int PedLookRemap(const Ped* pPed)
 // stand for the silenced machine pistol the game gives him. Only the picture; the weapon stays the game's.
 int HeldShape(int type, unsigned int outfit)
 {
-    // Off until it has been seen on an agent in play: REG2_3D_AGENTPISTOLS=1 turns it on.
-    static const bool sOn = getenv("REG2_3D_AGENTPISTOLS") != NULL;
-    return sOn && type == weapon_type::silence_smg && (outfit & PortModels3DDraw::kPedLongCoat) ? weapon_type::dual_pistol : type;
+    return type == weapon_type::silence_smg && (outfit & PortModels3DDraw::kPedLongCoat) ? weapon_type::dual_pistol : type;
+}
+
+// A body whose one-barrelled weapon is drawn as two pistols (HeldShape) fires them in turn: every new muzzle flash is at
+// the other hand. One table for the bodies, one for the flashes, which keep their hand while they last.
+struct GunHand
+{
+    const void* mKey;
+    int mLastFrame;
+    int mPicture; // of a flash: the particle's picture, which only counts up
+    bool mLeft;
+};
+GunHand sTwoGuns[kKeptStates];
+GunHand sFlashHands[kKeptStates];
+
+// Is this flash at the left hand? `pFlash` the particle's sprite, `pShooter` the body's.
+bool FlashAtLeft(const void* pFlash, const void* pShooter, int picture)
+{
+    GunHand* pGuns = nullptr;
+    for (GunHand& guns : sTwoGuns)
+    {
+        if (pShooter && guns.mKey == pShooter && sFrameCounter - guns.mLastFrame <= 3)
+        {
+            pGuns = &guns;
+        }
+    }
+    if (!pGuns)
+    {
+        return false;
+    }
+    GunHand& flash = KeptState(sFlashHands, pFlash);
+    if (!flash.mLastFrame || sFrameCounter - flash.mLastFrame > 2 || picture < flash.mPicture)
+    {
+        pGuns->mLeft = !pGuns->mLeft;
+        flash.mLeft = pGuns->mLeft;
+    }
+    flash.mLastFrame = sFrameCounter;
+    flash.mPicture = picture;
+    return flash.mLeft;
 }
 
 void ReadPedLook(Sprite* pSprite, PedLook* pLook)
@@ -5997,6 +6040,45 @@ void DumpCarInfo(const char* pPath)
     LogLine("[render3d] car info: %d cars written to %s\n", count, pPath);
 }
 
+// The test API's `rebake`: the next bake is one of the whole level.
+bool sWholeBake;
+
+// A script changed some blocks (a building blown up in a mission): only the areas of the level they lie in are baked
+// again, a few milliseconds where the whole level takes a third of a second of one frame. False when the change is too
+// wide or of a kind the rest of the level goes by; it is baked whole then.
+bool PatchWorld()
+{
+    if (sWholeBake || !PortWorld3D::CanPatch() || getenv("REG2_3D_NOPATCH") || getenv("REG2_3D_KERB"))
+    {
+        return false;
+    }
+    const Uint64 t0 = SDL_GetTicksNS();
+    const int shift = PortWorld3D::ClusterShift();
+    std::vector<int> areas, columns;
+    if (!PortWorldBake::ChangedAreas(shift, &areas, &columns) ||
+        areas.size() * 4 > (static_cast<size_t>(256 >> shift) * static_cast<size_t>(256 >> shift)))
+    {
+        return false;
+    }
+    if (areas.empty())
+    {
+        return true;
+    }
+    if (!PortWorldBake::Bake(&areas, shift, &columns))
+    {
+        return false;
+    }
+    const Uint64 t1 = SDL_GetTicksNS();
+    if (!PortWorld3D::Patch(PortPass3D::Funcs(), LoadTilePixels, areas))
+    {
+        return false;
+    }
+    LogLine("[stream] patch: %d columns in %d areas, bake %.1f ms, build %.1f ms\n", static_cast<int>(columns.size()),
+            static_cast<int>(areas.size()), static_cast<double>(t1 - t0) * 1e-6,
+            static_cast<double>(SDL_GetTicksNS() - t1) * 1e-6);
+    return true;
+}
+
 void BakeWorld()
 {
     if (sWorldFailed)
@@ -6006,6 +6088,10 @@ void BakeWorld()
     const unsigned int edits = PortWorldBake::Edits();
     if (edits != sLastEdits)
     {
+        if (sLastEdits == sBakedEdits)
+        {
+            sFirstEditStep = PortFrameLoop::StepCount();
+        }
         sLastEdits = edits;
         sLastEditStep = PortFrameLoop::StepCount();
     }
@@ -6035,11 +6121,30 @@ void BakeWorld()
         {
             InvalidateWorldShadows();
         }
-        // A script changes its blocks one after the other, dozens in a row: one new bake after the last.
-        if (edits == sBakedEdits || PortFrameLoop::StepCount() - sLastEditStep < 4)
+        // A script changes its blocks one after the other, dozens in a row: one new bake after the last. A longer run
+        // (a building that sinks) shows every fourth step on the way, as long as patches do; once it needed the whole
+        // level baked, the rest of it waits for its last change.
+        const u32 step = PortFrameLoop::StepCount();
+        const bool lastEdit = step - sLastEditStep >= 4;
+        if (edits == sBakedEdits || (!lastEdit && (sWaitForLastEdit || step - sFirstEditStep < 4)))
         {
             return;
         }
+        sWaitForLastEdit = false;
+        if (sWholeBake)
+        {
+            PortAmbientOcclusion::ReadAgain();
+        }
+        PortAmbientOcclusion::BlocksChanged();
+        sWorldEdits++;
+        if (PatchWorld())
+        {
+            sBakedEdits = edits;
+            InvalidateWorldShadows();
+            return;
+        }
+        sWholeBake = false;
+        sWaitForLastEdit = !lastEdit;
         PortWorld3D::Reset(true);
         sWorldBaked = false;
     }
@@ -8264,7 +8369,8 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
                         continue;
                     }
                     float muzzle[3];
-                    if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle))
+                    if (pPart->mpSprite &&
+                        PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle, FlashAtLeft(p, pPart->mpSprite, particleFrame)))
                     {
                         fx = muzzle[0];
                         fy = muzzle[1];
@@ -10169,6 +10275,10 @@ bool HideSprite(void* pSprite)
                     {
                         const int gameType = pPed->mSelectedWeapon->GetWeaponType();
                         const int type = HeldShape(gameType, look.mOutfit);
+                        if (type != gameType)
+                        {
+                            KeptState(sTwoGuns, p).mLastFrame = sFrameCounter;
+                        }
                         const bool throwable = type == weapon_type::molotov || type == weapon_type::grenade;
                         const bool paired = type == weapon_type::dual_pistol;
                         const bool twoHanded = type == weapon_type::smg || type == weapon_type::silence_smg ||
@@ -11566,6 +11676,9 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
 //                                        that turns one thing off and on in the same run
+//   rebake                               the whole level baked again on the next frame
+//   block <get|remove|lower|change|add|copy> <numbers>  a block of the map read, or changed as a mission script does it
+//   bakesum                              sums of the baked level, to hold a patched one against a whole bake
 //   shot <file.png>                      the next composed frame, answered once the file is written
 //   vksky <file.png>                     the next 3D sky from the Vulkan backend (vk3d.cpp), same camera and values
 //   vkworld <file.png>                   the next 3D world pass from the Vulkan backend (V1, docs-3d/VULKAN-3D.md)
@@ -11768,11 +11881,75 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         return;
     }
     // rebake: the world is baked again on the next frame, as after a script's change of a block (a building blown up
-    // in a mission); the log's [stream] and [render3d] build lines say what that frame cost.
+    // in a mission); the log's [stream] and [render3d] build lines say what that frame cost. All of it: what a real
+    // change does is `block`, below.
     if (strcmp(pCommand, "rebake") == 0)
     {
+        sWholeBake = true;
         sBakedEdits = ~sBakedEdits;
         snprintf(pReply, static_cast<size_t>(replySize), "ok rebake");
+        return;
+    }
+    // bakesum: sums over all the bake made; a level patched by `block` and the same after `rebake` must agree.
+    if (strcmp(pCommand, "bakesum") == 0)
+    {
+        PortWorld3D::DescribeBake(pReply, static_cast<size_t>(replySize));
+        return;
+    }
+    // block get x y z | remove x y z <drop 0|1> | lower x0 x1 y0 y1 | change x y z <what 1..7> <value> | add x y z |
+    // copy x y z fromx fromy fromz: the blocks of the map, changed by the functions the mission scripts change them with
+    // (Map_0x370: REMOVE_BLOCK, LOWER_LEVEL, CHANGE_BLOCK, ADD_NEW_BLOCK; `copy` adds a block that is like another).
+    if (strncmp(pCommand, "block ", 6) == 0 && gMap_0x370)
+    {
+        char what[16] = "";
+        int v[6] = {0, 0, 0, 0, 0, 0};
+        const int got = sscanf(pCommand + 6, "%15s %i %i %i %i %i %i", what, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) - 1;
+        // The game keeps 100 changed columns and looks no further.
+        const bool room = gMap_0x370->mObj.mMaxIdx < 90;
+        const gmp_block_info* pBlock = got >= 3 ? BlockOrNull(v[0], v[1], v[2]) : nullptr;
+        bool done = false;
+        if (strcmp(what, "get") == 0 && got == 3)
+        {
+            if (!pBlock)
+            {
+                snprintf(pReply, static_cast<size_t>(replySize), "ok block none");
+                return;
+            }
+            snprintf(pReply, static_cast<size_t>(replySize),
+                     "ok block left %04x right %04x top %04x bottom %04x lid %04x arrows %02x slope %02x", pBlock->mLeft,
+                     pBlock->mRight, pBlock->mTop, pBlock->mBottom, pBlock->mLid, pBlock->mArrows, pBlock->mSlopeType);
+            return;
+        }
+        if (strcmp(what, "remove") == 0 && got == 4 && room)
+        {
+            gMap_0x370->RemoveBlock(v[0], v[1], v[2], static_cast<char_type>(v[3]));
+            done = true;
+        }
+        else if (strcmp(what, "lower") == 0 && got == 4 && room)
+        {
+            gMap_0x370->LowerLevel(v[0], v[1], v[2], v[3]);
+            done = true;
+        }
+        else if (strcmp(what, "change") == 0 && got == 5 && pBlock && room)
+        {
+            gMap_0x370->ChangeBlock(v[0], v[1], v[2], v[3], static_cast<u16>(v[4]));
+            done = true;
+        }
+        else if (strcmp(what, "add") == 0 && got == 3 && room)
+        {
+            gmp_block_info block;
+            block.init();
+            gMap_0x370->AddNewBlock(v[0], v[1], v[2], &block);
+            done = true;
+        }
+        else if (strcmp(what, "copy") == 0 && got == 6 && BlockOrNull(v[3], v[4], v[5]) && room)
+        {
+            gmp_block_info block = *BlockOrNull(v[3], v[4], v[5]);
+            gMap_0x370->AddNewBlock(v[0], v[1], v[2], &block);
+            done = true;
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), done ? "ok block %s, %d columns" : "err block %s, %d columns", what,
+                 static_cast<int>(gMap_0x370->mObj.mMaxIdx));
         return;
     }
     if (sscanf(pCommand, "yaw %f", &a) == 1 || sscanf(pCommand, "pitch %f", &a) == 1 ||

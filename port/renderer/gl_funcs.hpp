@@ -119,4 +119,7 @@ struct GLFuncs
     PFNGLGETPROGRAMBINARYPROC glGetProgramBinary;
     PFNGLPROGRAMBINARYPROC glProgramBinary;
     PFNGLPROGRAMPARAMETERIPROC glProgramParameteri;
+    // reG2-3D: reading back through a buffer (GLRenderer::AoVolumeRead); null where there is no mapping (WebGL).
+    PFNGLMAPBUFFERRANGEPROC glMapBufferRange;
+    PFNGLUNMAPBUFFERPROC glUnmapBuffer;
 };

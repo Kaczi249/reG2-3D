@@ -754,6 +754,17 @@ A little-endian bitstream (`core/bitstream.cpp`), never a copy of a struct: clie
 | `kMsgPings` | unreliable | once a second, every player's ping for the scoreboard: the one its client reported (ENet's round trip until it has), or a bot |
 | `kMsgCommand`, `kMsgNotice` | reliable | a player's command; a line to show (a vote, a player ready) |
 
+<!-- reG2-3D: ANALOGUE WALK -->
+ANALOGUE WALK (a stick part of its way walks) is an extension of protocol 52, not a new version: one bit a command,
+`kWalkBit`, at the very end of `kMsgCommands`, where a build that doesn't know it has stopped reading, and only sent when
+one of the message's commands has it. The hello's last bit says that a client knows it, the pings' last bit that the
+server takes it now: only while every client in the game has said so (`Server::WalkAllowed`), else it drops the bit. A
+client sends it, and predicts with it, only after such a ping, up to a second after it joined; when it
+is taken no longer (a client without it joins) the pings go out at once. A player's speed
+isn't in the snapshots, so the bits of the forwarded controls follow a snapshot's delta (`WriteForwardedWalk`, only when
+there are any): the others predict it walking too. A server still turns away a client of
+another build; the extension is for two builds the check can't tell apart, and for recordings made before it.
+
 ENet runs with `mtu` the link's MTU less IP and UDP's 28 bytes (`--mtu`, 1280 by default), two channels (never reliable
 data on the snapshot channel: under loss it delayed the snapshots), its throttle off (it dropped snapshots when the
 round trip rose) and a flush after every tick.

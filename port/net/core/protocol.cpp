@@ -146,6 +146,7 @@ void net::WriteHello(BitWriter& w, const Hello& m)
     w.Bits(m.session, 32);
     w.Bits(m.token, 32);
     w.Bits(m.bot, 1);
+    w.Bits(m.walk, 1); // reG2-3D: last (kWalkBit)
 }
 
 bool net::ReadHello(BitReader& r, Hello& m)
@@ -159,6 +160,7 @@ bool net::ReadHello(BitReader& r, Hello& m)
         m.token = r.Bits(32);
     }
     m.bot = r.BitsLeft() >= 1 && r.Bits(1);
+    m.walk = r.BitsLeft() >= 1 && r.Bits(1); // reG2-3D: 0 without it, as the bits that fill a message's last byte
     return ok && !r.Overflow();
 }
 
@@ -270,6 +272,7 @@ void net::WritePings(BitWriter& w, const Pings& m)
             }
         }
     }
+    w.Bits(m.walk, 1); // reG2-3D: last (kWalkBit)
 }
 
 bool net::ReadPings(BitReader& r, Pings& m)
@@ -278,6 +281,7 @@ bool net::ReadPings(BitReader& r, Pings& m)
     {
         m.ms[i] = !r.Bits(1) ? kPingNone : r.Bits(1) ? kPingBot : (uint16_t)r.Bits(12);
     }
+    m.walk = r.BitsLeft() >= 1 && r.Bits(1); // reG2-3D
     return !r.Overflow();
 }
 
@@ -316,18 +320,26 @@ void net::WriteCommands(BitWriter& w, uint32_t ackTick, const InputCmd* cmds, in
         return;
     }
     w.VarU(cmds[count - 1].tick); // the newest; the others are the ticks before it
+    uint32_t walk = 0; // reG2-3D: kWalkBit of each command
     for (int i = 0; i < count; i++)
     {
-        const bool same = i && cmds[i].buttons == cmds[i - 1].buttons;
+        const bool same = i && !((cmds[i].buttons ^ cmds[i - 1].buttons) & ~kWalkBit); // reG2-3D
         w.Bool(same);
         if (!same)
         {
-            w.Bits(cmds[i].buttons, 22);
+            w.Bits(cmds[i].buttons & ~kWalkBit, 22); // reG2-3D
         }
         if (cmds[i].buttons & kKeyDownBit)
         {
             w.Bits(cmds[i].typed, 16);
         }
+        walk |= (cmds[i].buttons & kWalkBit ? 1u : 0u) << i; // reG2-3D
+    }
+    // reG2-3D: last, and only when there is any, so without it the message is the one it always was
+    if (walk)
+    {
+        w.Bool(true);
+        w.Bits(walk, count);
     }
 }
 
@@ -353,6 +365,15 @@ int net::ReadCommands(BitReader& r, uint32_t* pAckTick, InputCmd* cmds, int max)
         cmds[i].tick = last - (uint32_t)(count - 1 - i);
         cmds[i].buttons = r.Bool() && i ? cmds[i - 1].buttons : r.Bits(22);
         cmds[i].typed = cmds[i].buttons & kKeyDownBit ? (uint16_t)r.Bits(16) : 0;
+    }
+    // reG2-3D: kWalkBit of each command. Without them only the bits that fill the last byte are left, all 0
+    if (r.BitsLeft() >= 1 && r.Bool())
+    {
+        const uint32_t walk = r.Bits(count);
+        for (int i = 0; i < count; i++)
+        {
+            cmds[i].buttons |= walk >> i & 1 ? kWalkBit : 0;
+        }
     }
     return r.Overflow() ? -1 : count;
 }
@@ -409,7 +430,7 @@ bool net::ReadSnapshotHeader(BitReader& r, SnapshotHeader& h)
         const int n = (int)r.Bits(2) + 1;
         for (int k = 0; k < n; k++)
         {
-            h.forwarded.controls[i][k] = (uint16_t)(r.Bits(1) && k > 0 ? h.forwarded.controls[i][k - 1] : r.Bits(12));
+            h.forwarded.controls[i][k] = r.Bits(1) && k > 0 ? h.forwarded.controls[i][k - 1] : r.Bits(12); // reG2-3D: 32 bits wide, for the walk bit
         }
         h.forwarded.count[i] = (uint8_t)n;
     }
@@ -419,6 +440,66 @@ bool net::ReadSnapshotHeader(BitReader& r, SnapshotHeader& h)
     }
     h.baseTick = h.tick - back;
     return true;
+}
+
+// reG2-3D (the three)
+bool net::AnyForwardedWalk(const ForwardedInputs& f)
+{
+    uint32_t any = 0;
+    for (int i = 0; i < kMaxForwardSlots; i++)
+    {
+        for (int k = 0; k < f.count[i] && k < kMaxForwarded; k++)
+        {
+            any |= f.controls[i][k] & kWalkBit;
+        }
+    }
+    return any != 0;
+}
+
+void net::WriteForwardedWalk(BitWriter& w, const ForwardedInputs& f, bool checked)
+{
+    if (!AnyForwardedWalk(f))
+    {
+        return;
+    }
+    if (!checked)
+    {
+        w.Bits(0, 1);
+    }
+    w.Bits(1, 1);
+    for (int i = 0; i < kMaxForwardSlots; i++)
+    {
+        uint32_t walk = 0;
+        for (int k = 0; k < f.count[i] && k < kMaxForwarded; k++)
+        {
+            walk |= (f.controls[i][k] & kWalkBit ? 1u : 0u) << k;
+        }
+        w.Bits(walk != 0, 1);
+        if (walk)
+        {
+            w.Bits(walk, kMaxForwarded);
+        }
+    }
+}
+
+void net::ReadForwardedWalk(BitReader& r, ForwardedInputs& f)
+{
+    // The first 1 starts it: ReadDelta takes the bit that says there is no check only where one would fit
+    do
+    {
+        if (r.BitsLeft() < 1)
+        {
+            return;
+        }
+    } while (!r.Bits(1));
+    for (int i = 0; i < kMaxForwardSlots; i++)
+    {
+        const uint32_t walk = r.Bits(1) ? r.Bits(kMaxForwarded) : 0;
+        for (int k = 0; k < f.count[i]; k++)
+        {
+            f.controls[i][k] |= walk >> k & 1 ? kWalkBit : 0;
+        }
+    }
 }
 
 namespace

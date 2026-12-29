@@ -74,6 +74,10 @@ void port_GameAway();
 // Android: the sound's focus lost to a call or another app's audio (GameActivity), and the mixer paused meanwhile.
 bool port_AudioFocusLost();
 void port_PauseAudio(bool pause);
+// reG2-3D: Android: the rate the screen runs at (0: not known yet), and FRAME LIMIT told to GameActivity, which picks the
+// display mode by it.
+float port_ScreenRefreshHz();
+void port_PreferRefreshFor(unsigned limit);
 // reG2-3D (turn 763): holds the mix silent and frozen (the loading screen), and lets it on with a short ramp in.
 void port_HoldAudio(bool hold);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): stops the mixer and closes its device stream before the process exits (miles.cpp).
@@ -84,6 +88,7 @@ void port_RecoverGLContext();
 // Scripted key presses and exit (GTA2_INPUT, GTA2_EXIT_AT), checked as the message loop pumps.
 void port_InitTestInput();
 void port_InjectTestInput(unsigned frame);
+// reG2-3D (docs-3d/REFERENCE-3D.md, "Test API"):
 // The test API's `pad` command: a virtual gamepad's button (0 or 1) or axis (-1 to 1, a trigger 0 to 1) by SDL's name.
 bool port_TestPad(const char* pName, float value);
 // SDL_OpenURL, but not with GTA2_INPUT: a run nobody watches opens no browser.

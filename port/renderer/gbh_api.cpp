@@ -1936,6 +1936,16 @@ void port_SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 s
     }
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+// Blocks x0..x1, y0..y1 of the cells given last have changed, on any level.
+void port_UpdateOcclusion(s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    if (gRenderer && !gAoResend && gpAoCells)
+    {
+        gRenderer->UpdateOcclusion(gpAoCells, x0, y0, x1, y1);
+    }
+}
+
 // The game's tile and sprite vertex arrays, for ambient occlusion without LIGHTING's flag, and its HUD quad, without
 // world positions.
 void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts, const void* pScreenVerts)

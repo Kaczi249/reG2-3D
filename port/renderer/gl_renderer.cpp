@@ -2074,29 +2074,89 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
     gl.glActiveTexture(GL_TEXTURE0);
     mAoGrid[0] = grid[0], mAoGrid[1] = grid[1], mAoGrid[2] = grid[2];
 
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The drawing is BakeOcclusion's, which UpdateOcclusion shares.
+    const s32 whole[4] = {0, 0, grid[0], grid[1]};
+    BakeOcclusion(whole);
+    mAoWholeGeneration++;
+    mAoChange[2] = 0;
+    BindTarget();
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+// Works the baked volumes out for the grid points of a box (x0, y0, x1, y1, the last two past the end), on all levels.
+void GLRenderer::BakeOcclusion(const s32 pBox[4])
+{
     gl.glBindFramebuffer(GL_FRAMEBUFFER, mAoFbo);
     const GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
     gl.glDrawBuffers(2, two);
-    gl.glViewport(0, 0, grid[0], grid[1]);
+    gl.glViewport(pBox[0], pBox[1], pBox[2] - pBox[0], pBox[3] - pBox[1]); // reG2-3D: only the box that changed (turn 1078)
     gl.glDisable(GL_BLEND);
     gl.glUseProgram(mAoBakeProgram);
-    gl.glUniform3f(mUniBakeOccScale, 1.0f / width, 1.0f / height, 1.0f / depth);
-    for (s32 z = 0; z < grid[2]; z++)
+    gl.glUniform3f(mUniBakeOccScale, 2.0f / (mAoGrid[0] - 1), 2.0f / (mAoGrid[1] - 1), 1.0f / (mAoGrid[2] - 1));
+    for (s32 z = 0; z < mAoGrid[2]; z++) // the box only
     {
         gl.glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, mAoTex[0], 0, z);
         gl.glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, mAoTex[1], 0, z);
         gl.glUniform1f(mUniBakeZ, (f32)z);
         DrawFullscreen();
     }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     mAoGeneration++;
+}
+
+void GLRenderer::UpdateOcclusion(const u8* pCells, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    if (!mReady || !mOccTex || mAoGrid[0] <= 1)
+    {
+        return;
+    }
+    Flush();
+    mStateValid = false;
+    const s32 width = (mAoGrid[0] - 1) / 2, height = (mAoGrid[1] - 1) / 2, depth = mAoGrid[2] - 1;
+    gl.glActiveTexture(GL_TEXTURE0 + kOcclusionUnit);
+    gl.glBindTexture(GL_TEXTURE_3D, mOccTex);
+    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (s32 z = 0; z < depth; z++)
+    {
+        gl.glTexSubImage3D(GL_TEXTURE_3D, 0, 0, y0, z, width, y1 - y0 + 1, 1, GL_RED, GL_UNSIGNED_BYTE,
+                           pCells + (static_cast<size_t>(z) * height + y0) * width);
+    }
+    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    // The longest ray of the bake (SkyOpen's lowest band) looks 10.4 blocks away, and between the middles of two.
+    const s32 kReach = 12;
+    s32 box[4] = {(x0 - kReach) * 2, (y0 - kReach) * 2, (x1 + 1 + kReach) * 2 + 1, (y1 + 1 + kReach) * 2 + 1};
+    box[0] = box[0] < 0 ? 0 : box[0];
+    box[1] = box[1] < 0 ? 0 : box[1];
+    box[2] = box[2] > mAoGrid[0] ? mAoGrid[0] : box[2];
+    box[3] = box[3] > mAoGrid[1] ? mAoGrid[1] : box[3];
+    gl.glActiveTexture(GL_TEXTURE0 + kAoSidesUnit);
+    gl.glBindTexture(GL_TEXTURE_3D, mAoTex[0]);
+    gl.glActiveTexture(GL_TEXTURE0 + kAoUpUnit);
+    gl.glBindTexture(GL_TEXTURE_3D, mAoTex[1]);
+    gl.glActiveTexture(GL_TEXTURE0);
+    BakeOcclusion(box);
+    if (mAoChange[2] > 0)
+    {
+        box[0] = box[0] < mAoChange[0] ? box[0] : mAoChange[0];
+        box[1] = box[1] < mAoChange[1] ? box[1] : mAoChange[1];
+        box[2] = box[2] > mAoChange[2] ? box[2] : mAoChange[2];
+        box[3] = box[3] > mAoChange[3] ? box[3] : mAoChange[3];
+    }
+    memcpy(mAoChange, box, sizeof(mAoChange));
     BindTarget();
+}
+
+bool GLRenderer::TakeAoChange(s32 pBox[4])
+{
+    memcpy(pBox, mAoChange, sizeof(mAoChange));
+    mAoChange[2] = 0;
+    return pBox[2] > 0;
 }
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // Reads one baked volume out, a layer at a time (the FBO the bake just used, GL_RGBA + GL_UNSIGNED_BYTE, which is
 // the readback every GL and GLES driver has to support). pDst holds grid[0] * grid[1] * grid[2] RGBA8 texels.
-void GLRenderer::AoVolumeRead(int index, unsigned char* pDst)
+void GLRenderer::AoVolumeRead(int index, unsigned char* pDst, const s32* pBox)
 {
     if (!mReady || !mAoTex[0] || !mAoTex[1] || mAoGrid[0] <= 1 || mAoGrid[1] <= 1 || mAoGrid[2] <= 1)
     {
@@ -2107,12 +2167,37 @@ void GLRenderer::AoVolumeRead(int index, unsigned char* pDst)
     gl.glDrawBuffers(1, &attachment);
     gl.glReadBuffer(attachment);
     gl.glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    const size_t layer = static_cast<size_t>(mAoGrid[0]) * static_cast<size_t>(mAoGrid[1]) * 4;
+    const s32 whole[4] = {0, 0, mAoGrid[0], mAoGrid[1]};
+    const s32* pRead = pBox ? pBox : whole;
+    const size_t layer = static_cast<size_t>(pRead[2]) * static_cast<size_t>(pRead[3]) * 4;
+    // Through a buffer, so the GPU is waited for once and not for every layer: beside a Vulkan queue at work that took
+    // up to 7 ms a layer.
+    const size_t bytes = layer * static_cast<size_t>(mAoGrid[2]);
+    const bool mapped = gl.glMapBufferRange && gl.glUnmapBuffer;
+    GLuint buffer = 0;
+    if (mapped)
+    {
+        gl.glGenBuffers(1, &buffer);
+        gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+        gl.glBufferData(GL_PIXEL_PACK_BUFFER, static_cast<GLsizeiptr>(bytes), NULL, GL_STREAM_READ);
+    }
     for (s32 z = 0; z < mAoGrid[2]; z++)
     {
         gl.glFramebufferTextureLayer(GL_FRAMEBUFFER, attachment, mAoTex[index], 0, z);
-        gl.glReadPixels(0, 0, mAoGrid[0], mAoGrid[1], GL_RGBA, GL_UNSIGNED_BYTE,
-                        pDst + static_cast<size_t>(z) * layer);
+        gl.glReadPixels(pRead[0], pRead[1], pRead[2], pRead[3], GL_RGBA, GL_UNSIGNED_BYTE,
+                        mapped ? reinterpret_cast<void*>(static_cast<size_t>(z) * layer)
+                               : static_cast<void*>(pDst + static_cast<size_t>(z) * layer));
+    }
+    if (const void* pPixels =
+            mapped ? gl.glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(bytes), GL_MAP_READ_BIT) : NULL)
+    {
+        memcpy(pDst, pPixels, bytes);
+        gl.glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+    if (mapped)
+    {
+        gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        gl.glDeleteBuffers(1, &buffer);
     }
     gl.glPixelStorei(GL_PACK_ALIGNMENT, 4);
     const GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};

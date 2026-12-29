@@ -61,9 +61,8 @@ def trim(mesh, spec):
     triangles that cross it are cut at the rows where it bends, so that they can bend with it, and their points are
     moved in. Then the same along the car, column by column, for the two ends. Tyres are left round. Returns the
     triangles cut. (For rail stock, trailers, the tank and wrecks only: sheet metal creases under it, see `ease`.)"""
-    import drawn
     d = mask(spec["car"])
-    if d is None or spec["car"] in drawn.SAME:
+    if d is None:
         return 0
     h, w = d.shape
     # row 0 is the nose, -z; `ax` is the axis moved (0: x, across; 2: z, along), `at` the one the outline runs along
@@ -199,9 +198,8 @@ def ease(mesh, spec, span=.16):
 
     A truck's load goes the same way: its boxes take the squeeze as a bend of a third of a pixel, where the cut left
     dents in the skirt under them."""
-    import drawn
     d = mask(spec["car"])
-    if d is None or spec["car"] in drawn.SAME:
+    if d is None:
         return
     from hull import gauss
     h, w = d.shape
@@ -299,9 +297,8 @@ def holes(mesh, spec, edge=False, least=1):
     of holes: (pixels [(row, col)], the height its plate lies at). `edge`: the picture's outline pixels too, where the
     hole is `least` pixels wide across the car or reaches inside the outline."""
     import compare
-    import drawn
     drawn_px = mask(spec["car"])
-    if drawn_px is None or spec["car"] in drawn.SAME:           # (26 is not built to its picture)
+    if drawn_px is None:
         return None, []
     d = drawn_px[::-1]
     h, w = d.shape

@@ -15,5 +15,7 @@ const char* GLFuncs::Load(Loader loader)
     glGetProgramBinary = (PFNGLGETPROGRAMBINARYPROC)loader("glGetProgramBinary");
     glProgramBinary = (PFNGLPROGRAMBINARYPROC)loader("glProgramBinary");
     glProgramParameteri = (PFNGLPROGRAMPARAMETERIPROC)loader("glProgramParameteri");
+    glMapBufferRange = (PFNGLMAPBUFFERRANGEPROC)loader("glMapBufferRange");
+    glUnmapBuffer = (PFNGLUNMAPBUFFERPROC)loader("glUnmapBuffer");
     return 0;
 }

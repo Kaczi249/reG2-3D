@@ -1,6 +1,7 @@
 AssignRandomRemap() indexed the car's remaps past the one the struct declares. They are there, in the file's own
 variable layout; through a pointer the compiler has no bound to optimise on.
 TurnToWreck() ended the game for a car that has no wreck: it read the sprite of a car model that does not exist.
+Service() moved a carriage that is in no train as a train, and read the train it does not have (PublicTransport.cpp.patch).
 
 --- a/Source/Car.cpp
 +++ b/Source/Car.cpp
@@ -28,3 +29,13 @@ TurnToWreck() ended the game for a car that has no wreck: it read the sprite of 
      mCarSprite->CopyCollisionShapeToVisual();
      mCarSprite->mPaletteType = palette_types_enum::sprites_2;
      mDamagedAreas.m_var = 0;
+@@ -6084,7 +6090,8 @@
+         return TrailerUpdate();
+     }
+ 
+-    if (IsTrainModel())
++    // A carriage a script put down by itself is in no train and has none to move: it is serviced as a car.
++    if (IsTrainModel() && gPublicTransport_181C->GetTrainFromCar(this))
+     {
+         return TrainUpdate();
+     }

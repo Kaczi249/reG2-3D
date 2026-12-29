@@ -449,6 +449,7 @@ void net::Server::OnHello(uint32_t peer, BitReader& r)
             s.name = name;
             s.token = token;
             s.bot = hello.bot;
+            s.walk = hello.walk; // reG2-3D
             s.joined = ++mJoins;
             Welcome welcome;
             welcome.slot = (uint8_t)slot;
@@ -555,6 +556,19 @@ void net::Server::AnswerPing(const TransportEvent& e)
     }
 }
 
+// reG2-3D: ANALOGUE WALK is for everyone in the game or for nobody
+bool net::Server::WalkAllowed() const
+{
+    for (const Slot& s : mSlots)
+    {
+        if (s.used && s.peer != kArenaPeer && !s.walk)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Once a second, to every client: each player's ping as its own client measures it (ENet's until it says)
 void net::Server::SendPings()
 {
@@ -571,6 +585,7 @@ void net::Server::SendPings()
             pings.ms[i] = s->ping ? s->ping : (uint16_t)std::min<uint32_t>(mTransport->RoundTripMs(s->peer), kPingMax);
         }
     }
+    pings.walk = mWalkSent = WalkAllowed(); // reG2-3D
     BitWriter w;
     WritePings(w, pings);
     for (const Slot& s : mSlots)
@@ -666,6 +681,7 @@ std::vector<net::Server::Item> net::Server::PriceArea(const Slot& s, const std::
 net::ForwardedInputs net::Server::Forwarded(int slot) const
 {
     ForwardedInputs f;
+    const uint32_t mask = 0xFFF | (WalkAllowed() ? kWalkBit : 0); // reG2-3D
     const bool held = InputsHeld(engine::CurrentRound().phase);
     for (int i = 0; i < (int)mSlots.size() && i < kMaxForwardSlots; i++)
     {
@@ -674,11 +690,11 @@ net::ForwardedInputs net::Server::Forwarded(int slot) const
         {
             continue;
         }
-        f.controls[i][0] = (uint16_t)(o.next & 0xFFF);
+        f.controls[i][0] = o.next & mask; // reG2-3D
         int n = 1;
         for (uint32_t t = mTick + 2; n < kMaxForwarded && o.peer != kArenaPeer && o.cmdTick[t % kRing] == t; t++)
         {
-            f.controls[i][n++] = (uint16_t)(held ? 0 : o.cmdButtons[t % kRing] & 0xFFF);
+            f.controls[i][n++] = held ? 0 : o.cmdButtons[t % kRing] & mask; // reG2-3D
         }
         f.count[i] = (uint8_t)n;
     }
@@ -707,7 +723,7 @@ bool net::Server::Fill(Slot& s, const Snapshot& fixed, std::vector<Item>& items,
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return items[a].priority > items[b].priority; });
     const size_t room = mConfig.packets == 1 ? MaxPayload() : (size_t)mConfig.packets * (MaxPayload() - kPartHeader); // bytes
     const ForwardedInputs forwarded = Forwarded((int)(&s - &mSlots[0]));
-    size_t forwardedBits = 4;
+    size_t forwardedBits = 4 + (AnyForwardedWalk(forwarded) ? kForwardedWalkBits : 0); // reG2-3D
     for (int i = 0; i < kMaxForwardSlots; i++)
     {
         forwardedBits += forwarded.count[i] ? 5 + 13 * forwarded.count[i] : 0;
@@ -757,6 +773,7 @@ bool net::Server::Fill(Slot& s, const Snapshot& fixed, std::vector<Item>& items,
         SnapshotHeader h = {mTick, base ? base->tick : mTick, s.lastCmdTick, forwarded};
         WriteSnapshotHeader(w, h);
         WriteDelta(w, schema, base ? *base : kEmpty, candidate, Env().snapCheck);
+        WriteForwardedWalk(w, forwarded, Env().snapCheck); // reG2-3D
         if (w.ByteCount() <= room || budget < 2048)
         {
             mStats.inArea += (uint32_t)items.size();
@@ -1047,6 +1064,7 @@ const uint32_t kHeldTicks = 6; // a late client's input is repeated this long at
 void net::Server::SetNextInputs(const Snapshot& world)
 {
     const uint32_t next = mTick + 1;
+    const bool walk = WalkAllowed(); // reG2-3D
     if (mArena.Count() && mStarted)
     {
         mArena.Think(world, mTick);
@@ -1103,7 +1121,8 @@ void net::Server::SetNextInputs(const Snapshot& world)
             }
         }
         // The results and the countdown: a player's key events (the chat) are all it has (round_state.hpp)
-        const uint32_t buttons = InputsHeld(engine::CurrentRound().phase) ? s.buttons & kKeyEventBits : s.buttons;
+        const uint32_t held = InputsHeld(engine::CurrentRound().phase) ? s.buttons & kKeyEventBits : s.buttons;
+        const uint32_t buttons = walk ? held : held & ~kWalkBit; // reG2-3D
         s.next = s.used ? buttons : 0;
         engine::SetPlayerInput((int)i, s.next);
         engine::SetPlayerTyped((int)i, s.next, s.typed);
@@ -1476,7 +1495,8 @@ void net::Server::Frame()
             SendSnapshot((int)i, mSlots[i], world);
         }
     }
-    if (mTick % (1000 / (mConfig.game.tickMs > 0 ? mConfig.game.tickMs : 33)) == 0)
+    // reG2-3D: or at once when kWalkBit starts or stops being taken, so that the clients stop predicting with it
+    if (mTick % (1000 / (mConfig.game.tickMs > 0 ? mConfig.game.tickMs : 33)) == 0 || mWalkSent != WalkAllowed())
     {
         SendPings();
     }

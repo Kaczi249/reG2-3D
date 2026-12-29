@@ -995,46 +995,87 @@ memory, or the DRM modifier via `VK_EXT_image_drm_format_modifier` plus libdrm (
 
 ## What "the GL capture loop" still is, and why it stays for 0.2.0
 
-Measured for 0.2.0 (Linux, RX 9070 XT, 1706×960 hidden run, `REG2_3D_VULKAN=1 REG2_3D_PROF=1 REG2_3D_VKCAPDBG=1`).
-
 In a Vulkan frame OpenGL draws nothing of the 3D view any more: no world pass (`world 0.00`), no far shadow pass, no
 model or sprite rasterisation, no uniform or vertex-attribute calls (turn 531). What is left is that
 `PortModels3DDraw::Draw` (`models3d_draw.cpp`, about 2 500 lines) is still called once per pass by `frame3d.cpp`
-`PresentTpp` — near sun shadow, each lamp shadow tile, the water mirror, the colour pass — and walks the frame's
-instances each time: which are in the pass, the level of detail, the pose and the bones, the paint and the material
-values. The values go into `sUniformValues` through the `ModelUniform*` wrappers, and `CaptureModelDraw` /
-`CaptureSpriteDraw` copy them into the `PortVkModels` lists the Vulkan shot replays. The only driver calls left in
-the walk are the texture binds (a sprite's upscaled texture is uploaded there).
+`PresentTpp` — near sun shadow, each lamp shadow tile, the water mirror, the colour pass.
 
-| place (about 840 model instances) | captured draws | near shadow | lamp shadows | mirror | colour | walks together | of it the copies | whole 3D frame (`present`) |
-|---|---|---|---|---|---|---|---|---|
-| start street 44.5,102, day | 5 042 | 1.06 | 0 | 0.02 | 0.58 | **1.66 ms** | 0.33 ms | 2.9 ms |
-| street 90,96, day | 2 887 | 0.50 | 0 | 0.02 | 0.27 | **0.79 ms** | 0.19 ms | 1.7 ms |
-| under the bridge 126.9,174.5, day | 3 016 | 0.90 | 0 | 0.02 | 0.16 | **1.08 ms** | 0.19 ms | 2.0 ms |
-| the same, night | 7 500 | 1.06 | 0.64 | 0.02 | 0.29 | **2.01 ms** | 0.47 ms | 3.6 ms |
+**The mirror and the colour pass** walk the frame's instances there: which are in the pass, the level of detail, the
+pose and the bones, the paint and the material values. The values go into `sUniformValues` through the
+`ModelUniform*` wrappers, and `CaptureModelDraw` / `CaptureSpriteDraw` copy them into the `PortVkModels` lists the
+Vulkan shot replays. The only driver calls left in the walk are the texture binds (a sprite's upscaled texture is
+uploaded there).
 
-The same passes of the OpenGL renderer, which really draw, take 3.0 ms at the start street (near shadow 1.48, models
-1.53). So the walk is half of the Vulkan renderer's processor time for the 3D view, but only 0.2–0.5 ms of it is the
-capture itself (the copies). The rest is work a Vulkan-only model path would still have to do: deciding what is in a
-pass and working out poses and materials. Deleting the capture alone would win at most that 0.2–0.5 ms.
+**The near sun map and the lamp tiles** share one gathering of their model casters (`models3d_casters.inl`, step 1 of
+the plan below). `Draw` still does the sprite cards of such a pass and then hands over to `CaptureCasters`: the first
+of these passes that holds a body writes its records straight into `PortVkModels::Draw`, only what a depth pass's
+shaders read (place, lean, bones, dents, doors, turret, the leaves' sheet), and every later pass only names the same
+records (`AddCasterRef`; the list of a pass is `CasterPassDraws(pass)`). The sun's records and the lamps' are two sets,
+because `uShadowPass` is in the block. The backend writes one block per record, not one per record and tile. The far
+sun map (once per box step) keeps the full walk: the reflection tracer reads the paint of its draws. OpenGL never
+comes here. The records leave out the colours and the glow, so a flashing beacon no longer changes the shadow maps'
+hash (`CasterPassHash`) and no longer has them drawn again.
 
-**Not done for 0.2.0, on purpose.** The walk and the OpenGL draw are one function with over thirty
-`if (!sModelSkipGl)` branches, OpenGL (the default renderer, the phones' only one and the start guard's fallback)
-runs the same code, and the car and character work edits that file every day. A change there cannot be shown to
-leave both renderers' pictures alone inside this release.
+**When a shadow map is drawn again.** Both renderers keep the near map and the lamp tiles while a hash of what stands
+in them stays the same: `ShadowCasterHash` (OpenGL's maps, and which lamp tiles are walked) and `CasterPassHash`
+(what Vulkan draws). A body can change its shape on the spot, so both take `PoseKey` (`models3d_draw.cpp`): every
+input of the pose, the weapon held, doors, turret, steering, dents. **What is added to a pose or bent in a depth pass
+has to be added there too.** Breathing goes in by steps, or every standing body would have the maps drawn every frame.
+Checked over 1.8–2.0 million poses in each renderer by comparing each body's joints with those at the last change of
+its key: at most 0.014 of a cell apart, where the hashes before let 0.4–1.0 (Vulkan) and 0.07–0.12 (OpenGL) through.
+What it costs, redraws a frame with the old hashes → `PoseKey`: near map in Vulkan 1 → 1 (the clock moves the sun, which
+is in the key), in OpenGL 0.79–0.95 → 0.78–0.98; lamp tiles, of 16, 4.6–5.8 → 4.7–5.5. Only a street frozen by the
+pause menu, whose bodies go on breathing, has more: 0.06–1.5 → 4 tiles a frame, the most the lamp budget lets through.
 
-**The plan for after it**, each step measurable by the table above:
+`WriteCasters` repeats the choices the mesh loop of `Draw` makes in a depth pass. After a change to what stands, bends
+or is left out there, run the game with `REG2_3D_CASTERCHECK=1`: it does both, compares every value the depth shaders
+read and logs what differs (`[castercheck] … N wrong`). `REG2_3D_ONEWALK=0` goes back to a full walk a pass, also in a
+running game through the test API's `env`. `REG2_3D_VKCAPDBG=1` prints the draws of each pass (`[vkpasses]`).
 
-1. One walk a frame in Vulkan mode instead of one per pass: the pose, the bones and the material of an instance are
-   the same in the near shadow, lamp, mirror and colour passes; only the pass test and the level of detail differ.
-   Record a draw once with a mask of the passes it is in (`PortVkModels::Draw::mPass` becomes a mask). Expected: the
-   near shadow and lamp columns go, about 1.0–1.7 ms of the 1.7–2.0.
-2. Keep the records of instances that did not move (trees, props, parked cars: most of the 840) between frames,
-   keyed like `ShadowCasterHash` keys the lamp tiles, and rebuild only the animated ones.
+Measured in one process with `REG2_3D_ONEWALK` flipped every five seconds (Linux, RX 9070 XT, 1706×960 hidden run,
+`REG2_3D_PROF=1`, other work on the machine; medians of 7–13 averages of 120 frames, ms, before → after):
+
+| place | draws near / lamps / colour | near shadow | lamp shadows | mirror | colour | walks together |
+|---|---|---|---|---|---|---|
+| start street 44.5,102, day | 2 370 / 0 / 2 550 | 1.12 → 0.78 | 0 | 0.02 | 0.59 → 0.73 | **1.73 → 1.62** |
+| street 90,96, day | 2 780 / 0 / 1 150 | 1.14 → 0.79 | 0 | 0.01 | 0.32 → 0.34 | **1.53 → 1.20** |
+| under the bridge 126.9,174.5, day | 2 680 / 0 / 1 700 | 1.25 → 0.82 | 0 | 0.02 | 0.46 → 0.54 | **1.67 → 1.39** |
+| the same, night | 2 670 / 2 180–2 890 / 1 760 | 1.23 → 0.81 | 0.42 → 0.12 | 0.02 | 0.55 → 0.58 | **2.25 → 1.54** |
+| start street, night | 2 350 / 2 680–3 210 / 2 540 | 1.06 → 0.74 | 0.52 → 0.12 | 0.02 | 0.52 → 0.65 | **2.15 → 1.52** |
+| street 90,96, night | not steady | 1.16 → 0.74 | 0.53 → 0.10 | 0.02 | 0.58 → 0.47 | **2.14 → 1.33** |
+
+So the gain is about 0.1–0.35 ms by day and 0.6–0.8 ms at night, not the 1.0–1.7 ms this plan expected: the lamps'
+column is nearly gone, the near one is not. What was left in it was `BuildBones`, 0.2–0.7 ms of a 0.25–0.8 ms
+gathering, 8–9 µs for each of 22–79 bodies, against 0.04–0.08 ms for all the records: it compared the name of every
+joint with some twenty words. A pose is worked out once a frame, in the first pass that meets the body
+(`Instance::mPose`), so it was in the near column before as well.
+
+**The joints' names are read once**, when the model is loaded (`Joint::mPart`, `JointParts`), and the pose asks for
+bits. The bones are the same to the bit (nearly 15 million poses in play, 360 000 random ones). Two runs of each binary, in the
+order before, after, after, before, on a quieter machine than the table above (ms, the two runs' medians):
+
+| place | near shadow | colour | walks together |
+|---|---|---|---|
+| start street, day | 0.66, 0.68 → 0.41, 0.45 | 0.45, 0.45 → 0.39, 0.43 | **1.13, 1.14 → 0.81, 0.91** |
+| street 90,96, day | 0.74, 0.84 → 0.49, 0.47 | 0.40, 0.45 → 0.45, 0.42 | **1.17, 1.33 → 0.96, 0.91** |
+| under the bridge, day | 0.77, 0.73 → 0.51, 0.47 | 0.40, 0.41 → 0.39, 0.34 | **1.20, 1.16 → 0.91, 0.84** |
+| the same, night | 0.82, 0.74 → 0.52, 0.48 | 0.54, 0.44 → 0.42, 0.36 | **1.50, 1.29 → 1.04, 0.95** |
+| start street, night | 0.43, 0.51 → 0.34, 0.32 | 0.32, 0.35 → 0.38, 0.33 | **0.83, 0.96 → 0.82, 0.74** |
+
+**The plan from here**, each step measurable by the table above:
+
+1. Done, in the form above. Not in one record with the colour pass, as first planned: a depth pass needs a small part
+   of the values, and the colour pass has its own choices (near fade, clear windows, the panes' order, the
+   first-person body, the car's sheet).
+2. Keep the records of instances that did not move (trees, props, parked cars) between frames. For the shadow passes
+   there is nothing left to win by it (0.04–0.08 ms); it could only be for the colour pass.
 3. Split `Draw` into a renderer-neutral gather (instance → draw record) and two consumers (the OpenGL submit, the
    `PortVkModels` lists). Only then can `sUniformValues` and the capture copies go, and with them `sModelSkipGl`.
-4. Check after each step: `vkmodels`/`glmodels` ≤ 1.6/255 and `vkpost`/`glpost` ≤ 3/255 (the limits above), day and
-   night, a car and a pedestrian in view, and the OpenGL picture unchanged.
+4. Check after each step, day and night, a car and a pedestrian in view, and the OpenGL picture unchanged: the same
+   paused frame before and after (`REG2_3D_NOPAUSESKIP=1`, `vkpost`; step 1: 0.003–0.034/255 with the switch flipped,
+   0.001–0.025 without). The old limits against OpenGL do not hold at these places, with or without step 1:
+   `vkmodels`/`glmodels` 9–69/255 (limit 1.6), `vkpost`/`glpost` 0.7–5.4/255 (limit 3, exceeded by day in the street
+   and under the bridge).
 
 ## The light gather (turn 1004)
 

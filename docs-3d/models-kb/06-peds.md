@@ -83,9 +83,11 @@ everything else is keyed on the name:
   the sprite draws the red or blond hair), `ped_braces`, `ped_braces_clip` (`kPedPlaid`; laid on the overshirt by rays,
   with the cloth's own weights) and `ped_tattoo_ink/_blue/_red` (`kPedSuit` without `kPedZaibatsu`, so the Yakuza only:
   scales on the neck and the backs of the hands, 30 % of the skin's colour in the ink).
-- **The special agent's two pistols** (only with `REG2_3D_AGENTPISTOLS=1`, not yet seen in play) are not in the model: `HeldShape` (`frame3d.cpp`) draws the paired pistols
-  (`wpn_10`) for the silenced machine pistol the game gives him. The weapon itself, its sound and its pace stay the
-  game's; an agent whose weapon is the shotgun is drawn with the shotgun.
+- **The special agent's two pistols** (2026-12-29) are not in the model: `HeldShape` (`frame3d.cpp`) draws the paired
+  pistols (`wpn_10`, one in each hand, the pose of weapon class 4) for the silenced machine pistol the game gives him, as
+  in `ConceptArts-GTA2-SpecialAgent2`. The weapon itself, its sound, its pace and the pickup a dead agent leaves stay
+  the game's; an agent whose weapon is the shotgun is drawn with the shotgun. The game fires one barrel, so the muzzle
+  flashes take the hands in turn (`FlashAtLeft`).
 - The player's default look (block 158, look 25) is his sprite's: `kPedGilet | kPedBareArms | kPedDutyBelt | kPedBoots |
   kPedCargoPants | kPedWatch`. `ped_gilet` is a grey sleeveless jacket (`tailored_top` with no sleeves: the cloth ends at the
   armhole), `ped_gilet_skin` the whole arm with its shoulder (drawn instead of `ped_skin_arm`), `ped_gilet_zip` the zip,

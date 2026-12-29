@@ -18,7 +18,8 @@ enum Input
     kRight,
     kSelect,
     kCancel,
-    // reG2-3D: the Delete key or the pad's X on a save or the SAVE GAME row asks to delete it.
+    // reG2-3D: the Delete key or the pad's X on a save or the SAVE GAME row asks to delete it. Upstream's PR 183 calls
+    // the same input kClear: on a binding it takes the selected line's second key or pad input off.
     kDelete,
 };
 

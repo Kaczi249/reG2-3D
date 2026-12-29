@@ -88,7 +88,12 @@ class GLRenderer : public IRenderer
     // The baked volumes' generation (bumped whenever SetOcclusion rebuilds them) and a readback of one of them, for the
     // Vulkan 3D backend: it uploads the same two volumes as 3D images instead of sampling the GL ones.
     s32 AoGeneration() const { return mAoGeneration; }
-    void AoVolumeRead(int index, unsigned char* pDst);
+    // pBox (x, y, width, height in grid points) reads only that part of every layer.
+    void AoVolumeRead(int index, unsigned char* pDst, const s32* pBox = nullptr);
+    // How often the volumes were worked out whole, and the box of grid points worked out again since the last call
+    // (false: none).
+    s32 AoWholeGeneration() const { return mAoWholeGeneration; }
+    bool TakeAoChange(s32 pBox[4]);
     // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
     // gets resolved into the finished image — so a pass of its own composites into the same picture. reG2-3D: it covers
     // the whole frame and writes the colour alone; the shadow mask and the bloom of what the game has drawn under it go.
@@ -175,6 +180,8 @@ class GLRenderer : public IRenderer
     const RenderOptions& Options() const { return mOptions; }
     void SetLights(const RLight* pLights, s32 count, const f32* pAmbient, f32 unlitAmbient);
     void SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 strength);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    void UpdateOcclusion(const u8* pCells, s32 x0, s32 y0, s32 x1, s32 y1);
     void DrawHaze(const RHazeParams& params);
     void AddHeat(const RVertex* pVerts, s32 count, RTexture* pTex, f32 level);
 
@@ -412,6 +419,9 @@ class GLRenderer : public IRenderer
     f32 mAoStrength;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     s32 mAoGeneration;
+    void BakeOcclusion(const s32 pBox[4]);
+    s32 mAoWholeGeneration = 0;
+    s32 mAoChange[4] = {0, 0, 0, 0}; // x0, y0, x1, y1 (past the end) of TakeAoChange
     GLuint mAoBakeProgram;
     GLint mUniBakeOccScale;
     GLint mUniBakeZ;

@@ -161,6 +161,8 @@ class Car(object):
             v0, v1 = p[:, 1] - self.win_sill(z), (self.win_top(z) - p[:, 1]) * cosT(z)
             for s in (1, -1):
                 for a, b in self.windows[s]:
+                    if st["rs_wrap"] and a > st["zr"]:      # this one is part of the rear pane: see `wrap`
+                        continue
                     f = np.where(p[:, 0] * s > 0, np.maximum(f, rmin(st["win_r"], v0, v1, p[:, 2] - a, b - p[:, 2])), f)
             return np.minimum(f, door(p, i, j) - .013) if st["gull"] and st["canopy"] else f
         wm = h.mask((WALL,), (SCREEN, ROOF, REAR) + ((BOOT,) if st["box"] else ()))
@@ -214,7 +216,16 @@ class Car(object):
             rm = h.mask((TOP,), (REAR,))
             if st.get("rear_louvre") or st.get("no_rear") or (st["gull"] or {}).get("taper"):
                 rm[:] = False
-            regions.append(Region(screen(st["zr"], st["zt"], st["rear_h"], st["boot_h"], (m[0], m[1], m[2]), st["split_rear"], True), rm))
+            if st["rs_wrap"]:
+                # The rear screen and the quarter window are one pane, bent over the edge of the roof: it starts where the
+                # last side window does, and its foot is the sill of the side windows.
+                za, zb = self.windows[1][-1][0], st["z"](st["rs_end"])
+
+                def wrap(p, i, j):
+                    return rmin(st["win_r"], p[:, 2] - za, zb - p[:, 2], np.abs(p[:, 0]) - st["split_rear"], p[:, 1] - self.win_sill(zst(i)))
+                regions.append(Region(wrap, h.mask((TOP, WALL), (REAR,))))
+            else:
+                regions.append(Region(screen(st["zr"], st["zt"], st["rear_h"], st["boot_h"], (m[0], m[1], m[2]), st["split_rear"], True), rm))
         if st["canopy"]:
             # The roof itself is glass: the sprite draws its tint over the whole cabin.
             def roof(p, i, j):

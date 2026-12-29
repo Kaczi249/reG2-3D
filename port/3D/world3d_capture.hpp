@@ -7,6 +7,13 @@
 namespace PortWorld3D
 {
 void BeginCapture();
+// The same for a part of the level; `pCells` (256x256, row by row) is not 0 where the cells are captured
+// again.
+void BeginPatchCapture(const unsigned char* pCells);
+// The cell captured from here on and its place in the bake's walk over the level.
+void SetCaptureCell(int order, int x, int y);
+// The lights of the lit sign tiles, once everything is captured.
+void MergeNeonTiles();
 // A texture that is water: the world shader ripples anything drawn with it. The top-down pass asks the same list
 // (IsWaterTexture) so a water tile ripples in both views in the modern lighting mode.
 void AddWaterTexture(const void* pTexture);

@@ -11,6 +11,8 @@
 
 #include <stddef.h>
 
+#include <vector>
+
 #include "gl_funcs.hpp"
 
 namespace PortWorld3D
@@ -42,6 +44,16 @@ typedef bool (*TileLoader)(const void* pTexture, TileSource* pOut);
 bool Build(const GLFuncs& gl, TileLoader loader);
 bool HasGeometry();
 void Draw(const GLFuncs& gl);
+
+// Only some areas of the level baked again, for a script that changed blocks. The level is cut into square
+// areas of 1 << ClusterShift() cells, each named (y << 8) | x; CanPatch says whether the level as it stands can be
+// patched, Patch puts the capture of PortWorldBake::Bake(&areas) in the place of what the areas had. False when it
+// could not: the level then has to be baked whole.
+int ClusterShift();
+bool CanPatch();
+bool Patch(const GLFuncs& gl, TileLoader loader, const std::vector<int>& clusters);
+// Sums over everything the bake made, to compare a patched level with one baked whole (the test API's `bakesum`).
+void DescribeBake(char* pOut, size_t size);
 
 // Turn 884: compiles the world and depth programs ahead of the first 3D frame (PortStream3D::Prewarm): the program
 // binary cache turns the compile into a load on every launch after the first.
@@ -151,6 +163,7 @@ struct VulkanVertex
 struct VulkanBatch
 {
     const VulkanVertex* mVertices;
+    int mFirst;    // its place in the level's vertex buffer, the same in OpenGL's and Vulkan's
     int mVertexCount;
     int mTexture;  // index into the tile list, -1 for a flat-colour draw
     bool mAlpha;
@@ -182,6 +195,13 @@ struct VulkanTile
 };
 // Bumped by every bake that retained the Vulkan data: the Vulkan pass caches its GPU copy against this number.
 unsigned int VulkanGeneration();
+// Goes up when a patch of the level moved or changed batches of a bake that is on the GPU already, and the
+// vertices that go into its buffer then. The buffer has VulkanVertexCapacity() places for the batches.
+unsigned int VulkanPatchVersion();
+int VulkanVertexCapacity();
+int VulkanPatchCount();
+const VulkanVertex* VulkanPatchAt(int index, int* pFirst, int* pCount);
+void ClearVulkanPatches();
 // The same for the tiles alone, which stay when the level is baked again.
 unsigned int VulkanTileGeneration();
 // Goes up when a batch shows another tile than before (VulkanBatch::mTexture): an animated tile's next frame, a door.

@@ -25,6 +25,10 @@ const int kChannelCount = 2;
 // A command's input: the controls in the low 12 bits, a key event (its DirectInput code and the key-down bit, for the
 // chat) above them (Source/input_bits.hpp)
 const uint32_t kKeyEventBits = 0x3FF000;
+// reG2-3D: ANALOGUE WALK (port/src/playextras.hpp, kWalkInput): above the 22 bits every build of the protocol sends. It
+// goes behind them, at the end of the message, where a build that doesn't know it stops reading: so do a hello's and the
+// pings' word that its sender does, and a snapshot's bits of the other players. The server allows it (Pings::walk) while every client in the game has said so.
+const uint32_t kWalkBit = 0x400000;
 const int kMaxCmdsPerPacket = 8; // each command packet repeats the last ones, so a lost packet loses no input
 
 enum MsgType : uint8_t
@@ -59,6 +63,7 @@ struct Hello
     uint32_t carInfo = 0; // data/nyc.gci's CRC-32 (the cars' physics, every map's)
     uint32_t session = 0, token = 0; // a reconnect: the welcome's, so the server gives the slot back as it was (0: a join)
     bool bot = false; // a bot client (--bot): it plays but doesn't vote
+    bool walk = false; // reG2-3D: it knows kWalkBit
 };
 
 // What a client needs to start the same network game as the server
@@ -149,6 +154,7 @@ const uint16_t kPingMax = 4095;
 struct Pings
 {
     uint16_t ms[kMaxPlayers];
+    bool walk = false; // reG2-3D: the server takes kWalkBit now
     Pings()
     {
         for (uint16_t& m : ms)
@@ -176,7 +182,8 @@ const int kMaxForwardSlots = kMaxPlayers;
 struct ForwardedInputs
 {
     uint8_t count[kMaxForwardSlots] = {}; // ticks known after the snapshot's, per slot
-    uint16_t controls[kMaxForwardSlots][kMaxForwarded] = {}; // the low 12 bits of the input, for tick + 1 + k
+    // reG2-3D: 32 bits: the low 12 bits of the input and kWalkBit, for tick + 1 + k
+    uint32_t controls[kMaxForwardSlots][kMaxForwarded] = {};
 };
 struct SnapshotHeader
 {
@@ -193,4 +200,10 @@ void WriteSnapshotParts(const std::vector<uint8_t>& message, uint32_t tick, std:
 bool ReadSnapshotPart(BitReader& r, uint32_t* pTick, int* pIndex, int* pCount, std::vector<uint8_t>& piece);
 void WriteSnapshotHeader(BitWriter& w, const SnapshotHeader& h); // then the delta (snapshot.hpp)
 bool ReadSnapshotHeader(BitReader& r, SnapshotHeader& h);
+// reG2-3D: kWalkBit of the forwarded controls, after the delta (a player's speed isn't in the snapshots); nothing is written
+// without any. <checked>: the delta ended with its check (WriteDelta), else the bit that says it has none goes first
+const size_t kForwardedWalkBits = 2 + kMaxForwardSlots * (1 + kMaxForwarded); // the most it takes
+bool AnyForwardedWalk(const ForwardedInputs& f);
+void WriteForwardedWalk(BitWriter& w, const ForwardedInputs& f, bool checked);
+void ReadForwardedWalk(BitReader& r, ForwardedInputs& f);
 } // namespace net

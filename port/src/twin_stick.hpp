@@ -21,8 +21,11 @@ namespace PortTwinStick
 // At the end of Player::DoPedControlInputs.
 void PedControls(Player* pPlayer, Ped* pPed);
 // reG2-3D (turn 1045): how far the player's move is pushed in this step, 0..1: the left stick's travel past its dead
-// zone; 1 with keys, buttons, or while he stands with the CLASSIC controls of the top-down view.
+// zone; 1 with keys, buttons, or with the CLASSIC controls of the top-down view (their pace is in the input word:
+// PortPlayExtras::StickWalk).
 f32 MoveAmount();
+// The player walks with the CLASSIC controls: on foot in a single player's game, not by the move above.
+bool ClassicWalk();
 // At the start of Char::UpdateWalking: true if this step walks along the move, the facing to end with in *pFacing.
 bool Walk(Char* pChar, Ang16* pFacing);
 // In Char::Update, after the velocity along the facing: the walk's velocity is along its own direction, as

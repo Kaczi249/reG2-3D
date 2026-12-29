@@ -1819,3 +1819,6 @@ KARAKTER
 
 [r2_606]
 3D GÖRÜNÜMDE SEN: KLASİK YELEKLİ, YENİ CEKETLİ
+
+[r2_620]
+Bulunan Wang Arabaları: %d/%d

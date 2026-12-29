@@ -576,6 +576,24 @@ void NeonTileTriangle(const void* pTexture, const f32 world[3][3])
     NeonFaceAdd(sTileNeonBaked, sTileNeonBakedCount, kMaxNeonTiles, f);
 }
 
+// reG2-3D (turn 1060): whether a tile is a lit sign, for the bake's list of them, and a sum of their lights.
+bool IsNeonTile(const void* pTexture)
+{
+    f32 rgb[3];
+    return NeonTileTexture(static_cast<const STexture*>(pTexture), rgb);
+}
+
+unsigned long long NeonTilesSum()
+{
+    unsigned long long sum = static_cast<unsigned long long>(sTileNeonBakedCount);
+    const u8* pBytes = reinterpret_cast<const u8*>(sTileNeonBaked);
+    for (size_t i = 0; i < static_cast<size_t>(sTileNeonBakedCount) * sizeof(NeonFace); i++)
+    {
+        sum = (sum ^ pBytes[i]) * 1099511628211ull;
+    }
+    return sum;
+}
+
 // reG2-3D: the world bake starts over (a district's own tiles replaced the old set).
 void ResetNeonTiles()
 {

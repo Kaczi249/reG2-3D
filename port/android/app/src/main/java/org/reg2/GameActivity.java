@@ -1,6 +1,7 @@
 package org.reg2;
 
 import android.content.pm.ApplicationInfo;
+import android.hardware.display.DisplayManager; // reG2-3D
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -46,7 +47,9 @@ public class GameActivity extends SDLActivity {
         // written over adb) set the game's diagnostic variables, so a release build can be measured on a phone.
         readEnvFile();
         super.onCreate(savedInstanceState);
-        preferFastestRefresh();
+        // reG2-3D: the refresh rate follows FRAME LIMIT
+        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(mDisplayListener, null);
+        preferRefresh();
     }
 
     // reG2-3D: see onCreate.
@@ -79,24 +82,100 @@ public class GameActivity extends SDLActivity {
         }
     }
 
-    // The display's fastest refresh at its current size: the game draws a frame per refresh up to its FRAME LIMIT.
-    private void preferFastestRefresh() {
-        Display display = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+    // reG2-3D: the display mode that suits FRAME LIMIT (RefreshPick), at the display's current size. A phone's default until
+    // the game says its own.
+    private int mFrameLimit = 60;
+    private int mAskedMode;
+
+    private Display gameDisplay() {
+        return Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+    }
+
+    // reG2-3D: called by the game (compat/src/main.cpp) from its own thread, at its start and with each change of the
+    // setting. 0: the screen's own rate.
+    public void setFrameLimit(int limit) {
+        runOnUiThread(() -> {
+            mFrameLimit = limit;
+            mGameAsked = true;
+            mAskedMode = 0; // ask, and log, for each limit
+            preferRefresh();
+            reportRefresh();
+        });
+    }
+
+    private void preferRefresh() {
+        Display display = gameDisplay();
         if (display == null) {
             return;
         }
         Display.Mode current = display.getMode();
-        Display.Mode best = current;
+        java.util.ArrayList<Display.Mode> modes = new java.util.ArrayList<>();
         for (Display.Mode m : display.getSupportedModes()) {
-            if (m.getPhysicalWidth() == current.getPhysicalWidth() && m.getPhysicalHeight() == current.getPhysicalHeight()
-                    && m.getRefreshRate() > best.getRefreshRate()) {
-                best = m;
+            if (m.getPhysicalWidth() == current.getPhysicalWidth() && m.getPhysicalHeight() == current.getPhysicalHeight()) {
+                modes.add(m);
             }
         }
+        float[] rates = new float[modes.size()];
+        for (int i = 0; i < rates.length; i++) {
+            rates[i] = modes.get(i).getRefreshRate();
+        }
+        int pick = RefreshPick.pick(rates, mFrameLimit);
+        if (pick < 0 || modes.get(pick).getModeId() == mAskedMode) {
+            return;
+        }
+        mAskedMode = modes.get(pick).getModeId();
+        Log.i("reG2", "display mode: frame limit " + (mFrameLimit == 0 ? "SCREEN" : mFrameLimit) + ", rates "
+                + java.util.Arrays.toString(rates) + " -> " + rates[pick] + " Hz (now " + current.getRefreshRate() + ")");
         WindowManager.LayoutParams params = getWindow().getAttributes();
-        params.preferredDisplayModeId = best.getModeId();
+        params.preferredDisplayModeId = mAskedMode;
         getWindow().setAttributes(params);
     }
+
+    // reG2-3D: the rate the screen really runs at: the mode asked for comes a moment later, or never (battery saver). SDL
+    // reads the rate only when the surface changes its size, which a change of the rate alone does not bring. The mode's
+    // rate, not getRefreshRate(): from Android 14 on that one follows what the app draws, 45 on a 90 Hz screen.
+    private float mReportedRate;
+    private boolean mGameAsked; // the game runs, so nativeRefreshRate is there
+
+    private void reportRefresh() {
+        Display display = gameDisplay();
+        if (display == null || !mGameAsked) {
+            return;
+        }
+        float rate = display.getMode().getRefreshRate();
+        if (rate == mReportedRate) {
+            return;
+        }
+        mReportedRate = rate;
+        Log.i("reG2", "display mode: the screen runs at " + rate + " Hz");
+        try {
+            nativeRefreshRate(rate);
+        } catch (UnsatisfiedLinkError e) {
+            Log.e("reG2", "nativeRefreshRate: " + e); // SDL's rate is used
+        }
+    }
+
+    // Registered by the game (compat/src/main.cpp).
+    private static native void nativeRefreshRate(float hz);
+
+    private final DisplayManager.DisplayListener mDisplayListener = new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayAdded(int id) {
+        }
+
+        @Override
+        public void onDisplayRemoved(int id) {
+        }
+
+        @Override
+        public void onDisplayChanged(int id) {
+            Display display = gameDisplay();
+            if (display != null && display.getDisplayId() == id) {
+                preferRefresh(); // another size has modes of its own
+                reportRefresh();
+            }
+        }
+    };
 
     // The sound's focus while in front: a call or another app's audio takes it, and the game's sound waits
     // (compat/src/window.cpp, which also pauses a solo game). Ducking for a notification is left to the system.
@@ -160,6 +239,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(mDisplayListener); // reG2-3D
         int pid = android.os.Process.myPid();
         if (isChangingConfigurations()) {
             // The system is about to make the activity again, in front of the player: the game opens anew by itself.

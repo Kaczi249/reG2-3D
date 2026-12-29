@@ -547,6 +547,38 @@ void ComputeBounds(Mesh* pMesh)
 std::vector<Model> sModels;
 } // namespace
 
+unsigned int JointParts(const char* pName)
+{
+    using namespace JointPart;
+    static const struct
+    {
+        const char* mWord;
+        unsigned int mPart;
+        bool mWhole;
+    } kWords[] = {
+        {".L", kJointLeft, false},                 {"1.", kJointFirst, false},                {"2.", kJointSecond, false},
+        {"Hip", kJointHip, false},                 {"Thigh", kJointThigh, false},             {"Calf", kJointCalf, false},
+        {"Foot", kJointFoot, false},               {"Toe", kJointToe, false},                 {"UpperArm", kJointUpperArm, false},
+        {"Shoulder", kJointShoulder, false},       {"ForeArm", kJointForeArm, false},         {"Index", kJointIndex, false},
+        {"Middle", kJointMiddle, false},           {"Ring", kJointRing, false},               {"Little", kJointLittle, false},
+        {"Thumb", kJointThumb, false},             {"Hand", kJointHand, false},               {"Pelvis", kJointPelvis, false},
+        {"Spine3", kJointSpine3, false},           {"Spine2", kJointSpine2, false},           {"Spine", kJointSpine, false},
+        {"Chest", kJointChest, false},             {"Neck2", kJointNeck2, false},             {"Neck", kJointNeck, false},
+        {"Head", kJointHead, false},               {"UpperArm.L", kJointLeftUpperArm, true},  {"UpperArm.R", kJointRightUpperArm, true},
+        {"ForeArm.L", kJointLeftForeArm, true},    {"ForeArm.R", kJointRightForeArm, true},   {"Hand.L", kJointLeftHand, true},
+        {"Hand.R", kJointRightHand, true},
+    };
+    unsigned int parts = 0;
+    for (const auto& word : kWords)
+    {
+        if (word.mWhole ? strcmp(pName, word.mWord) == 0 : strstr(pName, word.mWord) != nullptr)
+        {
+            parts |= word.mPart;
+        }
+    }
+    return parts;
+}
+
 static void ReadSkin(const Gltf* pGltf, Model* pModel);
 static void ReadCockpit(const Gltf* pGltf, Model* pModel);
 
@@ -1193,6 +1225,7 @@ static void ReadSkin(const Gltf* pGltf, Model* pModel)
         {
             Identity(joint.mInverseBind);
         }
+        joint.mPart = JointParts(joint.mName);
         pModel->mJoints.push_back(joint);
     }
 }

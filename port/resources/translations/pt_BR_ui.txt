@@ -1810,3 +1810,6 @@ PERSONAGEM
 
 [r2_606]
 VOCÊ NA VISÃO 3D: CLÁSSICO DE COLETE, NOVO DE JAQUETA
+
+[r2_620]
+Wang Cars encontrados: %d/%d

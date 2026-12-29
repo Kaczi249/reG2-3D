@@ -162,6 +162,13 @@ unsigned long long port_SwapRefreshNs()
     {
         return 0;
     }
+#if defined(__ANDROID__)
+    // reG2-3D: SDL keeps the rate of the surface's last change of size, not of the display mode's (GameActivity)
+    if (port_ScreenRefreshHz() > 0.0f)
+    {
+        return static_cast<unsigned long long>(1e9 / port_ScreenRefreshHz() + 0.5);
+    }
+#endif
     const SDL_DisplayMode* pMode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(pWindow));
     return pMode && pMode->refresh_rate > 0.0f ? static_cast<unsigned long long>(1e9 / pMode->refresh_rate + 0.5) : 0;
 }
@@ -358,12 +365,14 @@ std::vector<FullscreenMode> FullscreenModes()
     std::vector<FullscreenMode> modes(1);
     modes[0].mMode = SDL_DisplayMode();
     modes[0].mCentiHz = 0;
+    // reG2-3D: the modes of the monitor the window is on, not the primary one's
     if (const SDL_DisplayMode* pDesktop = SDL_GetDesktopDisplayMode(WindowDisplay()))
     {
         modes[0].mMode = *pDesktop;
         modes[0].mCentiHz = CentiHz(*pDesktop);
     }
     int count = 0;
+    // reG2-3D: that monitor's modes
     SDL_DisplayMode** ppModes = SDL_GetFullscreenDisplayModes(WindowDisplay(), &count);
     for (int i = 0; ppModes && i < count; i++)
     {
@@ -477,6 +486,7 @@ void port_SetFullscreenModeIndex(int index)
     {
         port_FullscreenModeSize(index, &w, &h, &centiHz);
     }
+    // reG2-3D: a mode picked in the menu is on trial until the player keeps it; what was on before is remembered
     if (!ScreenGet("port_fullscreen_untested", 0))
     {
         sTested[0] = (int)ScreenGet("port_fullscreen_width", 0);
@@ -489,6 +499,8 @@ void port_SetFullscreenModeIndex(int index)
     port_UpdateGameResolution();
 }
 
+// reG2-3D: the trial of a full-screen mode, from here to port_LogFullscreenModes: a monitor that cannot show the mode
+// goes back to the last one that worked by itself.
 // At the start: a mode still untested was on when the last run ended, so the monitor may not have shown it.
 void port_DropUntestedFullscreenMode()
 {
@@ -627,6 +639,7 @@ void port_UpdateGameResolution()
     const SDL_DisplayMode* pMode = port_FullscreenMode();
     if (!pMode)
     {
+        // reG2-3D: the window's monitor
         pMode = SDL_GetDesktopDisplayMode(WindowDisplay());
     }
     if (pMode)

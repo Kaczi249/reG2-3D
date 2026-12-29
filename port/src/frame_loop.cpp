@@ -48,6 +48,9 @@ void port_PresentAgain();
 // reG2-3D (GitHub #63): video_port.cpp
 bool port_WindowOutOfSight();
 void port_SleepNs(unsigned long long ns);
+#if defined(__ANDROID__)
+void port_PreferRefreshFor(unsigned limit); // reG2-3D: main.cpp
+#endif
 // reG2-3D (GitHub #214): the in-game zoom keys read the keyboard and stay out of the frontend.
 bool port_DikHeld(DWORD dik);
 bool port_FrontendActive();
@@ -94,6 +97,7 @@ void port_PresentAgain()
 {
 }
 
+// reG2-3D: stand-ins for the build without SDL: no window to be hidden, and the wait it already has
 bool port_WindowOutOfSight()
 {
     return false;
@@ -218,6 +222,7 @@ unsigned long long RefreshNs()
 // The frame limit as a whole number of refreshes: the nearest one, at least 1.
 u32 RefreshesPerFrame(unsigned long long refreshNs)
 {
+    // reG2-3D: the limit in force (a phone's pause menu and a hidden window have their own), not the option's
     const u32 n = sLimit ? static_cast<u32>(1e9 / sLimit / refreshNs + 0.5) : 1;
     return n ? n : 1;
 }
@@ -394,7 +399,7 @@ void Stats(unsigned long long now)
         u32 snapped;
         PortInterp::TakeCounts(&moved, &jumped, &snapped);
         fprintf(stderr, "loop: %.2f steps/s, %.1f frames/s (frame limit %u, %u refreshes per frame), sprites per frame: %.1f in between, %.2f jumped, %.2f snapped round\n",
-                sStatsSteps / seconds, sStatsDraws / seconds, sLimit, sRefreshesPerFrame, moved / (f64)(sStatsDraws ? sStatsDraws : 1),
+                sStatsSteps / seconds, sStatsDraws / seconds, sLimit, sRefreshesPerFrame, moved / (f64)(sStatsDraws ? sStatsDraws : 1), // reG2-3D: the limit in force
                 jumped / (f64)(sStatsDraws ? sStatsDraws : 1), snapped / (f64)(sStatsDraws ? sStatsDraws : 1));
         sStatsStart = now;
         sStatsSteps = 0;
@@ -426,6 +431,10 @@ void ApplySettings()
         PortSettings::ApplyRenderOptions();
     }
     UpdateLimit(); // reG2-3D
+#if defined(__ANDROID__)
+    // reG2-3D: the setting, not the limit in force: a pause does not switch the screen
+    port_PreferRefreshFor(sMaxFps);
+#endif
 }
 
 void Reset()
@@ -481,6 +490,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     }
 
     unsigned long long wake = now + (sStepNs - sAccumulated);
+    // reG2-3D: through RefreshNs, for a hidden test run's pretended screen
     const unsigned long long refreshNs = Original() ? 0 : RefreshNs();
     sRefreshesPerFrame = refreshNs ? RefreshesPerFrame(refreshNs) : 0;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
@@ -509,6 +519,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
         const unsigned long long due = PresentDue(refreshNs);
         if (now >= due)
         {
+            // reG2-3D: a repeated frame costs a phone as much as a new one.
             // The loop paces itself where the repeats are skipped: from when the frame was due, so that the rate holds.
             sLastPresent = skips && now - due < refreshNs ? due : now;
             if (skips)
@@ -521,6 +532,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
                 port_PresentAgain();
                 return kIdle;
             }
+            // reG2-3D: none where they are skipped
             sRepeatsLeft = skips ? 0 : sRefreshesPerFrame - 1;
             sAlpha = AlphaNow(now);
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code

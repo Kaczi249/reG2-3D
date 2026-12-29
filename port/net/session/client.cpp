@@ -158,6 +158,7 @@ int net::Client::PollConnect(engine::NetworkGame* pGame, std::string* error)
             hello.name = mConfig.name;
             hello.carInfo = engine::DataFileCrc("nyc.gci");
             hello.bot = !mConfig.bot.empty() && !Env().botVoteMap2;
+            hello.walk = true; // reG2-3D
             BitWriter w;
             WriteHello(w, hello);
             mTransport->Send(0, kChannelReliable, w.Data().data(), w.ByteCount(), true);
@@ -390,6 +391,7 @@ void net::Client::OnSnapshot(BitReader& r)
     {
         return;
     }
+    ReadForwardedWalk(r, h.forwarded); // reG2-3D
     if (!check.bad.empty())
     {
         ReportBadEntities(h, *base, snap, check);
@@ -873,7 +875,7 @@ uint32_t net::Client::ChooseInput(uint32_t recordedInput)
         const bool idle = mTick >= Env().botIdleFrom && mTick < Env().botIdleTo;
         local = (idle ? 0 : bot) | (local & kKeyEventBits);
     }
-    local &= 0x3FFFFF;
+    local &= 0x3FFFFF | (mPings.walk ? kWalkBit : 0); // reG2-3D: ANALOGUE WALK once the server allows it
     if (((local >> 12) & 0x1FF) > 0xFF) // no key (a replay's or GTA2_INPUT's): KeyboardLayout::GetKey's table has 256
     {
         local &= ~kKeyEventBits;
@@ -1055,6 +1057,7 @@ void net::Client::HandleEvents(const std::vector<TransportEvent>& events)
             hello.name = mConfig.name;
             hello.carInfo = engine::DataFileCrc("nyc.gci");
             hello.bot = !mConfig.bot.empty() && !Env().botVoteMap2;
+            hello.walk = true; // reG2-3D
             hello.session = mSession; // the server gives us our slot back by them, with its score
             hello.token = mToken;
             BitWriter w;
@@ -1070,6 +1073,7 @@ void net::Client::HandleEvents(const std::vector<TransportEvent>& events)
                 mReconnects = 0;
                 std::fill(mRemote.begin(), mRemote.end(), 0u); // the others stand still meanwhile
                 mKnown = ForwardedInputs();
+                mPings.walk = false; // reG2-3D: another server may answer
             }
             mConnected = false;
             mTransport.reset();

@@ -29,13 +29,13 @@ def colour(name):
 
 
 def build(number, out, specs, bits=0):
+    import drawn
     import vehicles
     start = time.time()
-    spec = json.load(open(os.path.join(specs, "car_spec_%03d.json" % number)))
+    spec = drawn.measures(json.load(open(os.path.join(specs, "car_spec_%03d.json" % number))), specs)
     mesh = vehicles.make(spec)
     if mesh is None:
         return number, None
-    import drawn
     drawn.apply(mesh, spec)             # from the table's box to the picture as drawn
     import belly
     import trucks

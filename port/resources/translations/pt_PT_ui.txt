@@ -1813,3 +1813,6 @@ PERSONAGEM
 
 [r2_606]
 TU NA VISTA 3D: CLÁSSICO DE COLETE, NOVO DE CASACO
+
+[r2_620]
+Wang Cars encontrados: %d/%d

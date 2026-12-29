@@ -1,0 +1,38 @@
+A boxcar or a train carriage put down by itself (a mission script's CREATE_CAR takes any model) is in no train, and the
+game read the train it does not have: GetLeadTrainCar() from Car::GetCarLinearSpeed(), GetCarArrayFromLeadCar() as a car
+thief looks for the nearest car, AreTrainsOnDifferentTracks() when two of them touch. Such a carriage leads itself and
+no others; Car.cpp.patch services it as a car.
+
+--- a/Source/PublicTransport.cpp
++++ b/Source/PublicTransport.cpp
+@@ -1175,7 +1175,10 @@
+             return &pIter->mCarriages[1];
+         }
+     }
+-    return NULL;
++    // No car: a carriage in no train leads none, and the callers read the list without asking for one.
++    static Car* sNoCarriages[1];
++    sNoCarriages[0] = NULL;
++    return sNoCarriages;
+ }
+ 
+ MATCH_FUNC(0x579b90)
+@@ -1814,7 +1817,8 @@
+ {
+     if (!bSkip_trains && pCar->IsTrainModel())
+     {
+-        return GetTrainFromCar(pCar)->mCarriages[0];
++        Train* pTrain = GetTrainFromCar(pCar);
++        return pTrain ? pTrain->mCarriages[0] : pCar; // a carriage in no train leads itself
+     }
+     else
+     {
+@@ -1876,7 +1880,7 @@
+     {
+         Train* pTrain1 = GetTrainFromCar(pCar1);
+         Train* pTrain2 = GetTrainFromCar(pCar2);
+-        if (pTrain1->mTrackIdx != pTrain2->mTrackIdx)
++        if (pTrain1 && pTrain2 && pTrain1->mTrackIdx != pTrain2->mTrackIdx)
+         {
+             return true;
+         }

@@ -64,11 +64,55 @@ struct Material
     float mSwing;
 };
 
+// What a joint is, one bit for each word of its name (JointParts), so that a pose asks for a bit where it compared the
+// name of every joint of every body in every frame. The words overlap as the names do: "Spine2" is a Spine too.
+namespace JointPart
+{
+enum : unsigned int
+{
+    kJointLeft = 1u << 0,           // ".L"
+    kJointFirst = 1u << 1,          // "1.", a finger's first
+    kJointSecond = 1u << 2,         // "2."
+    kJointHip = 1u << 3,
+    kJointThigh = 1u << 4,
+    kJointCalf = 1u << 5,
+    kJointFoot = 1u << 6,
+    kJointToe = 1u << 7,
+    kJointUpperArm = 1u << 8,
+    kJointShoulder = 1u << 9,
+    kJointForeArm = 1u << 10,
+    kJointIndex = 1u << 11,
+    kJointMiddle = 1u << 12,
+    kJointRing = 1u << 13,
+    kJointLittle = 1u << 14,
+    kJointThumb = 1u << 15,
+    kJointHand = 1u << 16,
+    kJointPelvis = 1u << 17,
+    kJointSpine3 = 1u << 18,
+    kJointSpine2 = 1u << 19,
+    kJointSpine = 1u << 20,
+    kJointChest = 1u << 21,
+    kJointNeck2 = 1u << 22,
+    kJointNeck = 1u << 23,
+    kJointHead = 1u << 24,
+    // the whole name
+    kJointLeftUpperArm = 1u << 25,  // "UpperArm.L"
+    kJointRightUpperArm = 1u << 26, // "UpperArm.R"
+    kJointLeftForeArm = 1u << 27,   // "ForeArm.L"
+    kJointRightForeArm = 1u << 28,  // "ForeArm.R"
+    kJointLeftHand = 1u << 29,      // "Hand.L"
+    kJointRightHand = 1u << 30,     // "Hand.R"
+    kJointFinger = kJointIndex | kJointMiddle | kJointRing | kJointLittle | kJointThumb,
+};
+} // namespace JointPart
+unsigned int JointParts(const char* pName);
+
 // One bone of a skinned model: its name, its parent in the hierarchy, the matrix that takes a vertex from the
 // model's rest pose into the bone's space, and its own rest transform.
 struct Joint
 {
     char mName[32];
+    unsigned int mPart; // JointParts(mName)
     int mParent;
     float mInverseBind[16];
     float mRest[16];

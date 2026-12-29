@@ -56,8 +56,8 @@ struct BoneBlock
 struct Draw
 {
     int mSeq;
-    // Which pass drew this: -1 the colour pass, -2 the water reflection pass, 0 the far sun map, 1 the near sun
-    // map, 2 + slot a lamp tile.
+    // Which pass captured this (a caster may be in more: CasterPassDraws): -1 the colour pass, -2 the water reflection
+    // pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile.
     int mPass;
     int mModel;
     int mMesh;
@@ -68,6 +68,7 @@ struct Draw
     float mRows[kBlockRows][4];
     float mAttachMatrix[16];
     int mBoneIndex;  // index into the bone list, -1 when the draw is not skinned
+    unsigned int mPoseKey; // changes with the body's shape (models3d_draw.cpp PoseKey): the shadow maps are kept by it
 };
 
 // One captured sprite-program quad (the game's sprite cards, the flame particles, the effect quads): the five
@@ -155,6 +156,14 @@ int DrawCount();
 const Draw* GetDraw(int index);
 int CasterDrawCount();
 const Draw* GetCasterDraw(int index);
+// The model casters of one depth pass, as indices for GetCasterDraw, in the order they were captured: 0 the far sun map,
+// 1 the near sun map, 2 + slot a lamp tile. AddDraw puts a new caster into the list of its mPass; AddCasterRef puts one
+// that is already there into another pass's as well (models3d_casters.inl), so mPass is only the pass it was captured in.
+constexpr int kCasterPasses = 18;
+const std::vector<int>& CasterPassDraws(int pass);
+void AddCasterRef(int pass, int index);
+// Drops everything after the first `count` of a pass's list (REG2_3D_CASTERCHECK).
+void CutCasterPass(int pass, size_t count);
 int ReflectDrawCount();
 const Draw* GetReflectDraw(int index);
 void AddCardDraw(const CardDraw& draw);
