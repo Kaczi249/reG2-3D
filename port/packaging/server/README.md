@@ -62,7 +62,7 @@ the settings at its top, and `reG23D-server.exe`, the program.
 **The data files.** Install the game (the free release's installer, or the reG2 game's own setup), then copy the files
 <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
 at the top of its `data` folder, not its subfolders, into a `data` folder next to `reG23D-server.bat`. Or set `DATA` to the folder that
-holds them (Settings): reG2's setup puts them in `%APPDATA%\reG2\data`, so `set DATA=%APPDATA%\reG2`.
+holds them (Settings): reG2's setup puts them in `%APPDATA%\reG2-3D\data`, so `set DATA=%APPDATA%\reG2-3D`.
 
 <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
 **Start it:** double-click `reG23D-server.bat`. Ctrl-C or closing its window stops it.

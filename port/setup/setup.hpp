@@ -3,6 +3,11 @@
 
 #include <string>
 
+// reG2-3D: the per-user folder's name (SDL_GetPrefPath). Not upstream's "reG2": the two games must not share settings,
+// saves and logs. The shader cache is in it too (3D/shader_common.cpp).
+#define PORT_USER_FOLDER "reG2-3D"
+#define PORT_OLD_USER_FOLDER "reG2" // upstream's, and reG2-3D's up to 0.1.3: copied from once, never written
+
 // Enters the game folder: dataDir (--data: the game folder or its data folder), else $GTA2_DIR, else
 // $RECOMPLAUNCHER_DATA, else the current folder or the executable's when it holds the game's data, else the
 // per-user folder. In RecompLauncher's or the per-user one the setup runs if it has no game data (or with

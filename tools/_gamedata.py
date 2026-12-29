@@ -2,25 +2,29 @@
 
 The port chooses its game folder in this order (port/setup/setup.cpp, GameFolder): `--data <folder>`, `$GTA2_DIR`,
 `$RECOMPLAUNCHER_DATA`, the current or executable folder if it holds `data/fstyle.sty`, else the per-user folder
-the first-start setup fills (`~/.local/share/reG2/` on Linux, `%APPDATA%\\reG2\\` on Windows,
-`~/Library/Application Support/reG2/` on macOS). The game data lives in `data/` inside that folder; the tools read
+the first-start setup fills (`~/.local/share/reG2-3D/` on Linux, `%APPDATA%\\reG2-3D\\` on Windows,
+`~/Library/Application Support/reG2-3D/` on macOS). The game data lives in `data/` inside that folder; the tools read
 the same variables and the same per-user location.
 """
 import os
 import sys
 
 
+# reG2-3D's own folder, then upstream reG2's (ours up to 0.1.3), used only while the first holds no game data
+USER_FOLDERS = ("reG2-3D", "reG2")
+
+
 def per_user_game_dirs():
-    """The per-user reG2 folder(s) where the first-start setup installs the game data."""
+    """The per-user folders that may hold the game data, the one the first-start setup fills first."""
     home = os.path.expanduser("~")
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
-        return [os.path.join(base, "reG2")]
+        return [os.path.join(base, name) for name in USER_FOLDERS]
     if sys.platform == "darwin":
-        return [os.path.join(home, "Library", "Application Support", "reG2")]
+        return [os.path.join(home, "Library", "Application Support", name) for name in USER_FOLDERS]
     base = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
-    dirs = [os.path.join(base, "reG2")]
-    flatpak = os.path.join(home, ".var", "app", "io.github.reG2_project.reG2", "data", "reG2")
+    dirs = [os.path.join(base, name) for name in USER_FOLDERS]
+    flatpak = os.path.join(home, ".var", "app", "io.github.reG2_project.reG2", "data", "reG2-3D")
     if flatpak not in dirs:
         dirs.append(flatpak)
     return dirs
@@ -35,14 +39,19 @@ def as_game_folder(path):
 
 
 def game_dir(override=None):
-    """The game folder: an explicit path, `$GTA2_DIR`, `$RECOMPLAUNCHER_DATA`, else the per-user reG2 folder."""
+    """The game folder: an explicit path, `$GTA2_DIR`, `$RECOMPLAUNCHER_DATA`, else the first per-user folder with
+    the game data."""
     if override:
         return as_game_folder(override)
     for name in ("GTA2_DIR", "RECOMPLAUNCHER_DATA"):
         value = os.environ.get(name)
         if value:
             return as_game_folder(value)
-    return as_game_folder(per_user_game_dirs()[0])
+    dirs = per_user_game_dirs()
+    for path in dirs:
+        if os.path.isfile(os.path.join(path, "data", "fstyle.sty")):
+            return path
+    return dirs[0]
 
 
 def game_roots():

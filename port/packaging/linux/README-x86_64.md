@@ -1,9 +1,9 @@
 # reG2-3D, portable Linux build (x86_64)
 
 Start the game with `./reG23D`. GTA2's files are not included: on the first start, choose your GTA2
-folder, its installer or a disc image, and the game's data is copied to `~/.local/share/reG2/`
+folder, its installer or a disc image, and the game's data is copied to `~/.local/share/reG2-3D/`
 <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
-(`$XDG_DATA_HOME/reG2/`), with the settings and saves. `./reG23D --setup` shows the setup again.
+(`$XDG_DATA_HOME/reG2-3D/`), with the settings and saves. `./reG23D --setup` shows the setup again.
 `README-port.md` describes the port.
 
 The game brings SDL 3 and OpenAL Soft (`bin/`) and takes the rest from the system: glibc 2.29 or

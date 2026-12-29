@@ -48,6 +48,17 @@ void StartRetry(); // the player asked for the 3D view: the next start tries it 
 bool StartSkips3D();
 bool StartSkipsVulkan();
 
+// Turn 1055: the tally of what the renderers built, so a start can say that every shader and effect is there instead
+// of leaving it to the look of the picture. `backend` is "opengl" (a linked program, by its tag) or "vulkan" (a shader
+// module or a pipeline). TallyLine writes "opengl 23 built 0 failed; vulkan 14 built 0 failed" and the failed names;
+// TallyLog prints it under [shaders] when it changed since the last call (frame3d.cpp, once the level draws).
+// REG2_3D_SHADERDUMP=<folder> writes every OpenGL program's sources there as they are compiled, with the desktop
+// header and with the phones' (GLSL ES), for tools/audit/check_shaders.py and the reference compiler.
+void TallyNote(const char* backend, const char* name, bool ok);
+void TallyLine(char* pOut, int size);
+void TallyLog();
+int TallyFailed();
+
 // Attribute locations are bound before linking so the VAO layout never changes.
 Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag,
                             const char* const* pNames, int attributeCount);

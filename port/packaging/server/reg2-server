@@ -2,7 +2,7 @@
 # reG2-3D: starts the dedicated server with the settings below. Options given to this script go after them, and win.
 HERE=$(dirname "$(readlink -f "$0")")
 
-# The folder that holds the game's data/ folder. Empty: this one. For example: DATA=$HOME/.local/share/reG2
+# The folder that holds the game's data/ folder. Empty: this one. For example: DATA=$HOME/.local/share/reG2-3D
 DATA=
 PORT=27920
 # Empty: every map in data/. Or some, by their .mmp file names (ls data/*.mmp), for example: MAPS=res-6p,mp1-6p

@@ -18,11 +18,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapeditor3d as ed  # noqa: E402
+sys.path.insert(0, os.path.dirname(HERE))
+import _gamedata  # noqa: E402
 
 
 def default_data_dir():
-    return os.environ.get("GTA2_DIR") or os.environ.get("RECOMPLAUNCHER_DATA") or \
-        os.path.expanduser("~/.local/share/reG2/data")
+    return os.path.join(_gamedata.game_dir(), "data")
 
 
 def scan(gmp, out_paths, alphas=None):

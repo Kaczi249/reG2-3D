@@ -1,6 +1,6 @@
 @echo off
 rem Starts the dedicated server with the settings below. Options given to this file go after them, and win.
-rem The folder that holds the game's data folder. Empty: this one. For example: set DATA=%APPDATA%\reG2
+rem The folder that holds the game's data folder. Empty: this one. For example: set DATA=%APPDATA%\reG2-3D
 set DATA=
 set PORT=27920
 rem Empty: every map in data. Or some, by their .mmp file names (dir data\*.mmp), for example: set MAPS=res-6p,mp1-6p

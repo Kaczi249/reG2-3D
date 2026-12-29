@@ -8,7 +8,7 @@ Every command that builds, measures, audits, renders or previews a model. Run ev
   `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (Git Bash: `"/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"`).
 - **Python 3** with `numpy` and `PIL` (the car tools use both; the builders run inside Blender's Python, stdlib only).
 - **Game data** for the runtime and for measuring: `$GTA2_DIR`, `$RECOMPLAUNCHER_DATA`, or the per-user folder
-  (`~/.local/share/reG2`). The atlases (`addons/atlases`) are only needed to **re-measure**; rebuilding a model from
+  (`~/.local/share/reG2-3D`). The atlases (`addons/atlases`) are only needed to **re-measure**; rebuilding a model from
   an existing spec needs Blender alone.
 - The game binary after a build: `release/release-linux/reG23D` (or `release/release-windows/reG23D.exe`).
 
@@ -198,7 +198,7 @@ Start the game **hidden and windowless** in the background from the game data fo
 window popping up; never `pkill` — stop it by PID or through `gameapi.py quit`):
 
 ```sh
-GAME_DIR="${GTA2_DIR:-${RECOMPLAUNCHER_DATA:-$HOME/.local/share/reG2}}"
+GAME_DIR="${GTA2_DIR:-${RECOMPLAUNCHER_DATA:-$HOME/.local/share/reG2-3D}}"
 REG2="$(pwd)/release/release-linux/reG23D"
 cd "$GAME_DIR" && SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
   REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 "$REG2" > log 2>&1 &

@@ -576,6 +576,8 @@ bool SetupLoop(const std::string& gameDir)
     }
 }
 
+const char* const kPerUserFolder = "per-user folder"; // reG2-3D: GameFolder's pWhy, compared below
+
 bool HasGameData(const fs::path& dir)
 {
     fs::path found;
@@ -630,12 +632,32 @@ fs::path GameFolder(const char* dataDir, bool* pPerUser, const char** pWhy)
         *pWhy = "executable's folder, has data";
         return PathFromUtf8(base);
     }
-    char* pref = SDL_GetPrefPath("", "reG2");
+    char* pref = SDL_GetPrefPath("", PORT_USER_FOLDER);
     const fs::path dir = PathFromUtf8(pref ? pref : "");
     SDL_free(pref);
     *pPerUser = true;
-    *pWhy = "per-user folder";
+    *pWhy = kPerUserFolder;
     return dir;
+}
+
+// reG2-3D: the first start in the per-user folder of its own. The game data, settings and saves are copied from the
+// "reG2" folder beside it, which stays as it is. Only into a folder with no settings yet, so that nothing is replaced.
+bool CopyOldUserFolder(const fs::path& dir)
+{
+    // dir ends with a separator
+    const fs::path old = (dir.has_filename() ? dir : dir.parent_path()).parent_path() / PORT_OLD_USER_FOLDER;
+    fs::path found;
+    if (FindNoCase(".", "gta2_registry.ini", &found) || !HasGameData(old) || !CheckGameData(old).mMissing.empty())
+    {
+        return false;
+    }
+    SDL_Log("Setup: copying the game data, settings and saves from %s", PathToUtf8(old).c_str());
+    const InstallResult result = RunJob(Install, old, "Copying your files from reG2...");
+    if (!result.mOk)
+    {
+        SDL_Log("Setup: not copied: %s", result.mError.c_str());
+    }
+    return result.mOk;
 }
 
 } // namespace
@@ -703,7 +725,9 @@ bool port_PrepareGameFolder(bool forceSetup, bool server, const char* dataDir)
     }
     SDL_Log("Setup: %s", forceSetup ? "--setup" : "no game data");
     SDL_InitSubSystem(SDL_INIT_EVENTS);
-    const bool ok = SetupLoop(PathToUtf8(dir));
+    // reG2-3D: GTA2_SETUP_PATH names another source
+    const bool copied = why == kPerUserFolder && !check.mMissing.empty() && !EnvSet("GTA2_SETUP_PATH") && CopyOldUserFolder(dir);
+    const bool ok = (copied && !forceSetup) || SetupLoop(PathToUtf8(dir));
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     SDL_Log("Setup %s", ok ? "done" : "left: quitting");
     if (ok)

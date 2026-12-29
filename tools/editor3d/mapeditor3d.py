@@ -9,7 +9,7 @@ Uruchomienie:
 
 Mapa czytana jest wprost z `<data>/<map>.gmp` (bez gry): bloki, słowa ścian, strzałki i typy skosu. Kafle pochodzą z
 jednego atlasu 2048x2048 (32 kolumny po 64 px), który gra robi raz poleceniem REG2_3D_TILEATLAS i który aplikacja
-cache'uje pod `<cache>/reg2-editor3d/<styl>/atlas.png` (styl bierze z `<map>.sty` albo z opisów `.mmp`).
+cache'uje pod `<cache>/reg2-3d-editor3d/<styl>/atlas.png` (styl bierze z `<map>.sty` albo z opisów `.mmp`).
 
 Edycje (malowane ściany) trzymane są w pliku `<data>/edits3d_<map>.csv` — tak, jak czyta je gra
 (port/3D/world3d_bake.cpp): wiersz `x,y,level,side,tile,word`. `side`: 0 lewa (-x), 1 prawa (+x), 2 górna (-y),
@@ -501,9 +501,9 @@ class MapData:
 def cache_dir():
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-        return os.path.join(base, "reG2", "editor3d")
+        return os.path.join(base, "reG2-3D", "editor3d")
     base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-    return os.path.join(base, "reg2-editor3d")
+    return os.path.join(base, "reg2-3d-editor3d")
 
 
 def find_file(folder, name):

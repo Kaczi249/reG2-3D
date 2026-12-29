@@ -166,7 +166,7 @@ the port to open, the settings and troubleshooting. The details behind it:
   `data/`). No audio, music, movie, frontend images, keyboard files or attract
   mode replays: the top-level files of an installed game's `data/`, about 35 MB.
 - **Where**: `--data /srv/reg2` (the folder holding `data/`, or `data/` itself) or `GTA2_DIR=/srv/reg2`; else the
-  current folder, the program's, then `~/.local/share/reG2/`. A missing file is named with the folder it was looked
+  current folder, the program's, then `~/.local/share/reG2-3D/`. A missing file is named with the folder it was looked
   for in. The server writes `player/` and `test/` there.
 
 ## Playing

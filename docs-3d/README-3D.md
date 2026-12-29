@@ -31,8 +31,8 @@ tools/android/android-sign.sh             # signs the Android APK (the key is lo
 Linux builds with the system's clang, Ninja and SDL3. Windows is built with llvm-mingw and Android with Gradle; their
 toolchains live in `build/tools/` (REFERENCE-3D, "Build" and "Releases for Linux, Windows and Android").
 
-The repository holds no GTA2 data. The game keeps its copy in a per-user folder (`~/.local/share/reG2` on Linux,
-`%APPDATA%\reG2` on Windows); `--data <folder>`, `$GTA2_DIR` or `$RECOMPLAUNCHER_DATA` point it elsewhere
+The repository holds no GTA2 data. The game keeps its copy in a per-user folder (`~/.local/share/reG2-3D` on Linux,
+`%APPDATA%\reG2-3D` on Windows); `--data <folder>`, `$GTA2_DIR` or `$RECOMPLAUNCHER_DATA` point it elsewhere
 (REFERENCE-3D, "Game data folder"). The player's profiles, saves and high scores are in that folder's `player/`.
 
 ## Testing without a window

@@ -6,6 +6,7 @@
 // own: a line on a slow disk measured 6.3 ms, a stall in the frame (turn 910).
 #include "port_platform.hpp"
 #include "../../src/build_id.hpp"
+#include "../../setup/setup.hpp" // reG2-3D: PORT_USER_FOLDER
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -368,7 +369,7 @@ void OpenLog()
 #endif
     if (!created)
     {
-        if (char* pref = SDL_GetPrefPath("", "reG2"))
+        if (char* pref = SDL_GetPrefPath("", PORT_USER_FOLDER))
         {
             CreateLog(std::string(pref) + sLogName);
             SDL_free(pref);

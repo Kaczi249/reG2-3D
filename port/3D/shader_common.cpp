@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -574,8 +576,156 @@ Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const 
     return BuildWithAttributes(gl, es, vs, fs, tag, nullptr, 0);
 }
 
+namespace
+{
+struct Tally
+{
+    std::mutex mLock;
+    // name -> built in order; a name built again (a profile change, a renderer switch) keeps its last result.
+    std::map<std::string, bool> mResults[2];
+    bool mChanged = false;
+};
+
+Tally& TheTally()
+{
+    static Tally sTally;
+    return sTally;
+}
+
+void DumpSources(bool es, const char* vs, const char* fs, const char* tag)
+{
+    static const char* spDir = getenv("REG2_3D_SHADERDUMP");
+    if (!spDir || !*spDir)
+    {
+        return;
+    }
+    static std::map<std::string, int> sSeen;
+    static std::mutex sLock;
+    std::lock_guard<std::mutex> lock(sLock);
+    std::string name(tag);
+    for (char& c : name)
+    {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+        {
+            c = '_';
+        }
+    }
+    // A tag compiled with several bodies (a variant per option) gets a number.
+    const int nth = sSeen[name]++;
+    char stem[1024];
+    snprintf(stem, sizeof(stem), "%s/%s%s_%d", spDir, LowProfileOn() ? "low_" : "", name.c_str(), nth);
+    const char* const bodies[2] = {vs, fs};
+    const char* const stages[2] = {"vert", "frag"};
+    for (int s = 0; s < 2; s++)
+    {
+        for (int e = 0; e < 2; e++)
+        {
+            // ".used" marks the header this context compiles; the other one is the same body for the other kind.
+            const std::string path = std::string(stem) + (e ? ".es" : ".gl") + ((e != 0) == es ? ".used." : ".") + stages[s];
+            if (FILE* pFile = fopen(path.c_str(), "wb"))
+            {
+                fputs(VersionHeader(e != 0).c_str(), pFile);
+                fputs(bodies[s], pFile);
+                fclose(pFile);
+            }
+        }
+    }
+}
+
+Program BuildProgram(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag, const char* const* pNames,
+                     int attributeCount);
+} // namespace
+
+void TallyNote(const char* backend, const char* name, bool ok)
+{
+    Tally& tally = TheTally();
+    std::lock_guard<std::mutex> lock(tally.mLock);
+    std::map<std::string, bool>& results = tally.mResults[strcmp(backend, "vulkan") == 0 ? 1 : 0];
+    const std::map<std::string, bool>::iterator it = results.find(name);
+    if (it == results.end() || it->second != ok)
+    {
+        tally.mChanged = true;
+    }
+    results[name] = ok;
+}
+
+void TallyLine(char* pOut, int size)
+{
+    Tally& tally = TheTally();
+    std::lock_guard<std::mutex> lock(tally.mLock);
+    std::string line;
+    std::string failed;
+    for (int b = 0; b < 2; b++)
+    {
+        int built = 0;
+        int bad = 0;
+        for (const std::pair<const std::string, bool>& result : tally.mResults[b])
+        {
+            if (result.second)
+            {
+                built++;
+            }
+            else
+            {
+                bad++;
+                failed += std::string(failed.empty() ? "" : ", ") + (b ? "vulkan " : "opengl ") + result.first;
+            }
+        }
+        char part[96];
+        snprintf(part, sizeof(part), "%s%s %d built %d failed", b ? "; " : "", b ? "vulkan" : "opengl", built, bad);
+        line += part;
+    }
+    if (!failed.empty())
+    {
+        line += ": " + failed;
+    }
+    snprintf(pOut, static_cast<size_t>(size), "%s", line.c_str());
+}
+
+int TallyFailed()
+{
+    Tally& tally = TheTally();
+    std::lock_guard<std::mutex> lock(tally.mLock);
+    int bad = 0;
+    for (int b = 0; b < 2; b++)
+    {
+        for (const std::pair<const std::string, bool>& result : tally.mResults[b])
+        {
+            bad += result.second ? 0 : 1;
+        }
+    }
+    return bad;
+}
+
+void TallyLog()
+{
+    {
+        Tally& tally = TheTally();
+        std::lock_guard<std::mutex> lock(tally.mLock);
+        if (!tally.mChanged)
+        {
+            return;
+        }
+        tally.mChanged = false;
+    }
+    char line[2048];
+    TallyLine(line, sizeof(line));
+    fprintf(stderr, "[shaders] %s\n", line);
+}
+
 Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag,
                             const char* const* pNames, int attributeCount)
+{
+    DumpSources(es, vs, fs, tag);
+    const Program program = BuildProgram(gl, es, vs, fs, tag, pNames, attributeCount);
+    TallyNote("opengl", tag, program.mOk);
+    return program;
+}
+
+namespace
+{
+Program BuildProgram(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag, const char* const* pNames,
+                     int attributeCount)
 {
     Program program = {0, false};
     // REG2_3D_FAILSHADER=<part of a tag>: that program fails to build, as on a driver that refuses it, to try the
@@ -653,6 +803,7 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
     }
     return program;
 }
+} // namespace
 
 GLint Uniform(const GLFuncs& gl, const Program& program, const char* name)
 {
