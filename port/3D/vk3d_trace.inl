@@ -34,7 +34,8 @@ struct TraceScene
         const ShotMeshBuffers* mMesh;
         unsigned int mFirstVertex, mBlock, mBones;
     };
-    static const unsigned int kBlockStride = 512;       // a model's rows and matrix (336 bytes) in a dynamic slice
+    static const unsigned int kBlockStride = 512;       // a model's rows and matrix in a dynamic slice
+    static_assert(sizeof(PortVkModels::Block) <= kBlockStride, "a model's block fits its slice");
     static const unsigned int kChunk = 32u << 20;       // the rigid meshes' structures share memory by the chunk
     static const unsigned int kScratch = 48u << 20;     // builds of one frame; what does not fit waits for the next
     static const unsigned int kMostInstances = 16384;
@@ -777,7 +778,7 @@ struct TraceScene
                 return false;
             }
             const VkDescriptorBufferInfo infos[3] = {{frame, 0, VK_WHOLE_SIZE},
-                                                     {mBlocks.mBuffer, 0, 17 * 16 + 64},
+                                                     {mBlocks.mBuffer, 0, sizeof(PortVkModels::Block)},
                                                      {mBones.mBuffer, 0, sizeof(PortVkModels::BoneBlock)}};
             VkWriteDescriptorSet writes[3] = {};
             for (uint32_t i = 0; i < 3; i++)

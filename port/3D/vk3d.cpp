@@ -1698,10 +1698,10 @@ void NearCasterTiles(const float pRows[][4], int modelCount, int spriteCount, in
             pTiles[y] |= bits;
         }
     };
-    for (int i = 0; i < modelCount; i++)
+    for (size_t n = 0; modelCount > 0 && n < PortVkModels::CasterPassDraws(1).size(); n++)
     {
-        const PortVkModels::Draw* pDraw = PortVkModels::GetCasterDraw(i);
-        if (!pDraw || pDraw->mPass != 1)
+        const PortVkModels::Draw* pDraw = PortVkModels::GetCasterDraw(PortVkModels::CasterPassDraws(1)[n]);
+        if (!pDraw)
         {
             continue;
         }
@@ -3973,10 +3973,11 @@ unsigned long long CasterPassHash(int pass, int casterModelCount, int casterSpri
         }
     };
     int counts[3] = {0, 0, 0};
-    for (int i = 0; i < casterModelCount; i++)
+    const std::vector<int>& passDraws = PortVkModels::CasterPassDraws(pass);
+    for (size_t n = 0; casterModelCount > 0 && n < passDraws.size(); n++)
     {
-        const PortVkModels::Draw* pDraw = PortVkModels::GetCasterDraw(i);
-        if (!pDraw || pDraw->mPass != pass)
+        const PortVkModels::Draw* pDraw = PortVkModels::GetCasterDraw(passDraws[n]);
+        if (!pDraw)
         {
             continue;
         }
@@ -3984,8 +3985,9 @@ unsigned long long CasterPassHash(int pass, int casterModelCount, int casterSpri
         mixWord(static_cast<unsigned int>(pDraw->mModel));
         mixWord(static_cast<unsigned int>(pDraw->mMesh));
         mixWord(static_cast<unsigned int>(pDraw->mIndexCount));
-        // Rows 0..10 of the block: offset, scale, angle, prone, tilt, door, attach, turret, dent, damage. The bones of
-        // a walking body move its limbs too, but a body that walks moves its offset (row 0) as well.
+        // Rows 0..10 of the block: offset, scale, angle, prone, tilt, door, attach, turret, dent, damage. The pose key
+        // stands for the bones and the matrices of what is held: a body that aims, strikes or breathes on the spot.
+        mixWord(pDraw->mPoseKey);
         mixFloats(&pDraw->mRows[0][0], 11 * 4);
     }
     for (int i = 0; i < casterSpriteCount; i++)
@@ -6831,11 +6833,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 bool bound = false;
                 const ShotMeshBuffers* boundCasterMesh = nullptr;
                 int dbgDrawn = 0;
-                for (int i = 0; i < casterModelCount; i++)
+                for (const int i : PortVkModels::CasterPassDraws(pass))
                 {
                     const PortVkModels::Draw* pDraw = PortVkModels::GetCasterDraw(i);
                     const ModelDrawRange& range = casterModelRanges[static_cast<size_t>(i)];
-                    if (!pDraw || pDraw->mPass != pass || range.mGroup < 0 || !range.mMesh)
+                    if (!pDraw || range.mGroup < 0 || !range.mMesh)
                     {
                         continue;
                     }

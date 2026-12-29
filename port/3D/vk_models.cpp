@@ -1,6 +1,8 @@
 #include "vk_models.hpp"
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 #include <vector>
@@ -28,6 +30,7 @@ std::vector<TextureEntry> sTextures;
 std::unordered_map<unsigned int, int> sTextureIndex;
 std::vector<Draw> sDraws;
 std::vector<Draw> sCasterDraws;
+std::vector<int> sCasterPassDraws[kCasterPasses];
 std::vector<Draw> sReflectDraws;
 // Turn 670: the bones of the skinned draws (see Draw::mBoneIndex).
 std::vector<std::array<float, kMaxBones * 16>> sDrawBones;
@@ -63,8 +66,29 @@ void BeginFrame()
     // Turn 317: a serial per captured frame, so the Vulkan side can tell that two shots belong to the same frame (the
     // shadow maps are drawn by the first and reused by the second).
     sFrameSerial++;
+    // REG2_3D_VKCAPDBG: every 120 captures, what the last one held for each pass.
+    static const bool sCapDbg = getenv("REG2_3D_VKCAPDBG") != nullptr;
+    static int sCaptures;
+    if (sCapDbg && !sDraws.empty() && ++sCaptures % 120 == 0)
+    {
+        size_t lampDraws = 0;
+        int lampTiles = 0;
+        for (int pass = 2; pass < kCasterPasses; pass++)
+        {
+            lampDraws += sCasterPassDraws[pass].size();
+            lampTiles += sCasterPassDraws[pass].empty() ? 0 : 1;
+        }
+        fprintf(stderr, "[vkpasses] far %d, near %d, lamps %d in %d tiles, mirror %d, colour %d; %d caster records\n",
+                static_cast<int>(sCasterPassDraws[0].size()), static_cast<int>(sCasterPassDraws[1].size()),
+                static_cast<int>(lampDraws), lampTiles, static_cast<int>(sReflectDraws.size()),
+                static_cast<int>(sDraws.size()), static_cast<int>(sCasterDraws.size()));
+    }
     sDraws.clear();
     sCasterDraws.clear();
+    for (std::vector<int>& list : sCasterPassDraws)
+    {
+        list.clear();
+    }
     sReflectDraws.clear();
     sDrawBones.clear();
     sSpriteDraws.clear();
@@ -83,6 +107,10 @@ void AddDraw(const Draw& draw)
     std::vector<Draw>& target = draw.mPass == -1 ? sDraws : (draw.mPass <= -2 ? sReflectDraws : sCasterDraws);
     target.push_back(draw);
     target.back().mSeq = sSeq++;
+    if (draw.mPass >= 0)
+    {
+        AddCasterRef(draw.mPass, static_cast<int>(sCasterDraws.size()) - 1);
+    }
 }
 
 int AddDrawBones(const float* pBones)
@@ -125,6 +153,28 @@ const Draw* GetReflectDraw(int index)
         return nullptr;
     }
     return &sReflectDraws[static_cast<size_t>(index)];
+}
+
+void AddCasterRef(int pass, int index)
+{
+    if (pass >= 0 && pass < kCasterPasses)
+    {
+        sCasterPassDraws[pass].push_back(index);
+    }
+}
+
+const std::vector<int>& CasterPassDraws(int pass)
+{
+    static const std::vector<int> sNone;
+    return pass >= 0 && pass < kCasterPasses ? sCasterPassDraws[pass] : sNone;
+}
+
+void CutCasterPass(int pass, size_t count)
+{
+    if (pass >= 0 && pass < kCasterPasses && sCasterPassDraws[pass].size() > count)
+    {
+        sCasterPassDraws[pass].resize(count);
+    }
 }
 
 int CasterDrawCount()

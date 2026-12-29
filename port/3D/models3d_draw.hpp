@@ -270,6 +270,8 @@ struct Instance
     int mHost = -1;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
     mutable int mPose = -1;
+    // What its shape depends on, 0 until somebody has asked (PoseKey).
+    mutable unsigned int mPoseKey = 0;
 };
 
 // One sprite's pixels, as the game's palette expands them, handed over until the next upload.
