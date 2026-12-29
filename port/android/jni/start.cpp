@@ -19,7 +19,7 @@ int sLogPipe[2];
 // fflush(NULL) at the end of the game's main (and exit's own) waits for every stream's. The game then never ended:
 // QUIT left its last frame on the screen (GitHub #64).
 void* PumpLog(void*)
-{
+{ // reG2-3D: no fdopen
     char line[1024];
     size_t used = 0; // reG2-3D
     for (;;)
