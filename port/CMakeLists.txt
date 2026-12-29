@@ -108,6 +108,7 @@ option(GTA2_GAME "the game; OFF: only the netcode's tests" ON)
 if(NOT (WIN32 AND GTA2_PORT_DIRECTX))
     enable_testing()
     include(net/net.cmake)
+    # reG2-3D: MODERN handling beside the original one
     add_executable(test_driving tests/test_driving.cpp src/driving_model.cpp)
     target_compile_options(test_driving PRIVATE ${arch_flags})
     target_link_options(test_driving PRIVATE ${arch_flags})
