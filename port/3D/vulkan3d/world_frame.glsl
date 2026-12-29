@@ -36,6 +36,7 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mLightFarRight;         // xyz the sun's basis the far map was drawn with (turn 1083)
     vec4 mLightFarUp;
     vec4 mLightFarFwd;
+    vec4 mCloudMap;              // the clouds' shadow map (turn 1089): xy its middle, z 1 / its width in cells, w on
 } wf;
 
 #define uEye (wf.mEyeNearFar.xyz)
@@ -61,6 +62,7 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uShadowSoft (wf.mModernSoftCloud.y)
 #define uCloudTime (wf.mModernSoftCloud.z)
 #define uCloudCover (wf.mModernSoftCloud.w)
+#define uCloudMapAt (wf.mCloudMap)
 #define uLightRight (wf.mLightRightExtent.xyz)
 #define uLightExtent (wf.mLightRightExtent.w)
 #define uLightUp (wf.mLightUpTexel.xyz)

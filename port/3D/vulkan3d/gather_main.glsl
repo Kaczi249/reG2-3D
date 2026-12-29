@@ -9,15 +9,21 @@
 #ifndef REG2_CLOUD_SHADOW
 #define REG2_CLOUD_SHADOW 1
 #endif
-#define REG2_GATHER_TAPS 16
-#define REG2_SHAFT_STEPS 20
-#define REG2_BLOOM_TAPS 16
+// uGatherSun.w 1: the OpenGL pass's counts, for a slow GPU (REG2_3D_GATHERLITE, set by device_tier.cpp).
+#define REG2_GATHER_TAPS (uGatherSun.w > 0.5 ? 10 : 16)
+#define REG2_SHAFT_STEPS (uGatherSun.w > 0.5 ? 10 : 20)
+#define REG2_BLOOM_TAPS (uGatherSun.w > 0.5 ? 10 : 16)
 layout(local_size_x = 8, local_size_y = 8) in;
 vec4 gPixel = vec4(0.0);
 #define REG2_FRAGCOORD gPixel
 #define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
 #define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
 #include "vulkan3d/world_frame.glsl"
+#define REG2_CLOUD_MAP 1
+layout(set = 1, binding = 3) uniform sampler2D uCloudMap; // vk3d_clouds.inl
+#define REG2_HALF_INPUT 1
+layout(set = 0, binding = 10) uniform sampler2D uHalfImage; // reduce.comp.glsl
+layout(set = 0, binding = 11) uniform sampler2D uHalfDepth;
 layout(set = 0, binding = 1) uniform sampler2D uImage;
 layout(set = 0, binding = 2) uniform sampler2D uShadowMap;
 layout(set = 0, binding = 3) uniform sampler2D uShadowNearMap;

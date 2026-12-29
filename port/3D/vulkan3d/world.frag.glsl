@@ -21,6 +21,8 @@
 #define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
 #define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
 #include "vulkan3d/world_frame.glsl"
+#define REG2_CLOUD_MAP 1
+layout(set = 1, binding = 3) uniform sampler2D uCloudMap; // vk3d_clouds.inl
 
 layout(location = 0) in vec3 vNrm;
 layout(location = 1) in vec3 vWorld;

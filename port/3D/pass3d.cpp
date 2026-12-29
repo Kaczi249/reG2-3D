@@ -520,12 +520,13 @@ GLint qHeatCount, qHeat, qHeatDebug;
 // GL post pass and the composite of present.frag.glsl — the latter also draws the Vulkan picture).
 GLint qVeil, qVeilBlur, qVeilAspect;
 // Turn 1004: the light gather in OpenGL — the pass and its blur, each into two half-size pictures.
-GLint qGatherSurface, qGatherAir, qGatherDim, qGatherOn, qHdrPost;
+GLint qGatherSurface, qGatherAir, qGatherDim, qGatherOn, qHdrPost, qHalfDepth;
 PortShader::Program sGatherProgram, sBlurProgram;
+PortShader::Program sReduceProgram;
 LightUniforms sGatherLight;
 GLint sGatherImage, sGatherDepth, sGatherMix, sGatherAir, sGatherSize, sGatherSun;
 GLint sBlurDepth, sBlurSurface, sBlurAir, sBlurSize, sBlurNearFar;
-GLuint sGatherTex[4], sGatherFbo[2];
+GLuint sGatherTex[6], sGatherFbo[3]; // 0/1 the gather's two, 2/3 blurred, 4/5 its half-size input (turn 1089)
 int sGatherW, sGatherH;
 bool sGatherTried, sGatherReady;
 GLint pVeil, pVeilBlur, pVeilAspect;
@@ -636,9 +637,28 @@ const char* kSkyVS = PortShaderText::kSkyVert;
 const char* kSkyFS = PortShaderText::kSkyFrag;
 
 PortShader::Program sSkyProgram;
-GLint sSkyTop, sSkyHorizon, sSkySunDir, sSkySunColour, sSkyRight, sSkyUp, sSkyFwd, sSkyTanHalf, sSkyAspect;
-GLint sSkyClouds, sSkyTime, sSkyDay, sSkyHoleView, sSkyEye;
-GLint sSkyFlash, sSkyBoltSeed;
+struct SkyUniforms
+{
+    GLint mTop, mHorizon, mSunDir, mSunColour, mRight, mUp, mFwd, mTanHalf, mAspect;
+    GLint mClouds, mTime, mDay, mHoleView, mEye;
+    GLint mFlash, mBoltSeed;
+    GLint mCloudTex, mDepth, mDepthOn;
+};
+SkyUniforms sSky, sCloud;
+// Turn 1089: the clouds of the sky in a picture of a third of the frame (sky.frag.glsl, REG2_SKY_PART).
+PortShader::Program sCloudProgram;
+GLuint sCloudFbo, sCloudTex;
+int sCloudW, sCloudH;
+bool sSkySplit; // the sky program is the one that reads that picture
+// Turn 1089: the clouds' shadow on the ground as a picture (cloud_map.frag.glsl).
+const int kCloudMapSize = 512;
+const float kCloudMapCells = 520.0f;
+PortShader::Program sCloudMapProgram;
+LightUniforms sCloudMapLight;
+GLint sCloudMapArea;
+GLuint sCloudMapFbo, sCloudMapTex;
+float sCloudMapAt[2];
+bool sCloudMapTried, sCloudMapReady;
 GLuint sSkyVao;
 
 
@@ -1973,12 +1993,35 @@ void ReplaceMarker(std::string& text, const char* pMarker, const std::string& va
 }
 
 // The sky's fragment source with this device's cloud march in it.
-std::string SkySource()
+std::string SkySource(int part)
 {
-    std::string out(kSkyFS);
+    std::string out = "#define REG2_SKY_PART " + std::to_string(part) + "\n" + kSkyFS;
     ReplaceMarker(out, "REG2_SKY_STEPS", std::to_string(SkySteps()));
     ReplaceMarker(out, "REG2_SKY_OCT", std::to_string(SkyOctaves()));
     return out;
+}
+
+void LookUpSky(const GLFuncs& gl, const PortShader::Program& program, SkyUniforms* p)
+{
+    p->mTop = PortShader::Uniform(gl, program, "uTop");
+    p->mHorizon = PortShader::Uniform(gl, program, "uHorizon");
+    p->mSunDir = PortShader::Uniform(gl, program, "uSunDir");
+    p->mSunColour = PortShader::Uniform(gl, program, "uSunColour");
+    p->mRight = PortShader::Uniform(gl, program, "uRight");
+    p->mUp = PortShader::Uniform(gl, program, "uUp");
+    p->mFwd = PortShader::Uniform(gl, program, "uFwd");
+    p->mTanHalf = PortShader::Uniform(gl, program, "uTanHalf");
+    p->mAspect = PortShader::Uniform(gl, program, "uAspect");
+    p->mClouds = PortShader::Uniform(gl, program, "uClouds");
+    p->mTime = PortShader::Uniform(gl, program, "uTime");
+    p->mDay = PortShader::Uniform(gl, program, "uDay");
+    p->mHoleView = PortShader::Uniform(gl, program, "uHoleView");
+    p->mEye = PortShader::Uniform(gl, program, "uEye");
+    p->mFlash = PortShader::Uniform(gl, program, "uFlash");
+    p->mBoltSeed = PortShader::Uniform(gl, program, "uBoltSeed");
+    p->mCloudTex = PortShader::Uniform(gl, program, "uCloudTex");
+    p->mDepth = PortShader::Uniform(gl, program, "uSceneDepth");
+    p->mDepthOn = PortShader::Uniform(gl, program, "uSceneDepthOn");
 }
 
 float sTargetScale = -1.0f;
@@ -2038,7 +2081,8 @@ bool Ensure(GLRenderer* pRenderer)
     // Turn 962: shader/veil.glsl (the view change's veil and defocus) is prepended to both shaders that put the 3D
     // picture into the game's frame, so the blur lands on the picture under the HUD the game draws next.
     const std::string presentFs = std::string(PortShaderText::kVeilFrag) + kPresentFS;
-    const std::string postFs = std::string(PortShaderText::kVeilFrag) + kPostFS;
+    const std::string postFs = "#define REG2_HALF_INPUT 1\nuniform highp sampler2D uHalfDepth;\n" +
+                               std::string(PortShaderText::kVeilFrag) + kPostFS;
     sPresentProgram = PortShader::Build(gl, sEs, kPresentVS, presentFs.c_str(), "render3d/present");
     if (!sPresentProgram.mOk)
     {
@@ -2082,29 +2126,26 @@ bool Ensure(GLRenderer* pRenderer)
     qHeatCount = PortShader::Uniform(gl, sPostProgram, "uHeatCount");
     qHeat = PortShader::Uniform(gl, sPostProgram, "uHeat[0]");
     qHeatDebug = PortShader::Uniform(gl, sPostProgram, "uHeatDebug");
-    const std::string skyFs = SkySource();
-    sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
+    // The two-part sky first; a driver that refuses it, or the switch, gets the sky in one piece.
+    const char* pSplit = getenv("REG2_3D_CLOUDSCALE");
+    sSkySplit = !(pSplit && atof(pSplit) >= 1.0);
+    if (sSkySplit)
+    {
+        sCloudProgram = PortShader::Build(gl, sEs, kSkyVS, SkySource(1).c_str(), "render3d/clouds");
+        sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, SkySource(2).c_str(), "render3d/sky");
+        sSkySplit = sCloudProgram.mOk && sSkyProgram.mOk;
+        LookUpSky(gl, sCloudProgram, &sCloud);
+    }
+    if (!sSkySplit)
+    {
+        sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, SkySource(0).c_str(), "render3d/sky");
+    }
     if (!sSkyProgram.mOk)
     {
         sFailed = true;
         return false;
     }
-    sSkyTop = PortShader::Uniform(gl, sSkyProgram, "uTop");
-    sSkyHorizon = PortShader::Uniform(gl, sSkyProgram, "uHorizon");
-    sSkySunDir = PortShader::Uniform(gl, sSkyProgram, "uSunDir");
-    sSkySunColour = PortShader::Uniform(gl, sSkyProgram, "uSunColour");
-    sSkyRight = PortShader::Uniform(gl, sSkyProgram, "uRight");
-    sSkyUp = PortShader::Uniform(gl, sSkyProgram, "uUp");
-    sSkyFwd = PortShader::Uniform(gl, sSkyProgram, "uFwd");
-    sSkyTanHalf = PortShader::Uniform(gl, sSkyProgram, "uTanHalf");
-    sSkyAspect = PortShader::Uniform(gl, sSkyProgram, "uAspect");
-    sSkyClouds = PortShader::Uniform(gl, sSkyProgram, "uClouds");
-    sSkyTime = PortShader::Uniform(gl, sSkyProgram, "uTime");
-    sSkyDay = PortShader::Uniform(gl, sSkyProgram, "uDay");
-    sSkyHoleView = PortShader::Uniform(gl, sSkyProgram, "uHoleView");
-    sSkyEye = PortShader::Uniform(gl, sSkyProgram, "uEye");
-    sSkyFlash = PortShader::Uniform(gl, sSkyProgram, "uFlash");
-    sSkyBoltSeed = PortShader::Uniform(gl, sSkyProgram, "uBoltSeed");
+    LookUpSky(gl, sSkyProgram, &sSky);
     gl.glGenVertexArrays(1, &sSkyVao);
     pImage = PortShader::Uniform(gl, sPresentProgram, "uImage");
     pFlip = PortShader::Uniform(gl, sPresentProgram, "uFlipY");
@@ -2119,6 +2160,7 @@ bool Ensure(GLRenderer* pRenderer)
     qVeilAspect = PortShader::Uniform(gl, sPostProgram, "uVeilAspect");
     qGatherSurface = PortShader::Uniform(gl, sPostProgram, "uGatherSurface");
     qGatherAir = PortShader::Uniform(gl, sPostProgram, "uGatherAirTex");
+    qHalfDepth = PortShader::Uniform(gl, sPostProgram, "uHalfDepth");
     qGatherDim = PortShader::Uniform(gl, sPostProgram, "uGatherDim");
     qGatherOn = PortShader::Uniform(gl, sPostProgram, "uGatherOn");
     qHdrPost = PortShader::Uniform(gl, sPostProgram, "uHdrPost");
@@ -3007,6 +3049,199 @@ PortVk3D::SkyParams CurrentSkyParams()
 } // namespace
 #endif
 
+// REG2_3D_CLOUDSCALE: the clouds' picture, of the 3D target (1 or more: no picture, the sky in one piece).
+float CloudScale()
+{
+    const char* pScale = getenv("REG2_3D_CLOUDSCALE");
+    const float scale = pScale && *pScale ? static_cast<float>(atof(pScale)) : 1.0f / 3.0f;
+    return scale < 0.1f ? 0.1f : (scale > 0.99f ? 0.99f : scale);
+}
+
+namespace
+{
+void BindUnit(const GLFuncs& gl, int unit, GLuint texture)
+{
+    gl.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+    gl.glBindTexture(GL_TEXTURE_2D, texture);
+    gl.glBindSampler(static_cast<GLuint>(unit), 0);
+}
+
+float EnvStrength(const char* pName, float fallback)
+{
+    const char* pEnv = getenv(pName);
+    return pEnv && *pEnv ? static_cast<float>(atof(pEnv)) : fallback;
+}
+
+void UploadSky(const GLFuncs& gl, const SkyUniforms& u)
+{
+    // The gradient is the weather's palette at the clock's hour: the clock scales both colours and tints them
+    // (warm at dawn and dusk, cool at night), the same numbers CurrentSkyParams hands the Vulkan sky.
+    const Sun sun = EffectiveSun();
+    const SkyGradient sky = WeatherSky();
+    gl.glUniform3f(u.mTop, sky.mTop.mX, sky.mTop.mY, sky.mTop.mZ);
+    gl.glUniform3f(u.mHorizon, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
+    // The sky follows the camera and the sun of the clock: the disc moves with the hour and the clouds drift.
+    gl.glUniform3f(u.mSunDir, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ);
+    gl.glUniform3f(u.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
+    gl.glUniform3f(u.mRight, sCamera.mRight.mX, sCamera.mRight.mY, sCamera.mRight.mZ);
+    gl.glUniform3f(u.mUp, sCamera.mUp.mX, sCamera.mUp.mY, sCamera.mUp.mZ);
+    gl.glUniform3f(u.mFwd, sCamera.mFwd.mX, sCamera.mFwd.mY, sCamera.mFwd.mZ);
+    gl.glUniform3f(u.mEye, sCamera.mEye.mX, sCamera.mEye.mY, sCamera.mEye.mZ);
+    gl.glUniform1f(u.mTanHalf, sCamera.mTanHalfFov);
+    gl.glUniform1f(u.mAspect, sCamera.mAspect);
+    gl.glUniform1f(u.mClouds, sCurrent.mCloudCover);
+    gl.glUniform1f(u.mTime, sSkyTimeValue);
+    gl.glUniform1f(u.mDay, 1.0f - Night());
+    static const bool sHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr;
+    gl.glUniform1f(u.mHoleView, sHoleView ? 1.0f : 0.0f);
+    gl.glUniform1f(u.mFlash, sCurrent.mLightning);
+    gl.glUniform1f(u.mBoltSeed, sCurrent.mBoltSeed);
+}
+
+// A colour picture to draw into, without a depth.
+bool MakePicture(const GLFuncs& gl, GLuint* pTexture, GLuint* pFbo, GLint format, GLenum layout, GLenum type, int w, int h)
+{
+    if (!*pTexture)
+    {
+        gl.glGenTextures(1, pTexture);
+        gl.glGenFramebuffers(1, pFbo);
+    }
+    BindUnit(gl, 0, *pTexture);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, format, w, h, 0, layout, type, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, *pFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *pTexture, 0);
+    return gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+void FlatState(const GLFuncs& gl)
+{
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDepthMask(GL_FALSE);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
+// A phone's chip draws in tiles: leaving the 3D target in the middle of the frame to read its depth writes the whole
+// picture out and in again. There the clouds go first and are marched behind the houses as well.
+bool CloudsFirst()
+{
+#if defined(__ANDROID__)
+    const float fallback = 1.0f;
+#else
+    const float fallback = 0.0f;
+#endif
+    return EnvStrength("REG2_3D_CLOUDSFIRST", fallback) > 0.0f;
+}
+
+// The clouds' picture. `depth`: the world is drawn already, what it covers is left out. Leaves its own framebuffer.
+void DrawClouds(const GLFuncs& gl, bool depth)
+{
+    const int w = static_cast<int>(static_cast<float>(sWidth) * CloudScale()) + 1;
+    const int h = static_cast<int>(static_cast<float>(sHeight) * CloudScale()) + 1;
+    if (w != sCloudW || h != sCloudH)
+    {
+        sCloudW = w;
+        sCloudH = h;
+        // Bright edges against the sun are above 1; a driver without half floats cuts them off.
+        if (!MakePicture(gl, &sCloudTex, &sCloudFbo, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h))
+        {
+            MakePicture(gl, &sCloudTex, &sCloudFbo, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, w, h);
+        }
+    }
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sCloudFbo);
+    gl.glViewport(0, 0, w, h);
+    FlatState(gl);
+    gl.glUseProgram(sCloudProgram.mId);
+    UploadSky(gl, sCloud);
+    BindUnit(gl, 0, depth ? sDepthTex : 0);
+    gl.glUniform1i(sCloud.mDepth, 0);
+    gl.glUniform1f(sCloud.mDepthOn, depth ? 1.0f : 0.0f);
+    gl.glBindVertexArray(sSkyVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+}
+
+// Where the clouds' shadow map lies: round the eye, seen along the sun, in whole texels, so that the picture does not
+// swim under a walking eye.
+void CloudMapPlace(const Sun& sun, float* pX, float* pY)
+{
+    const float cell = kCloudMapCells / static_cast<float>(kCloudMapSize);
+    const float along = sCamera.mEye.mZ / (sun.mToSun.mZ > 0.06f ? sun.mToSun.mZ : 0.06f);
+    *pX = floorf((sCamera.mEye.mX - sun.mToSun.mX * along) / cell) * cell;
+    *pY = floorf((sCamera.mEye.mY - sun.mToSun.mY * along) / cell) * cell;
+}
+
+// The clouds' shadow map: drawn again when the clouds have moved on by a thirtieth of a second, when the light turned
+// or when the eye left the middle.
+void DrawCloudMap(const GLFuncs& gl)
+{
+    if (!PortScene::CloudMapOn())
+    {
+        return;
+    }
+    if (!sCloudMapTried)
+    {
+        sCloudMapTried = true;
+        std::string text = "uniform vec3 uRight;\nuniform vec3 uUp;\nuniform vec3 uFwd;\nuniform float uTanHalf;\n"
+                           "uniform float uAspect;\nuniform vec2 uNearFar;\n";
+        text += LightingGlsl();
+        const std::string body = PortScene::WithCore(text) + PortShaderText::kCloudMapFrag;
+        sCloudMapProgram = PortShader::Build(gl, sEs, kPresentVS, body.c_str(), "render3d/cloudmap");
+        if (sCloudMapProgram.mOk)
+        {
+            LookUpLight(gl, sCloudMapProgram, &sCloudMapLight);
+            sCloudMapArea = PortShader::Uniform(gl, sCloudMapProgram, "uCloudArea");
+            sCloudMapReady = MakePicture(gl, &sCloudMapTex, &sCloudMapFbo, GL_R8, GL_RED, GL_UNSIGNED_BYTE, kCloudMapSize,
+                                         kCloudMapSize);
+        }
+        if (!sCloudMapReady)
+        {
+            fprintf(stderr, "[render3d] no cloud shadows: their map could not be made\n");
+        }
+    }
+    const Sun sun = EffectiveSun();
+    if (!sCloudMapReady || sun.mToSun.mZ < 0.06f || sCurrent.mCloudCover < 0.03f)
+    {
+        return; // the shader does not read it either
+    }
+    float x, y;
+    CloudMapPlace(sun, &x, &y);
+    static float sDrawn[5];
+    static GLuint sDrawnIn;
+    const float now[5] = {sSkyTimeValue, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ, sCurrent.mCloudCover};
+    const float slack[5] = {1.0f / 30.0f, 0.001f, 0.001f, 0.001f, 0.002f};
+    bool fresh = sDrawnIn == sCloudMapTex && fabsf(x - sCloudMapAt[0]) < 24.0f && fabsf(y - sCloudMapAt[1]) < 24.0f;
+    for (int i = 0; i < 5; i++)
+    {
+        fresh = fresh && fabsf(now[i] - sDrawn[i]) < slack[i];
+    }
+    if (fresh)
+    {
+        return;
+    }
+    memcpy(sDrawn, now, sizeof(sDrawn));
+    sDrawnIn = sCloudMapTex;
+    sCloudMapAt[0] = x;
+    sCloudMapAt[1] = y;
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sCloudMapFbo);
+    gl.glViewport(0, 0, kCloudMapSize, kCloudMapSize);
+    FlatState(gl);
+    gl.glUseProgram(sCloudMapProgram.mId);
+    UploadLight(gl, sCloudMapLight);
+    gl.glUniform1f(PortShader::Uniform(gl, sCloudMapProgram, "uFlipY"), 1.0f);
+    gl.glUniform4f(sCloudMapArea, x, y, kCloudMapCells, 0.0f);
+    gl.glBindVertexArray(sVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+}
+} // namespace
+
 void Begin()
 {
     // Turn 306: in Vulkan-only mode the GL 3D target is never shown, so its clear and sky are not drawn either.
@@ -3015,6 +3250,11 @@ void Begin()
         return;
     }
     const GLFuncs& gl = Funcs();
+    DrawCloudMap(gl);
+    if (sSkySplit && CloudsFirst())
+    {
+        DrawClouds(gl, false);
+    }
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
     gl.glViewport(0, 0, sWidth, sHeight);
     gl.glEnable(GL_DEPTH_TEST);
@@ -3045,35 +3285,24 @@ void DrawSky()
         return;
     }
     const GLFuncs& gl = Funcs();
+    if (sSkySplit && !CloudsFirst())
+    {
+        DrawClouds(gl, true);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
+        gl.glViewport(0, 0, sWidth, sHeight);
+    }
     gl.glEnable(GL_DEPTH_TEST);
     gl.glDepthFunc(GL_LEQUAL);
     gl.glDepthMask(GL_FALSE);
     gl.glDisable(GL_BLEND);
     gl.glDisable(GL_CULL_FACE);
     gl.glUseProgram(sSkyProgram.mId);
-    // The gradient is the weather's palette at the clock's hour: the clock scales both colours and tints them
-    // (warm at dawn and dusk, cool at night), the same numbers CurrentSkyParams hands the Vulkan sky.
-    const Sun clearSun = EffectiveSun();
-    const SkyGradient sky = WeatherSky();
-    gl.glUniform3f(sSkyTop, sky.mTop.mX, sky.mTop.mY, sky.mTop.mZ);
-    gl.glUniform3f(sSkyHorizon, clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ);
-    // The sky follows the camera and the sun of the clock: the disc moves with the hour and the clouds drift.
-    const Sun skySun = EffectiveSun();
-    gl.glUniform3f(sSkySunDir, skySun.mToSun.mX, skySun.mToSun.mY, skySun.mToSun.mZ);
-    gl.glUniform3f(sSkySunColour, skySun.mColour.mX, skySun.mColour.mY, skySun.mColour.mZ);
-    gl.glUniform3f(sSkyRight, sCamera.mRight.mX, sCamera.mRight.mY, sCamera.mRight.mZ);
-    gl.glUniform3f(sSkyUp, sCamera.mUp.mX, sCamera.mUp.mY, sCamera.mUp.mZ);
-    gl.glUniform3f(sSkyFwd, sCamera.mFwd.mX, sCamera.mFwd.mY, sCamera.mFwd.mZ);
-    gl.glUniform3f(sSkyEye, sCamera.mEye.mX, sCamera.mEye.mY, sCamera.mEye.mZ);
-    gl.glUniform1f(sSkyTanHalf, sCamera.mTanHalfFov);
-    gl.glUniform1f(sSkyAspect, sCamera.mAspect);
-    gl.glUniform1f(sSkyClouds, sCurrent.mCloudCover);
-    gl.glUniform1f(sSkyTime, sSkyTimeValue);
-    gl.glUniform1f(sSkyDay, 1.0f - Night());
-    static const bool sHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr;
-    gl.glUniform1f(sSkyHoleView, sHoleView ? 1.0f : 0.0f);
-    gl.glUniform1f(sSkyFlash, sCurrent.mLightning);
-    gl.glUniform1f(sSkyBoltSeed, sCurrent.mBoltSeed);
+    UploadSky(gl, sSky);
+    if (sSkySplit)
+    {
+        BindUnit(gl, 0, sCloudTex);
+        gl.glUniform1i(sSky.mCloudTex, 0);
+    }
     gl.glBindVertexArray(sSkyVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
@@ -3399,15 +3628,6 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
 }
 } // namespace
 
-namespace
-{
-float EnvStrength(const char* pName, float fallback)
-{
-    const char* pEnv = getenv(pName);
-    return pEnv && *pEnv ? static_cast<float>(atof(pEnv)) : fallback;
-}
-} // namespace
-
 float sPostFocus = 12.0f;
 
 void SetPostFocus(float focusDistance)
@@ -3525,7 +3745,8 @@ bool GatherValues(float pRows[kGatherRows][4])
     pRows[1][0] = EnvStrength("REG2_3D_LAMPAIR", 7.0f);
     pRows[1][1] = EnvStrength("REG2_3D_TDFOG", 1.0f);
     pRows[1][2] = sTopDownFrame ? 1.0f : 0.0f;
-    pRows[1][3] = EnvStrength("REG2_3D_RAYS", 1.0f); // Vulkan's ray queries, where the device has them
+    // Vulkan's ray queries, where the device has them; a slow GPU goes without (device_tier.cpp).
+    pRows[1][3] = EnvStrength("REG2_3D_RAYS", EnvStrength("REG2_3D_GATHERLITE", 0.0f) > 0.5f ? 0.0f : 1.0f);
     pRows[2][0] = 1.0f / static_cast<float>(sWidth);
     pRows[2][1] = 1.0f / static_cast<float>(sHeight);
     pRows[2][2] = 1.0f / static_cast<float>((sWidth + 1) / 2);
@@ -3540,20 +3761,22 @@ bool EnsureGather(const GLFuncs& gl)
     if (!sGatherTried)
     {
         sGatherTried = true;
+        const char* const kHalfInput = "#define REG2_HALF_INPUT 1\nuniform highp sampler2D uHalfDepth;\nuniform sampler2D uHalfImage;\n";
         std::string text = "uniform vec3 uRight;\nuniform vec3 uUp;\nuniform vec3 uFwd;\nuniform float uTanHalf;\n"
                            "uniform float uAspect;\nuniform vec2 uNearFar;\n";
         text += LightingGlsl();
         // The body's names have to stand in front of it: the pictures come first, then the shared text, then main().
         std::string frag = PortShaderText::kGatherFrag;
         const size_t body = frag.find("void main");
-        const std::string gather = PortScene::WithCore(text) + frag.substr(0, body) + PortShaderText::kGather +
+        const std::string gather = PortScene::WithCore(text, true) + frag.substr(0, body) + kHalfInput + PortShaderText::kGather +
                                    frag.substr(body);
-        const std::string blur = std::string("uniform sampler2D uDepth;\nuniform sampler2D uGatherSurface;\n"
+        const std::string blur = std::string(kHalfInput) + std::string("uniform sampler2D uDepth;\nuniform sampler2D uGatherSurface;\n"
                                              "uniform sampler2D uGatherAirTex;\n") +
                                  PortShaderText::kBlur + PortShaderText::kBlurFrag;
         sGatherProgram = PortShader::Build(gl, sEs, kPresentVS, gather.c_str(), "render3d/gather");
         sBlurProgram = PortShader::Build(gl, sEs, kPresentVS, blur.c_str(), "render3d/blur");
-        if (sGatherProgram.mOk && sBlurProgram.mOk)
+        sReduceProgram = PortShader::Build(gl, sEs, kPresentVS, PortShaderText::kReduceFrag, "render3d/reduce");
+        if (sGatherProgram.mOk && sBlurProgram.mOk && sReduceProgram.mOk)
         {
             LookUpLight(gl, sGatherProgram, &sGatherLight);
             sGatherImage = PortShader::Uniform(gl, sGatherProgram, "uImage");
@@ -3573,7 +3796,7 @@ bool EnsureGather(const GLFuncs& gl)
             fprintf(stderr, "[render3d] no light gather: its shaders did not build\n");
         }
     }
-    if (!sGatherProgram.mOk || !sBlurProgram.mOk)
+    if (!sGatherProgram.mOk || !sBlurProgram.mOk || !sReduceProgram.mOk)
     {
         return false;
     }
@@ -3586,20 +3809,31 @@ bool EnsureGather(const GLFuncs& gl)
     sGatherH = h;
     if (!sGatherFbo[0])
     {
-        gl.glGenTextures(4, sGatherTex);
-        gl.glGenFramebuffers(2, sGatherFbo);
+        gl.glGenTextures(6, sGatherTex);
+        gl.glGenFramebuffers(3, sGatherFbo);
     }
     sGatherReady = true;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 6; i++)
     {
         gl.glBindTexture(GL_TEXTURE_2D, sGatherTex[i]);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+        if (i == 4)
+        {
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_R11F_G11F_B10F, w, h, 0, GL_RGB, GL_HALF_FLOAT, nullptr);
+        }
+        else if (i == 5)
+        {
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, w, h, 0, GL_RED, GL_FLOAT, nullptr);
+        }
+        else
+        {
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+        }
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
     {
         gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[i]);
         gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sGatherTex[2 * i], 0);
@@ -3613,13 +3847,6 @@ bool EnsureGather(const GLFuncs& gl)
         fprintf(stderr, "[render3d] no light gather: the driver cannot draw into half-float pictures\n");
     }
     return sGatherReady;
-}
-
-void BindUnit(const GLFuncs& gl, int unit, GLuint texture)
-{
-    gl.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
-    gl.glBindTexture(GL_TEXTURE_2D, texture);
-    gl.glBindSampler(static_cast<GLuint>(unit), 0);
 }
 
 // The gather and its blur over the finished 3D target. Leaves its two pictures in sGatherTex[2] and [3].
@@ -3638,6 +3865,17 @@ bool RunGather(const GLFuncs& gl, const PostValues& post)
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.glViewport(0, 0, sGatherW, sGatherH);
     gl.glBindVertexArray(sVao);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[2]);
+    gl.glUseProgram(sReduceProgram.mId);
+    BindUnit(gl, 2, sDepthTex);
+    BindUnit(gl, 0, sColourTex);
+    gl.glUniform1i(PortShader::Uniform(gl, sReduceProgram, "uImage"), 0);
+    gl.glUniform1i(PortShader::Uniform(gl, sReduceProgram, "uDepth"), 2);
+    gl.glUniform1f(PortShader::Uniform(gl, sReduceProgram, "uFlipY"), 1.0f);
+    gl.glUniform4f(PortShader::Uniform(gl, sReduceProgram, "uReduce"), rows[2][0], rows[2][1], 0.05f, 220.0f);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    BindUnit(gl, 3, sGatherTex[4]);
+    BindUnit(gl, 5, sGatherTex[5]);
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[0]);
     gl.glUseProgram(sGatherProgram.mId);
     UploadLight(gl, sGatherLight);
@@ -3648,6 +3886,8 @@ bool RunGather(const GLFuncs& gl, const PostValues& post)
     BindUnit(gl, 0, sColourTex);
     gl.glUniform1i(sGatherImage, 0);
     gl.glUniform1i(sGatherDepth, 2);
+    gl.glUniform1i(PortShader::Uniform(gl, sGatherProgram, "uHalfImage"), 3);
+    gl.glUniform1i(PortShader::Uniform(gl, sGatherProgram, "uHalfDepth"), 5);
     gl.glUniform1f(PortShader::Uniform(gl, sGatherProgram, "uFlipY"), 1.0f);
     gl.glUniform4f(sGatherMix, rows[0][0], rows[0][1], rows[0][2], rows[0][3]);
     gl.glUniform4f(sGatherAir, rows[1][0], rows[1][1], rows[1][2], rows[1][3]);
@@ -3661,6 +3901,7 @@ bool RunGather(const GLFuncs& gl, const PostValues& post)
     gl.glUniform1i(sBlurSurface, 0);
     gl.glUniform1i(sBlurAir, 1);
     gl.glUniform1i(sBlurDepth, 2);
+    gl.glUniform1i(PortShader::Uniform(gl, sBlurProgram, "uHalfDepth"), 5);
     gl.glUniform1f(PortShader::Uniform(gl, sBlurProgram, "uFlipY"), 1.0f);
     gl.glUniform4f(sBlurSize, rows[2][0], rows[2][1], rows[2][2], rows[2][3]);
     gl.glUniform2f(sBlurNearFar, 0.05f, 220.0f);
@@ -3732,10 +3973,12 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     {
         BindUnit(gl, 2, sGatherTex[2]);
         BindUnit(gl, 3, sGatherTex[3]);
+        BindUnit(gl, 5, sGatherTex[5]);
         gl.glActiveTexture(GL_TEXTURE0);
     }
     gl.glUniform1i(qGatherSurface, 2);
     gl.glUniform1i(qGatherAir, 3);
+    gl.glUniform1i(qHalfDepth, 5);
     gl.glUniform2f(qGatherDim, static_cast<float>(sGatherW), static_cast<float>(sGatherH));
     gl.glUniform1f(qHdrPost, sColourHdr ? 1.0f : 0.0f);
     gl.glUniform1f(qGatherOn, gathered ? 1.0f + EnvStrength("REG2_3D_GATHERVIEW", 0.0f) : 0.0f);
@@ -3841,6 +4084,20 @@ void Compose(GLRenderer* pRenderer)
                                static_cast<f32>(pRenderer->LogicalHeight()));
         pRenderer->InvalidateState();
         return;
+    }
+    // Turn 1089: nothing reads the 3D target's depth any more (the post pass, which does, returned above), so a phone's
+    // tile GPU need not write it out to memory. The next frame clears it (Begin).
+    if (sEs)
+    {
+        typedef void(APIENTRY * InvalidateProc)(GLenum, GLsizei, const GLenum*);
+        static const InvalidateProc sInvalidate =
+            reinterpret_cast<InvalidateProc>(SDL_GL_GetProcAddress("glInvalidateFramebuffer"));
+        if (sInvalidate)
+        {
+            const GLenum depth = GL_DEPTH_ATTACHMENT;
+            gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
+            sInvalidate(GL_FRAMEBUFFER, 1, &depth);
+        }
     }
     // The game's own triangles are still queued: they must reach the frame before the overlay does.
     pRenderer->FlushPending();
@@ -4053,6 +4310,8 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mSunDir = PortShader::Uniform(gl, program, "uSunDir");
     pUniforms->mCloudTime = PortShader::Uniform(gl, program, "uCloudTime");
     pUniforms->mCloudCover = PortShader::Uniform(gl, program, "uCloudCover");
+    pUniforms->mCloudMap = PortShader::Uniform(gl, program, "uCloudMap");
+    pUniforms->mCloudMapAt = PortShader::Uniform(gl, program, "uCloudMapAt");
     pUniforms->mWet = PortShader::Uniform(gl, program, "uWet");
     pUniforms->mRain = PortShader::Uniform(gl, program, "uRain");
     pUniforms->mHdr = PortShader::Uniform(gl, program, "uHdr");
@@ -4493,6 +4752,10 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
         pRows[24][i] = shadeGroups[i];
         pRows[25][i] = shadeGroups[4 + i];
     }
+    // Row 31: the clouds' shadow map (turn 1089); the backend puts in where the map it reads was drawn (vk3d_clouds.inl).
+    CloudMapPlace(sun, &pRows[31][0], &pRows[31][1]);
+    pRows[31][2] = 1.0f / kCloudMapCells;
+    pRows[31][3] = PortScene::CloudShadowOn() ? 1.0f : 0.0f;
     // Rows 26/27: the global ambient hemisphere (turn 329): xyz the sky colour, w the weight; xyz the ground bounce.
     pRows[26][0] = sun.mAmbientSky.mX;
     pRows[26][1] = sun.mAmbientSky.mY;
@@ -4565,6 +4828,14 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     // the shadow of the cloud that is in the sky above it.
     gl.glUniform1f(uniforms.mCloudTime, sSkyTimeValue);
     gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
+    if (uniforms.mCloudMap >= 0)
+    {
+        BindUnit(gl, 15, sCloudMapTex);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glUniform1i(uniforms.mCloudMap, 15);
+        gl.glUniform4f(uniforms.mCloudMapAt, sCloudMapAt[0], sCloudMapAt[1], 1.0f / kCloudMapCells,
+                       sCloudMapReady ? 1.0f : 0.0f);
+    }
     gl.glUniform1f(uniforms.mWet, sWet);
     gl.glUniform1f(uniforms.mRain, sCurrent.mRain);
     gl.glUniform1f(uniforms.mHdr, sColourHdr && !sReflectionClipOn ? 1.0f : 0.0f);
@@ -5103,6 +5374,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         vk.mGather[3][0] = pPost[2][0];
         vk.mGather[3][1] = pPost[2][1];
         vk.mGather[3][2] = pPost[1][2] * pPost[2][2] * pPost[15][0] * 1.35f;
+        vk.mGather[3][3] = EnvStrength("REG2_3D_GATHERLITE", 0.0f); // fewer taps on a slow GPU (device_tier.cpp)
         pPost[1][2] = 0.0f;
     }
     vk.mHdr = vk.mWithPost && vk.mFrame[19][3] > 0.5f;
@@ -5829,14 +6101,18 @@ void ContextLost()
     sReflectionCreated = false;
     sReflectionW = sReflectionH = 0;
     sVao = sSkyVao = 0;
-    sPresentProgram = sPostProgram = sSkyProgram = sGatherProgram = sBlurProgram = PortShader::Program{0, false};
+    sPresentProgram = sPostProgram = sSkyProgram = sCloudProgram = sCloudMapProgram = sGatherProgram = sBlurProgram = sReduceProgram =
+        PortShader::Program{0, false};
     for (GLuint& texture : sGatherTex)
     {
         texture = 0;
     }
-    sGatherFbo[0] = sGatherFbo[1] = 0;
+    sGatherFbo[0] = sGatherFbo[1] = sGatherFbo[2] = 0;
     sGatherW = sGatherH = 0;
     sGatherTried = sGatherReady = false;
+    sCloudFbo = sCloudTex = sCloudMapFbo = sCloudMapTex = 0;
+    sCloudW = sCloudH = 0;
+    sCloudMapTried = sCloudMapReady = false;
     sPostDumpFbo = sPostDumpTex = 0;
     sVkFrameTex = 0;
     sVkFrameTexW = sVkFrameTexH = 0;

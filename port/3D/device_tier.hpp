@@ -14,14 +14,23 @@ enum Tier
     kUltra,  // the desktop's picture
     kTierCount
 };
+// The QUALITY row's values: AUTO, the tiers and, off a phone, FULL (turn 1089): no tier at all, the build's own
+// defaults with ray queries, every light and no cut of the reach.
+#if defined(__ANDROID__)
+constexpr int kSettingCount = kTierCount + 1;
+#else
+constexpr int kSettingCount = kTierCount + 2;
+#endif
 
-// The tier in use, or -1 where none is (a desktop without REG2_3D_TIER).
+// The tier in use, or -1 where none is (a desktop fast enough for FULL).
 int Current();
 const char* Name(int tier);
 // True when the tier was picked from the measurement, not by the player or the environment.
 bool Automatic();
+// True when the measurement found a desktop fast enough for the full defaults: no tier is set then.
+bool AutomaticFull();
 
-// The QUALITY row: 0 AUTO, 1..4 a tier by hand. A change applies at the next start; AUTO measures again.
+// The QUALITY row: 0 AUTO, 1..4 a tier by hand, 5 FULL (kSettingCount). A change applies at the next start; AUTO measures again.
 int Setting();
 void SetSetting(int value);
 

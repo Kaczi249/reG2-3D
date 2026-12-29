@@ -45,6 +45,23 @@ vec3 GatherPos(vec2 uv, out float z)
   z = GatherLin(textureLod(uDepth, uv, 0.0).r);
   return uEye + GatherRay(uv) * z;
 }
+// Turn 1089: the far-flung reads take a half-size copy of the picture and of its distances (reduce.frag.glsl): a fifth
+// of a screen apart in the full ones, nearly every read missed the chip's cache.
+#ifdef REG2_HALF_INPUT
+vec3 GatherTapColour(vec2 uv) { return textureLod(uHalfImage, uv, 0.0).rgb; }
+float GatherTapSky(vec2 uv) { return step(kGatherSky, textureLod(uHalfDepth, uv, 0.0).r); }
+vec3 GatherTapPos(vec2 uv, out float z)
+{
+  z = textureLod(uHalfDepth, uv, 0.0).r;
+  // The place the kept distance was read at.
+  uv = (floor(uv / uGatherSize.zw) + 0.5) * uGatherSize.zw + 0.5 * uGatherSize.xy;
+  return uEye + GatherRay(uv) * z;
+}
+#else
+vec3 GatherTapColour(vec2 uv) { return textureLod(uImage, uv, 0.0).rgb; }
+float GatherTapSky(vec2 uv) { return step(0.9995, textureLod(uDepth, uv, 0.0).r); }
+vec3 GatherTapPos(vec2 uv, out float z) { return GatherPos(uv, z); }
+#endif
 // The surface's own plane out of the depth map: of the two neighbours on an axis the one nearer in depth, so the
 // normal at a silhouette is the surface's and not the step's.
 vec3 GatherNormal(vec2 uv, vec3 world, float z)
@@ -84,7 +101,7 @@ vec4 GatherSurface(vec2 uv, vec3 world, vec3 n, float z, float noise)
     vec2 p = uv + vec2(cos(a), sin(a)) * reach * (0.04 + 0.96 * t * sqrt(t));
     if (p.x <= 0.0 || p.y <= 0.0 || p.x >= 1.0 || p.y >= 1.0) { continue; }
     float zs;
-    vec3 d = GatherPos(p, zs) - world;
+    vec3 d = GatherTapPos(p, zs) - world;
     if (zs > kGatherSky) { continue; }
     float d2 = dot(d, d);
     if (d2 < 1e-5) { continue; }
@@ -95,7 +112,7 @@ vec4 GatherSurface(vec2 uv, vec3 world, vec3 n, float z, float noise)
     if (c > 0.04)
     {
       float w = c / (1.0 + 0.45 * d2) * (1.0 - smoothstep(0.8 * kReach, 1.5 * kReach, len));
-      light += min(textureLod(uImage, p, 0.0).rgb, vec3(0.90)) * w;
+      light += min(GatherTapColour(p), vec3(0.90)) * w;
       lightW += w;
     }
   }
@@ -227,7 +244,7 @@ vec3 GatherBloom(vec2 uv, float noise)
     float r = sqrt((float(i) + (noise + 0.5) / 16.0) / float(REG2_BLOOM_TAPS));
     float a = float(i) * 2.39996323 + turn;
     vec2 p = uv + vec2(cos(a) / uAspect, sin(a)) * r * r * 0.034;
-    vec3 c = textureLod(uImage, clamp(p, vec2(0.0), vec2(1.0)), 0.0).rgb;
+    vec3 c = GatherTapColour(clamp(p, vec2(0.0), vec2(1.0)));
     // The brightest channel decides, so a red tail lamp blooms as a white one does.
     float hi = max(max(c.r, c.g), c.b);
     // With the half-float picture only what is over white: a sunlit wall is bright, it does not glow.
@@ -250,8 +267,8 @@ vec3 GatherSunRays(vec2 uv, float noise)
     float t = (float(i) + (noise + 0.5) / 16.0) / float(kTaps);
     // A twentieth of the way past the middle of the disc, so that both its halves count.
     vec2 p = clamp(mix(uv, sun, t + 0.05), vec2(0.0), vec2(1.0));
-    vec3 c = textureLod(uImage, p, 0.0).rgb;
-    float m = max(dot(c, vec3(0.299, 0.587, 0.114)) - 0.74, 0.0) * step(0.9995, textureLod(uDepth, p, 0.0).r);
+    vec3 c = GatherTapColour(p);
+    float m = max(dot(c, vec3(0.299, 0.587, 0.114)) - 0.74, 0.0) * GatherTapSky(p);
     sum += c * (m * (1.0 - 0.55 * t)); // the air near the disc carries more light
   }
   return sum / float(kTaps) * uSunColour * uGatherSun.z;

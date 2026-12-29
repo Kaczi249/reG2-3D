@@ -954,13 +954,14 @@ enum ProfSlot
     kProfLampShadow,
     kProfReflection,
     kProfWorld,
+    kProfSky,
     kProfModels,
     kProfPost,
     kProfCompose,
     kProfCount,
 };
 const char* const kProfNames[kProfCount] = {"far shadow", "near shadow", "lamp shadows", "reflection", "world",
-                                            "models", "post", "compose"};
+                                            "sky", "models", "post", "compose"};
 double sProfMs[kProfCount];
 // REG2_3D_FRAMELOG=<file>: one line per 3D frame with that frame's own pass times. The [prof] average says where
 // the frame goes on average; a stutter is in the frames the average hides, and this is the line that shows them.
@@ -977,15 +978,99 @@ int sProfFrames;
 bool sProfOn;
 bool sProfTiming;
 
+// Turn 1089. REG2_3D_PROF=2: the graphics chip's own time of each pass too (OpenGL; Vulkan has REG2_3D_VKGPU), in a
+// second line. Timer queries of the last frames in a ring, read when they are ready, so nothing waits for them.
+struct GpuProf
+{
+    enum { kRing = 6, kAFrame = 16 };
+    void(APIENTRY* mGen)(GLsizei, GLuint*);
+    void(APIENTRY* mBegin)(GLenum, GLuint);
+    void(APIENTRY* mEnd)(GLenum);
+    void(APIENTRY* mGetuiv)(GLuint, GLenum, GLuint*);
+    GLuint mQueries[kRing][kAFrame];
+    int mSlots[kRing][kAFrame]; // which pass each is of
+    int mUsed[kRing];
+    int mFrame;
+    bool mOpen;
+    double mMs[kProfCount];
+
+    bool Start()
+    {
+        static const bool sOn = [this] {
+            const char* pSwitch = getenv("REG2_3D_PROF");
+            if (!pSwitch || atoi(pSwitch) < 2)
+            {
+                return false;
+            }
+            mGen = reinterpret_cast<decltype(mGen)>(SDL_GL_GetProcAddress("glGenQueries"));
+            mBegin = reinterpret_cast<decltype(mBegin)>(SDL_GL_GetProcAddress("glBeginQuery"));
+            mEnd = reinterpret_cast<decltype(mEnd)>(SDL_GL_GetProcAddress("glEndQuery"));
+            mGetuiv = reinterpret_cast<decltype(mGetuiv)>(SDL_GL_GetProcAddress("glGetQueryObjectuiv"));
+            // OpenGL ES has the timer as an extension.
+            if (!mGen || !mBegin || !mEnd || !mGetuiv ||
+                (!SDL_GL_ExtensionSupported("GL_ARB_timer_query") &&
+                 !SDL_GL_ExtensionSupported("GL_EXT_disjoint_timer_query")))
+            {
+                fprintf(stderr, "[prof] no timer queries on this driver\n");
+                return false;
+            }
+            mGen(kRing * kAFrame, &mQueries[0][0]);
+            return true;
+        }();
+        return sOn;
+    }
+    bool Begin(int slot)
+    {
+        const int at = mFrame % kRing;
+        if (mOpen || !Start() || mUsed[at] >= kAFrame)
+        {
+            return false;
+        }
+        mBegin(0x88BF /* GL_TIME_ELAPSED */, mQueries[at][mUsed[at]]);
+        mSlots[at][mUsed[at]++] = slot;
+        mOpen = true;
+        return true;
+    }
+    void End()
+    {
+        mEnd(0x88BF);
+        mOpen = false;
+    }
+    // The end of a frame: the oldest frame of the ring is read and its queries are free again.
+    void NextFrame()
+    {
+        if (!Start())
+        {
+            return;
+        }
+        mFrame++;
+        const int at = mFrame % kRing;
+        for (int i = 0; i < mUsed[at]; i++)
+        {
+            GLuint ns = 0;
+            mGetuiv(mQueries[at][i], 0x8866 /* GL_QUERY_RESULT */, &ns);
+            mMs[mSlots[at][i]] += static_cast<double>(ns) * 1e-6;
+        }
+        mUsed[at] = 0;
+    }
+};
+GpuProf sGpuProf;
+
 struct ProfScope
 {
     int mSlot;
     Uint64 mStart;
-    explicit ProfScope(int slot) : mSlot(slot), mStart(slot >= 0 ? SDL_GetTicksNS() : 0)
+    bool mGpu;
+    explicit ProfScope(int slot)
+        : mSlot(slot), mStart(slot >= 0 ? SDL_GetTicksNS() : 0), mGpu(slot >= 0 && sGpuProf.Begin(slot))
     {
     }
     ~ProfScope()
     {
+        if (mGpu)
+        {
+            sGpuProf.End();
+        }
         if (mSlot >= 0)
         {
             const double ms = static_cast<double>(SDL_GetTicksNS() - mStart) * 1e-6;
@@ -1024,9 +1109,28 @@ void ProfReport()
     {
         ProfLogFrame();
     }
-    if (!sProfOn || ++sProfFrames < 120)
+    if (sProfOn)
+    {
+        sGpuProf.NextFrame();
+    }
+    static const int sReportEvery = getenv("REG2_3D_PROFFRAMES") ? atoi(getenv("REG2_3D_PROFFRAMES")) : 120;
+    if (!sProfOn || ++sProfFrames < sReportEvery)
     {
         return;
+    }
+    if (sGpuProf.Start())
+    {
+        double gpu = 0.0;
+        char text[384];
+        int at = 0;
+        for (int i = 0; i < kProfCount && at < static_cast<int>(sizeof(text)); i++)
+        {
+            gpu += sGpuProf.mMs[i];
+            at += snprintf(text + at, sizeof(text) - static_cast<size_t>(at), ", %s %.2f", kProfNames[i],
+                           sGpuProf.mMs[i] / sProfFrames);
+            sGpuProf.mMs[i] = 0.0;
+        }
+        fprintf(stderr, "[gpuprof] passes %.2f%s\n", gpu / sProfFrames, text);
     }
     double total = 0.0;
     for (int i = 0; i < kProfCount; i++)
@@ -1034,7 +1138,7 @@ void ProfReport()
         total += sProfMs[i];
     }
     char line[512];
-    int len = snprintf(line, sizeof(line), "[prof] period %.2f present %.2f | passes %.2f over 120 frames: ",
+    int len = snprintf(line, sizeof(line), "[prof] period %.2f present %.2f | passes %.2f a frame: ",
                        sProfPeriodMs / sProfFrames, sProfPresentMs / sProfFrames, total / sProfFrames);
     for (int i = 0; i < kProfCount && len > 0 && len < static_cast<int>(sizeof(line)); i++)
     {
@@ -12636,7 +12740,8 @@ static void UpdateAdaptiveRenderScale()
     // FRAME LIMIT 30 makes every frame 33 ms, which the low mark reads as busy: a quality once lowered would never come
     // back. Under that limit a frame on time counts as calm until the quality is where it started, not above it.
     const bool held = PortFrameLoop::FrameLimit() == 30 && (scale < PortPass3D::BaseRenderScale() - 0.01f || reach < 0.99f);
-    sQuality.mHiMs = held && sHiMs < 38.0 ? 38.0f : static_cast<float>(sHiMs);
+    // Nor may it be lowered for frames the limit itself holds at 33 ms (turn 1089: desktops have tiers too).
+    sQuality.mHiMs = PortFrameLoop::FrameLimit() == 30 && sHiMs < 38.0 ? 38.0f : static_cast<float>(sHiMs);
     sQuality.mLoMs = held && sLoMs < 34.5 ? 34.5f : static_cast<float>(sLoMs);
     if (sQuality.Step(static_cast<float>(avg)))
     {
@@ -14808,10 +14913,14 @@ void PresentTpp()
         if (!vkOnly)
         {
             PortWorld3D::Draw(gl);
-            // Turn 786: the sky after the opaque world (far plane + depth test: only the pixels the world left
-            // uncovered are shaded), before the world shots and the models.
-            PortPass3D::DrawSky();
         }
+    }
+    if (!vkOnly)
+    {
+        // Turn 786: the sky after the opaque world (far plane + depth test: only the pixels the world left
+        // uncovered are shaded), before the world shots and the models.
+        const ProfScope prof(sProfTiming ? kProfSky : -1);
+        PortPass3D::DrawSky();
     }
     // The world-only shots of the Vulkan migration's V1 check (vkworld, glworld): answered right after the world draw,
     // before the models, the post pass and the HUD change the target.

@@ -599,6 +599,7 @@ std::vector<Vertex> sAuditVertices;
 // Built by EnsureViewCull once per view (the camera changes: a new frame, the reflection's mirror camera).
 PortCull3D::View sCullView;
 bool sCullViewValid;
+std::vector<unsigned char> sBatchSeen;     // DepthFirst: 1 = in this view, 2 = and its depth is drawn already
 std::vector<unsigned char> sClusterView;   // 1 = the cluster's box is in the view
 std::vector<unsigned char> sClusterShadow; // 1 = the cluster's box is in the shadow pass's reach (one pass)
 // Last view cull's numbers (REG2_3D_STATS line, REG2_3D_CULLDBG).
@@ -774,7 +775,7 @@ std::string WithIncludes(const std::string& body)
         out.replace(lighting, strlen("LIGHTING_GLSL"), PortPass3D::LightingGlsl());
     }
     // The lighting block carries the SCENE_CORE marker: the shared surface lighting both views run.
-    return PortScene::WithCore(out);
+    return PortScene::WithCore(out, true);
 }
 
 bool EnsureProgram(const GLFuncs& gl)
@@ -4924,6 +4925,83 @@ bool BatchInShadowCluster(int index)
     return sClusterShadow[sBatchCluster[static_cast<size_t>(index)]] != 0;
 }
 
+namespace
+{
+float BoxDistance2(const float eye[3], const Batch& batch)
+{
+    float sum = 0.0f;
+    for (int a = 0; a < 3; a++)
+    {
+        const float d = eye[a] < batch.mMin[a] ? batch.mMin[a] - eye[a]
+                                               : (eye[a] > batch.mMax[a] ? eye[a] - batch.mMax[a] : 0.0f);
+        sum += d * d;
+    }
+    return sum;
+}
+
+// Turn 1089: the view's depth before its colour. The batches go in the order of their tiles, not of their distance, and
+// the full shader may discard, so a chip shades a wall and then the wall in front of it. With the opaque world's depth
+// there first, every pixel is lit once: the depth program is a handful of instructions, the lit one hundreds, and it
+// changes no texture between two opaque batches. Leaves the answers of the culling in sBatchSeen. REG2_3D_DEPTHFIRST=0:
+// without it. False: not drawn, and the colour pass is to do its own culling.
+bool DepthFirst(const GLFuncs& gl)
+{
+    const char* pSwitch = getenv("REG2_3D_DEPTHFIRST");
+    // The debug switches that leave batches out of the picture leave them in the depth.
+    static const bool sDebugged = getenv("REG2_3D_SOLOBATCH") || getenv("REG2_3D_SKIPTILE") || getenv("REG2_3D_OCCLUDE") ||
+                                  getenv("REG2_3D_NOCULL");
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    if (!sDepthProgram.mOk || (pSwitch && *pSwitch == '0') || sDebugged || !camera.mValid)
+    {
+        return false;
+    }
+    EnsureViewCull();
+    const bool topDown = PortPass3D::TopDownFrame();
+    const char* pNoBake = getenv("REG2_3D_NOBAKE");
+    const bool noBake = (topDown && !getenv("REG2_3D_TOPDOWNBAKE")) || (pNoBake && atoi(pNoBake) != 0);
+    const float farCull = PortPass3D::WorldFarCut();
+    const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    const bool clusters = sClusterBatches.size() == sBatches.size() && !ClusterGatesOff() && !sClusterView.empty();
+    const bool occlude = PortCull3D::OcclusionActive() && !topDown;
+    gl.glUseProgram(sDepthProgram.mId);
+    PortPass3D::UploadLight(gl, sDepthLight);
+    gl.glUniform1f(uDepthShadowPass, 0.0f);
+    gl.glUniform1f(uDepthAlphaTest, 0.0f);
+    gl.glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDepthFunc(GL_LESS);
+    gl.glBindVertexArray(sVao);
+    DrawRun run(gl);
+    sBatchSeen.assign(sBatches.size(), 0);
+    sOccludedBatches = 0;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        const Batch& batch = sBatches[i];
+        if ((noBake && i < sBatchBake.size() && sBatchBake[i]) || (clusters && !sClusterView[sBatchCluster[i]]) ||
+            (farCull > 0.0f && BoxDistance2(eye, batch) > farCull * farCull) ||
+            !PortCull3D::BoxInView(PortCull3D::CurrentView(), batch.mMin, batch.mMax, batch.mRadius))
+        {
+            continue;
+        }
+        if (occlude && PortCull3D::BoxOccluded(batch.mMin, batch.mMax, batch.mRadius))
+        {
+            sOccludedBatches++;
+            continue;
+        }
+        sBatchSeen[i] = 1;
+        // A cut-out tile needs its picture to know its shape: the colour pass draws those as it always did.
+        if (!sBatchAlpha[i])
+        {
+            sBatchSeen[i] = 2;
+            run.Add(batch);
+        }
+    }
+    run.Flush();
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    return true;
+}
+} // namespace
+
 void Draw(const GLFuncs& gl)
 {
     if (sBatches.empty() || !sProgram.mOk)
@@ -5049,6 +5127,12 @@ void Draw(const GLFuncs& gl)
             sShadowDropped = culled;
         }
         return;
+    }
+    const bool depthFirst = !PortPass3D::ShadowPass() && !PortPass3D::LampShadowPass() &&
+                            !PortPass3D::ReflectionClipOn() && DepthFirst(gl);
+    if (depthFirst)
+    {
+        gl.glDepthFunc(GL_LEQUAL);
     }
     gl.glUseProgram(sProgram.mId);
     PortPass3D::UploadLight(gl, sLight);
@@ -5315,8 +5399,18 @@ void Draw(const GLFuncs& gl)
                     static_cast<int>(sBatches.size()), topDownCull ? " (left out)" : "");
         }
     }
+    if (depthFirst)
+    {
+        occluded = sOccludedBatches;
+    }
+    bool depthWrites = true;
     for (size_t i = 0; i < sBatches.size(); i++)
     {
+        if (depthFirst && !sBatchSeen[i])
+        {
+            culled++;
+            continue;
+        }
         if (topDownCull && i < sBatchBake.size() && sBatchBake[i])
         {
             culled++;
@@ -5364,7 +5458,7 @@ void Draw(const GLFuncs& gl)
                 continue;
             }
         }
-        else if (cull)
+        else if (cull && !depthFirst)
         {
             if (clusterViewOn && !sClusterView[sBatchCluster[i]])
             {
@@ -5564,9 +5658,22 @@ void Draw(const GLFuncs& gl)
             }
             offsetState = cutOut;
         }
+        // Its depth is there: without a write the chip can throw a hidden pixel away before it is lit.
+        const bool writes = !depthFirst || sBatchSeen[i] != 2;
+        if (writes != depthWrites)
+        {
+            run.Flush();
+            gl.glDepthMask(writes ? GL_TRUE : GL_FALSE);
+            depthWrites = writes;
+        }
         run.Add(sBatches[i]);
     }
     run.Flush();
+    if (depthFirst)
+    {
+        gl.glDepthMask(GL_TRUE);
+        gl.glDepthFunc(GL_LESS);
+    }
     if (offsetState)
     {
         gl.glDisable(GL_POLYGON_OFFSET_FILL);

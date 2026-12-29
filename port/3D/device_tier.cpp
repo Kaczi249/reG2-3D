@@ -14,15 +14,15 @@ namespace PortDeviceTier
 namespace
 {
 // The registry's values (the screen section, next to the 3D view's own).
-const char* const kSettingKey = "port_tier";         // the QUALITY row: 0 AUTO, 1..4
-const char* const kAutoKey = "port_tier_auto";       // the measured tier + 1; 0 not measured
+const char* const kSettingKey = "port_tier";         // the QUALITY row: 0 AUTO, 1..4, 5 FULL
+const char* const kAutoKey = "port_tier_auto";       // the measured tier + 1 (5 FULL); 0 not measured
 const char* const kIdKey = "port_tier_id";           // which GPU and which version of the test kAutoKey is of
 const char* const kCeilingKey = "port_tier_ceiling"; // the highest tier play allowed + 1; 0 no limit
 const char* const kFillKey = "port_tier_fill";       // the measurement, for the log and a report
 const char* const kDrawsKey = "port_tier_draws";
 
 // Raised when the test or the thresholds change: every device measures again.
-const int kBenchVersion = 2;
+const int kBenchVersion = 3;
 
 // The thresholds. The fill score is taken against the screen: how many times a second the device shades its own
 // screen with the reference shader ("screens a second"), because a phone with twice the pixels needs twice the fill
@@ -34,7 +34,16 @@ const int kBenchVersion = 2;
 const float kRefScreens = 28.0f;
 const float kRefDraws = 280.0f;
 // A tier needs this many times the reference: MEDIUM, HIGH, ULTRA.
+#if defined(__ANDROID__)
 const float kFillNeed[3] = {2.5f, 6.0f, 12.0f};
+#else
+// A desktop is held to 60 frames a second, not a phone's 30. Measured on an integrated Radeon 610M (turn 1089): 296
+// screens a second, HIGH 67 to 80 frames a second at 1080p, ULTRA 24 to 29, the full defaults 18 to 28.
+const float kFillNeed[3] = {2.5f, 6.0f, 24.0f};
+#endif
+// From here a desktop needs no tier: FULL.
+const float kFillFull = 48.0f;
+const int kFull = kTierCount;
 const float kDrawsNeed[3] = {1.2f, 1.7f, 2.5f};
 const int kRamNeedMb[3] = {0, 3400, 5400}; // "4 GB" and "6 GB" phones report a little less
 
@@ -58,15 +67,17 @@ const Knob kKnobs[] = {
     {"REG2_3D_DYNLIGHTS", {"16", "32", "64", "128"}},
     {"REG2_3D_LAMPSLOTS", {"2", "2", "4", "8"}},
     {"REG2_3D_PCF", {"1", "1", "1", "2"}},
-    {"REG2_3D_SKYSTEPS", {"2", "4", "6", "10"}},
-    {"REG2_3D_SKYOCT", {"2", "3", "3", "4"}},
+    {"REG2_3D_SKYSTEPS", {"8", "8", "12", "16"}},
+    {"REG2_3D_SKYOCT", {"3", "3", "4", "5"}},
     {"REG2_3D_FOGSTEPS", {"1", "1", "2", "4"}},
-    {"REG2_3D_CLOUDSHADOW", {"0", "0", "0", "1"}},
+    {"REG2_3D_CLOUDSHADOW", {"1", "1", "1", "1"}},
     {"REG2_3D_BUMP", {"0", "0", "1", "1"}},
     {"REG2_3D_WATERREFLECT", {"0", "0", "0", "1"}},
     {"REG2_3D_POST", {"0", "0", "0", "1"}},
     {"REG2_3D_HDR", {"0", "0", "0", "1"}},
     {"REG2_3D_GATHER", {"0", "0", "0", "1"}},
+    // Vulkan alone: its gather takes the OpenGL pass's number of samples and sends no rays through the scene.
+    {"REG2_3D_GATHERLITE", {"1", "1", "1", "1"}},
     {"REG2_3D_SOFTFX", {"0", "0", "0.35", "0.35"}},
     {"REG2_3D_CLEARGLASS", {"0", "0", "10", "15"}},
     {"REG2_3D_CLUSTER", {"64", "64", "32", "32"}},
@@ -81,14 +92,21 @@ const Knob kKnobs[] = {
     {"REG2_3D_RENDERSCALE_MAX", {"0.5", "0.75", "1.0", "1.0"}},
     {"REG2_3D_RENDERSCALE_MIN", {"0.25", "0.4", "0.5", "0.6"}},
     {"REG2_3D_ADAPT", {"1", "1", "1", "1"}},
+#if defined(__ANDROID__)
     {"REG2_3D_ADAPT_HI", {"35", "35", "35", "35"}},
     {"REG2_3D_ADAPT_LO", {"24", "24", "24", "24"}},
+#else
+    // 45 frames a second at least; a frame on time on a 60 Hz screen (16.7 ms) counts as calm.
+    {"REG2_3D_ADAPT_HI", {"22", "22", "22", "22"}},
+    {"REG2_3D_ADAPT_LO", {"17.5", "17.5", "17.5", "17.5"}},
+#endif
 };
 
 const char* const kNames[kTierCount] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
 
 int sTier = -1;
 bool sAutomatic;
+bool sFull; // measured: fast enough for no tier
 bool sStarted;
 
 int ClampTier(int tier)
@@ -165,6 +183,12 @@ int Classify(const PortDeviceBench::Result& bench, int width, int height, int ra
             "cores; reference %.0f screens/s, %.0fk draws/s\n",
             bench.mGpu, bench.mFill, screens, width, height, kNames[byFill], bench.mDraws, kNames[byDraws], ramMb,
             kNames[byRam], SDL_GetNumLogicalCPUCores(), refScreens, refDraws);
+#if !defined(__ANDROID__)
+    if (tier == kUltra && screens >= refScreens * kFillFull)
+    {
+        return kFull;
+    }
+#endif
     return tier;
 }
 
@@ -186,10 +210,6 @@ void Start(const GLFuncs& gl)
     sStarted = true;
 
     const char* pEnv = getenv("REG2_3D_TIER");
-    bool wanted = false;
-#if defined(__ANDROID__)
-    wanted = true;
-#endif
     bool measure = false;
     if (pEnv && *pEnv)
     {
@@ -206,13 +226,13 @@ void Start(const GLFuncs& gl)
             fprintf(stderr, "[tier] %s (REG2_3D_TIER)\n", kNames[sTier]);
             return;
         }
-        // "auto", "bench": measure now, whatever is stored, and on a desktop too.
-        wanted = true;
+        if (SDL_strcasecmp(pEnv, "full") == 0)
+        {
+            fprintf(stderr, "[tier] FULL (REG2_3D_TIER)\n");
+            return;
+        }
+        // "auto", "bench": measure now, whatever is stored.
         measure = true;
-    }
-    if (!wanted)
-    {
-        return;
     }
 
     const int setting = gRegistry.Get_Screen_Setting(kSettingKey, 0);
@@ -224,11 +244,25 @@ void Start(const GLFuncs& gl)
         return;
     }
 
+    if (!measure && setting > kTierCount && setting < kSettingCount)
+    {
+        fprintf(stderr, "[tier] FULL (the QUALITY setting)\n");
+        return;
+    }
+
     sAutomatic = true;
     const char* pGpu = reinterpret_cast<const char*>(gl.glGetString(GL_RENDERER));
     const int id = DeviceId(pGpu ? pGpu : "?");
     const int stored = gRegistry.Get_Screen_Setting(kAutoKey, 0);
-    if (!measure && stored >= 1 && stored <= kTierCount && gRegistry.Get_Screen_Setting(kIdKey, 0) == id)
+    const bool storedHere = !measure && gRegistry.Get_Screen_Setting(kIdKey, 0) == id;
+    if (storedHere && stored == kFull + 1 && stored < kSettingCount)
+    {
+        sFull = true;
+        fprintf(stderr, "[tier] FULL (measured on an earlier start: fill %d Mpx/s, %dk draws/s)\n",
+                gRegistry.Get_Screen_Setting(kFillKey, 0), gRegistry.Get_Screen_Setting(kDrawsKey, 0));
+        return;
+    }
+    if (storedHere && stored >= 1 && stored <= kTierCount)
     {
         sTier = stored - 1;
         Apply(sTier);
@@ -264,14 +298,21 @@ void Start(const GLFuncs& gl)
         fprintf(stderr, "[tier] LOW (the measurement did not run on \"%s\")\n", bench.mGpu);
         return;
     }
-    sTier = Classify(bench, width, height, SDL_GetSystemRAM());
-    Apply(sTier);
-    gRegistry.Set_Screen_Setting(kAutoKey, sTier + 1);
+    const int found = Classify(bench, width, height, SDL_GetSystemRAM());
+    gRegistry.Set_Screen_Setting(kAutoKey, found + 1);
     gRegistry.Set_Screen_Setting(kIdKey, id);
     gRegistry.Set_Screen_Setting(kCeilingKey, 0);
     gRegistry.Set_Screen_Setting(kFillKey, static_cast<int>(bench.mFill));
     gRegistry.Set_Screen_Setting(kDrawsKey, static_cast<int>(bench.mDraws));
-    fprintf(stderr, "[tier] %s (measured now in %.0f + %.0f ms)\n", kNames[sTier], bench.mFillMs, bench.mDrawsMs);
+    fprintf(stderr, "[tier] %s (measured now in %.0f + %.0f ms)\n", found == kFull ? "FULL" : kNames[found],
+            bench.mFillMs, bench.mDrawsMs);
+    if (found == kFull)
+    {
+        sFull = true;
+        return;
+    }
+    sTier = found;
+    Apply(sTier);
 }
 
 // Before main: the renderer finds the hook set when its context comes up.
@@ -315,15 +356,20 @@ bool Automatic()
     return sAutomatic && sTier >= 0;
 }
 
+bool AutomaticFull()
+{
+    return sFull;
+}
+
 int Setting()
 {
     const int value = gRegistry.Get_Screen_Setting(kSettingKey, 0);
-    return value < 0 || value > kTierCount ? 0 : value;
+    return value < 0 || value >= kSettingCount ? 0 : value;
 }
 
 void SetSetting(int value)
 {
-    value = value < 0 || value > kTierCount ? 0 : value;
+    value = value < 0 || value >= kSettingCount ? 0 : value;
     gRegistry.Set_Screen_Setting(kSettingKey, value);
     if (value == 0)
     {

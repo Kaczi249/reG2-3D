@@ -10,5 +10,7 @@ layout(set = 0, binding = 1) uniform sampler2D uDepth;
 // Turn 1004: the light gather's two half-size pictures (vulkan3d/gather.comp.glsl, blur.comp.glsl).
 layout(set = 0, binding = 3) uniform sampler2D uGatherSurface;
 layout(set = 0, binding = 4) uniform sampler2D uGatherAirTex;
+#define REG2_HALF_INPUT 1
+layout(set = 0, binding = 5) uniform sampler2D uHalfDepth; // reduce.comp.glsl
 #include "vulkan3d/post_frame.glsl"
 #include "shader/post.frag.glsl"

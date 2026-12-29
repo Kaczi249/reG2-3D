@@ -688,7 +688,7 @@ std::string WithIncludes(const char* body)
         out.replace(lighting, strlen("LIGHTING_GLSL"), PortPass3D::LightingGlsl());
     }
     // The lighting block's SCENE_CORE marker: the shared surface lighting both views run.
-    out = PortScene::WithCore(out);
+    out = PortScene::WithCore(out, true);
     return out;
 }
 

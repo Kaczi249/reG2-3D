@@ -6,7 +6,19 @@
 #ifndef REG2_SKY_FRAGCOORD
 #define REG2_SKY_FRAGCOORD gl_FragCoord.xy
 #endif
+// Turn 1089: the clouds are the dear part of the sky and have no sharp edge. REG2_SKY_PART 1 draws them alone into a
+// small picture (rgb the light they send, a how much of the sky behind them is left), 2 draws the sky at full size and
+// lays that picture over it, 0 does both in one go.
+#ifndef REG2_SKY_PART
+#define REG2_SKY_PART 0
+#endif
 #ifndef REG2_VK_UNIFORMS
+#if REG2_SKY_PART == 1
+uniform highp sampler2D uSceneDepth;
+uniform float uSceneDepthOn;
+#elif REG2_SKY_PART == 2
+uniform sampler2D uCloudTex;
+#endif
 in vec2 vUv;
 uniform vec3 uTop;
 uniform vec3 uHorizon;
@@ -261,8 +273,46 @@ float LightningBolt(vec3 ray, float seed)
   float glow = exp(-dmin * 1.7) * 0.11;
   return core + glow;
 }
+#if REG2_SKY_PART == 1
+// Whether the finished world covers this small pixel and everything the full-size read reaches from here: no cloud is
+// seen there and none is marched. A hole thinner than the grid of the reads shows clear sky, which nobody can tell.
+bool SkyCovered()
+{
+#ifdef REG2_VK_UNIFORMS
+  return false; // drawn ahead of the world
+#else
+  if (uSceneDepthOn < 0.5) { return false; }
+  ivec2 size = textureSize(uSceneDepth, 0);
+  vec2 at = vUv * vec2(size);
+  float furthest = 0.0;
+  for (int y = 0; y < 4; y++)
+  {
+    for (int x = 0; x < 4; x++)
+    {
+      ivec2 p = clamp(ivec2(at + (vec2(float(x), float(y)) - 1.5) * 2.7), ivec2(0), size - 1);
+      furthest = max(furthest, texelFetch(uSceneDepth, p, 0).r);
+    }
+  }
+  return furthest < 1.0;
+#endif
+}
+#endif
+#if REG2_SKY_PART == 2
+// Four reads between the texels: a soft 3x3 mean, which takes the march's dither out.
+vec4 SkyCloudPicture()
+{
+  vec2 texel = 0.5 / vec2(textureSize(uCloudTex, 0));
+  return 0.25 * (textureLod(uCloudTex, vUv + vec2(-texel.x, -texel.y), 0.0) +
+                 textureLod(uCloudTex, vUv + vec2(texel.x, -texel.y), 0.0) +
+                 textureLod(uCloudTex, vUv + vec2(-texel.x, texel.y), 0.0) +
+                 textureLod(uCloudTex, vUv + vec2(texel.x, texel.y), 0.0));
+}
+#endif
 void main()
 {
+#if REG2_SKY_PART == 1
+  if (SkyCovered()) { oColour = vec4(0.0, 0.0, 0.0, 1.0); return; }
+#endif
   float day = clamp(uDay, 0.0, 1.0);
   // The weight of dawn/dusk (0 at noon and at midnight, 1 at the half-light): it warms the sky toward the sun.
   float dusk = 4.0 * day * (1.0 - day);
@@ -274,6 +324,10 @@ void main()
   vec2 sunFlat = normalize(uSunDir.xy + vec2(1e-4, 0.0));
   vec2 rayFlat = normalize(ray.xy + vec2(1e-4, 0.0));
   float toward = max(dot(rayFlat, sunFlat), 0.0);
+  vec4 clouds = vec4(0.0, 0.0, 0.0, 1.0); // rgb the clouds' light, a what they leave of the sky behind them
+#if REG2_SKY_PART == 1
+  if (ray.z <= 0.015 || uClouds <= 0.01) { oColour = clouds; return; }
+#else
   // uHorizon and uTop already carry the clock's hue (warm at dawn and dusk, cool at night — pass3d's WeatherSky).
   // At the half-light the horizon turns across the sky: warm on the sun's side and a cooler violet opposite it (the
   // earth's shadow), so a sunset is not one flat warm band all the way round the dome. The haze goes through the
@@ -299,6 +353,8 @@ void main()
     float starFade = (1.0 - smoothstep(0.0, 0.75, day)) * smoothstep(0.02, 0.24, ray.z);
     colour += vec3(0.82, 0.88, 1.0) * (Stars(normalize(ray), uTime) * starFade);
   }
+#endif
+#if REG2_SKY_PART != 2
   // The cloud palette, shared by the cirrus veil and the cumulus deck. A cloud is lit by the sun it stands under
   // and, after dark, only faintly by the moon: the cloud colour follows the clock's day weight (uDay), never the
   // sun's tint — the tint stays near 1 all night, so a luminance test on it read the moon as a noon sun and left
@@ -323,6 +379,8 @@ void main()
   vec3 duskLit = mix(vec3(0.64, 0.68, 0.98), vec3(1.28, 0.86, 0.50), pow(toward, 1.4));
   sunLit = mix(sunLit, sunLit * duskLit * 1.5, dusk);
   shade = mix(shade, shade * vec3(0.68, 0.70, 0.96), dusk);
+#endif
+#if REG2_SKY_PART != 1
   // The sun by day, the moon at night: a crisp disc with a soft edge, a tight halo and a wide glow. The night
   // tint is close to 1 (it only cools the colour), so the brightness has to follow uDay, not the tint.
   float sun = max(dot(ray, uSunDir), 0.0);
@@ -346,12 +404,16 @@ void main()
 // the sky never shows a bright sun while clouds cover it or rain is falling.
   float sunClear = (1.0 - 0.92 * sunCloud) * (1.0 - 0.95 * smoothstep(0.50, 0.80, uClouds));
   colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + glowColour * (halo + glare)) * (sunFade * sunClear);
+#endif
+#if REG2_SKY_PART == 2
+  if (ray.z > 0.015 && uClouds > 0.01) { clouds = SkyCloudPicture(); }
+#else
   // The high cirrus veil: thin, soft, above the cumulus deck and drifting faster than it, so the sky has depth and
   // keeps moving even where the cumulus layer is sparse.
   if (uClouds > 0.01 && ray.z > 0.02)
   {
     float cirrus = CirrusAlpha(ray, uTime, uClouds);
-    colour = mix(colour, sunLit * 1.05, cirrus);
+    clouds = vec4(sunLit * (1.05 * cirrus), 1.0 - cirrus);
   }
   // The altostratus sheet above the cumulus deck (turn 920): 200..232 cells up, a third of the wind (scale 1.75),
   // thin — it comes in with the first broken cloud and closes over as the cover thickens, and it stays behind the
@@ -361,7 +423,7 @@ void main()
   {
     vec4 hi = CloudDeck(ray, uTime, 200.0, 32.0, 1.75, vec2(41.3, 17.7), 0.24, 0.60, 0.009, 0.94,
                         min(REG2_SKY_OCT, 4), shade, sunLit, day, dusk, fwd);
-    colour = colour * hi.a + hi.rgb;
+    clouds = vec4(clouds.rgb * hi.a + hi.rgb, clouds.a * hi.a);
   }
   // The cumulus deck: a slab of cloud 120..175 cells above the ground, marched in jittered steps. The field is the
   // one the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud. Every sample
@@ -413,7 +475,9 @@ void main()
       }
     }
     // The slab thins into the horizon haze instead of ending on a hard band just above it.
-    colour = mix(colour, colour * trans + accum, smoothstep(0.02, 0.18, ray.z));
+    float slab = smoothstep(0.02, 0.18, ray.z);
+    float left = 1.0 - slab * (1.0 - trans);
+    clouds = vec4(clouds.rgb * left + accum * slab, clouds.a * left);
   }
   // The ragged scud under the deck (turn 920): 78..94 cells up, the wind faster than the cumulus below it in the
   // stack (scale 0.70 — it is the nearest layer), and only in a closed sky (it needs half cover to start). It is
@@ -422,8 +486,13 @@ void main()
   {
     vec4 lo = CloudDeck(ray, uTime, 78.0, 16.0, 0.70, vec2(-23.5, 55.0), 0.52, 0.92, 0.030, 0.80,
                         min(REG2_SKY_OCT, 3), shade, sunLit, day, dusk, fwd);
-    colour = colour * lo.a + lo.rgb;
+    clouds = vec4(clouds.rgb * lo.a + lo.rgb, clouds.a * lo.a);
   }
+#endif
+#if REG2_SKY_PART == 1
+  oColour = clouds;
+#else
+  colour = colour * clouds.a + clouds.rgb;
 // Lightning: the flash lifts the whole dome — clouds and all — and a seeded bolt stands on the sky for the first
 // quarter second of the strike (`uFlash` is the strike's envelope, 0 between strikes).
   if (uFlash > 0.001)
@@ -448,4 +517,5 @@ void main()
   // magenta and the gaps can be counted instead of hunted for in a screenshot.
   if (uHoleView > 0.5 && ray.z < -0.005) { colour = vec3(1.0, 0.0, 1.0); }
   oColour = vec4(colour, 1.0);
+#endif
 }

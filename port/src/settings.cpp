@@ -110,7 +110,8 @@ const Id kGraphicsSettings[] = {kDeviceQuality, kRenderScale,
 #else
 // reG2-3D (turn 806): PRESET is MODE on the GAME page now
 // reG2-3D (turn 1011): PATH TRACING after MODERN LIGHTING, which it needs along with the VULKAN renderer
-const Id kGraphicsSettings[] = {kRenderer3D, kRenderScale,
+// reG2-3D (turn 1089): QUALITY on a desktop too
+const Id kGraphicsSettings[] = {kRenderer3D, kDeviceQuality, kRenderScale,
                                 kLightingGroup, kShaders3D, kPathTracing, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #endif
@@ -3856,12 +3857,16 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D (turn 1047): QUALITY: the tier by hand, or AUTO with the tier this run measured
         case kDeviceQuality:
         {
-            static const wchar_t* const kTiers[] = {L"LOW", L"MEDIUM", L"HIGH", L"ULTRA"};
+            static const wchar_t* const kTiers[] = {L"LOW", L"MEDIUM", L"HIGH", L"ULTRA", L"FULL"};
             const s32 setting = PortDeviceTier::Setting();
             const s32 tier = PortDeviceTier::Current();
             if (setting >= 1)
             {
                 Format(pOut, kValueLength, L"%ls", Translate(kTiers[setting - 1]));
+            }
+            else if (PortDeviceTier::AutomaticFull())
+            {
+                Format(pOut, kValueLength, Translate(L"%ls (%ls)"), Translate(L"AUTO"), Translate(L"FULL"));
             }
             else if (PortDeviceTier::Automatic() && tier >= 0)
             {
@@ -4397,7 +4402,7 @@ void Change(Id id, s32 delta)
             break;
         // reG2-3D (turn 1047): QUALITY; AUTO chosen again measures the device at the next start
         case kDeviceQuality:
-            PortDeviceTier::SetSetting(Wrap(PortDeviceTier::Setting() + delta, 5));
+            PortDeviceTier::SetSetting(Wrap(PortDeviceTier::Setting() + delta, PortDeviceTier::kSettingCount));
             break;
         // reG2-3D: RENDER SCALE, at once (the 3D pass makes its target again)
         case kRenderScale:

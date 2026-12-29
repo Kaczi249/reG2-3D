@@ -1,6 +1,7 @@
 #ifndef REG2_CLIP_FIX
 #define REG2_CLIP_FIX
 #endif
+invariant gl_Position; // the depth drawn first (world_depth.vert.glsl) is compared with it
 void main()
 {
   vec3 dir;
@@ -17,6 +18,14 @@ void main()
   {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
+#ifdef REG2_VK_UNIFORMS
+  // -1 is the view's depth ahead of its colour (vk3d.cpp): a roof's lid seen from below is no surface there
+  // (world_frag_main.glsl drops it), and that pass has no fragment stage to say so.
+  if (uShadowPass < -0.5 && abs(normalize(aNrm).z) > 0.999 && aNrm.z * (uEye.z - aPos.z) < 0.0)
+  {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  }
+#endif
   REG2_CLIP_FIX
   vWorld = aPos;
   vNrm = normalize(aNrm);

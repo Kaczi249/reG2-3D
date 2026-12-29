@@ -58,5 +58,11 @@ GLuint EnvCubeMap(const GLFuncs& gl, const EnvCubeParams& params, bool* pChanged
 void ContextLost();
 
 // `body` with the SCENE_CORE marker replaced by the core (unchanged when the marker is absent).
-std::string WithCore(const std::string& body);
+// `cloudMap`: the clouds' shadow is read from the 3D pass's map (pass3d.cpp, UploadLight) and not asked of the field.
+std::string WithCore(const std::string& body, bool cloudMap = false);
+bool CloudMapOn();
+int CloudShadowOn();
+// The shadow kernel's radius and the fog's layers on this device; Vulkan's modules take them as specialization constants.
+int PcfRadius();
+int FogSteps(); // whether the clouds throw a shadow at all (REG2_3D_CLOUDSHADOW)
 } // namespace PortScene

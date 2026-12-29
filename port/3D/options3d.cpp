@@ -1,4 +1,5 @@
 #include "options3d.hpp"
+#include "device_tier.hpp"
 #include "shader_common.hpp"
 #include "xr_session.hpp"
 
@@ -174,7 +175,11 @@ int Renderer()
         {
             return 0;
         }
-        const bool vulkan = PortVk3D::Init();
+        // Turn 1089: a GPU that needs a tier up to HIGH starts on OPENGL. Vulkan hands its finished picture over to
+        // the window's OpenGL frame, which costs an integrated Radeon 610M a third of its frames (33 against 47).
+        const int tier = PortDeviceTier::Current();
+        const bool slow = PortDeviceTier::Automatic() && tier <= PortDeviceTier::kHigh;
+        const bool vulkan = !slow && PortVk3D::Init();
         fprintf(stderr, "[render3d] first start: the 3D renderer is %s\n", vulkan ? "VULKAN" : "OPENGL");
         sCheckedThisRun = true;
         sValue = vulkan ? 1 : 0;

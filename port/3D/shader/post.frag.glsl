@@ -212,7 +212,11 @@ void PostGather(vec2 uv, float z, out vec4 surface, out vec4 air)
   {
     vec2 o = vec2(float(i & 1), float(i >> 1));
     vec2 p = clamp((b + o + 0.5) / uGatherDim, 0.5 / uGatherDim, 1.0 - 0.5 / uGatherDim);
+#ifdef REG2_HALF_INPUT
+    float zs = textureLod(uHalfDepth, p, 0.0).r;
+#else
     float zs = Lin(textureLod(uDepth, p + 0.5 * uTexel, 0.0).r);
+#endif
     vec2 g = mix(1.0 - f, f, o);
     float w = (g.x * g.y + 0.02) / (0.004 + abs(zs - z) / z);
     surface += textureLod(uGatherSurface, p, 0.0) * w;

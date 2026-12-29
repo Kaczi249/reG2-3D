@@ -349,8 +349,6 @@ GLuint EnvCubeMap(const GLFuncs& gl, const EnvCubeParams& params, bool* pChanged
     return sTexture;
 }
 
-namespace
-{
 // The shadow kernel's radius (2 -> 5x5 taps, 1 -> 3x3) and whether the clouds throw their shadow on the ground: the
 // device's defaults live here so both views compile the same core (the same shadow must have the same edge in the
 // top-down view and the 3D view). A phone's tier sets its own through REG2_3D_PCF and REG2_3D_CLOUDSHADOW.
@@ -386,6 +384,18 @@ int FogSteps()
     return sSteps;
 }
 
+namespace
+{
+void ReplaceAll(std::string& text, const char* pMarker, const std::string& value)
+{
+    const std::string marker(pMarker);
+    for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + value.size()))
+    {
+        text.replace(at, marker.size(), value);
+    }
+}
+} // namespace
+
 int CloudShadowOn()
 {
     static const int sOn = [] {
@@ -401,17 +411,16 @@ int CloudShadowOn()
     return sOn;
 }
 
-void ReplaceAll(std::string& text, const char* pMarker, const std::string& value)
+bool CloudMapOn()
 {
-    const std::string marker(pMarker);
-    for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + value.size()))
-    {
-        text.replace(at, marker.size(), value);
-    }
+    static const bool sOn = [] {
+        const char* pSwitch = getenv("REG2_3D_CLOUDMAP");
+        return CloudShadowOn() && !(pSwitch && *pSwitch == '0');
+    }();
+    return sOn;
 }
-} // namespace
 
-std::string WithCore(const std::string& body)
+std::string WithCore(const std::string& body, bool cloudMap)
 {
     const size_t at = body.find("SCENE_CORE");
     if (at == std::string::npos)
@@ -428,7 +437,7 @@ std::string WithCore(const std::string& body)
         return "#define REG2_FOG_STEPS " + std::to_string(FogSteps()) + "\n" + core;
     }();
     std::string out(body);
-    out.replace(at, strlen("SCENE_CORE"), sCore);
+    out.replace(at, strlen("SCENE_CORE"), cloudMap && CloudMapOn() ? "#define REG2_CLOUD_MAP 1\n" + sCore : sCore);
     return out;
 }
 } // namespace PortScene

@@ -2565,12 +2565,17 @@ its own shadow; white lamps keep the turn-387 0.78 (the Vulkan programs still us
 depth/penumbra of the new sampler can be inspected with the existing `REG2_3D_SHADOWVIEW=1` and
 `REG2_3D_LAMPSHADOWVIEW=1` debug views.
 
-### Android quality profile (turn 277, one core since turn 1087)
+### Quality tiers (Android since turn 277, one core since turn 1087, desktops too since turn 1089)
 
 A phone draws with the PC's code, shaders and lighting: the sun's and the lamps' shadows, the ambient occlusion, the sky
 visibility, the glints and the fog. `port/3D` has no Android numbers of its own. What a weak device needs less of is one
 table, `kKnobs` in `port/3D/device_tier.cpp`: a tier (LOW, MEDIUM, HIGH, ULTRA, measured at the first start) sets the
 `REG2_3D_*` switches below, and a switch set by hand wins. `REG2_3D_TIER=low` on a desktop is the phone's picture.
+
+A desktop measures itself too (turn 1089). From 48 times the reference score it takes FULL: no tier, the "desktop" column. Below
+that it takes a tier; ULTRA asks for 24 times the reference there (12 on a phone), as a desktop is held to 60 frames a second.
+A first start that lands on HIGH or lower also picks OPENGL, which is faster than VULKAN on a small GPU; a RENDERER that is
+already saved stays. The GRAPHICS page has the QUALITY row on both; FULL is its last value on a desktop.
 
 | switch | desktop | LOW | MEDIUM | HIGH | ULTRA |
 |---|---|---|---|---|---|
@@ -2582,10 +2587,12 @@ table, `kKnobs` in `port/3D/device_tier.cpp`: a tier (LOW, MEDIUM, HIGH, ULTRA, 
 | `REG2_3D_LAMPSLOTS` | 16 | 2 | 2 | 4 | 8 |
 | `REG2_3D_DYNLIGHTS` | 256 | 16 | 32 | 64 | 128 |
 | `REG2_3D_PCF` | 2 | 1 | 1 | 1 | 2 |
-| `REG2_3D_SKYSTEPS` / `REG2_3D_SKYOCT` | 16 / 5 | 2 / 2 | 4 / 3 | 6 / 3 | 10 / 4 |
+| `REG2_3D_SKYSTEPS` / `REG2_3D_SKYOCT` | 16 / 5 | 8 / 3 | 8 / 3 | 12 / 4 | 16 / 5 |
 | `REG2_3D_FOGSTEPS` | 4 | 1 | 1 | 2 | 4 |
 | `REG2_3D_BUMP` | on | off | off | on | on |
-| `REG2_3D_CLOUDSHADOW`, `REG2_3D_POST`, `REG2_3D_HDR`, `REG2_3D_GATHER`, `REG2_3D_WATERREFLECT` | on | off | off | off | on |
+| `REG2_3D_CLOUDSHADOW` | on | on | on | on | on |
+| `REG2_3D_GATHERLITE` (Vulkan) | off | on | on | on | on |
+| `REG2_3D_POST`, `REG2_3D_HDR`, `REG2_3D_GATHER`, `REG2_3D_WATERREFLECT` | on | off | off | off | on |
 
 The table in the source has the rest (reaches, effect budgets, clear glass). Where `REG2_3D_MESHLOD` is set, a car's small
 parts are left out of the OpenGL shadow maps too. "Android" with a single value in the switch table below means LOW.
@@ -5464,15 +5471,21 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_PHONERULES=1` | a phone's frame rate rules on a desktop, for test runs (on Android always): the FRAME LIMIT row has 30 / 60 / SCREEN with 60 as the default, a paused game draws 30 frames a second, a limited frame is not presented again on the refreshes in between, waits are slept to the end, and RENDER SCALE has its AUTO. See "Frame limit and RENDER SCALE" |
 | `REG2_3D_EYEDIVEAT=<0..1>` | holds the camera at that point of its glide from behind the back into first person (turn 1062); empty lets go |
 | `REG2_3D_REFRESHHZ=<hz>` | the frame loop takes the screen for one of this refresh rate (with VSYNC on). For hidden test runs, whose swaps wait for no screen: `120` with `REG2_3D_PHONERULES=1` paces like a 120 Hz phone |
-| `REG2_3D_TIER=low\|medium\|high\|ultra\|auto\|off` | turn 1047 (`port/3D/device_tier.cpp`): the quality tier. A phone measures itself at the first start (`[tier] measured ...` in the log) and the tier sets every quality switch of this table that is not set already; `auto` measures again now (on a desktop too, which has no tier otherwise), `off` leaves the build's defaults. `REG2_3D_TIER_REF="<screens/s>,<k draws/s>"` replaces the reference scores the thresholds are multiples of |
+| `REG2_3D_TIER=low\|medium\|high\|ultra\|auto\|off` | turn 1047 (`port/3D/device_tier.cpp`): the quality tier. A phone measures itself at the first start (`[tier] measured ...` in the log) and the tier sets every quality switch of this table that is not set already; `auto` measures again now whatever is stored, `off` and `full` leave the build's defaults. A desktop measures itself too since turn 1089. `REG2_3D_TIER_REF="<screens/s>,<k draws/s>"` replaces the reference scores the thresholds are multiples of |
 | `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **1024**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
 | `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **512**) |
 | `REG2_3D_LAMPSHADOWSIZE=<128..2048>` | one cell of the 4x4 lamp shadow atlas (default **1024**, Android **256**) |
 | `REG2_3D_SHADOWSNAP=<cells>` | how far the character moves before the far shadow box is redrawn (default **4**, Android **16**) |
 | `REG2_3D_3DSHADOWS=<0\|1>` | turn 694: the sun and lamp shadow passes and their shader taps; default **1** everywhere since turn 1087 (Android had 0). `REG2_3D_NOSHADOWS=1` still forces them off, `REG2_3D_NOLAMPSHADOW=1` only the lamps |
 | `REG2_3D_PCF=<1..3>` | the sun shadow's kernel radius: 2 = 5x5 taps (default desktop), 1 = 3x3 (Android); both views use the same kernel (`PortScene::WithCore`) |
-| `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1, Android 0 — it is three octaves of noise for every sunlit pixel) |
-| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **16 / 5** since turn 748, was 10 / 5; Android **2 / 2** since turn 694) — the most expensive shader in the 3D view |
+| `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1). Since turn 1089 a pixel reads it from a map (`REG2_3D_CLOUDMAP`) |
+| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **16 / 5**; a tier sets 8 / 3 to 16 / 5). Drawn at a third of the size since turn 1089 (`REG2_3D_CLOUDSCALE`) |
+| `REG2_3D_PROF=2`, `REG2_3D_PROFFRAMES=<n>` | turn 1089: the GPU's time for each pass, averaged over n frames (`[gpuprof]` lines); with `REG2_3D_VKGPU=1` also the Vulkan stages. On a GPU that OpenGL's work shares, Vulkan's first stage (shadows) holds some of that work |
+| `REG2_3D_DEPTHFIRST=0` | turn 1089: the opaque world is drawn in one go again, not its depth first and then only the pixels that are seen (both renderers) |
+| `REG2_3D_CLOUDMAP=0` | turn 1089, OpenGL: the clouds' shadow is computed for each pixel again, not read from a 512x512 map that is redrawn at most 30 times a second |
+| `REG2_3D_CLOUDSCALE=<0..1>` | turn 1089: the size of the clouds' own picture, of the 3D picture (default a third); 1 draws the sky in one piece as before |
+| `REG2_3D_CLOUDSFIRST=<0\|1>` | turn 1089, OpenGL: the clouds' picture is drawn before the main pass (default on Android, so a tile GPU need not store the main picture and load it again) or after the world, only where the sky is seen (default elsewhere) |
+| `REG2_3D_GATHERLITE=1` | turn 1089, Vulkan: the light gather takes 10 samples instead of 16 to 20 and sends no rays (set by every tier; `REG2_3D_RAYS=1` turns the rays back on) |
 | `REG2_3D_LOW=<0\|1>` | turn 694: the low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **0** everywhere since turn 1087 (Android had 1); `1` is for an A/B, and the game takes this profile by itself when a driver does not build the full shaders |
 | `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
 | `REG2_3D_CLUSTER=<cells>` | turn 773: the world batch clustering in cells per side (one batch per tile texture per cluster). Default **32**, Android **64** (fewer draw calls: 9 866 -> 5 178 batches; 1 895 -> 884 drawn at TPP) |
@@ -7381,18 +7394,30 @@ It acts at once, also in the middle of a drive. In the MODE table it is 0 / 0 / 
 in MODERN.
 
 - **ORIGINAL** is `Source/CarPhysics.cpp` as it was.
-- **MODERN** (`port/src/driving.cpp`) takes the place of `UpdateSteeringAngle`, `ApplyInputsAndIntegratePhysics`,
-  `StabilizeVelocityAtSpeed` and `EnforceGearSensitiveMaxSpeed` in state 2 of `ProcessCarPhysicsStateMachine`. Each axle
-  holds the road sideways up to its grip and slides past it; the wheels turn as far as the tyres can use at the speed,
-  take a sixth of a second to get there and steer into a slide by themselves; the handbrake leaves the rear axle 22-36 %
-  of its grip. The stick steers over its whole travel (the original's starts at 60 %). Since turn 1085:
-  - **Engine**: the full push from a standstill, a constant power past 42 % of the top speed, a drag with the square of the
-    speed that meets it there; two gear changes of 4 steps. More than the driven tyres can pass on spins them.
-    Without gas the car loses 1.2 % a step.
-  - **Weight**: moves up to 13 % of the car between the axles with the acceleration, a moment late (`Carried::mWeight`).
-  - **Grip**: goes with the weight on the axle, less what driving and braking use of it (`Left`), 12 % less while sliding.
-- **Per model** the numbers come from the same `data/nyc.gci` line (`SetupFor`): thrust, gears, top speed, brake friction,
-  turn in, turn ratio, rear end stability, handbrake slide value, mass, wheel offsets.
+- **MODERN** takes the place of `UpdateSteeringAngle`, `ApplyInputsAndIntegratePhysics`, `StabilizeVelocityAtSpeed` and
+  `EnforceGearSensitiveMaxSpeed` in state 2 of `ProcessCarPhysicsStateMachine`. The car itself is
+  `port/src/driving_model.cpp`, without the game around it; `port/src/driving.cpp` gives it the inputs and the numbers and
+  takes the results. Each axle holds the road sideways up to its grip and slides past it; the wheels turn as far as the
+  tyres can use at the speed and steer into a slide by themselves; the handbrake leaves the rear axle 22-36 % of its grip.
+  The stick steers over its whole travel (the original's starts at 60 %).
+- **The same speed in both** (turn 1088). `OriginalRun` drives the original's car along a straight road with the original's
+  formulas (thrust, gears, mass, drag, damage, the player's extra 5 % of mass, Fix16's cut products; against the
+  running game the Romero and the Bus are within 0.0003 cells a step, the Cop Car and the Bug within 0.007).
+  Its top speed is MODERN's, and `SetupFor` sets the engine's strength so that both cars cover the same way until a second
+  after the original is at that speed. In between MODERN pulls harder first and less later, where the original's pulls
+  harder the higher the gear: up to 0.05 cells a step apart. Damage slows both alike. In reverse the limit is the second
+  gear's speed, the original's.
+- **What the numbers of the model's line in `data/nyc.gci` do** (`SetupFor`; worked out again when the line or the damage changes):
+  - **Mass** divides every force. A heavy car is slower off the line, brakes over a longer way (brake friction / mass), rolls
+    on for longer without gas (0.2 / mass of its speed a step), turns its wheels and itself in more slowly (`mInertia`, the
+    original's moment of inertia) and holds the road less.
+  - **Engine**: full push from a standstill, a constant power past half the top speed, a drag with the square of the speed;
+    two gear changes of 4 steps. The weight that leaves the front axle is what spins a strong front-driven car's wheels.
+  - **Weight**: moves up to 13 % of the car between the axles with the acceleration, a moment late (`CarMotion::mWeight`).
+  - **Grip**: by the top speed and the original's tyre forces over the mass ((1 + turn in) + (1 - turn in) * rear end
+    stability); then with the weight on the axle, less what driving and braking use of it (`Left`), 12 % less while sliding.
+  - **Steering**: lock from the turn ratio, at speed up to 1.5 times the angle the grip can use (1.0 on the handbrake).
+- **Test**: `ctest -R test_driving` (`port/tests/test_driving.cpp`): speeds, way, reverse, a held turn and the mass, for four cars.
 - **Unchanged in both**: collisions, damage, slopes, skid marks and squeal (fed through `mFrontSkid` / `mRearSkid`), the
   engine's sound.
 - **Still the original's with MODERN on**: traffic and police, a cab with its trailer, trains, a car in the air, in water

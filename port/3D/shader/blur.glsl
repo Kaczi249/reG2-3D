@@ -6,9 +6,13 @@ uniform vec2 uBlurNearFar;
 #endif
 float BlurDepth(vec2 uv)
 {
+#ifdef REG2_HALF_INPUT
+  return textureLod(uHalfDepth, uv, 0.0).r;
+#else
   float z = textureLod(uDepth, clamp(uv + 0.5 * uBlurSize.xy, vec2(0.0), vec2(1.0)), 0.0).r * 2.0 - 1.0;
   return 2.0 * uBlurNearFar.x * uBlurNearFar.y /
          max(uBlurNearFar.y + uBlurNearFar.x - z * (uBlurNearFar.y - uBlurNearFar.x), 1e-4);
+#endif
 }
 void Blur(vec2 uv, out vec4 oSurface, out vec4 oAir)
 {

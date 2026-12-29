@@ -365,6 +365,7 @@ struct LightUniforms
     GLint mSunDir, mSunColour, mAmbientLight, mShadeLo, mSkyColour, mFogDensity, mFogFar, mModern;
     // The cloud layer: its clock (seconds) and the weather state's cloud cover.
     GLint mCloudTime, mCloudCover;
+    GLint mCloudMap, mCloudMapAt; // turn 1089: their shadow as a picture (unit 15)
     // How wet the streets are (0..1, the weather's rain with a slow drying tail).
     GLint mWet;
     GLint mRain;
@@ -413,7 +414,9 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 // The frame's values as the world shaders see them: 28 vec4 rows in the order of the WorldFrame block in
 // port/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
 // numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
-constexpr int kWorldFrameRows = 31;
+constexpr int kWorldFrameRows = 32;
+// Turn 1089: the clouds' picture, of the 3D target (REG2_3D_CLOUDSCALE).
+float CloudScale();
 void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
 
 // The renderer's baked ambient occlusion volumes (sides, up), their grid and the strength, for the 3D view's own

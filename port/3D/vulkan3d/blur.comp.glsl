@@ -10,6 +10,9 @@ layout(set = 0, binding = 4) uniform sampler2D uDepth;
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D oSurfaceImage;
 layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D oAirImage;
 #include "vulkan3d/world_frame.glsl"
+#define REG2_HALF_INPUT 1
+layout(set = 0, binding = 10) uniform sampler2D uHalfImage; // reduce.comp.glsl
+layout(set = 0, binding = 11) uniform sampler2D uHalfDepth;
 #define uBlurNearFar uNearFar
 #include "vulkan3d/gather_frame.glsl"
 #include "shader/blur.glsl"

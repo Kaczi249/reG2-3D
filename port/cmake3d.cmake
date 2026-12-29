@@ -145,9 +145,11 @@ set(REG2_SHADER_TEXT_ENTRIES
     ModelsSpriteFrag=${REG2_SHADER_TEXT_DIR}/models_sprite.frag.glsl
     SkyVert=${REG2_SHADER_TEXT_DIR}/sky.vert.glsl
     SkyFrag=${REG2_SHADER_TEXT_DIR}/sky.frag.glsl
+    CloudMapFrag=${REG2_SHADER_TEXT_DIR}/cloud_map.frag.glsl
     PostFrag=${REG2_SHADER_TEXT_DIR}/post.frag.glsl
     # Turn 1004: the light gather and its blur, in front of the post pass of both renderers.
     Gather=${REG2_SHADER_TEXT_DIR}/gather.glsl
+    ReduceFrag=${REG2_SHADER_TEXT_DIR}/reduce.frag.glsl
     GatherFrag=${REG2_SHADER_TEXT_DIR}/gather.frag.glsl
     Blur=${REG2_SHADER_TEXT_DIR}/blur.glsl
     BlurFrag=${REG2_SHADER_TEXT_DIR}/blur.frag.glsl
@@ -217,7 +219,7 @@ if(TARGET gta2gl)
         # the world stages.
         set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/model_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/sprite_frame.glsl"
-            "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl"
+            "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/sky_push.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/gather_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/gather_main.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/gather_rays.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/trace_frame.glsl")
         # Turn 359: the shared shader constants (see the top of this file) go to glslc as -D. The game runs on the
@@ -238,7 +240,8 @@ if(TARGET gta2gl)
         foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
                 ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag
                 PostVert:post.vert PostFrag:post.frag GatherComp:gather.comp BlurComp:blur.comp
-                GatherRtComp:gather_rt.comp WorldPathFrag:world_path.frag ModelPathFrag:model_path.frag
+                GatherRtComp:gather_rt.comp ReduceComp:reduce.comp CloudMapComp:cloud_map.comp
+                SkyCloudsComp:sky_clouds.comp SkyFrontFrag:sky_front.frag WorldPathFrag:world_path.frag ModelPathFrag:model_path.frag
                 SpritePathFrag:sprite_path.frag TraceRtComp:trace_rt.comp TraceBlurComp:trace_blur.comp
                 TraceSkinVert:trace_skin.vert)
             string(REPLACE ":" ";" parts "${shader}")
@@ -246,11 +249,16 @@ if(TARGET gta2gl)
             list(GET parts 1 file)
             # Turn 1011: a _path program is the plain one compiled for PATH TRACING (REG2_PATH).
             string(REPLACE "_path." "." sourceFile "${file}")
-            set(src "${REG2_VK_SHADER_SOURCE_DIR}/${sourceFile}.glsl")
             set(variant)
             if(NOT sourceFile STREQUAL file)
                 set(variant -DREG2_PATH=1)
             endif()
+            # Turn 1089: the sky without its clouds, which sky_clouds.comp drew into a small picture.
+            if(file STREQUAL "sky_front.frag")
+                set(sourceFile sky.frag)
+                set(variant -DREG2_SKY_PART=2)
+            endif()
+            set(src "${REG2_VK_SHADER_SOURCE_DIR}/${sourceFile}.glsl")
             set(spv "${REG2_VK_GENERATED_DIR}/${file}.spv")
             set(REG2_VK_SHADER_COPY)
             if(REG2_VK_RUNTIME_SHADERS)

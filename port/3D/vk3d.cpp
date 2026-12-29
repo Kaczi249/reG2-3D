@@ -691,21 +691,56 @@ const std::vector<unsigned int>* LoadShaderFile(const char* pName)
     return inserted->second.empty() ? nullptr : &inserted->second;
 }
 
+// Turn 1089: the specialization constants of core.glsl (0 the shadow kernel's radius, 1 the fog's layers), written into
+// the module's words, so that no pipeline has to carry them.
+void SetSpecConstants(std::vector<unsigned int>& words)
+{
+    const unsigned int values[2] = {static_cast<unsigned int>(PortScene::PcfRadius()),
+                                    static_cast<unsigned int>(PortScene::FogSteps())};
+    const unsigned int kOpDecorate = 71, kOpSpecConstant = 50, kSpecId = 1;
+    unsigned int ids[2] = {0, 0};
+    for (size_t at = 5; at < words.size();)
+    {
+        const unsigned int op = words[at] & 0xffffu, length = words[at] >> 16;
+        if (!length || at + length > words.size())
+        {
+            return;
+        }
+        if (op == kOpDecorate && length == 4 && words[at + 2] == kSpecId && words[at + 3] < 2)
+        {
+            ids[words[at + 3]] = words[at + 1];
+        }
+        else if (op == kOpSpecConstant && length == 4)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (ids[i] && ids[i] == words[at + 2])
+                {
+                    words[at + 3] = values[i];
+                }
+            }
+        }
+        at += length;
+    }
+}
+
 VkShaderModule ShaderModule(const char* pName, const SpvCode& code)
 {
     VkShaderModuleCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     const std::vector<unsigned int>* pFile = LoadShaderFile(pName);
+    std::vector<unsigned int> words;
     if (pFile)
     {
-        info.codeSize = pFile->size() * sizeof(unsigned int);
-        info.pCode = &(*pFile)[0];
+        words = *pFile;
     }
     else
     {
-        info.codeSize = static_cast<size_t>(code.mWordCount) * sizeof(unsigned int);
-        info.pCode = code.mWords;
+        words.assign(code.mWords, code.mWords + code.mWordCount);
     }
+    SetSpecConstants(words);
+    info.codeSize = words.size() * sizeof(unsigned int);
+    info.pCode = words.data();
     VkShaderModule module = VK_NULL_HANDLE;
     const bool created = sVk.vkCreateShaderModule(sDevice, &info, nullptr, &module) == VK_SUCCESS;
     // Turn 1055: the shaders' tally (shader_common.hpp).
@@ -893,6 +928,7 @@ void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect
 
 #include "vk3d_rays.inl"
 #include "vk3d_gather.inl"
+#include "vk3d_clouds.inl"
 bool sTraceAvailable; // turn 1011: PATH TRACING: the device can do it (ray queries, vertex stages that write)
 bool sTraceFailed;    // and it could not after all: the frames go on without
 
@@ -2903,6 +2939,7 @@ struct WorldObjects
     // V3 casters: the model and sprite depth passes' draws, captured from the GL shadow passes.
     VkPipeline mCasterModelSunPipeline = VK_NULL_HANDLE;
     VkPipeline mCasterModelLampPipeline = VK_NULL_HANDLE;
+    VkPipeline mCasterModelSunSolid = VK_NULL_HANDLE, mCasterModelLampSolid = VK_NULL_HANDLE; // bodies without holes
     VkPipeline mCasterSpritePipeline = VK_NULL_HANDLE;
     VkBuffer mCasterModelBuffer = VK_NULL_HANDLE;
     // Turn 345: the top-down sprite cards' quads (world vertex format), drawn by the shadow passes with the world's
@@ -2934,6 +2971,10 @@ struct WorldObjects
     bool mTraced = false; // turn 1011: PATH TRACING: this shot's light comes from traced rays
     TracePass* mpTrace = nullptr;
     GatherPass mGather; // turn 1004: the light gather ahead of the post pass
+    CloudPass mClouds;  // turn 1089: the clouds of the sky and their shadow, ahead of the colour pass
+    VkPipeline mWorldDepth = VK_NULL_HANDLE; // turn 1089: the opaque world's depth alone, ahead of its colour
+    VkPipeline mWorldLit = VK_NULL_HANDLE;   // and its colour against that depth
+    VkPipeline mShadowSunSolid = VK_NULL_HANDLE, mShadowLampSolid = VK_NULL_HANDLE; // casters without holes
     // Turn 331: a WorldObjects lives in the shot cache (WorldShotEntry) and is reused by every shot of the same
     // configuration; only its contents change. The host buffers grow (EnsureBuffer) instead of being recreated, the
     // world and shadow tile sets stay allocated under mDescriptorPool and the per-shot model/sprite/caster sets come
@@ -2963,6 +3004,11 @@ struct WorldObjects
         }
         sVk.vkDeviceWaitIdle(sDevice);
         mGather.Destroy();
+        mClouds.Destroy();
+        for (VkPipeline pipeline : {mWorldDepth, mWorldLit, mShadowSunSolid, mShadowLampSolid})
+        {
+            if (pipeline) { sVk.vkDestroyPipeline(sDevice, pipeline, nullptr); }
+        }
         DestroyTracePass(mpTrace);
         if (mShotPool)
         {
@@ -3003,6 +3049,8 @@ struct WorldObjects
         if (mSpriteVertexMemory) { FreeMemory(mSpriteVertexMemory); }
         if (mCasterModelSunPipeline) { sVk.vkDestroyPipeline(sDevice, mCasterModelSunPipeline, nullptr); }
         if (mCasterModelLampPipeline) { sVk.vkDestroyPipeline(sDevice, mCasterModelLampPipeline, nullptr); }
+        if (mCasterModelSunSolid) { sVk.vkDestroyPipeline(sDevice, mCasterModelSunSolid, nullptr); }
+        if (mCasterModelLampSolid) { sVk.vkDestroyPipeline(sDevice, mCasterModelLampSolid, nullptr); }
         if (mCasterSpritePipeline) { sVk.vkDestroyPipeline(sDevice, mCasterSpritePipeline, nullptr); }
         if (mCasterModelBuffer) { sVk.vkDestroyBuffer(sDevice, mCasterModelBuffer, nullptr); }
         if (mCasterCardBuffer) { sVk.vkDestroyBuffer(sDevice, mCasterCardBuffer, nullptr); }
@@ -3181,8 +3229,17 @@ void TraceAttachments(VkPipelineColorBlendAttachmentState* pBlend, TraceCover co
     }
 }
 
+// Turn 1089: kDepthOwn tests and writes as it goes; kDepthOnly has no fragment stage and no colour; kDepthThere finds the
+// depth of kDepthOnly in place and only compares.
+enum WorldDepthUse
+{
+    kDepthOwn,
+    kDepthOnly,
+    kDepthThere,
+};
+
 VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
-                              bool cutOut, unsigned int colourCount = 2, bool lampBias = false)
+                              bool cutOut, unsigned int colourCount = 2, bool lampBias = false, WorldDepthUse use = kDepthOwn)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -3244,13 +3301,17 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthStencil.depthTestEnable = VK_TRUE;
     depthStencil.depthWriteEnable = VK_TRUE;
-    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    depthStencil.depthCompareOp = use == kDepthThere ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
+    depthStencil.depthWriteEnable = use == kDepthThere ? VK_FALSE : VK_TRUE;
     VkPipelineColorBlendAttachmentState blendAttachments[4] = {};
-    blendAttachments[0].colorWriteMask =
-        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z); written straight, no blend.
-    blendAttachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
-    TraceAttachments(blendAttachments, kTraceOpaque);
+    if (use != kDepthOnly)
+    {
+        blendAttachments[0].colorWriteMask =
+            VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z); written straight, no blend.
+        blendAttachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+        TraceAttachments(blendAttachments, kTraceOpaque);
+    }
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     // Two in the world pass (colour + scene depth), none in the depth-only shadow passes.
@@ -3263,7 +3324,7 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     dynamic.pDynamicStates = dynamicStates;
     VkGraphicsPipelineCreateInfo pipelineInfo = {};
     pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipelineInfo.stageCount = 2;
+    pipelineInfo.stageCount = use == kDepthOnly ? 1 : 2; // the depth alone needs no fragment stage
     pipelineInfo.pStages = stages;
     pipelineInfo.pVertexInputState = &vertexInput;
     pipelineInfo.pInputAssemblyState = &inputAssembly;
@@ -3401,7 +3462,7 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     dynamic.pDynamicStates = dynamicStates;
     VkGraphicsPipelineCreateInfo pipelineInfo = {};
     pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipelineInfo.stageCount = 2;
+    pipelineInfo.stageCount = frag ? 2 : 1; // a caster without holes has no fragment stage
     pipelineInfo.pStages = stages;
     pipelineInfo.pVertexInputState = &vertexInput;
     pipelineInfo.pInputAssemblyState = &inputAssembly;
@@ -3880,6 +3941,34 @@ void ReleaseAfterShotWait()
     }
 }
 
+// Turn 1089: the means of the finished shots' stages, in the words of the OpenGL timers (frame3d.cpp, REG2_3D_PROF=2).
+// REG2_3D_VKGPU=1 sets the stamps.
+void NoteStageTimes()
+{
+    unsigned long long at[kGpuStamps] = {};
+    if (!sGpuTimeOn || !sGpuPool ||
+        sVk.vkGetQueryPoolResults(sDevice, sGpuPool, 0, 7, sizeof(at), at, sizeof(at[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS ||
+        at[5] < at[0])
+    {
+        return;
+    }
+    static double sSum[6];
+    static int sShots;
+    const int from[6] = {0, 1, 2, 3, 6, 4}, to[6] = {1, 2, 3, 6, 4, 5};
+    for (int i = 0; i < 6; i++)
+    {
+        sSum[i] += static_cast<double>(at[to[i]] - at[from[i]]) * static_cast<double>(sGpuPeriodNs) * 1e-6;
+    }
+    const char* pEvery = getenv("REG2_3D_PROFFRAMES");
+    if (++sShots >= (pEvery && atoi(pEvery) > 0 ? atoi(pEvery) : 120))
+    {
+        fprintf(stderr, "[gpuprof] vulkan, shadows %.2f, world and sky %.2f, models %.2f, gather %.2f, post %.2f, copy %.2f\n",
+                sSum[0] / sShots, sSum[1] / sShots, sSum[2] / sShots, sSum[3] / sShots, sSum[4] / sShots, sSum[5] / sShots);
+        for (double& value : sSum) { value = 0.0; }
+        sShots = 0;
+    }
+}
+
 // Turn 479: finishes a deferred shot's wait before the command buffer is recorded again or destroyed.
 void FlushDeferredWait()
 {
@@ -3892,6 +3981,7 @@ void FlushDeferredWait()
     {
         sVk.vkQueueWaitIdle(sQueue);
     }
+    NoteStageTimes();
     ReleaseAfterShotWait();
 }
 
@@ -4793,8 +4883,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         worldRange.size = sizeof(WorldPush);
         VkPipelineLayoutCreateInfo layoutInfo = {};
         layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts = &o.mSetLayout;
+        if (!o.mClouds.Create(width, height, PortPass3D::CloudScale()))
+        {
+            return false;
+        }
+        // Set 1 is the clouds' in every program that lights a surface.
+        const VkDescriptorSetLayout worldSets[2] = {o.mSetLayout, o.mClouds.mReadLayout};
+        layoutInfo.setLayoutCount = 2;
+        layoutInfo.pSetLayouts = worldSets;
         layoutInfo.pushConstantRangeCount = 1;
         layoutInfo.pPushConstantRanges = &worldRange;
         if (sVk.vkCreatePipelineLayout(sDevice, &layoutInfo, nullptr, &o.mWorldLayout) != VK_SUCCESS)
@@ -4803,7 +4899,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             return false;
         }
         VkPipelineLayoutCreateInfo shadowLayoutInfo = layoutInfo;
-        shadowLayoutInfo.pSetLayouts = &o.mShadowSetLayout;
+        const VkDescriptorSetLayout shadowSets[2] = {o.mShadowSetLayout, o.mClouds.mReadLayout};
+        shadowLayoutInfo.pSetLayouts = shadowSets;
         if (sVk.vkCreatePipelineLayout(sDevice, &shadowLayoutInfo, nullptr, &o.mShadowLayout) != VK_SUCCESS)
         {
             Log("shadow pipeline layout failed");
@@ -4855,8 +4952,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkPipelineLayoutCreateInfo modelLayoutInfo = {};
             modelLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-            modelLayoutInfo.setLayoutCount = 1;
-            modelLayoutInfo.pSetLayouts = &o.mModelSetLayout;
+            const VkDescriptorSetLayout modelSetLayouts[2] = {o.mModelSetLayout, o.mClouds.mReadLayout};
+            modelLayoutInfo.setLayoutCount = 2;
+            modelLayoutInfo.pSetLayouts = modelSetLayouts;
             if (sVk.vkCreatePipelineLayout(sDevice, &modelLayoutInfo, nullptr, &o.mModelLayout) != VK_SUCCESS)
             {
                 Log("model pipeline layout failed");
@@ -4871,6 +4969,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         skyLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         skyLayoutInfo.pushConstantRangeCount = 1;
         skyLayoutInfo.pPushConstantRanges = &skyRange;
+        skyLayoutInfo.setLayoutCount = 1;
+        skyLayoutInfo.pSetLayouts = &o.mClouds.mReadLayout;
         if (sVk.vkCreatePipelineLayout(sDevice, &skyLayoutInfo, nullptr, &o.mSkyLayout) != VK_SUCCESS)
         {
             Log("sky pipeline layout failed");
@@ -4883,7 +4983,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         o.mVert = ShaderModule("world.vert", kWorldVertSpv);
         o.mFrag = o.mTraced ? ShaderModule("world_path.frag", kWorldPathFragSpv) : ShaderModule("world.frag", kWorldFragSpv);
         o.mSkyVert = ShaderModule("sky.vert", kSkyVertSpv);
-        o.mSkyFrag = ShaderModule("sky.frag", kSkyFragSpv);
+        o.mSkyFrag = ShaderModule("sky_front.frag", kSkyFrontFragSpv);
         if (!o.mVert || !o.mFrag || !o.mSkyVert || !o.mSkyFrag)
         {
             Log("world shader module failed");
@@ -4893,7 +4993,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         o.mWorldOpaque = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, false, targets);
         o.mWorldCutOut = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, true, targets);
         o.mSkyPipeline = BuildWorldSkyPipeline(o.mRenderPass, o.mSkyLayout, o.mSkyVert, o.mSkyFrag, targets);
-        if (!o.mWorldOpaque || !o.mWorldCutOut || !o.mSkyPipeline)
+        o.mWorldDepth = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, VK_NULL_HANDLE, false, targets, false,
+                                           kDepthOnly);
+        o.mWorldLit = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, false, targets, false,
+                                         kDepthThere);
+        if (!o.mWorldOpaque || !o.mWorldCutOut || !o.mSkyPipeline || !o.mWorldDepth || !o.mWorldLit)
         {
             Log("world pipeline failed");
             return false;
@@ -4906,7 +5010,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, 0, false);
             o.mShadowLampPipeline =
                 BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, 0, true);
-            if (!o.mShadowSunPipeline || !o.mShadowLampPipeline)
+            o.mShadowSunSolid = BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, VK_NULL_HANDLE, false, 0,
+                                                   false, kDepthOnly);
+            o.mShadowLampSolid = BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, VK_NULL_HANDLE, false,
+                                                    0, true, kDepthOnly);
+            if (!o.mShadowSunPipeline || !o.mShadowLampPipeline || !o.mShadowSunSolid || !o.mShadowLampSolid)
             {
                 Log("shadow pipeline failed");
                 return false;
@@ -5004,7 +5112,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("post depth sampler failed");
                 return false;
             }
-            VkDescriptorSetLayoutBinding postBindings[5] = {};
+            VkDescriptorSetLayoutBinding postBindings[6] = {};
             postBindings[0].binding = 0;
             postBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             postBindings[0].descriptorCount = 1;
@@ -5018,14 +5126,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             postBindings[2].descriptorCount = 1;
             postBindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
             // Turn 1004: 3 and 4 are the light gather's two pictures, written every shot below.
-            for (uint32_t b = 3; b < 5; b++)
+            // Turn 1089: 5 the half-size distances it kept.
+            for (uint32_t b = 3; b < 6; b++)
             {
                 postBindings[b] = postBindings[1];
                 postBindings[b].binding = b;
             }
             VkDescriptorSetLayoutCreateInfo postSetInfo = {};
             postSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            postSetInfo.bindingCount = 5;
+            postSetInfo.bindingCount = 6;
             postSetInfo.pBindings = postBindings;
             if (sVk.vkCreateDescriptorSetLayout(sDevice, &postSetInfo, nullptr, &o.mPostSetLayout) != VK_SUCCESS)
             {
@@ -5056,7 +5165,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorPoolSize postPoolSizes[3] = {};
             postPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            postPoolSizes[0].descriptorCount = 4;
+            postPoolSizes[0].descriptorCount = 5;
             postPoolSizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             postPoolSizes[1].descriptorCount = 1;
             VkDescriptorPoolCreateInfo postPoolInfo = {};
@@ -5127,16 +5236,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
         }
         // Without a gather the post shader does not read the two (uGatherOn is 0), but they have to name something.
-        const bool gather = params.mWithGather && o.mGather.Ensure(width, height);
-        VkDescriptorImageInfo gatherInfo[2] = {
-            {o.mPostDepthSampler, o.mColourView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {o.mPostDepthSampler, o.mColourView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-        VkWriteDescriptorSet gatherWrites[2] = {};
-        for (int i = 0; i < 2; i++)
+        const bool gather = params.mWithGather && o.mGather.Ensure(width, height, o.mClouds.mReadLayout);
+        VkDescriptorImageInfo gatherInfo[3];
+        VkWriteDescriptorSet gatherWrites[3] = {};
+        for (int i = 0; i < 3; i++)
         {
+            gatherInfo[i] = {o.mPostDepthSampler, o.mColourView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             if (gather)
             {
-                gatherInfo[i].imageView = o.mGather.mView[2 + i];
+                gatherInfo[i].imageView = o.mGather.mView[i == 2 ? 5 : 2 + i];
                 gatherInfo[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
             }
             gatherWrites[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5146,7 +5254,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             gatherWrites[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             gatherWrites[i].pImageInfo = &gatherInfo[i];
         }
-        sVk.vkUpdateDescriptorSets(sDevice, 2, gatherWrites, 0, nullptr);
+        sVk.vkUpdateDescriptorSets(sDevice, 3, gatherWrites, 0, nullptr);
         if (params.mWithGather && !gather)
         {
             // The post block was uploaded with the gather on: this device draws without it.
@@ -5190,7 +5298,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                                o.mModelFrag, 0, false);
                 o.mCasterModelLampPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
                                                                 o.mModelFrag, 0, true);
-                if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline)
+                o.mCasterModelSunSolid = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
+                                                            VK_NULL_HANDLE, 0, false);
+                o.mCasterModelLampSolid = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
+                                                             VK_NULL_HANDLE, 0, true);
+                if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline || !o.mCasterModelSunSolid ||
+                    !o.mCasterModelLampSolid)
                 {
                     Log("caster model pipeline failed");
                     return false;
@@ -5252,7 +5365,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         return false;
     }
     std::vector<unsigned char> zeroBytes(dynBytes > lampBytes ? dynBytes : lampBytes, 0);
-    if (!UploadBuffer(o.mFrameBuffer, o.mFrameMemory, params.mFrame, frameBytes) ||
+    float frameRows[PortPass3D::kWorldFrameRows][4];
+    memcpy(frameRows, params.mFrame, sizeof(frameRows));
+    const bool drawCloudMap = !params.mShadowOnly && o.mClouds.Stale(frameRows);
+    if (!UploadBuffer(o.mFrameBuffer, o.mFrameMemory, frameRows, frameBytes) ||
         !UploadBuffer(o.mDynBuffer, o.mDynMemory,
                       params.mDynLights.empty() ? &zeroBytes[0] : &params.mDynLights[0], dynBytes) ||
         !UploadBuffer(o.mLampBuffer, o.mLampMemory,
@@ -6713,9 +6829,29 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     if (o.mShadowRenderPass && !shadowReuse)
     {
         int shadowBatches = 0;
+        // Set 1, the clouds', for a caster with a fragment stage: that stage names their map, though a depth pass never
+        // reads it. Bound again with the pipeline, as the world's and the bodies' layouts differ in set 0.
+        o.mClouds.LayOut(o.mCommands);
+        auto bindCloudSet = [&](VkPipelineLayout layout) {
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &o.mClouds.mReadSet,
+                                        0, nullptr);
+        };
         auto recordShadowDraws = [&](VkPipeline pipeline, int slice, float shadowPassValue, const float* pCentre,
                                      float reach, bool cull) {
-            sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            // Turn 1089: a caster without holes needs no fragment stage at all.
+            const VkPipeline solid = pipeline == o.mShadowLampPipeline ? o.mShadowLampSolid : o.mShadowSunSolid;
+            VkPipeline boundPipeline = VK_NULL_HANDLE;
+            auto bindShadowPipeline = [&](VkPipeline wanted) {
+                if (wanted != boundPipeline)
+                {
+                    boundPipeline = wanted;
+                    sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, wanted);
+                    if (wanted != solid)
+                    {
+                        bindCloudSet(o.mShadowLayout);
+                    }
+                }
+            };
             if (o.mVertexBuffer)
             {
                 VkDeviceSize vertexOffset = 0;
@@ -6795,6 +6931,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     {
                         continue;
                     }
+                    bindShadowPipeline(pipeline);
                     bindShadowState(set, 1.0f);
                 }
                 else
@@ -6803,6 +6940,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     {
                         continue;
                     }
+                    bindShadowPipeline(solid);
                     bindShadowState(opaqueSet, 0.0f);
                 }
                 sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(batch.mVertexCount), 1,
@@ -6882,6 +7020,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     {
                         bound = true;
                         sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mCasterSpritePipeline);
+                        bindCloudSet(o.mModelLayout);
                         VkDeviceSize quadOffset = 0;
                         sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mSpriteVertexBuffer, &quadOffset);
                     }
@@ -6916,6 +7055,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     {
                         bound = true;
                         sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, cardPipeline);
+                        bindCloudSet(o.mShadowLayout);
                         VkDeviceSize cardOffset = 0;
                         sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mCasterCardBuffer, &cardOffset);
                     }
@@ -6939,9 +7079,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 }
             }
             VkPipeline modelPipeline = pass < 2 ? o.mCasterModelSunPipeline : o.mCasterModelLampPipeline;
+            // Turn 1089: the fragment stage only cuts holes here (a fading body's stipple, a leaf card), so a body with
+            // neither goes without one and the chip writes depth alone.
+            const VkPipeline modelSolid = pass < 2 ? o.mCasterModelSunSolid : o.mCasterModelLampSolid;
             if (modelPipeline && casterModelSetCount > 0 && o.mCasterModelBuffer)
             {
-                bool bound = false;
+                VkPipeline boundPipeline = VK_NULL_HANDLE;
                 const ShotMeshBuffers* boundCasterMesh = nullptr;
                 int dbgDrawn = 0;
                 for (const int i : PortVkModels::CasterPassDraws(pass))
@@ -6952,10 +7095,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     {
                         continue;
                     }
-                    if (!bound)
+                    // models.frag.glsl's two discards of a shadow pass: uFade and uHasTexture 2 (the leaf atlas).
+                    const bool holes = pDraw->mRows[3][3] < 0.999f || pDraw->mRows[8][0] > 1.5f;
+                    const VkPipeline wantedPipeline = holes ? modelPipeline : modelSolid;
+                    if (boundPipeline != wantedPipeline)
                     {
-                        bound = true;
-                        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, modelPipeline);
+                        boundPipeline = wantedPipeline;
+                        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, wantedPipeline);
+                        if (holes)
+                        {
+                            bindCloudSet(o.mModelLayout);
+                        }
                     }
                     if (boundCasterMesh != range.mMesh)
                     {
@@ -7416,6 +7566,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
+    const SkyPush skyPush = MakeSkyPush(params.mSky);
+    o.mClouds.Record(o.mCommands, o.mFrameBuffer, drawCloudMap, params.mReflectionMode ? nullptr : &skyPush);
     gpuStamp(1);
     VkClearValue clear[5] = {}; // the traced light's two pictures start at nothing
     if (params.mReflectionMode)
@@ -7474,10 +7626,33 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         pBumpView ? static_cast<float>(atoi(pBumpView)) : (PortPass3D::TileTextureFilter() == 3 ? -1.0f : 0.0f);
     const char* pParallax = getenv("REG2_3D_PARALLAX");
     const float sParallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 6.0f) : 0.0f;
+    sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldLayout, 1, 1, &o.mClouds.mReadSet, 0,
+                                nullptr);
+    // Turn 1089: the opaque world's depth first, so that the lit program runs once a pixel (world3d.cpp, DepthFirst).
+    // The mirror cuts its picture off in the fragment stage and goes without.
+    const char* pDepthFirst = getenv("REG2_3D_DEPTHFIRST");
+    const bool depthFirst = !params.mReflectionMode && o.mVertexBuffer && !(pDepthFirst && *pDepthFirst == '0');
+    if (depthFirst)
+    {
+        const VkDescriptorSet set = o.mWorldSets[static_cast<size_t>(tileCount)];
+        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldDepth);
+        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldLayout, 0, 1, &set, 0, nullptr);
+        WorldPush push = {};
+        push.mShadowPass = -1.0f;
+        sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(push), &push);
+        for (const WorldDraw& draw : draws)
+        {
+            if (!draw.mAlpha)
+            {
+                sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
+            }
+        }
+    }
     for (size_t i = 0; i < draws.size(); i++)
     {
         const WorldDraw& draw = draws[i];
-        VkPipeline pipeline = draw.mAlpha ? o.mWorldCutOut : o.mWorldOpaque;
+        VkPipeline pipeline = draw.mAlpha ? o.mWorldCutOut : (depthFirst ? o.mWorldLit : o.mWorldOpaque);
         if (pipeline != boundPipeline)
         {
             boundPipeline = pipeline;
@@ -7517,7 +7692,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     if (!params.mReflectionMode)
     {
         sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
-        const SkyPush skyPush = MakeSkyPush(params.mSky);
+        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyLayout, 0, 1, &o.mClouds.mReadSet,
+                                    0, nullptr);
         sVk.vkCmdPushConstants(o.mCommands, o.mSkyLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(skyPush), &skyPush);
         sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
     }
@@ -7551,6 +7727,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     std::sort(passItems.begin(), passItems.end(),
               [](const PassItem& a, const PassItem& b) { return a.mSeq < b.mSeq; });
     VkPipeline boundPassPipeline = VK_NULL_HANDLE;
+    if (o.mModelLayout)
+    {
+        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 1, 1, &o.mClouds.mReadSet, 0,
+                                    nullptr);
+    }
     const ShotMeshBuffers* boundModelMesh = nullptr;
     for (size_t k = 0; k < passItems.size(); k++)
     {
@@ -7703,7 +7884,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             bool rays = false;
 #if defined(REG2_VK_RAYS)
-            if (!traced && o.mGather.mPipeline[2] && params.mGather[0][0] + params.mGather[0][1] > 0.0f &&
+            if (!traced && o.mGather.mPipeline[3] && params.mGather[0][0] + params.mGather[0][1] > 0.0f &&
                 params.mGather[1][3] > 0.0f &&
                 sRayScene.Ensure(o.mCommands, o.mVertexBuffer, sWorldBatches.mBatches, sWorldBatches.mFirst))
             {
@@ -7716,7 +7897,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             float rows[PortPass3D::kGatherRows][4];
             memcpy(rows, params.mGather, sizeof(rows));
             if (traced) { rows[0][0] = rows[0][1] = 0.0f; }
-            o.mGather.Record(o.mCommands, rows, rays);
+            o.mGather.Record(o.mCommands, rows, rays, o.mClouds.mReadSet);
         }
         gpuStamp(6);
         VkClearValue postClear = {};
@@ -7896,6 +8077,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     // The uploads were submitted: the cached textures no longer need their staging buffers (and a deferred shot's
     // too — this wait covered them, turn 477).
+    NoteStageTimes();
     ReleaseAfterShotWait();
     (void)freshTiles;
     (void)freshModelTextures;

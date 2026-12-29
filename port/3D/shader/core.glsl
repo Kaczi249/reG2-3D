@@ -466,7 +466,9 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
 // port/src/weather.cpp), so it reads the very colours it did, and the 3D pass's weather sets it (pass3d.cpp).
 // The layers the ray is walked in: four on a desktop, one on the low profile; REG2_3D_FOGSTEPS overrides it for
 // an A/B of the bank detail against the frame time (scene_shader.cpp WithCore substitutes the count).
-#ifndef REG2_FOG_STEPS
+#ifdef REG2_VK_UNIFORMS
+layout(constant_id = 1) const int REG2_FOG_STEPS = 4; // see kPcfRadius
+#elif !defined(REG2_FOG_STEPS)
 #define REG2_FOG_STEPS 4
 #endif
 float SceneFogHash(vec3 p)
@@ -596,7 +598,12 @@ vec3 gFacetNormal = vec3(0.0, 0.0, 1.0);
 // kernel, six on a phone's) turned per pixel by interleaved gradient noise, graded lit-to-shaded across the
 // penumbra instead of a hard step. The top-down view keeps the 5x5 grid and the step (uShadowNearTexel is zero
 // there), so its picture is unchanged; the 3D view's edge is its own addition, as its extra shadow weight is.
-#if REG2_PCF_RADIUS >= 2
+#ifdef REG2_VK_UNIFORMS
+// Vulkan's shaders are compiled with the build, so a device's own count (REG2_3D_PCF) is a specialization constant
+// there: vk3d.cpp ShaderModule writes it into the module.
+layout(constant_id = 0) const int kPcfRadius = REG2_PCF_RADIUS;
+#define REG2_PCF_TAPS (kPcfRadius >= 2 ? 12 : 6)
+#elif REG2_PCF_RADIUS >= 2
 #define REG2_PCF_TAPS 12
 #else
 #define REG2_PCF_TAPS 6
@@ -607,6 +614,17 @@ vec3 gFacetNormal = vec3(0.0, 0.0, 1.0);
 // per pixel and the loop stays rolled. The table holds r * (cos, sin) of each tap's own angle; the pixel's turn
 // is one sin/cos pair and a rotation per tap, mathematically the same offsets. The two tables differ
 // only in r = sqrt((i + 0.5) / taps).
+#ifdef REG2_VK_UNIFORMS
+const vec2 kVogelDisk12[12] = vec2[12](
+  vec2(0.2041241, 0.0000000), vec2(-0.2606993, 0.2388219), vec2(0.0399042, -0.4546878),
+  vec2(0.3285945, 0.4285934), vec2(-0.6030114, -0.1066642), vec2(0.5712250, -0.3633666),
+  vec2(-0.1910636, 0.7107470), vec2(-0.3643790, -0.7015896), vec2(0.7905567, 0.2887100),
+  vec2(-0.8224425, 0.3394923), vec2(0.3964716, -0.8472368), vec2(0.2929824, 0.9340742));
+const vec2 kVogelDisk6[6] = vec2[6](
+  vec2(0.2886751, 0.0000000), vec2(-0.3686844, 0.3377451), vec2(0.0564331, -0.6430256),
+  vec2(0.4647029, 0.6061226), vec2(-0.8527869, -0.1508460), vec2(0.8078342, -0.5138780));
+vec2 VogelTap(int i) { return kPcfRadius >= 2 ? kVogelDisk12[i] : kVogelDisk6[min(i, 5)]; }
+#else
 #if REG2_PCF_RADIUS >= 2
 const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
   vec2(0.2041241, 0.0000000), vec2(-0.2606993, 0.2388219), vec2(0.0399042, -0.4546878),
@@ -617,6 +635,8 @@ const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
 const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
   vec2(0.2886751, 0.0000000), vec2(-0.3686844, 0.3377451), vec2(0.0564331, -0.6430256),
   vec2(0.4647029, 0.6061226), vec2(-0.8527869, -0.1508460), vec2(0.8078342, -0.5138780));
+#endif
+#define VogelTap(i) kVogelDisk[i]
 #endif
 float ShadowIgn()
 {
@@ -676,9 +696,15 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
     float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * extent * texel) * radius / range;
     float lit = 0.0;
-    for (int i = 0; i < REG2_PCF_TAPS; i++)
+    // Turn 1089: from the rim inwards. Where the outer half of the disk agrees, all lit or all shaded, the inner half
+    // has nothing to add: that is nearly every pixel, and only the penumbra pays for the whole disk.
+    for (int i = REG2_PCF_TAPS - 1; i >= 0; i--)
     {
-      vec2 v = kVogelDisk[i];
+      if (i == REG2_PCF_TAPS / 2 - 1 && (lit < 0.001 || lit > float(REG2_PCF_TAPS - REG2_PCF_TAPS / 2) - 0.001))
+      {
+        return lit < 0.001 ? 0.0 : 1.0;
+      }
+      vec2 v = VogelTap(i);
       vec2 offset = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * texel);
       float at = z + offset.x * kx + offset.y * ky - bias;
 #ifdef REG2_SMOOTH_TAPS
@@ -712,9 +738,14 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
   float lit = 0.0;
 // The kernel's radius is the device's (WithCore substitutes REG2_PCF_RADIUS): 2 is the 5x5 desktop kernel, 1 the
 // 3x3 a phone takes (9 taps instead of 25, twice per pixel for the two cascades).
-  for (int y = -REG2_PCF_RADIUS; y <= REG2_PCF_RADIUS; y++)
+#ifdef REG2_VK_UNIFORMS
+  const int kGridRadius = kPcfRadius;
+#else
+  const int kGridRadius = REG2_PCF_RADIUS;
+#endif
+  for (int y = -kGridRadius; y <= kGridRadius; y++)
   {
-    for (int x = -REG2_PCF_RADIUS; x <= REG2_PCF_RADIUS; x++)
+    for (int x = -kGridRadius; x <= kGridRadius; x++)
     {
       vec2 g = vec2(float(x), float(y)) * spacing;
       vec2 offset = vec2(g.x * ca - g.y * sa, g.x * sa + g.y * ca) * texel;
@@ -723,7 +754,7 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
       lit += uVkLook > 0.5 ? clamp(0.5 + tap / soft, 0.0, 1.0) : step(0.0, tap);
     }
   }
-  return lit / float((2 * REG2_PCF_RADIUS + 1) * (2 * REG2_PCF_RADIUS + 1));
+  return lit / float((2 * kGridRadius + 1) * (2 * kGridRadius + 1));
 }
 float SceneShadow(vec3 world, vec3 n, float ndl)
 {
@@ -829,10 +860,11 @@ float SceneCloudDensity(vec2 p, float time, int octaves)
 // stands taller than the fringe beside it. Beer's law over the column: thick cores darken the ground deeply, thin
 // edges only a little, and a low sun runs through much more cloud, so the shadow lengthens and shifts with the
 // cloud's height instead of a single flat footprint at the base.
-// It costs three field probes (nine octaves) for every pixel the sun reaches; a phone skips it (WithCore
-// substitutes REG2_CLOUD_SHADOW 0) and the cloud stays in the sky.
+// It costs three field probes (nine octaves). Turn 1089: every point on one sunbeam has the same answer, so it is a
+// flat picture seen along the sun: the 3D view draws that picture once (cloud_map.frag.glsl, REG2_CLOUD_MAP) and a
+// lit pixel reads it with one lookup. The top-down renderer still asks the field itself.
 #if REG2_CLOUD_SHADOW
-float SceneCloudShadow(vec3 world, vec3 sunDir, float time)
+float SceneCloudShadowField(vec3 world, vec3 sunDir, float time)
 {
   if (sunDir.z < 0.06 || uCloudCover < 0.03) { return 1.0; }
   const float kCloudBase = 120.0;
@@ -857,6 +889,20 @@ float SceneCloudShadow(vec3 world, vec3 sunDir, float time)
   // footprint took away at full density.
   return exp(-0.52 * od);
 }
+#if defined(REG2_CLOUD_MAP)
+#ifndef REG2_VK_UNIFORMS
+uniform highp sampler2D uCloudMap;
+uniform highp vec4 uCloudMapAt; // xy the middle, on the ground plane along the sun; z 1 / the width in cells; w 1 with a map
+#endif
+float SceneCloudShadow(vec3 world, vec3 sunDir, float time)
+{
+  if (uCloudMapAt.w < 0.5 || sunDir.z < 0.06 || uCloudCover < 0.03) { return 1.0; }
+  vec2 ground = world.xy - sunDir.xy * (world.z / sunDir.z);
+  return textureLod(uCloudMap, (ground - uCloudMapAt.xy) * uCloudMapAt.z + 0.5, 0.0).r;
+}
+#else
+float SceneCloudShadow(vec3 world, vec3 sunDir, float time) { return SceneCloudShadowField(world, sunDir, time); }
+#endif
 #else
 float SceneCloudShadow(vec3 world, vec3 sunDir, float time) { return 1.0; }
 #endif
@@ -988,15 +1034,22 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
     float ang = ShadowIgn() * 6.2831853;
     float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius * slant / range;
-    for (int i = 0; i < REG2_PCF_TAPS; i++)
+    // From the rim inwards, as the sun's (ShadowTaps).
+    float asked = float(REG2_PCF_TAPS);
+    for (int i = REG2_PCF_TAPS - 1; i >= 0; i--)
     {
-      vec2 v = kVogelDisk[i];
+      if (i == REG2_PCF_TAPS / 2 - 1 && (lit < 0.001 || lit > float(REG2_PCF_TAPS - REG2_PCF_TAPS / 2) - 0.001))
+      {
+        asked = float(REG2_PCF_TAPS - REG2_PCF_TAPS / 2);
+        break;
+      }
+      vec2 v = VogelTap(i);
       vec2 off = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * uLampShadowTexel);
       float depth = textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r;
       float d = depth - (z + off.x * kx + off.y * ky - bias);
       lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
     }
-    lit /= float(REG2_PCF_TAPS);
+    lit /= asked;
   }
   else
   {

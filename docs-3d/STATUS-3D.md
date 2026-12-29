@@ -3342,6 +3342,76 @@ runs; the PC's GPU, so not a phone's speed).
 **Open.** A phone whose GPU is the limit pays 1.6 to 2.4 times more for a pixel. The frame-time controller answers with a smaller
 picture (LOW: 0.4 down to 0.25 of the frame), so it gets softer. How this comes out needs a real phone.
 
+## Turn 1088 — MODERN handling: the original's speed, the car's mass, tighter bends
+
+- **Date:** 2026-12-29
+- **Area:** input
+- **Files:** `port/src/driving_model.cpp`, `port/src/driving_model.hpp`, `port/src/driving.cpp`, `port/tests/test_driving.cpp`,
+  `port/CMakeLists.txt`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs on ste, both handlings, eight cars from a standstill for 5.5 s and then the brakes; held turns of
+  three cars, a handbrake turn, a weave. The model alone, beside a copy of the original's formulas: 66 cars. `test_driving`
+  passes. **Not verified:** a pad, a phone, a drive by hand, a trailer (still the original's).
+
+**Problem.** The owner: MODERN should simulate the car's mass and turn better, all from the original handling's numbers, and a
+car should be as fast in both. MODERN's top speed was an estimate, and it crept up to it: a Cop Car had 0.364 cells a step
+after 5 s, the original's 0.415.
+**Fix.** The original's car is driven along a straight road in the setup, and MODERN's engine is set to it. Brakes, rolling out,
+the wheels' pace, the moment of inertia and the grip come from the model's line over its mass. The car's own part is a file
+without the game, with a test.
+**Measured.** Top speed, 66 cars: within 0.001 of the original. Way in 8 s: within 0.4 %. In the game after 5 s, original /
+MODERN: Romero 0.245 / 0.236, Cop Car 0.415 / 0.415, Bus 0.215 / 0.208, Meteor (turbo) 0.420 / 0.420. A right angle at top
+speed, steps before / now: Romero 16 / 11, Cop Car 19 / 13, Bus 24 / 22; way ahead 2.1 / 1.4, 4.8 / 2.9, 2.2 / 2.0 cells.
+**Known.** The original pulls hardest in its last gear and MODERN from a standstill, so on the way up they differ by up to
+0.05 cells a step. Recordings made with MODERN before this turn play back differently.
+
+## Turn 1089 — the same picture for about half the GPU time, and desktops pick their own quality
+
+- **Date:** 2026-12-30
+- **Area:** renderer
+- **Files:** `port/3D/pass3d.cpp`, `port/3D/world3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/scene_shader.cpp`, `port/3D/device_tier.cpp`,
+  `port/3D/options3d.cpp`, `port/3D/vk3d.cpp`, `port/3D/vk3d_clouds.inl`, `port/3D/vk3d_gather.inl`, `port/3D/shader/`,
+  `port/3D/vulkan3d/`, `port/src/settings.cpp`
+- **Verified:** `check_shaders.py`: all sound in the four configurations. The Vulkan validation layer: 0 errors with FULL, HIGH, ULTRA
+  and PATH TRACING. Pictures against the build before, both renderers: rain, storm at night, fog, overcast, dawn, water, top-down by
+  day and by night: no difference but traffic, lightning and moving clouds. OpenGL 3.3 core and all four tiers looked at. Android 16
+  emulator, HIGH: 60 fps at the full size, no shader failed. **Not verified:** a real phone, Windows, NVIDIA, Intel.
+
+**Problem.** A slow GPU got the full desktop picture: an integrated Radeon 610M drew 8 to 13 frames a second at 1080p in Vulkan.
+**Fix.** The techniques are those of RBDOOM-3-BFG and other engines of its kind; no code was taken (it is GPLv3).
+1. The world's depth first, then its colour only where it is seen (`DepthFirst`; Vulkan `WorldDepthUse`).
+2. Clouds in a picture a third the size (`DrawClouds`, `CloudPass`) and their shadow in a map (`DrawCloudMap`).
+3. The light gather reads a half-size copy of the picture and of its distances (`reduce.frag.glsl`).
+4. Shadow taps go from the rim inwards and stop after half where those agree.
+5. Vulkan: casters without holes have no fragment stage; the tiers' shadow kernel and fog layers reach its shaders as
+   specialization constants (`SetSpecConstants`); a tier's gather sends no rays (`REG2_3D_GATHERLITE`).
+6. OpenGL ES: the 3D target's depth is discarded after the last pass, so a tile GPU does not store it.
+7. A desktop measures itself at the first start: FULL as before on a fast GPU, else a tier, up to HIGH with OPENGL. QUALITY is in
+   the GRAPHICS menu. FRAME LIMIT 30 no longer makes the frame-time controller shrink the picture.
+**Measured.** Radeon 610M, 1920x1080, level bil, street by day / by night, frames a second:
+
+| | before | after |
+| --- | --- | --- |
+| OpenGL, FULL | 14.1 / 11.0 | 26.4 / 17.7 |
+| Vulkan, FULL | 12.6 / 8.3 | 17.4 / 10.0 |
+| what a first start picks | Vulkan FULL: 12.6 / 8.3 | OpenGL HIGH, scale 0.75: 73 / 34 |
+
+RX 9070 XT, Vulkan FULL: 511 / 238 -> 576 / 250. Two seconds to five for each value; the 610M shares its memory with other work.
+**Open.** Vulkan stays slower than OpenGL on the 610M at the same tier (31 against 47 by day): its picture is handed over to the
+OpenGL frame. A setup that saved VULKAN before keeps it. Smaller vertices (64 bytes for a body, 36 for the world) are not done.
+
+## Turn 1090 — The wipers lie at the foot of the windscreen
+
+- **Date:** 2026-12-30
+- **Area:** cars
+- **Files:** `tools/models/carsmith/car.py`, `assets/models/cars/*.glb` (65)
+- **Verified:** the 65 cars with wipers rebuilt; against the old models only `car_trim` changed. Front renders of them. The game
+  loads the new pack, 83 cars, none failed. **Not verified:** a phone.
+
+**Problem.** The wipers stood across the middle of the glass, up to half its height.
+**Fix.** `Car.wipers` reads the lower edge of the windscreen's own glass and lays each wiper along it, 0.0085 cells (half a
+sprite pixel) above, over 10-74 % of its half of the screen. The other 18 models are wrecks, rail stock, trailers and the
+tank, and have none.
+
 ## Turn 1091 — the mod menu from a gamepad and a touch screen (GitHub #65)
 
 - **Date:** 2026-12-30
