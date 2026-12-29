@@ -94,6 +94,9 @@ build.log
 !/tools/atlas/relief/bil/height_sheet.png
 !/tools/atlas/relief/bil/index.csv
 
+# reG2-3D: the SDK, put off to a later release; it lives in the checkout only
+/sdk/
+
 # reG2-3D: the Android signing key and its passwords (tools/android/android-sign.sh keygen) — never committed
 /port/android/reg2-release.p12
 /port/android/keystore.properties

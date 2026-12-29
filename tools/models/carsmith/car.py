@@ -185,8 +185,11 @@ class Car(object):
                 R = h.R(z)
                 lat = R - np.abs(p[:, 0]) - margins[2]
                 if rear and st.get("rs_vee"):
-                    lat = R * (1 - .93 * t) - np.abs(p[:, 0]) - .004
+                    # (a cone narrows by itself, and the pane with it)
+                    lat = R * (1 if st["cone"] else 1 - .93 * t) - np.abs(p[:, 0]) - .004
                 lim = [(t - band[0]) * Ls - margins[0], (1 - band[1] - t) * Ls - margins[1], lat]
+                if rear and st["rs_end"] is not None:       # the panes stop here, the slope runs on as sheet metal
+                    lim.append((st["z"](st["rs_end"]) - z) / (zb - za) * Ls)
                 if rear and not st.get("rs_vee"):
                     # The rear light is a rounded pane in the panel, not the whole panel: see _rear_light.
                     x = np.abs(p[:, 0])

@@ -774,7 +774,12 @@ void main()
 // The sky a car sees where it stands (its surroundings, frame3d.cpp SetCarSurroundings), and what its own body and the road
 // under it hide: the sills, the wheels and the skirts are darker than the shoulders.
       gStreetFill = 0.25; // turn 1052: 0.45 lit every side of a car as if it faced the lamp
-      gModelSky = uSkyOpen.x - 0.01; // turn 1059: the tiles' own sky visibility at the car, whole
+      // Turn 1059: the tiles' own sky visibility at the car. It is a flat ground's, read at one point for the whole body: a
+      // deck overhead took the sky from the flanks too, which look out at the open street, on top of the sun its shadow
+      // takes. Driving into a shadow the whole car went out at once. A part of that loss, and a quarter of the shadow's, is
+      // given back: the roof still darkens with the road, the body keeps its colour.
+      gModelSky = mix(1.0, uSkyOpen.x - 0.01, mix(0.55, 0.80, clamp(nrm.z, 0.0, 1.0)));
+      gShadeEase = 0.25;
       float up = clamp(vLocal.y / max(uPlanSize.z, 0.05), 0.0, 1.0);
       bodyAo = 1.0 - 0.38 * (1.0 - smoothstep(0.02, 0.50, up)) * (1.0 - clamp(nrm.z, 0.0, 1.0));
     }

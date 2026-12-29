@@ -101,6 +101,15 @@ The roof arches over the rear panel, so a pane as wide as the panel is a half mo
 `car.py` ends the pane where `rs_side` of its middle height is left and rounds the corners; `rear_flat` flattens the roof
 towards the pane so that it can stay wide.
 
+A boat tail (Romero 0, Stinger 46) is a `cone`: the cabin runs out to a point at the foot of the rear screen, with the decks
+on either side of it. `rs_vee` lets the two panes follow the cone; `rs_end` is the row where the glass ends when the slope
+runs on behind it as sheet metal. `boot_h` stays at `valley_r` and `boot_crown` at 0, or a groove or a keel shows behind the
+point. Such a car has no row in `roof.json`: `trace.py` skips it, and its `cab` and `roof` columns count.
+
+The third number of `rs`, the bow of the rear screen, also bends the sheet metal behind it. With a large bow and a short boot
+(Bulwark 10 had 8) the whole tail curved away from the bumper, and `belly.fill` closed the gap with a flat dark plate.
+See such a plate above a bumper: straighten the tail, the plate is only the symptom.
+
 ## Doors
 
 Spans, hinges and slides come from the spec (`door_art`). Two things in `styles.py` override it where the opening frames
@@ -185,6 +194,10 @@ average of its paint, shade and highlight included; the body's is taken from eve
 colour variants of the sprite, which is exactly the lacquer. After changing where a colour is read,
 run `python3 tools/models/carsmith/lacquer.py` to renew `lacquer.json`
 (`--sheets DIR` writes the colours for `modelviewer.py --livery DIR` and `preview.py --livery DIR`).
+
+Colour variant 2 is the black car, painted in greys that lean to green (the lit roof most). The Z-Type (70), which the
+Zaibatsu drive in it, reads its paint at single places (`("at", points)`) that are black there and keep the car's colour in
+the other variants, a little darker. Fourteen other cars wear variant 2 and still come out grey-green in it.
 
 Models that share a sprite (23-26 and 85, 14 and 84, 67 and 68) must have the same colour list: the game keeps one
 paint strip per sprite variant. These models need a binary with `CarLacquerTexture`; an older one paints them wrongly.
