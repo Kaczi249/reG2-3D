@@ -190,6 +190,8 @@ float gSkyLit = 1.0;
 
 // Whether the sun reaches the fragment (Shade leaves it here): a clear coat mirrors no sun in the shade.
 float gSunReach = 1.0;
+// How much of what a cast shadow takes a surface keeps (a car's body: models.frag.glsl). 0: the tiles' own shadow.
+float gShadeEase = 0.0;
 
 // Turn 1015: a varnished surface (models.frag.glsl: a car's lacquer, chrome, glass) asks for the lamps' own mirror
 // images: it sets gCoat and the mirrored view direction and finds the images in gCoatLamps. gLampLight is the lamps'
@@ -426,6 +428,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float shape = 1.0;
 #if !defined(REG2_LOW)
   if (plain < 0.5) { shape = SceneSunTerm(n, shadowWorld, ndl, shadow); }
+  if (shape < 1.0) { shape = mix(shape, 1.0, gShadeEase * (1.0 - shadow)); }
   gSunReach = shadow;
 #endif
   // Turn 387: a shadow weighs only the light it blocks. The sun/moon's shape is the directional (sky) term's own

@@ -2927,3 +2927,18 @@ the camera is in his head, then the arms and the weapon come up. On the way to t
 way while it climbs. `REG2_3D_NOSWOOP` keeps the cut, `REG2_3D_EYEDIVEAT=<0..1>` holds a point of the way.
 **Also.** Upstream PRs `#266`, `#267`, `#268`, `#263`, `#180`, `#181` (open item 40). The weapons' 13 material tiles were ignored by
 git, so a build from a clone drew plain weapons. A dead Elvis is silent (upstream `#170`; not checked by ear).
+
+## Turn 1071 — a car driven into a shadow darkens with it and no longer goes out
+
+- **Date:** 2026-12-29
+- **Area:** renderer, cars
+- **Files:** `port/3D/shader/lighting.glsl` (`gShadeEase`), `port/3D/shader/models.frag.glsl`
+- **Verified:** hidden runs on bil, the player in the car, the chase camera, ten places along x 8.5 from the sun through the
+  shadow of the elevated deck; car 1 on Vulkan, car 10 on OpenGL. Dusk (Vulkan) and night (OpenGL) looked at. **Not checked:**
+  a phone, PATH TRACING, ste and wil, dark paints, the top-down comparison with the sprites of turns 1052 and 1059.
+
+**Problem.** The owner: cars get very dark when they drive into a shadow. No effect of its own: the cast shadow took the sun, and
+the sky visibility, read at one point for flat ground, took the sky from the whole body at once, the flanks too.
+**Fix.** Cars only: a fifth (facing up) to 45 % (upright faces) of the lost sky and a quarter of the cast shadow are given back.
+**Measured.** Brightness in the shadow over that in the sun, noon: car 1 roof 0.51 -> 0.67, rear 0.48 -> 0.64; car 10 roof 0.43 ->
+0.58, rear 0.48 -> 0.63. In the sun +1 to +4 %. The road is as it was.
