@@ -25,7 +25,8 @@ struct Look
     const char* mBeard = nullptr;
 };
 
-inline Look Of(int blockBase, int remap)
+// `heroJacket`: the player's CHARACTER option (PortSettings::HeroJacket): NEW, the jacket; CLASSIC, the vest.
+inline Look Of(int blockBase, int remap, bool heroJacket = false)
 {
     // The NEKKID cheat (Source/Char_Pool.cpp: dummy peds spawn with remap 26, ped_remap_naked_dummy): in 3D they wear
     // the mannequin body — a smooth store dummy with none of the clothing layers (kPedMannequin hides every other
@@ -36,11 +37,12 @@ inline Look Of(int blockBase, int remap)
     }
     if (blockBase == 158 && remap == 25)
     {
-        // The character body's own look: the player (25). The reference sheet's look: the leather jacket worn open at
-        // the throat over the white T-shirt, its sleeves rolled below the elbow, the duty belt with its pouches and
-        // drop-leg holster, cargo trousers, combat boots and the watch on the left wrist.
+        // The character body's own look: the player (25), as his sprite draws him: a grey sleeveless jacket closed in
+        // front, a brown strap over the right shoulder, the arms bare from the shoulder; with the duty belt, the
+        // drop-leg holster, cargo trousers, combat boots and the watch of the reference sheet. Or, with CHARACTER
+        // NEW, the leather jacket of the official render, open at the throat, its sleeves rolled below the elbow.
         return {"player",
-                kPedJacket | kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch};
+                (heroJacket ? kPedJacket | kPedRolledSleeves : kPedGilet | kPedBareArms) | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch};
     }
     if (blockBase == 158 && remap == 0)
     {

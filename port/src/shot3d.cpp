@@ -2,6 +2,9 @@
 #include "shot3d.hpp"
 #include "ObjectDefinitions.hpp"
 #include "ObjectPool.hpp"
+#include "explosion_type.hpp"
+#include "Object_5C.hpp"
+#include "PedRefTable.hpp"
 #include "Ped.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
@@ -16,9 +19,10 @@ namespace PortShot3D
 {
 namespace
 {
-// The most a flight may climb or drop for each cell of horizontal travel (1.2, about 50 degrees): a shot never
+// The most a flight may climb or drop for each cell of horizontal travel (it was 1.2, about 50 degrees): a shot never
 // dives down at its own feet, and the sky is not a target.
-const f32 kMaxSlope = 1.2f;
+// Turn 1068: 2.5, about 68 degrees, so that every pitch of the view is one a shot can take.
+const f32 kMaxSlope = 2.5f;
 // The longest life of a record in logic steps: the bullet definitions change definition after 25 (Object::
 // UpdatePhysicsAndMovement's next_definition_timer), so anything past this is a bullet gone from its slot — a
 // magnetised shot's life is lengthened to reach its body (kMagnetMaxSteps).
@@ -45,6 +49,8 @@ struct Shot
     // horizontal distance travelled, keeping the flight on the straight line from the spawn to its aim point.
     f32 mSlope;
     f32 mLift; // how far the card and the tracer are drawn above the bullet, in cells (see Register)
+    f32 mReach; // how far from the spawn the aimed point is, in cells (Line)
+    bool mbDown; // aimed at the ground (or low at a wall), at nothing that stands there: it ends at that point
     s32 mAge; // steps since it left
     // reG2-3D (turn 831): the aim assist's locked body the shot follows (BULLET MAGNET), none for a plain shot
     Ped* mpTarget;
@@ -178,10 +184,6 @@ bool Register(Ped* pShooter, Object* pBullet)
     const bool playerBullet = pBullet->mModel == objects::pistol_bullet_265 || pBullet->mModel == objects::machine_gun_bullet_254;
     const bool magnet = PortSettings::BulletMagnet() && playerBullet && pTargetSprite != nullptr;
     const bool shot3d = PortSettings::Shot3D();
-    if (!shot3d && !magnet)
-    {
-        return false;
-    }
     if (sNumShots == kMaxShots)
     {
         // A full table: the oldest flight goes (it keeps flying level, as the original's did)
@@ -198,66 +200,39 @@ bool Register(Ped* pShooter, Object* pBullet)
     Sprite* pSprite = pBullet->mSprite;
     const f32 z0 = ToF(pSprite->mZpos);
     const f32 speed = ToF(pBullet->mObj3c->mSpeed);
-    // What the shot climbs for each cell it travels: to the locked body's feet (its z slab is what the collision reads,
-    // gDummyZ half a cell each way), else to the point under the crosshair (frame3d.cpp's TppAimPoint). The point is
-    // taken from the bullet's own spawn point — the weapon starts the bullet a quarter of a cell ahead of the ped —
-    // so the flight line meets the crosshair point exactly instead of stopping short of it by the spawn offset.
-    f32 slope = 0.0f;
-    if (shot3d && pTargetSprite)
+    // Turn 1068: every shot goes to the one point the reticle is on: the locked body's chest, else what is under the
+    // crosshair (frame3d.cpp's TppShotAim). The heading is taken from the bullet's own spawn point, a quarter of a cell
+    // ahead of the ped and for a machine pistol a little beside him, and with none of the shooter's own movement in it;
+    // the shotgun keeps its spread about that line. A pair of pistols fired three degrees either side of it: both now
+    // go to the point. The climb is what brings the bullet to the level the collision reads there (a body's feet, a
+    // car's wheels, else the point itself), and the lift is what is left up to the point, for the picture.
+    f32 slope = 0.0f, lift = 0.30f, reach = 5.0f;
+    bool down = false;
+    f32 aim[3], hitZ = 0.0f;
+    if (PortFrame3D::TppShotAim(aim, &hitZ))
     {
-        const f32 dx = ToF(pTargetSprite->mXy.x) - ToF(pSprite->mXy.x);
-        const f32 dy = ToF(pTargetSprite->mXy.y) - ToF(pSprite->mXy.y);
-        const f32 reach = sqrtf(dx * dx + dy * dy);
-        if (reach > 0.05f)
+        const Sprite* pBody = pShooter->GetSprite();
+        const f32 bx = aim[0] - ToF(pBody->mXy.x), by = aim[1] - ToF(pBody->mXy.y);
+        f32 dx = aim[0] - ToF(pSprite->mXy.x), dy = aim[1] - ToF(pSprite->mXy.y);
+        reach = sqrtf(dx * dx + dy * dy);
+        if (reach < 0.15f || dx * bx + dy * by <= 0.0f)
         {
-            slope = (ToF(pTargetSprite->mZpos) - z0) / reach;
+            dx = bx, dy = by; // at arm's length: the bullet starts at the point or past it
+            reach = reach < 0.15f ? 0.15f : reach;
         }
-    }
-    if (shot3d && slope == 0.0f)
-    {
-        f32 aimX = 0.0f, aimY = 0.0f, aimZ = 0.0f;
-        if (PortFrame3D::TppAimPoint(&aimX, &aimY, &aimZ))
+        const s32 want = Fix16::atan2_fixed(Fix16(dy), Fix16(dx)).rValue;
+        const s32 spread = pBullet->mModel == objects::shotgun_bullet_192
+                               ? Diff(pSprite->mRotation.rValue, PortTwinStick::ShotAngle(pShooter, pSprite->mRotation).rValue)
+                               : 0;
+        const Ang16 heading(static_cast<s16>(((want + spread) % 1440 + 1440) % 1440), 0);
+        pBullet->mObj3c->mAngle = heading;
+        pSprite->set_ang_lazy(heading);
+        if (shot3d)
         {
-            const f32 dx = aimX - ToF(pSprite->mXy.x);
-            const f32 dy = aimY - ToF(pSprite->mXy.y);
-            const f32 reach = sqrtf(dx * dx + dy * dy);
-            if (reach > 0.05f)
-            {
-                slope = (aimZ - z0) / reach;
-            }
-        }
-    }
-    if (slope > kMaxSlope)
-    {
-        slope = kMaxSlope;
-    }
-    else if (slope < -kMaxSlope)
-    {
-        slope = -kMaxSlope;
-    }
-    // The card and tracer are drawn at the bullet's own z plus this lift. A free-aimed 3D shot is drawn on its own
-    // flight line to the point under the crosshair (no lift — the tracer meets the crosshair); a shot at the aim
-    // assist's locked body flies to its feet (the collision slab) so its picture is lifted to the chest the reticle
-    // rests on; a flat shot keeps the old gun-height lift, standing on the road like a post otherwise.
-    f32 lift = 0.30f;
-    if (shot3d)
-    {
-        lift = 0.0f;
-        if (pTargetSprite)
-        {
-            f32 lockX = 0.0f, lockY = 0.0f, lockZ = 0.0f;
-            if (PortFrame3D::TppAimTarget(&lockX, &lockY, &lockZ, nullptr, nullptr))
-            {
-                const f32 chest = lockZ - ToF(pTargetSprite->mZpos);
-                if (chest > 0.0f && chest < 0.8f)
-                {
-                    lift = chest;
-                }
-            }
-            if (lift == 0.0f)
-            {
-                lift = 0.30f;
-            }
+            slope = (hitZ - z0) / reach;
+            slope = slope > kMaxSlope ? kMaxSlope : (slope < -kMaxSlope ? -kMaxSlope : slope);
+            lift = aim[2] - (z0 + slope * reach);
+            down = hitZ == aim[2] && aim[2] < z0 + 0.30f;
         }
     }
     // reG2-3D (turn 831): a shot at a locked body lives long enough to reach it (the original's 25 steps are 5 cells)
@@ -282,6 +257,8 @@ bool Register(Ped* pShooter, Object* pBullet)
     s.mZ0 = z0;
     s.mSlope = shot3d ? slope : 0.0f;
     s.mLift = lift;
+    s.mReach = reach;
+    s.mbDown = down;
     s.mAge = 0;
     s.mpTarget = magnet ? pTarget : nullptr;
     s.mpTargetSprite = magnet ? const_cast<Sprite*>(pTargetSprite) : nullptr;
@@ -311,7 +288,35 @@ f32 ShotZ(const Shot& s)
     }
     const f32 dx = ToF(s.mpSprite->mXy.x) - s.mX0;
     const f32 dy = ToF(s.mpSprite->mXy.y) - s.mY0;
-    return s.mZ0 + s.mSlope * sqrtf(dx * dx + dy * dy);
+    const f32 z = s.mZ0 + s.mSlope * sqrtf(dx * dx + dy * dy);
+    return z < 0.0f ? 0.0f : (z > 7.9f ? 7.9f : z); // the level's own height
+}
+
+// Turn 1068: a shot aimed at the ground ends there. The game knows no ground for a bullet: it slid on along the road past
+// the crosshair until its time was up. The end is the game's own, the definition's timer run out (a pellet's sparks); a
+// rocket goes off, as it does at a wall. True when the shot was ended.
+bool EndOnGround(const Shot& s)
+{
+    const f32 dx = ToF(s.mpSprite->mXy.x) - s.mX0;
+    const f32 dy = ToF(s.mpSprite->mXy.y) - s.mY0;
+    // A little past the point, so that a wall right behind it is still the game's to hit.
+    if (!s.mbDown || dx * dx + dy * dy < (s.mReach + 0.12f) * (s.mReach + 0.12f) || s.mpObject->mObj3c->mNextDefinitionTimer <= 0)
+    {
+        return false;
+    }
+    if (s.mModel == objects::rocket_bullet_128)
+    {
+        const s32 owner = s.mpObject->GetPedRefIdx();
+        const f32 back = s.mReach / sqrtf(dx * dx + dy * dy); // the step it flew past the point is taken back
+        Object* pExplosion = gObject_5C->CreateExplosion(Fix16(s.mX0 + dx * back), Fix16(s.mY0 + dy * back), s.mpSprite->mZpos, Ang16(0),
+                                                         explosion_type::small_18, gPedRefTable_7F8->GetPedId(owner));
+        if (pExplosion)
+        {
+            pExplosion->SetDamageOwner(owner);
+        }
+    }
+    s.mpObject->mObj3c->mNextDefinitionTimer = 1;
+    return true;
 }
 
 void AfterStep()
@@ -342,6 +347,10 @@ void AfterStep()
                 fprintf(stderr, "[shotdbg] age %d: z %.3f (left at %.3f, %.3f a cell)\n", s.mAge, z, s.mZ0, s.mSlope);
             }
         }
+        if (EndOnGround(s))
+        {
+            s.mbDown = false; // once; its picture is over by the next step
+        }
         i++;
     }
 }
@@ -371,6 +380,24 @@ bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift)
     return false;
 }
 
+bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown)
+{
+    for (s32 i = 0; i < sNumShots; i++)
+    {
+        const Shot& s = sShots[i];
+        if (s.mpSprite == pSprite && Alive(s))
+        {
+            from[0] = s.mX0;
+            from[1] = s.mY0;
+            from[2] = s.mZ0;
+            *pReach = s.mReach;
+            *pDown = s.mbDown;
+            return true;
+        }
+    }
+    return false;
+}
+
 void Reset()
 {
     sNumShots = 0;
@@ -394,6 +421,14 @@ bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift)
     (void)pZ;
     (void)pDz;
     (void)pLift;
+    return false;
+}
+bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown)
+{
+    (void)pSprite;
+    (void)from;
+    (void)pReach;
+    (void)pDown;
     return false;
 }
 void Reset()

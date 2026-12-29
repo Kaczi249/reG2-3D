@@ -22,9 +22,9 @@ This file is the way in. The detail of every subject is in [REFERENCE-3D.md](REF
 ## Build and run
 
 ```sh
-tools/build3d.sh                          # Linux: tree in build/build-linux, game in release/release-linux/reG23D
+tools/build.sh                          # Linux: tree in build/build-linux, game in release/release-linux/reG23D
 ./release/release-linux/reG23D            # the first start asks for your GTA2 files and installs them per user
-tools/build-release.sh linux|linux-portable|windows|android|all    # releases into release/release-<target>
+tools/build.sh linux|linux-portable|windows|android|all    # releases into release/release-<target>
 tools/android/android-sign.sh             # signs the Android APK (the key is local and never committed)
 ```
 

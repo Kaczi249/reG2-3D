@@ -42,9 +42,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
 
-FACE_COUNT = 9      # eight faces of the street and the hero's own (8)
+FACE_COUNT = 10     # eight faces of the street and the hero's two (8 with the vest, 9 with the jacket)
 MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped_sleeve", "ped_eye",
-             "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(10)] + \
+             "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(11)] + \
             ["ped_beard_%d_f%d" % (b, i) for b in range(1, 5) for i in range(FACE_COUNT)] + \
             ["ped_skin_f%d" % i for i in range(FACE_COUNT)] + ["ped_lip_f%d" % i for i in range(FACE_COUNT)] + \
             ["ped_seam_f%d" % i for i in range(FACE_COUNT)] + ["ped_brow_f%d" % i for i in range(FACE_COUNT)] + \
@@ -64,10 +64,11 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_loony_head_band", "ped_loony_head_wire", "ped_loony_head_eye", "ped_loony_head_pupil",
              "ped_krishna_mark", "ped_krishna_paper", "ped_krishna_ink", "ped_zaibatsu", "ped_zaibatsu_z", "ped_plaid"] + \
             ["ped_mask_f%d" % i for i in range(FACE_COUNT)] + ["ped_balaclava_f%d" % i for i in range(FACE_COUNT)] + \
-            ["ped_cap", "ped_cap_peak", "ped_braces", "ped_braces_clip", "ped_tattoo_ink", "ped_tattoo_blue", "ped_tattoo_red"]
+            ["ped_cap", "ped_cap_peak", "ped_braces", "ped_braces_clip", "ped_tattoo_ink", "ped_tattoo_blue", "ped_tattoo_red"] + \
+            ["ped_gilet", "ped_gilet_skin", "ped_gilet_zip", "ped_gilet_strap"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
- HAIR_MOP, HAIR_RECEDE) = range(11, 21)
+ HAIR_MOP, HAIR_RECEDE, HAIR_SWEPT) = range(11, 22)
 # The clothing layers: each garment is its own material so the renderer draws only the ones a look's outfit names
 # (models3d_draw.cpp, kPedShortSleeves / kPedVest / ... — read from port/src/ped_looks.hpp). The layer rule keys on
 # the name, so `ped_sleeve_long` / `ped_sleeve_short` / `ped_skin_arm` all take the sleeve's or the skin's colour.
@@ -197,6 +198,8 @@ MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_zaibatsu": (0.030, 0.030, 0.034), "ped_zaibatsu_z": (0.88, 0.70, 0.10),
                  "ped_cap": (0.16, 0.11, 0.08), "ped_cap_peak": (0.085, 0.090, 0.100),
                  "ped_braces": (0.045, 0.095, 0.270), "ped_braces_clip": (0.200, 0.130, 0.075),
+                 "ped_gilet": (0.200, 0.200, 0.200), "ped_gilet_skin": (0.75, 0.52, 0.38),
+                 "ped_gilet_zip": (0.30, 0.30, 0.33), "ped_gilet_strap": (0.200, 0.120, 0.050),
                  "ped_tattoo_ink": (0.090, 0.110, 0.150), "ped_tattoo_blue": (0.150, 0.280, 0.440), "ped_tattoo_red": (0.500, 0.130, 0.080),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(FACE_COUNT)},
@@ -279,6 +282,7 @@ MATERIAL_PBR = {
     "ped_eye": (0.0, 0.10), "ped_iris": (0.0, 0.10), "ped_pupil": (0.0, 0.08),
     "ped_skin": (0.0, 0.55), "ped_skin_arm": (0.0, 0.58), "ped_lip": (0.0, 0.42),
     "ped_hair": (0.0, 0.62), "ped_beard": (0.0, 0.66),
+    "ped_gilet": (0.0, 0.38), "ped_gilet_skin": (0.0, 0.58), "ped_gilet_zip": (0.82, 0.26), "ped_gilet_strap": (0.0, 0.38),
     "ped_jacket": (0.0, 0.38), "ped_holster": (0.0, 0.38),
     "ped_hoodie": (0.0, 0.88), "ped_sleeve_hoodie": (0.0, 0.88), "ped_sweater": (0.0, 0.92),
     "ped_sleeve_sweater": (0.0, 0.92), "ped_bomber": (0.0, 0.72), "ped_sleeve_bomber": (0.0, 0.72),
@@ -939,8 +943,10 @@ BODY_FACES = {f for f in bm.faces if f.material_index in (SHIRT, PANTS)}
 # the head stood inside the neck and the face read as a ball with no jaw at all. Its girth follows the body's only
 # partly — a heavy build has a thick neck, not a jaw swallowed by it — and the two lofts blend along the chain
 # (Chest → Neck → Neck2) so the throat bends with the chest and the head's own tilt.
+# (Turn 1066: 0.0158 / 0.0150 at the top were the jaw's own width once HEAD_SCALE drew the head in, so from the front
+# the jaw had no outline: the neck under it is now nine tenths of the lower jaw.)
 neck_girth = 1.0 + 0.35 * (girth - 1.0)
-_neck = ((torso[1] + 0.060, 0.0225), (torso[1] + 0.076, 0.0190), (neck[1] + 0.002, 0.0158), (neck[1] + 0.011, 0.0150))
+_neck = ((torso[1] + 0.060, 0.0225), (torso[1] + 0.076, 0.0190), (neck[1] + 0.002, 0.0146), (neck[1] + 0.011, 0.0134))
 _neck_rings = []
 for (_y0, _r0), (_y1, _r1) in zip(_neck, _neck[1:]):        # a ring every 2 mm, for the shade under the chin to fall across
     _n = max(1, int(round((_y1 - _y0) / 0.0022)))
@@ -1004,14 +1010,20 @@ JAWS = [
      (-0.0190, 0.545, 0.645, -0.248),
      (-0.0170, 0.58, 0.68, -0.22),
      (-0.0145, 0.63, 0.76, -0.18)],
-    # the hero's: between the official render's slab of a jaw (0.41 / 0.60 / 0.70 / 0.712 / 0.716 / 0.708 wide) and the
-    # actor of the game's film (turn 1058): a strong square jaw that stays inside the cheekbones, a firm chin
-    [(-0.0306, 0.285, 0.330, -0.468),
-     (-0.0258, 0.450, 0.540, -0.392),
-     (-0.0214, 0.572, 0.636, -0.282),
-     (-0.0190, 0.612, 0.668, -0.222),
-     (-0.0170, 0.645, 0.706, -0.188),
-     (-0.0145, 0.680, 0.765, -0.154)],
+    # the hero's (8, turn 1072): the man of GTA2's cover: a slab of a jaw as wide as the cheekbones, a broad square chin
+    [(-0.0308, 0.360, 0.352, -0.462),
+     (-0.0258, 0.545, 0.562, -0.392),
+     (-0.0214, 0.640, 0.648, -0.278),
+     (-0.0190, 0.664, 0.676, -0.218),
+     (-0.0170, 0.680, 0.712, -0.184),
+     (-0.0145, 0.692, 0.766, -0.152)],
+    # the hero's with the jacket (9): the man of GTA III: a long, lean face, straight down to a flat, squared chin
+    [(-0.0318, 0.305, 0.315, -0.478),
+     (-0.0268, 0.458, 0.530, -0.408),
+     (-0.0220, 0.560, 0.625, -0.292),
+     (-0.0190, 0.604, 0.660, -0.224),
+     (-0.0170, 0.636, 0.700, -0.190),
+     (-0.0145, 0.672, 0.762, -0.156)],
 ]
 
 
@@ -1021,7 +1033,7 @@ def blend_jaw(a, b, t):
 
 
 FACE_TABLES = [rings + CRANIUM for rings in JAWS[:3] + [blend_jaw(0, 1, 0.50), blend_jaw(1, 2, 0.50), blend_jaw(0, 2, 0.50),
-                                                    blend_jaw(0, 1, 0.30), blend_jaw(2, 1, 0.35), JAWS[3]]]
+                                                    blend_jaw(0, 1, 0.30), blend_jaw(2, 1, 0.35), JAWS[3], JAWS[4]]]
 HEAD_RINGS = FACE_TABLES[0]
 
 
@@ -1101,11 +1113,14 @@ FACE_TRAITS = [
          fold=1.2, ridge=1.15, brow=(0.0, 0.0, 1.15)),
     dict(bridge=1.10, nose_w=1.12, nose_len=1.06, tip=1.15, lips=0.95, cheek=0.9, hollow=1.2, chin=1.4, mouth=0.255,
          lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
-    # the hero (8): half way from the glare of the official render (lids 0.66, droop 1.0, fold 2.6, frown 1.0, ridge 1.9,
-    # brow 0.046) to the film's actor (turn 1058): the brows still low and drawn together, the eyes open, a closed
-    # straight mouth, a straight nose
-    dict(bridge=1.15, nose_w=1.03, nose_len=1.02, tip=1.02, lips=0.95, cheek=1.25, hollow=1.0, chin=1.2, mouth=0.245,
-         lids=0.84, tilt=0.016, droop=0.25, fold=0.6, frown=0.55, ridge=1.5, brow=(0.030, 0.006, 1.32)),
+    # the hero (8): the glare of GTA2's cover (turn 1072): heavy brows drawn down over narrow eyes, deep folds from a
+    # broad nose to a wide mouth whose corners hang
+    dict(bridge=1.22, nose_w=1.20, nose_len=1.00, tip=1.04, lips=0.76, cheek=1.6, hollow=1.0, chin=1.6, mouth=0.275,
+         lids=0.64, tilt=0.030, droop=1.15, fold=3.2, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.30)),
+    # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
+    # a thin level mouth
+    dict(bridge=1.18, nose_w=0.98, nose_len=1.05, tip=1.02, lips=0.74, cheek=1.0, hollow=1.35, chin=1.25, mouth=0.250,
+         lids=0.80, tilt=0.004, droop=0.15, fold=0.9, frown=0.18, ridge=1.35, brow=(0.022, -0.016, 1.45)),
 ]
 FACE_DEFAULTS = dict(lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0))
 for _t in FACE_TRAITS:
@@ -1617,7 +1632,7 @@ def hairline_curve(points):
 
 
 def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=28, rows=7, bone="Head",
-             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9, clearance=0.0003, shade=1.0):
+             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9, clearance=0.0003, shade=1.0, dome=None):
     """A cap of hair over the skull: its lower edge follows the hairline curve `edge(a)` and the rows climb the
     skull's own sections (the widest of the three faces, so the cap clears a square jaw) to a ring near the crown,
     closed with a fan. A row stands `k` times the section plus `out` metres off the skull, growing to `k_top`
@@ -1633,7 +1648,10 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
     rings, and the cranium shrinks fast at the crown (0.37 s -> 0.18 s over 1.2 mm), so a chord between two rows
     ran inside the skull there — the buzz cut showed a skin arc across the crown, the beanie and afro small dots.
     Every chord between rows is now sampled against the skull's section and the upper ring pushed out just enough
-    (`clearance` metres of hair over the skin); rows above the skull's flat top (0.0337) need none."""
+    (`clearance` metres of hair over the skin); rows above the skull's flat top (0.0337) need none.
+
+    `dome` (turn 1072) is a height over the head joint above which every column bulges out to its own convex
+    outline: short hair on the skull's flat top otherwise reads as a knob."""
     def ridge(a):
         if comb <= 0.0:
             return 1.0
@@ -1693,6 +1711,20 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
                     need = max(need, deficit / f)
             if need > 0.0:
                 hi[4] = min(0.0025, hi[4] + need)
+
+    if dome is not None:
+        for sidx in range(sides):
+            column = [row[sidx] for row in table[1:] if row[sidx][1] >= dome]
+            line = []
+            for a, y, rr, roff, extra in column:
+                p = cap_point(a, y, rr, roff, extra)
+                line.append((y, math.hypot(p.x, p.z - skull_at_widest(y)[2])))
+            line.append((top + 0.0004, 0.0))
+            for i, cell in enumerate(column):
+                y, rho = line[i]
+                wide = max((r0 + (r1 - r0) * (y - y0) / (y1 - y0) for y0, r0 in line[:i] for y1, r1 in line[i + 1:]),
+                           default=rho)
+                cell[4] += max(0.0, wide - rho)
 
     ring_vs, ring_pts = [], []
     for row in table:
@@ -2048,36 +2080,64 @@ for _i, _q in enumerate(scalp_roots(135, _MOP_EDGE, seed=23)):
     hair_strand(HAIR_MOP, _q, _mop_flow, 0.80, 0.23, (0.03, 0.15, 0.105), segments=5, seed=_i, under=3, edge=_MOP_EDGE,
                 over=0.03, thick=0.065, ear=0.13)
 
-# 9 — the hero's cut. Turn 1058: no longer the receding hairline of the official render but the film actor's short
-# tousled crop: a full, level hairline, short sides, and the top standing up in uneven tufts, highest over the forehead
-_RECEDE_EDGE = hairline_curve([(0.00, 0.0184), (0.30, 0.0185), (0.55, 0.0184), (0.78, 0.0174), (0.96, 0.0142),
-                               (1.10, 0.0090), (1.24, 0.0014), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0064),
+# 9 — the hero's cut: cropped to a few millimetres, the hairline climbed at the temples (the man of GTA2's cover; turn 1058 had
+# given him a tousled crop, turn 1072 took it back)
+_RECEDE_EDGE = hairline_curve([(0.00, 0.0190), (0.26, 0.0195), (0.50, 0.0217), (0.74, 0.0228), (0.94, 0.0198),
+                               (1.10, 0.0126), (1.24, 0.0018), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0064),
                                (1.98, 0.0010), (2.32, -0.0110), (math.pi, -0.0150)])
-smooth_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.016, k_top=1.050, out=0.0004, top=0.0356, sides=52, rows=12, clearance=0.0005,
-           shade=0.72)
+smooth_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.014, k_top=1.045, out=0.0008, top=0.0349, sides=52, rows=16, clearance=0.0008,
+           shade=0.80, dome=0.0200)
 
 
 def _recede_flow(q):
-    # the sides and the back lie down and back; the top grows up and a little forward at the front, back at the crown
     w = max(step(0.45, 0.85, q.y), step(-0.30, -0.55, q.z) * step(0.30, 0.50, q.y))
-    return Vector((0.10 * q.x, -1.0, 0.45)) * (1.0 - w) + Vector((0.30 * q.x, 0.30, 0.55 - 0.9 * step(0.0, -0.6, q.z))) * w
+    return Vector((0.10 * q.x, -1.0, 0.45)) * (1.0 - w) + Vector((0.35 * q.x, 0.05, 1.0)) * w
 
 
-# a crop: short fine locks on the sides, longer ones on top whose tips stand off the scalp (the tufts), and a fringe of
-# finer ones all along the hairline
-for _i, _q in enumerate(scalp_roots(360, _RECEDE_EDGE, margin=0.02, seed=29)):
-    _top = step(0.50, 0.88, _q.y)
-    _fore = _top * step(0.10, -0.55, _q.z)      # the front of the top: the highest tufts
-    _tuft = (0.55 + 0.9 * _jitter(_i, 21)) * _top
-    hair_strand(HAIR_RECEDE, _q, _recede_flow, 0.17 + 0.13 * _top + 0.10 * _fore, 0.085 - 0.020 * _top,
-                (0.0, 0.020 + 0.040 * _tuft + 0.030 * _fore, 0.012 + 0.075 * _tuft + 0.060 * _fore), segments=3 if _top > 0.3 else 2,
+for _i, _q in enumerate(scalp_roots(420, _RECEDE_EDGE, margin=0.02, seed=29)):
+    _top = step(0.55, 0.9, _q.y)
+    hair_strand(HAIR_RECEDE, _q, _recede_flow, 0.14 + 0.05 * _top, 0.070, (0.0, 0.018 + 0.016 * _top, 0.012), segments=2,
                 seed=_i, edge=_RECEDE_EDGE, over=0.0, thick=0.022)
 for _i in range(84):
     _a = -1.90 + 3.80 * _i / 83.0
     _r = Vector((math.sin(_a) * 0.8, _RECEDE_EDGE(_a) / s - 0.010 + 0.022 * _jitter(_i, 3), -math.cos(_a) * 0.9))
-    hair_strand(HAIR_RECEDE, _r, _recede_flow if abs(_a) < 0.95 else (lambda q: Vector((0.0, 1.0, 0.35))),
-                0.15 if abs(_a) < 0.95 else 0.07, 0.052,
-                (-0.004, 0.018, 0.012), segments=2, seed=300 + _i, thick=0.016)
+    hair_strand(HAIR_RECEDE, _r, lambda q: Vector((0.0, 1.0, 0.35)), 0.11 if abs(_a) < 0.95 else 0.07, 0.048,
+                (-0.004, 0.016, 0.010), segments=2, seed=300 + _i, thick=0.016)
+
+# 10 — the hero's with the jacket (turn 1072, the man of GTA III): full and swept over from a side parting, standing up a little
+# along the forehead, with sideburns down to the lobe of the ear
+_SWEPT_EDGE = hairline_curve([(0.00, 0.0196), (0.40, 0.0200), (0.72, 0.0194), (0.90, 0.0168), (1.05, 0.0112),
+                              (1.18, -0.0010), (1.25, -0.0105), (1.36, -0.0118), (1.43, -0.0040), (1.50, 0.0066),
+                              (1.74, 0.0066), (1.98, 0.0005), (2.32, -0.0130), (math.pi, -0.0165)])
+smooth_cap(_SWEPT_EDGE, HAIR_SWEPT, k=1.010, k_top=1.085, out=0.0005, top=0.0368, sides=96, rows=12, clearance=0.0005, shade=0.72)
+
+
+def _swept_flow(q):
+    side = comb((0.0, 1.10, 0.30), down=1.0, back=0.35)(q)
+    top = Vector((1.0, 0.25 + 0.75 * step(-0.35, -0.60, q.z), 0.30 if q.z < -0.30 else 0.65))
+    if q.x < -0.42 and q.z > -0.45:                      # the short side of the parting
+        top = Vector((-0.7, -0.5, 0.6))
+    w = step(0.52, 0.82, q.y) * (1.0 - step(0.35, 0.75, q.z))
+    return side.normalized() * (1.0 - w) + top.normalized() * w
+
+
+for _i, _q in enumerate(scalp_roots(300, _SWEPT_EDGE, margin=0.05, seed=37)):
+    _top = step(0.55, 0.92, _q.y)
+    _fore = _top * step(0.05, -0.55, _q.z)
+    hair_strand(HAIR_SWEPT, _q, _swept_flow, 0.24 + 0.24 * _top, 0.105 + 0.035 * _top,
+                (0.0, 0.018 + 0.075 * _top + 0.050 * _fore, 0.016 + 0.050 * _top), segments=4, seed=_i, edge=_SWEPT_EDGE,
+                over=0.0, thick=0.030)
+for _i in range(60):                     # the quiff: a front row swept up and over
+    _a = -0.80 + 1.60 * _i / 59.0
+    _r = Vector((math.sin(_a) * 0.8, _SWEPT_EDGE(_a) / s + 0.035 + 0.030 * _jitter(_i, 3), -math.cos(_a) * 0.9))
+    hair_strand(HAIR_SWEPT, _r, lambda q: Vector((0.75, 0.9, 0.35)), 0.34, 0.090, (0.012, 0.085, 0.060), segments=4, seed=500 + _i,
+                thick=0.030)
+for _i in range(44):                     # the sideburns
+    _sx = 1.0 if _i % 2 else -1.0
+    _a = 1.24 + 0.14 * _jitter(_i, 7)
+    _y = 0.10 - 0.42 * (_i // 2) / 21.0
+    hair_strand(HAIR_SWEPT, Vector((_sx * math.sin(_a) * 0.8, _y, -math.cos(_a) * 0.9)), lambda q: Vector((0.0, -1.0, 0.10)), 0.12, 0.055,
+                (0.0, 0.020, 0.006), segments=2, seed=700 + _i, thick=0.016)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Facial hair, one material per style and face (ped_beard_1_f0..7 a moustache, 2 a goatee, 3 a full beard, 4 a
@@ -2571,7 +2631,7 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
                  power=2.12, drop=0.0, melt=0.0100, thick=0.0010, stitched=True, vent=None):
     """A shirt, a jacket, a coat. `section(y)` is the torso's (half width, half depth), `hem` the height it ends at,
     `sleeve` the sleeve's (height, radius) from the shoulder down, `neck` the half width and depth of the neckline's
-    ellipse, `sleeves` a list of (material, height of the cuff, flare), `gap(y)` half the front's opening, `vent(y)` half the
+    ellipse, `sleeves` a list of (material, height of the cuff, flare), empty for a garment that ends at the armhole, `gap(y)` half the front's opening, `vent(y)` half the
     slit in the back, `drop` how far
     the armhole lies out on the arm, `melt` how softly the sleeve runs into the torso."""
     top_y = SHIRT_PROFILE[-1][0]
@@ -2642,8 +2702,9 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
             out.append(four({k: v for k, v in skin.items() if v > 1e-4}))
         return r, rn, out, deep
 
-    reach = 0.075 + (_sh[1] - min(c for _m, c, _f in sleeves)) * math.sin(ARM_SPREAD) + 0.030
-    low = min(hem, _sh[1] - (_sh[1] - min(c for _m, c, _f in sleeves)) * math.cos(ARM_SPREAD)) - 0.016
+    lowest = min([c for _m, c, _f in sleeves] or [_sh[1] - 0.050])
+    reach = 0.075 + (_sh[1] - lowest) * math.sin(ARM_SPREAD) + 0.030
+    low = min(hem, _sh[1] - (_sh[1] - lowest) * math.cos(ARM_SPREAD)) - 0.016
     cloth = tailor.Cloth(field, (-reach, low, -0.075), (reach, torso[1] + 0.090, 0.075), CLOTH_GRID)
     cloth.trim(lambda q: np.where(beyond(q) > 0.012, 1.0, q[:, 1] - hem))
     ax, az = neck
@@ -2659,6 +2720,10 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
     if vent is not None:
         cloth.trim(lambda q: np.where((q[:, 2] > 0.0) & (np.abs(q[:, 0]) < 0.04),
                                       np.abs(q[:, 0]) - np.array([vent(y) for y in q[:, 1]]), 1.0))
+    if not sleeves:
+        cloth.trim(lambda q: -(beyond(q) - 0.0015))
+        lay_out(cloth, rest_of, {0: material}, thick=thick)
+        return field
     cloth.trim(lambda q: -(beyond(q) - 0.0015), label=1)
     lines = []
     for i, (sleeve_material, cuff, flare) in enumerate(sleeves):
@@ -2995,6 +3060,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     cloth_tube([(Vector((sh[0], SHORT_CUFF_Y + 0.0120, 0.0)), 0.0118 * girth)] + bare, SKIN_ARM, arm_w, sides=16, depth=0.94, cap=(False, False))
     cloth_tube(deltoid(0.93) + bare, MATERIALS.index("ped_mannequin"), arm_w, sides=14, depth=0.92,
                cap=(True, False))
+
+    # The bare arm from the shoulder down, for what has no sleeve at all (the hero's gilet); drawn instead of SKIN_ARM.
+    cloth_tube(deltoid(0.98) + bare, MATERIALS.index("ped_gilet_skin"), arm_w, sides=18, depth=0.94, cap=(True, False))
 
     # The long sleeve: the shoulder cap over the joint where the arm leaves the chest, the arm to the wrist and the
     # cuff turned back there.
@@ -4298,17 +4366,21 @@ BRACES, BRACES_CLIP = MATERIALS.index("ped_braces"), MATERIALS.index("ped_braces
 _br_skin = ClothSkin({OVERSHIRT, SLEEVE_OVERSHIRT})
 
 
-def cloth_hit(q, d, lift, reach=0.10):
-    """The point of the shirt under `q` against the direction `d`, and its weights."""
-    h, _n, i, _dist = _br_skin.tree.ray_cast(q + d * reach, -d, reach * 1.2)
+def cloth_hit(q, d, lift, reach=0.10, skin=_br_skin, square=False):
+    """The point of the shirt (or of another ClothSkin) under `q` against the direction `d`, and its weights; `square`: lifted
+    square off the cloth, for a place that falls away from `d`."""
+    h, n, i, _dist = skin.tree.ray_cast(q + d * reach, -d, reach * 1.2)
     if h is None:
         return None
     out, total = {}, 0.0
-    for v in _br_skin.faces[i].verts:
-        w = 1.0 / ((_br_skin.points[_br_skin.index[v]] - h).length + 1e-5)
+    for v in skin.faces[i].verts:
+        w = 1.0 / ((skin.points[skin.index[v]] - h).length + 1e-5)
         total += w
         for name, k in vert_weights[v].items():
             out[name] = out.get(name, 0.0) + k * w
+    if square:
+        n = n if n.dot(d) > 0.0 else -n
+        d = (n + d * 0.25).normalized()
     return h + d * lift, four(out)
 
 
@@ -4346,6 +4418,69 @@ for _sx in (1.0, -1.0):
 
 _q, _w = cloth_hit(Vector((0.0, _br_cross + 0.0010, 0.0)), Vector((0.0, 0.0, 1.0)), 0.0012)
 box(_q, (0.0120, 0.0125, 0.0030), BRACES_CLIP, _w)           # the leather that joins them
+
+# ---- the hero's gilet: the sprite's own wear (block 158, best seen in the frames of the body on its back) -----------
+# A grey sleeveless jacket, closed in front, with a pocket on either side of the chest, the arms bare from the shoulder
+# (ped_gilet_skin) and a brown strap over the right shoulder that comes round under the arm.
+GILET, GILET_ZIP, GILET_STRAP = (MATERIALS.index("ped_gilet" + _n) for _n in ("", "_zip", "_strap"))
+_gl_hem = waist - 0.0165
+tailored_top(lambda y: tuple(v + 0.0010 * bell(y, waist - 0.004, 0.006) for v in jacket_section(y)),
+             _gl_hem, sleeve_radii(0.0145, 0.0146, 0.0132, 0.0126, _jk_cuff), (0.0246 * girth, 0.0230 * girth), GILET, [],
+             torso_drape(1.0, _gl_hem), arm_drape(1.0, _jk_cuff), drop=0.0015, thick=0.0014)
+gilet_front = front_of({GILET})
+_gilet_tree = over({GILET})
+_gilet_skin = ClothSkin({GILET})
+# (Turn 1072: zipped up to the collar, as the sprite is; it stood open on a blue shirt nobody sees there.)
+turned_collar(GILET, over({GILET}), (0.0232 * girth, 0.0216 * girth), torso[1] + 0.0870, torso[1] + 0.0800,
+              0.10, 0.0085, (0.0150 * girth, torso[1] + 0.0610), lift=0.0022)
+welt([(0.0, _gl_hem + 0.0010), (0.0, torso[1] + 0.0690)], gilet_front, GILET_ZIP, wide=0.0044, high=0.0014)
+box((0.0, torso[1] + 0.0655, gilet_front(0.0, torso[1] + 0.0655) - 0.0020), (0.0036, 0.0085, 0.0020), GILET_ZIP,
+    torso_weights(torso[1] + 0.0655))
+for _sx in (1.0, -1.0):
+    cloth_seam([(_sx * 0.0054, _gl_hem + 0.002), (_sx * 0.0054, torso[1] + 0.066)], gilet_front, GILET)
+    _px = _sx * 0.0186 * girth
+    front_patch(GILET, [(torso[1] + 0.0060, _px, 0.0086 * girth), (torso[1] + 0.0085, _px, 0.0102 * girth), (torso[1] + 0.0300, _px, 0.0102 * girth)],
+                0.0, 0.0014, cols=8, front=gilet_front)
+    front_patch(GILET, [(torso[1] + 0.0205, _px, 0.0020 * girth), (torso[1] + 0.0240, _px, 0.0107 * girth), (torso[1] + 0.0325, _px, 0.0108 * girth)],
+                0.0, 0.0026, cols=10, front=gilet_front)
+    sphere((_px, torso[1] + 0.0238, gilet_front(_px, torso[1] + 0.0238) - 0.0028), 0.0017, GILET_ZIP, torso_weights(torso[1] + 0.0238),
+           rings=3, sides=8, scale=(1.0, 1.0, 0.4))
+    welt([(_sx * 0.0235 * girth, waist - 0.0020), (_sx * 0.0325 * girth, waist + 0.0180)], gilet_front, GILET, wide=0.0046, high=0.0015)
+back_seam(_gilet_tree, torso[1] + 0.0440, GILET)
+hem_line(_gilet_tree, _gl_hem + 0.0065, GILET, gap=0.10)
+
+
+def gilet_strap(way, half=0.0056):
+    """A leather strap along `way`: (a point inside the body, the way out to the cloth, the way across the strap)."""
+    rows = []
+    for q, d, across in way:
+        row = [cloth_hit(q + across * (o * half), d, l, skin=_gilet_skin, square=True)
+               for o, l in ((-1.0, 0.0002), (-0.88, 0.0022), (0.0, 0.0026), (0.88, 0.0022), (1.0, 0.0002))]
+        if None not in row:
+            rows.append((row, d))
+    vs = [[vert(q, w) for q, w in row] for row, _d in rows]
+    for va, vb, (_row, d) in zip(vs, vs[1:], rows):
+        for k in range(4):
+            SHADE_FREE.add(face([va[k], va[k + 1], vb[k + 1], vb[k]], GILET_STRAP, d))
+    return rows
+
+
+_gs_x, _gs_low, _gs_top = -0.0415 * girth, torso[1] - 0.0010, torso[1] + 0.0480
+_gs_across = Vector((1.0, 0.0, 0.0))
+_gs_at = ramp(((_gs_low, -0.0365 * girth), (_gs_top, _gs_x)))     # drawn in towards the ribs, off the body's side
+_gs_ys = [_gs_low - 0.0048 + (_gs_top - _gs_low + 0.0048) * _k / 16.0 for _k in range(16)]
+_gs_way = [(Vector((_gs_at(_y), _y, 0.0)), Vector((0.0, 0.0, -1.0)), _gs_across) for _y in _gs_ys]
+_gs_way += [(Vector((_gs_x, _gs_top, 0.0)), Vector((0.0, math.sin(math.pi * _k / 24.0), -math.cos(math.pi * _k / 24.0))), _gs_across)
+            for _k in range(25)]
+_gs_way += [(Vector((_gs_at(_y), _y, 0.0)), Vector((0.0, 0.0, 1.0)), _gs_across) for _y in reversed(_gs_ys)]
+_gs_rows = gilet_strap(_gs_way)
+# round the flank, from the front end to the back one
+_gs_a = math.atan2(-_gs_at(_gs_low), -_gs_rows[0][0][2][0].z)
+gilet_strap([(Vector((0.0, _gs_low, 0.0)), Vector((-math.sin(_a), 0.0, -math.cos(_a))), Vector((0.0, 1.0, 0.0)))
+             for _a in (_gs_a + (math.pi - 2.0 * _gs_a) * _k / 18.0 for _k in range(19))], half=0.0048)
+for _row, _d in (_gs_rows[1], _gs_rows[-2]):                  # the rivets that join the two
+    _q, _w = _row[2]
+    sphere(_q, 0.0019, GILET_ZIP, _w, rings=4, sides=10, scale=(1.0, 1.0, 0.5))
 
 # the ink: the scales and waves of a Yakuza's tattoo, in the skin's own shape a hair over it
 TATTOO = {n: MATERIALS.index("ped_tattoo_" + n) for n in ("ink", "blue", "red")}
@@ -5039,7 +5174,7 @@ def shade_group(name):
     tail = name.rsplit("_", 1)[-1]
     if tail[:1] == "f" and tail[1:].isdigit() and not any(w in name for w in ("beard", "mask", "balaclava")):
         return ("face", tail[1:])
-    for word in ("longcoat", "suit", "jacket", "hoodie", "sweater", "bomber", "coat", "overshirt", "vest", "mannequin"):
+    for word in ("longcoat", "suit", "jacket", "hoodie", "sweater", "bomber", "coat", "overshirt", "vest", "gilet", "mannequin"):
         if word in name:
             return ("wear", word)
     if name.startswith("ped_helmet"):
@@ -5060,7 +5195,7 @@ def bake_shade():
         g = shade_group(MATERIALS[f.material_index])
         tri = tuple(v.index for v in f.verts)
         by_group.setdefault(g, []).append(tri)
-        if f not in TAILORED and 'sleeve' not in MATERIALS[f.material_index]:     # the arm hangs against the flank only at rest
+        if f not in TAILORED and not any(w in MATERIALS[f.material_index] for w in ("sleeve", "gilet_skin")):     # the arm hangs against the flank only at rest
             sewn.setdefault(g, []).append(tri)
         by_group.setdefault(("mat", f.material_index), []).append(tri)
         for v in f.verts:

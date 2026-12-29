@@ -81,6 +81,7 @@ static bool TouchShown()
 #include "explosion_type.hpp"
 #include "Cranes.hpp"
 #include "ObjectPool.hpp"
+#include "PedRefTable.hpp"
 #include "enums.hpp"
 #include "char_anim_state_more.hpp"
 #include "objects_more.hpp"
@@ -142,6 +143,8 @@ float ViewTransitionSpriteFade();
 // Which car holds this attached sprite (defined with the sprite hook below): the static props placed from the object
 // pool ask it before a gang badge the game hung on a car is drawn as a model.
 Car* CarryingCar(const Sprite* pSprite);
+// First person: how far a shot is drawn off the game's line, towards the barrel it left (defined with the tracers below).
+bool ShotFromBarrel(const Sprite* pSprite, f32 at[3], f32 dir[3]);
 // The HUD's card above the radar (turn 933): notes one model the 3D view draws this frame — the sprite the game drew
 // it from and the box its model fills — so the crosshair's ray can pick out what the player is looking at.
 static void NoteTppModel(const Sprite* pSprite, int model, float x, float y, float z, float scale, float angle);
@@ -4956,6 +4959,8 @@ enum StaticPropKind
     kPropTrafficLamp = 3,
     kPropPickup = 4,
     kPropThrown = 5, // in the air: turns end over end
+    kPropRocket = 6, // in the air: nose along its flight
+    kPropKinds
 };
 
 // The pickups that carry a 3D model (tools/models/blender/build_weapon.py writes the hand weapons' and the car
@@ -5073,6 +5078,11 @@ int StaticPropModel(int objectIdx, int* pKind)
         model = PortModels3D::FindObject(objectIdx);
         kind = kPropThrown;
     }
+    else if (objectIdx == objects::rocket_bullet_128)
+    {
+        model = PortModels3D::FindObject(objectIdx);
+        kind = kPropRocket;
+    }
     else if (IsModelledPickup(objectIdx))
     {
         model = PortModels3D::FindObject(PickupModelIndex(objectIdx));
@@ -5083,6 +5093,76 @@ int StaticPropModel(int objectIdx, int* pKind)
         *pKind = kind;
     }
     return model;
+}
+
+// Where the rockets have been and how far off the game's line each was drawn there: its trail's puffs, sprites of their
+// own that know no flight, are drawn as far off it (RocketTrailOffset).
+struct RocketPoint
+{
+    f32 mAt[3];
+    f32 mOff[3];
+    int mFrame;
+};
+RocketPoint sRocketPath[256];
+unsigned sRocketPoints;
+
+// `far` cells and `old` frames at the most from such a point.
+bool RocketTrailOffset(f32 x, f32 y, f32 z, f32 out[3], f32 far = 0.75f, int old = 300)
+{
+    const RocketPoint* pBest = nullptr;
+    f32 best = far * far;
+    for (const RocketPoint& point : sRocketPath)
+    {
+        const int age = sFrameCounter - point.mFrame;
+        if (point.mFrame == 0 || age < 0 || age > old)
+        {
+            continue;
+        }
+        const f32 dx = point.mAt[0] - x, dy = point.mAt[1] - y, dz = point.mAt[2] - z;
+        const f32 d = dx * dx + dy * dy + dz * dz;
+        if (d < best)
+        {
+            best = d;
+            pBest = &point;
+        }
+    }
+    if (!pBest)
+    {
+        return false;
+    }
+    memcpy(out, pBest->mOff, sizeof(pBest->mOff));
+    return true;
+}
+
+// A rocket in the air (obj_128.glb), nose along its flight, climbing or dropping with a 3D SHOTS flight. It is where the
+// sprite card was, on the line from the launcher's mouth (ShotFromBarrel).
+void AddRocketModel(const Sprite* p, const Object* pObject, int model, float fade)
+{
+    if (!pObject->mObj3c)
+    {
+        return;
+    }
+    const f32 x = ToF(p->mXy.x), y = ToF(p->mXy.y), z = SpriteZ(p);
+    f32 at[3], dir[3];
+    const bool out = ShotFromBarrel(p, at, dir);
+    sRocketPath[sRocketPoints++ % 256] = {{x, y, z}, {at[0] - x, at[1] - y, at[2] - z}, sFrameCounter};
+    if (!out)
+    {
+        return; // still in the launcher
+    }
+    PortModels3DDraw::Add(model, at[0], at[1], at[2], 1.0f, atan2f(dir[0], dir[1]));
+    PortModels3DDraw::AddCarTilt(asinf(dir[2] < -1.0f ? -1.0f : (dir[2] > 1.0f ? 1.0f : dir[2])), 0.0f);
+    if (fade < 0.999f)
+    {
+        PortModels3DDraw::SetLastFade(fade);
+    }
+    sInstances++;
+    static const bool sDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
+    if (sDbg)
+    {
+        LogLine("[tracerdbg] rocket at %.2f %.2f z %.2f way %.3f %.3f %.3f\n", at[0], at[1], at[2],
+                dir[0], dir[1], dir[2]);
+    }
 }
 
 // Places one modelled static prop from the live game object: the same model, variant, colours and glow the sprite
@@ -5212,6 +5292,11 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
         PortModels3DDraw::Add(model, px, py, pz, 1.0f, angle);
         PortModels3DDraw::AddCarTilt(-fmodf(clock * 11.0f, 6.2831853f), 0.0f);
     }
+    else if (kind == kPropRocket)
+    {
+        AddRocketModel(p, pObject, model, modelBlend);
+        return; // gone in a moment: no card of it above the radar
+    }
     else
     {
         PortModels3DDraw::Add(model, px, py, pz, 1.0f, angle);
@@ -5240,7 +5325,7 @@ void AddStaticObjectModels()
     const int poolCount = static_cast<int>(sizeof(gObject_2C_Pool->mPool) / sizeof(gObject_2C_Pool->mPool[0]));
     static const bool sStaticDbg = getenv("REG2_3D_STATICDBG") != nullptr;
     int added = 0;
-    int kindCounts[6] = {0};
+    int kindCounts[kPropKinds] = {0};
     for (int i = 0; i < poolCount; i++)
     {
         const Object& object = gObject_2C_Pool->mPool[i];
@@ -5274,7 +5359,7 @@ void AddStaticObjectModels()
         }
         AddStaticPropModel(p, &object, pSpriteTexture, objectIdx, model, kind);
         added++;
-        if (kind >= 0 && kind < 6)
+        if (kind >= 0 && kind < kPropKinds)
         {
             kindCounts[kind]++;
         }
@@ -5478,7 +5563,7 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
     {
         memcpy(out[5], out[6], sizeof(out[5]));
     }
-    else if (bareArms)
+    else if (bareArms && (*pOutfit & kPedBareArms) == 0u)
     {
         if ((*pOutfit & kPedRolledSleeves) != 0u || ((*pOutfit & kOuter) != 0u && ownJacket))
         {
@@ -5496,17 +5581,32 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
     return found;
 }
 
-// The hero's T-shirt is white: the official render shows it, and the top-down sprite has no pixel for what is under
-// his jacket (its shirt run is the jacket's own shadow). Everything else he wears keeps the sprite's colours.
+// The hero's skin is the light end of the sprite's own run: the average of it is mostly the shaded side of his arms, and
+// lit once more by the scene it came out as a dark tan. Everything he wears keeps the sprite's colours, but for the shirt:
+// white under the jacket, as in the official render, and under the vest the vest's own grey (his sprite has no blue shirt; the
+// blue the sampling finds there showed in the armholes). With the jacket he has the dark auburn hair of the man of GTA III.
 // The special agent and the Z-Men (turn 1039) are the two pictures of the concept art the sprite has no colours for: the
 // first is drawn in the policeman's blue, the other all in black.
-void DressHero(int blockBase, int remap, float out[11][3])
+void DressHero(int blockBase, int remap, unsigned int outfit, float out[11][3])
 {
     if (blockBase == 158 && remap == 25)
     {
-        out[0][0] = 0.80f;
-        out[0][1] = 0.78f;
-        out[0][2] = 0.73f;
+        out[2][0] = 0.92f;
+        out[2][1] = 0.72f;
+        out[2][2] = 0.60f;
+        if ((outfit & PortModels3DDraw::kPedJacket) != 0u)
+        {
+            out[0][0] = 0.80f;
+            out[0][1] = 0.78f;
+            out[0][2] = 0.73f;
+            out[3][0] = 0.160f;
+            out[3][1] = 0.080f;
+            out[3][2] = 0.050f;
+        }
+        else
+        {
+            out[0][0] = out[0][1] = out[0][2] = 0.16f;
+        }
         return;
     }
     const auto paint = [&](int slot, float r, float g, float b) {
@@ -5622,7 +5722,9 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     // the size and the colours are read once per pedestrian type, and the model keeps them. The body's block is part
     // of the key: the three blocks have palettes of their own.
     const int blockBase = PedSpriteBlockBase(static_cast<int>(spriteIdx));
-    const int key = (static_cast<int>(spriteType) << 20) ^ (blockBase << 10) ^
+    // The player's CHARACTER is part of it too, so a change in the menu shows at once.
+    const bool jacket = blockBase == 158 && remap == 25 && PortSettings::HeroJacket();
+    const int key = (static_cast<int>(spriteType) << 20) ^ (jacket ? 1 << 19 : 0) ^ (blockBase << 10) ^
                     (static_cast<int>(palette) << 6) ^ ((static_cast<int>(remap) + 1) & 0x3F);
     if (FRAME_ENV("REG2_3D_PEDSCALEDBG"))
     {
@@ -5749,7 +5851,7 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     // the same palette and remap is always the same body seen from the same side, and the clothes live in the
     // palette, so the colours are read there once and worn for good; the size still comes from the frame the game is
     // drawing.
-    const PortPedLooks::Look look = PortPedLooks::Of(blockBase, static_cast<int>(remap));
+    const PortPedLooks::Look look = PortPedLooks::Of(blockBase, static_cast<int>(remap), jacket);
     pLook->mOutfit = look.mOutfit;
     pLook->mHair = look.mHair;
     pLook->mBeard = look.mBeard;
@@ -5761,7 +5863,7 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
         pLookTexture = pBase;
     }
     int found = SamplePedColours(pLookTexture, blockBase, pLook->mColours, &pLook->mOutfit);
-    DressHero(blockBase, static_cast<int>(remap), pLook->mColours);
+    DressHero(blockBase, static_cast<int>(remap), pLook->mOutfit, pLook->mColours);
     pLook->mValid = found > 0;
     if (pLook->mValid)
     {
@@ -6510,6 +6612,9 @@ float sAimLockScreenX, sAimLockScreenY;
 // from the player to it (TppAimYaw): the shot's free aim on the 3D view's crosshair
 float sAimPointX, sAimPointY, sAimPointZ;
 float sAimPointYaw;
+// Turn 1068: the level the game's bullet has to be on there to hit it: the feet of a body or the wheels of a car under
+// the crosshair, else the point's own.
+float sAimPointHitZ;
 bool sAimPointValid;
 Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's vertical half (TppAimTargetPed)
 bool sAimLockScreenValid;
@@ -6809,16 +6914,62 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
                     // Down at the street: the point where the ray comes down to the player's own floor (the shot is level)
                     d = ClampTo((feetZ - camera.mEye.mZ) / camera.mFwd.mZ, 1.0f, 400.0f);
                 }
-                else if (camera.mFwd.mZ <= 1e-4f)
+                // Turn 1068: a level look or one at the sky has a point too, at the end of the march: without one the
+                // shot went along the camera's yaw, beside the crosshair by the camera's shoulder offset.
+            }
+            // Turn 1068: a body or a car the crosshair is on comes before the level behind it. The point is on the ray
+            // itself, so the shot's line crosses the crosshair at that very distance.
+            const float fwdFlat = camera.mFwd.mX * camera.mFwd.mX + camera.mFwd.mY * camera.mFwd.mY;
+            const float toBody = (ToF(pViewSprite->mXy.x) - camera.mEye.mX) * camera.mFwd.mX +
+                                 (ToF(pViewSprite->mXy.y) - camera.mEye.mY) * camera.mFwd.mY;
+            const float past = fwdFlat > 1e-6f ? toBody / fwdFlat : 0.0f; // where the ray passes the player himself
+            float hitZ = 0.0f;
+            bool onThing = false;
+            for (int i = 0; i < sAimPedCount && fwdFlat > 1e-6f; i++)
+            {
+                const AimPed& per = sAimPeds[i];
+                const float rx = per.mX - camera.mEye.mX, ry = per.mY - camera.mEye.mY;
+                const float t = (rx * camera.mFwd.mX + ry * camera.mFwd.mY) / fwdFlat;
+                if (t <= past + 0.10f || t >= d)
                 {
-                    d = 0.0f; // level look: a level shot
+                    continue;
+                }
+                const float ox = camera.mFwd.mX * t - rx, oy = camera.mFwd.mY * t - ry;
+                const float z = camera.mEye.mZ + camera.mFwd.mZ * t;
+                const float reach = per.mHeight * 0.20f; // half the width of the shoulders and the arms
+                if (ox * ox + oy * oy < reach * reach && z > per.mZ && z < per.mZ + per.mHeight * 1.04f)
+                {
+                    d = t;
+                    hitZ = per.mZ;
+                    onThing = true;
+                }
+            }
+            const float eyeAt[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+            const float fwdAt[3] = {camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ};
+            for (int i = 0; i < sAimSpriteCount; i++)
+            {
+                float t = 0.0f;
+                if (sAimSprites[i].mType == sprite_types_enum::car_2 && RayMeetsAimSprite(sAimSprites[i], eyeAt, fwdAt, &t) &&
+                    t + kAimSpritePad > past + 0.10f && t + kAimSpritePad < d)
+                {
+                    d = t + kAimSpritePad;
+                    hitZ = sAimSprites[i].mZ;
+                    onThing = true;
                 }
             }
             if (d > 0.0f)
             {
-                const float px = camera.mEye.mX + camera.mFwd.mX * d;
-                const float py = camera.mEye.mY + camera.mFwd.mY * d;
-                const float pz = camera.mEye.mZ + camera.mFwd.mZ * d;
+                float px = camera.mEye.mX + camera.mFwd.mX * d;
+                float py = camera.mEye.mY + camera.mFwd.mY * d;
+                float pz = camera.mEye.mZ + camera.mFwd.mZ * d;
+                // Turn 1068: up against a wall, or a look at his own feet: the spot is too near to head for, and one
+                // half a cell ahead on the same ray (no lower than the surface) keeps the shot on the crosshair.
+                if (!onThing && fwdFlat > 1e-4f && d < past + 0.55f / sqrtf(fwdFlat))
+                {
+                    const float far = past + 0.55f / sqrtf(fwdFlat);
+                    px = camera.mEye.mX + camera.mFwd.mX * far;
+                    py = camera.mEye.mY + camera.mFwd.mY * far;
+                }
                 const float hx = px - ToF(pViewSprite->mXy.x);
                 const float hy = py - ToF(pViewSprite->mXy.y);
                 // Only a point in front of the shooter is a point to head for: the eye sits behind him and a hit on
@@ -6826,11 +6977,12 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
                 // the shot back towards the camera.
                 const float fwdLen = sqrtf(camera.mFwd.mX * camera.mFwd.mX + camera.mFwd.mY * camera.mFwd.mY);
                 const float ahead = fwdLen > 1e-4f ? (hx * camera.mFwd.mX + hy * camera.mFwd.mY) / fwdLen : 0.0f;
-                if (ahead > 0.5f)
+                if (ahead > (onThing ? 0.05f : 0.5f))
                 {
                     sAimPointX = px;
                     sAimPointY = py;
                     sAimPointZ = pz;
+                    sAimPointHitZ = onThing ? hitZ : pz;
                     sAimPointYaw = atan2f(hx, hy);
                     sAimPointValid = true;
                     if (getenv("REG2_3D_AIMDBG"))
@@ -7039,6 +7191,23 @@ bool TppAimPoint(float* pX, float* pY, float* pZ)
     if (pY) *pY = sAimPointY;
     if (pZ) *pZ = sAimPointZ;
     return true;
+}
+
+// Turn 1068: where a shot of the player's has to go to land on the reticle: the locked body's chest (the reticle sits
+// on it), else the point under the crosshair. `pHitZ` the level the game's bullet has to be on there.
+bool TppShotAim(float out[3], float* pHitZ)
+{
+    if (sAimLocked && sAimLockPed)
+    {
+        const Sprite* pSprite = sAimLockPed->mGameObject ? sAimLockPed->GetSprite() : nullptr;
+        out[0] = sAimLockX;
+        out[1] = sAimLockY;
+        out[2] = sAimLockZ;
+        *pHitZ = pSprite ? ToF(pSprite->mZpos) : sAimLockZ;
+        return true;
+    }
+    *pHitZ = sAimPointHitZ;
+    return TppAimPoint(&out[0], &out[1], &out[2]);
 }
 
 float TppAimYaw()
@@ -7339,7 +7508,7 @@ bool PedIsDown(Char* pChar)
 }
 
 // A head the sprite paints in the skin's own hue has no hair on it (the Krishnas).
-const int kPedShaven = 10;  // past the model's ten cuts: none of them is drawn
+const int kPedShaven = PortModels3DDraw::kPedShavenHead;
 
 bool ShavenHead(const PedLook& look)
 {
@@ -7353,10 +7522,10 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
     // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
     // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
     // down a street and constant for one pedestrian, and it costs no game state (the game has no
-    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..9> picks the player's, since his own address
-    // would give him whichever style the allocator happened to produce. The player is the hero of
-    // the reference render: the buzz cut with the temples receded (9), the stubble (beard 4) and
-    // the face modelled after it (8).
+    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..10> picks the player's, since his own address
+    // would give him whichever style the allocator happened to produce. The player is the hero:
+    // in the vest the crop and the face of GTA2's cover (9, 8), in the jacket those of the man of GTA III
+    // (10, 9), clean-shaven as in his sprite.
     const unsigned long long hash =
         static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
     hair = static_cast<int>(hash >> 17) % 10;
@@ -7366,19 +7535,19 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
     beard = static_cast<int>((hash >> 29) % 8);
     beard = beard >= 4 ? beard - 3 : 0;
     // And the face shape: the jaw, the chin, the nose and the mouth differ in the eight the model
-    // carries (three authored, five blended between them). REG2_3D_PLAYERFACE=<0..8> picks the
+    // carries (three authored, five blended between them). REG2_3D_PLAYERFACE=<0..9> picks the
     // player's.
     face = static_cast<int>((hash >> 21) % 8);
     if (isPlayer)
     {
+        const bool jacket = (look.mOutfit & PortModels3DDraw::kPedJacket) != 0u;
         if (const char* pPlayerHair = getenv("REG2_3D_PLAYERHAIR"))
         {
             hair = atoi(pPlayerHair);
         }
         else
         {
-            // The reference render's cut: a buzz with the temples receded (ped_hair_9, turn 764).
-            hair = 9;
+            hair = jacket ? 10 : 9;
         }
         if (const char* pPlayerBeard = getenv("REG2_3D_PLAYERBEARD"))
         {
@@ -7386,7 +7555,7 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
         }
         else
         {
-            beard = 4;
+            beard = 0;
         }
         if (const char* pPlayerFace = getenv("REG2_3D_PLAYERFACE"))
         {
@@ -7394,8 +7563,8 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
         }
         else
         {
-            // The hero's own face (ped_skin_f8): nobody on the street has it.
-            face = 8;
+            // The hero's own faces (ped_skin_f8, f9): nobody on the street has them.
+            face = jacket ? 9 : 8;
         }
     }
     if (look.mHair && !isPlayer)
@@ -7740,102 +7909,143 @@ const f32 kTracerHead = 0.08f;
 // reG2-3D (turn 908): the top-down views draw the same tracer. The 3D pipeline's top-down frame calls this function
 // (its camera looks straight down, so the streak lies in the map plane and nothing is foreshortened); the classic 2D
 // frame has EmitTracer2D below, the same two quads through the shared particle layer.
-// First person: the player's own shots leave the barrel. The game's bullet starts in the middle of the body, under
-// the eye, and flies the line to the point under the crosshair; from inside the head that read as shots out of the
-// chest. A shot whose line passes the muzzle of the first-person body (within half a cell, heading away) is drawn
-// off its line towards the muzzle: all the way at the muzzle, not at all six cells out, so the streak runs straight
-// from the barrel onto the game's own line. Only the picture moves; the game's bullet is where it was.
 float sFpTilt; // how far the first-person body leans back with a look upwards
-const void* sFpShooter;       // the sprite of the first-person body (the muzzle's key), set as the body is added
-int sFpShooterFrame = -1000;
-// Turn 1031: where the barrel was when the shot was fired is kept for each shot (sFpShots): taken from the barrel's place
-// now, a shot in the air swung sideways as the player turned, and a steep one lost the barrel altogether. `flown`:
-// the shot is one of the player's own (PortShot3D::Flight).
-struct FpShot
+// Turn 1068: every shot is drawn from the mouth of the gun model that fired it, in both 3D views. The game's bullet starts
+// on the road at the shooter's feet, in the middle of the body, and flies on from there: seen from behind the player's
+// back it came out of his feet, and from his eyes it only closed on the crosshair six cells out. Its picture is taken
+// off that flight by an offset that is the barrel's at the start and the reticle's where the shot is aimed, and goes
+// evenly from one to the other: a straight line from the muzzle through the middle of the crosshair. What is hit stays
+// the game's; the bullet's own way ends on the same spot (port/src/shot3d.cpp).
+struct BarrelShot
 {
     const void* mKey;
-    int mFrame;      // last seen
-    f32 mAt[3];      // and where
-    f32 mMuzzle[3];  // the barrel's mouth as it was fired
-    f32 mOff[3];     // from the flight's line to it
-    bool mOurs;
+    int mFrame;     // last seen
+    int mFirst;     // first seen
+    int mState;     // 0 waiting for the gun to be drawn aimed, 1 from a barrel, 2 no barrel (a car's gun, nobody on screen)
+    bool mLeft;     // from the left hand's gun of a pair
+    f32 mAt[3];     // last seen here
+    f32 mFrom[3];   // where the flight began
+    f32 mOff[3];    // from there to the barrel's mouth
 };
-FpShot sFpShots[32];
+BarrelShot sBarrelShots[64];
 
-bool FpShotOffset(const void* pKey, bool flown, f32 x, f32 y, f32 z, f32 dx, f32 dy, f32 climb, f32 out[3])
+// The body on foot that fired, by the damage owner the game keeps in every bullet.
+Ped* ShooterOnFoot(const Object* pObject)
+{
+    const s32 id = pObject && gPedRefTable_7F8 && gPedManager ? gPedRefTable_7F8->GetPedId(pObject->GetPedRefIdx()) : 0;
+    Ped* pPed = id ? gPedManager->PedById(id) : nullptr;
+    return pPed && !pPed->get_car() && pPed->mGameObject ? pPed : nullptr;
+}
+
+// Where to draw a shot and which way it goes (a unit vector). False: not out of the barrel yet, nothing to draw; `at` is
+// the muzzle's side of the line all the same, for a rocket's first puff (RocketTrailOffset).
+bool ShotFromBarrel(const Sprite* pSprite, f32 at[3], f32 dir[3])
 {
     static const bool sDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
-    out[0] = out[1] = out[2] = 0.0f;
-    if (!EyeViewNow())
+    const Object* pObject = pSprite->AsObject2C();
+    const f32 x = ToF(pSprite->mXy.x), y = ToF(pSprite->mXy.y), z = SpriteZ(pSprite);
+    const f32 yaw = pObject && pObject->mObj3c ? ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians : 0.0f;
+    // Somebody else's shot, or a flat one: level, at the height of a gun, and off the barrel within two cells.
+    f32 slope = 0.0f, lift = 0.30f, reach = 2.0f;
+    f32 from[3] = {x, y, z};
+    bool down = false;
+    const bool flown = PortShot3D::Flight(pSprite, nullptr, &slope, &lift);
+    if (flown)
     {
-        return true;
+        PortShot3D::Line(pSprite, from, &reach, &down);
     }
-    FpShot* pShot = nullptr;
-    FpShot* pOldest = &sFpShots[0];
-    for (FpShot& shot : sFpShots)
+    BarrelShot* pShot = nullptr;
+    BarrelShot* pOldest = &sBarrelShots[0];
+    for (BarrelShot& shot : sBarrelShots)
     {
-        if (shot.mKey == pKey)
+        if (shot.mKey == pSprite)
         {
             pShot = &shot;
             break;
         }
         pOldest = shot.mFrame < pOldest->mFrame ? &shot : pOldest;
     }
+    const f32 hx = sinf(yaw), hy = cosf(yaw);
     // A sprite is used again for another shot: not seen for some frames, or somewhere else at once.
     bool fresh = !pShot || sFrameCounter - pShot->mFrame > 2 || sFrameCounter < pShot->mFrame;
     if (!fresh)
     {
         const f32 mx = x - pShot->mAt[0], my = y - pShot->mAt[1];
-        fresh = mx * mx + my * my > 4.0f || mx * dx + my * dy < -0.5f;
+        fresh = mx * mx + my * my > 4.0f || mx * hx + my * hy < -0.5f;
     }
     if (fresh)
     {
         pShot = pShot ? pShot : pOldest;
-        pShot->mKey = pKey;
-        float muzzle[3];
-        pShot->mOurs = sFrameCounter - sFpShooterFrame <= 2 && PortModels3DDraw::PedMuzzle(sFpShooter, muzzle);
-        if (pShot->mOurs)
+        *pShot = BarrelShot{};
+        pShot->mKey = pSprite;
+        pShot->mFirst = sFrameCounter;
+        memcpy(pShot->mFrom, from, sizeof(from));
+        static bool sLeftNext;
+        sLeftNext = !sLeftNext;
+        pShot->mLeft = sLeftNext;
+        pShot->mState = ShooterOnFoot(pObject) ? 0 : 2;
+    }
+    // The gun comes up for the shot in the frame that first shows it, so its muzzle is known in the next one.
+    if (pShot->mState == 0 && sFrameCounter > pShot->mFirst)
+    {
+        const Ped* pPed = ShooterOnFoot(pObject);
+        f32 muzzle[3];
+        pShot->mState = 2;
+        if (pPed && PortModels3DDraw::PedMuzzle(pPed->GetSprite(), muzzle, pShot->mLeft))
         {
-            const f32 mx = muzzle[0] - x, my = muzzle[1] - y, mz = muzzle[2] - z;
-            const f32 along = mx * dx + my * dy + mz * climb; // the muzzle's place along the flight, from the bullet
-            const f32 off[3] = {mx - dx * along, my - dy * along, mz - climb * along};
-            const f32 far2 = off[0] * off[0] + off[1] * off[1] + off[2] * off[2];
-            // Somebody else's shot starts elsewhere; the player's own are known, wherever the barrel is.
-            pShot->mOurs = flown ? far2 < 1.0f && along > -3.0f : far2 < 0.25f && along > -1.5f;
-            for (int a = 0; a < 3; a++)
+            const f32 mx = muzzle[0] - pShot->mFrom[0], my = muzzle[1] - pShot->mFrom[1];
+            if (mx * mx + my * my < 1.0f) // a shot seen late, its shooter long gone on: left on its own way
             {
-                pShot->mMuzzle[a] = muzzle[a];
-                pShot->mOff[a] = off[a];
+                pShot->mState = 1;
+                pShot->mOff[0] = mx;
+                pShot->mOff[1] = my;
+                pShot->mOff[2] = muzzle[2] - pShot->mFrom[2];
             }
         }
         if (sDbg)
         {
-            LogLine("[tracerdbg] first person: shot %s, flown %d, body %d and muzzle %d frames ago, off line %.3f %.3f %.3f\n",
-                    pShot->mOurs ? "from the barrel" : "left on its line", flown ? 1 : 0, sFrameCounter - sFpShooterFrame,
-                    PortModels3DDraw::PedMuzzleAge(sFpShooter), pShot->mOff[0], pShot->mOff[1], pShot->mOff[2]);
+            f32 end[3] = {0.0f, 0.0f, 0.0f};
+            f32 hitZ = 0.0f;
+            const bool aim = PortFrame3D::TppShotAim(end, &hitZ);
+            LogLine("[tracerdbg] shot %s, flown %d: feet %.3f %.3f %.3f, muzzle off %.3f %.3f %.3f, reach %.2f slope %.3f lift "
+                    "%.3f aim %d %.3f %.3f %.3f hit z %.3f\n",
+                    pShot->mState == 1 ? "from the barrel" : "on its own line", flown ? 1 : 0, pShot->mFrom[0], pShot->mFrom[1],
+                    pShot->mFrom[2], pShot->mOff[0], pShot->mOff[1], pShot->mOff[2], reach, slope, lift, aim ? 1 : 0,
+                    end[0], end[1], end[2], hitZ);
         }
     }
     pShot->mFrame = sFrameCounter;
     pShot->mAt[0] = x;
     pShot->mAt[1] = y;
     pShot->mAt[2] = z;
-    if (!pShot->mOurs)
+    const f32 gone = sqrtf((x - pShot->mFrom[0]) * (x - pShot->mFrom[0]) + (y - pShot->mFrom[1]) * (y - pShot->mFrom[1]));
+    const f32 t = gone >= reach ? 1.0f : gone / reach;
+    const f32 k = pShot->mState == 1 ? 1.0f - t : 0.0f;
+    at[0] = x + pShot->mOff[0] * k;
+    at[1] = y + pShot->mOff[1] * k;
+    at[2] = z + lift + (pShot->mOff[2] - lift) * k;
+    // The way of the picture: the flight's, less the share of the offset it gives back for each cell.
+    const f32 give = k > 0.0f ? 1.0f / reach : 0.0f;
+    dir[0] = hx - pShot->mOff[0] * give;
+    dir[1] = hy - pShot->mOff[1] * give;
+    dir[2] = slope - (pShot->mOff[2] - lift) * give;
+    const f32 len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (len < 1e-4f)
     {
-        return true;
+        dir[0] = hx, dir[1] = hy, dir[2] = 0.0f;
     }
-    // How far beyond the muzzle the bullet is.
-    const f32 past = (x - pShot->mMuzzle[0]) * dx + (y - pShot->mMuzzle[1]) * dy + (z - pShot->mMuzzle[2]) * climb;
-    if (past < 0.02f)
+    else
     {
-        return false; // still inside the body and the gun: not drawn
+        dir[0] /= len, dir[1] /= len, dir[2] /= len;
     }
-    const f32 reach = 6.0f;
-    const f32 w = past >= reach ? 0.0f : 1.0f - past / reach;
-    for (int a = 0; a < 3; a++)
+    if (down && gone > reach + 0.02f)
     {
-        out[a] = pShot->mOff[a] * w;
+        // In the ground already: nothing to draw, and a pellet's sparks belong where it went in.
+        at[0] = pShot->mFrom[0] + (x - pShot->mFrom[0]) * reach / gone;
+        at[1] = pShot->mFrom[1] + (y - pShot->mFrom[1]) * reach / gone;
+        return false;
     }
-    return true;
+    return pShot->mState != 0;
 }
 
 void EmitTracer(const Sprite* pSprite)
@@ -7855,38 +8065,22 @@ void EmitTracer(const Sprite* pSprite)
     {
         return;
     }
-    f32 z = 0.0f, dz = 0.0f, lift = 0.30f;
-    const bool flown = PortShot3D::Flight(pSprite, &z, &dz, &lift);
-    if (!flown)
+    f32 at[3], dir[3];
+    if (sTopDown3D)
     {
-        z = SpriteZ(pSprite);
-        dz = 0.0f;
-        lift = 0.30f;
+        // The card lies on the road in the top-down views (HideSprite's cardZ): the tracer only clears it by a hair. A lift
+        // would slide the streak off the bullet in the straight-down perspective.
+        const f32 yaw = ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
+        at[0] = ToF(pSprite->mXy.x);
+        at[1] = ToF(pSprite->mXy.y);
+        at[2] = SpriteZ(pSprite) + 0.06f;
+        dir[0] = sinf(yaw), dir[1] = cosf(yaw), dir[2] = 0.0f;
     }
-    const f32 x = ToF(pSprite->mXy.x);
-    const f32 y = ToF(pSprite->mXy.y);
-    // reG2-3D (turn 908): the card's own lift in the 3D view (cardZ in HideSprite): at the barrel's height, not on
-    // the road. In the top-down views the card lies on the road itself (no lift), so the tracer only clears it by a
-    // hair — a 0.30 lift there would also slide the streak off the bullet in the straight-down perspective. Turn 999:
-    // a 3D SHOTS flight brings its own lift (shot3d.cpp's Register) — 0 on a free-aimed shot, so the tracer follows
-    // the line to the point under the crosshair and meets it; the locked body's chest height on an aim-assist shot;
-    // the 0.30 gun height only on the flat shots that still lie on the road.
-    z += sTopDown3D ? 0.06f : lift;
-    const f32 yaw = ToF(pObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
-    f32 dx = sinf(yaw), dy = cosf(yaw), climb = dz;
-    const f32 len = sqrtf(dx * dx + dy * dy + climb * climb);
-    if (len < 1e-4f)
+    else if (!ShotFromBarrel(pSprite, at, dir))
     {
         return;
     }
-    dx /= len;
-    dy /= len;
-    climb /= len;
-    f32 fromMuzzle[3];
-    if (!FpShotOffset(pSprite, flown, x, y, z, dx, dy, climb, fromMuzzle))
-    {
-        return;
-    }
+    const f32 dx = dir[0], dy = dir[1], climb = dir[2];
     const f32 vx = dx * camera.mRight.mX + dy * camera.mRight.mY + climb * camera.mRight.mZ;
     const f32 vy = dx * camera.mUp.mX + dy * camera.mUp.mY + climb * camera.mUp.mZ;
     const f32 foreshorten = sqrtf(vx * vx + vy * vy);
@@ -7896,9 +8090,14 @@ void EmitTracer(const Sprite* pSprite)
     static const bool sTrDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
     if (sTrDbg)
     {
-        LogLine("[tracerdbg] bullet at %.2f %.2f z %.2f flown %d dz %.3f fore %.3f len %.2f angle %.2f eye %.1f %.1f %.1f\n",
-                x, y, z, flown ? 1 : 0, dz, foreshorten, length, atan2f(vy, vx), camera.mEye.mX, camera.mEye.mY,
-                camera.mEye.mZ);
+        // How far the shot is off the middle of the screen, in thousandths of its depth.
+        const f32 rx = at[0] - camera.mEye.mX, ry = at[1] - camera.mEye.mY, rz = at[2] - camera.mEye.mZ;
+        const f32 depth = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
+        const f32 offX = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
+        const f32 offY = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
+        LogLine("[tracerdbg] bullet %p at %.3f %.3f z %.3f fore %.3f len %.2f angle %.2f depth %.2f off centre %.1f %.1f\n",
+                static_cast<const void*>(pSprite), at[0], at[1], at[2], foreshorten, length, atan2f(vy, vx), depth,
+                offX / depth * 1000.0f, offY / depth * 1000.0f);
     }
     // reG2-3D (turn 908): in the top-down 3D view the two quads lie flat on the map plane (flat = true): the camera
     // looks straight down, so the flat quad has the same plane and the same angle as the camera-plane one, and it is
@@ -7906,7 +8105,7 @@ void EmitTracer(const Sprite* pSprite)
     // own lift) faded away to nothing against the street under it.
     const bool flat = sTopDown3D;
     const f32 streak[4] = {1.0f, 0.80f, 0.42f, 0.50f};
-    const f32 tx = x + fromMuzzle[0], ty = y + fromMuzzle[1], tz = z + fromMuzzle[2];
+    const f32 tx = at[0], ty = at[1], tz = at[2];
     PortModels3DDraw::AddEffect(8, tx, ty, tz, length, kTracerWidth, atan2f(vy, vx), streak, true, flat);
     const f32 head[4] = {1.0f, 0.92f, 0.70f, 0.55f};
     PortModels3DDraw::AddEffect(2, tx, ty, tz, kTracerHead, kTracerHead, 0.0f, head, true, flat);
@@ -9210,40 +9409,46 @@ bool HideSprite(void* pSprite)
         {
             CarCardTextures(p, pSpriteTexture, &pBodyKey, &pLightsKey);
         }
-        // Shots lie along their way at the height of a gun: they stood on the road like posts. A 3D SHOTS flight
-        // brings its own lift (shot3d.cpp's Register): 0 on a free-aimed shot (the card stays on the line to the
-        // crosshair), the locked body's chest height on an aim-assist shot, the 0.30 gun height on a flat shot.
+        // Shots lie along their way, on the line from the barrel (ShotFromBarrel): they stood on the road like posts.
         const bool isShot = IsShot(p);
         const bool shot = !sTopDown3D && isShot;
-        float shotLift = 0.30f;
-        f32 shotClimb = 0.0f;
-        bool shotFlown = false;
-        if (shot)
-        {
-            shotFlown = PortShot3D::Flight(p, nullptr, &shotClimb, &shotLift);
-        }
+        const float shotLift = 0.30f;
         float cardX = ToF(p->mXy.x);
         float cardY = ToF(p->mXy.y);
         float cardZ = SpriteZ(p) + (shot ? shotLift : 0.0f);
-        if (shot && EyeViewNow())
+        f32 trail[3];
+        // The sparks a shotgun's pellet ends in (frames 127..131, ParticleManager::EmitImpactParticles) lie on its line too.
+        int sparkFrame = -1;
+        EffectSlotForParticleSprite(p, &sparkFrame);
+        if (!sTopDown3D && sparkFrame >= 127 && sparkFrame <= 131 && RocketTrailOffset(cardX, cardY, cardZ, trail, 1.2f, 20))
         {
-            // First person: the card leaves the barrel with its tracer (FpShotOffset).
-            if (const Object* pShotObject = p->AsObject2C(); pShotObject && pShotObject->mObj3c)
+            cardX += trail[0];
+            cardY += trail[1];
+            cardZ += trail[2];
+        }
+        if (shot && !p->AsObject2C() && RocketTrailOffset(cardX, cardY, cardZ - shotLift, trail))
+        {
+            cardX += trail[0];
+            cardY += trail[1];
+            cardZ += trail[2] - shotLift;
+            static const bool sTrailDbg = getenv("REG2_3D_TRACERDBG") != nullptr;
+            if (sTrailDbg)
             {
-                const f32 yaw = ToF(pShotObject->mObj3c->mAngle.rValue) * kAng16ToRadians;
-                f32 fromMuzzle[3];
-                const f32 flat = 1.0f / sqrtf(1.0f + shotClimb * shotClimb);
-                if (!FpShotOffset(p, shotFlown, cardX, cardY, cardZ, sinf(yaw) * flat, cosf(yaw) * flat, shotClimb * flat,
-                                  fromMuzzle))
-                {
-                    EmitTracer(p);
-                    sInstances++;
-                    return true;
-                }
-                cardX += fromMuzzle[0];
-                cardY += fromMuzzle[1];
-                cardZ += fromMuzzle[2];
+                LogLine("[tracerdbg] puff at %.2f %.2f z %.2f off %.3f %.3f %.3f\n", cardX, cardY, cardZ, trail[0], trail[1],
+                        trail[2]);
             }
+        }
+        if (const Object* pShotObject = shot ? p->AsObject2C() : nullptr; pShotObject && pShotObject->mObj3c)
+        {
+            f32 at[3], dir[3];
+            if (!ShotFromBarrel(p, at, dir))
+            {
+                sInstances++;
+                return true; // not out of the barrel yet
+            }
+            cardX = at[0];
+            cardY = at[1];
+            cardZ = at[2];
         }
         const float cardW = ToF(p->mpVisualShape->mWidth);
         const float cardH = ToF(p->mpVisualShape->mHeight);
@@ -9259,7 +9464,8 @@ bool HideSprite(void* pSprite)
         }
         if (shot)
         {
-            PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ, cardW, cardH, cardAngle);
+            // The lift AddFlatSprite gives a decal over the road is taken off again: in first person it is seen.
+            PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ - 0.02f, cardW, cardH, cardAngle);
             PortModels3DDraw::SetLastFade(fade);
             PortModels3DDraw::SetLastUnlitCard((p->mFlags & 4) != 0);
             // reG2-3D (turn 806): the bullet's tracer along its flight (EmitTracer above)
@@ -10016,6 +10222,9 @@ bool HideSprite(void* pSprite)
                                                : type == weapon_type::rocket     ? 1.50f
                                                                                  : 1.0f;
                             pAnim->mRecoil = (rapid ? 0.45f : 1.0f) * kick;
+                            // Turn 1068: a shot from the rest hold finds the gun up: its muzzle is where the shot is
+                            // drawn from, and it hung at the thigh for the tenth of a second the arms take.
+                            pAnim->mAttack = 1.0f;
                         }
                         else if (!throwable && firing && (type == weapon_type::flamethrower || type == weapon_type::shocker))
                         {
@@ -10204,11 +10413,6 @@ bool HideSprite(void* pSprite)
                     // First person: no cigarette and no idle gesture — the hand they bring up to the face is the
                     // whole picture from inside the head.
                     const bool eyeBody = isPlayer && EyeViewNow();
-                    if (eyeBody)
-                    {
-                        sFpShooter = p;
-                        sFpShooterFrame = sFrameCounter;
-                    }
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x) + fpX, ToF(p->mXy.y) + fpY, jumpZ + fpZ,
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f), bodyAngle, look.mColours,
                                              phase, swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
@@ -10219,6 +10423,21 @@ bool HideSprite(void* pSprite)
                     {
                         // Looking up and down, the arms and what they hold go with the look.
                         PortModels3DDraw::SetLastEyeTilt(sFpTilt);
+                    }
+                    else if (isPlayer && !sTopDown3D)
+                    {
+                        // Turn 1068: behind his back the arms lift the gun at what the reticle is on.
+                        static float sAimPitch = 0.0f;
+                        float aimAt[3], hitZ = 0.0f, want = 0.0f;
+                        if (TppShotAim(aimAt, &hitZ))
+                        {
+                            const float ax = aimAt[0] - ToF(p->mXy.x), ay = aimAt[1] - ToF(p->mXy.y);
+                            const float away = sqrtf(ax * ax + ay * ay);
+                            want = atan2f(aimAt[2] - (jumpZ + 0.29f * kPlayerScale), away > 0.4f ? away : 0.4f);
+                            want = want < -0.55f ? -0.55f : (want > 0.70f ? 0.70f : want);
+                        }
+                        sAimPitch += (want - sAimPitch) * Clamp01(animDt * 18.0f);
+                        PortModels3DDraw::SetLastAimPitch(sAimPitch);
                     }
                     if (isPlayer && EyeViewNow())
                     {
@@ -12980,6 +13199,17 @@ void PresentTpp()
         for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)
         {
             Sprite* pS = pObject->mSprite;
+            // Turn 1068: the game draws no picture for a shotgun's pellets, only the sparks where they end, down on the
+            // road: in 3D each one has its tracer from the barrel, and the sparks are put at the end of it.
+            if (pS && pObject->mModel == objects::shotgun_bullet_192 && pObject->mObj3c)
+            {
+                f32 at[3], dir[3];
+                ShotFromBarrel(pS, at, dir);
+                const f32 x = ToF(pS->mXy.x), y = ToF(pS->mXy.y), z = SpriteZ(pS);
+                sRocketPath[sRocketPoints++ % 256] = {{x, y, z}, {at[0] - x, at[1] - y, at[2] - z}, sFrameCounter};
+                EmitTracer(pS);
+                continue;
+            }
             // Not its helpers (an explosion's anchor, an invisible bullet): those are in no draw list of the game's.
             if (!pS || !pS->mpVisualShape || !pS->IsTypeAbove1() ||
                 pObject->mDefinition->mCollisionBucketCategory == collision_bucket_category::none_2)
@@ -13593,7 +13823,7 @@ void PresentTpp()
                     if (pPedSprite)
                     {
                         SamplePedColours(pPedSprite, pedBlock, pedColours, &testOutfit);
-                        DressHero(pedBlock, remap, pedColours);
+                        DressHero(pedBlock, remap, testOutfit, pedColours);
                     }
                 }
                 LogLine("[testped] remap %d %s: outfit 0x%x shirt %.2f %.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f "

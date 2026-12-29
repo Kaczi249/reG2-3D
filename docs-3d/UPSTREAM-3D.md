@@ -29,7 +29,7 @@ The per-file diffs are **not kept in the repository** — they are one command a
 3. Write the per-file patches with `python3 tools/repo/upstream_report.py --patches /tmp/upstream-diffs` and apply
    them to the new tree (either `git apply` or `patch -p1 < …`) — conflicts will only be where upstream touched the
    same few lines (most often `port/CMakeLists.txt` and `settings.cpp`).
-4. Rebuild: `tools/build3d.sh`. If the new upstream added something that our new files override (e.g. a new
+4. Rebuild: `tools/build.sh`. If the new upstream added something that our new files override (e.g. a new
    `MapRenderer::PortBeginLayer`), the compiler will say so at once — a symbol conflict.
 
 Order of priority, if something has to be dropped during a difficult merge: first `port/CMakeLists.txt` (one
@@ -78,7 +78,7 @@ files.
 2. Every hook in an upstream file: a comment `// reG2-3D (docs-3d/UPSTREAM-3D.md): ...` and one line, where possible.
 3. We do not change files we do not have to (upstream formatting stays as it is — no mass reformats, because every
    such file is a future conflict on sync).
-4. After every sync: `./tools/build3d.sh` and a test in the game (REFERENCE-3D.md, "Test API").
+4. After every sync: `./tools/build.sh` and a test in the game (REFERENCE-3D.md, "Test API").
 
 ## Ledger and upstream pull requests merged ahead of upstream (turn 652)
 
@@ -157,7 +157,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | 2 | installs `build/assets` to `/app/bin/assets` beside the binary. |
 | `port/packaging/linux_packages.sh` | 2 | copies `assets/` into the portable tarball next to `bin/reg2`. |
 | `port/packaging/macos_app.sh` | 2 | copies `assets/` into `reG2.app/Contents/MacOS/` next to the executable. |
-| `port/packaging/windows_zip.sh` | 2 | copies `assets/` into the Windows zip next to `reg2.exe`. |
+| `port/packaging/windows_zip.sh` | 9 | copies `assets.pak` (or a loose `assets/`) into the Windows zip next to `reG23D.exe`; a build without either is an error. |
 | `port/resources/prompts_atlas.py` | 14 | arrow prompt cells for the pause legend (turn 312). |
 | `port/resources/prompts_colour.png` | binary | the prompt atlas image extended with the arrow cells (turn 312). |
 | `port/resources/translations/*_ui.txt` | 564 | the texts of our own options, `[r2_344]` and on, and `[r2_261]` (the files have no comments, so no marker). |
@@ -248,7 +248,7 @@ headers; other builds compile the header's empty stand-ins): the OpenXR session,
 - `lighting3d.cpp/.hpp` — the 3D light model (sun/moon, shadow, ambient) read from the game day cycle,
 - `options3d.cpp/.hpp`, `ped_looks.hpp`, `testapi.cpp/.hpp`, `tpphud.cpp/.hpp`.
 
-Build and tools: `port/cmake3d.cmake`, `tools/` (`atlas/`, `cars/`, `models/` + `blender/`, `audit/`, `repo/`, and `build3d.sh` at the top — see `tools/README.md`),
+Build and tools: `port/cmake3d.cmake`, `tools/` (`atlas/`, `cars/`, `models/` + `blender/`, `audit/`, `repo/`, and `build.sh` at the top — see `tools/README.md`),
 `assets/` (models, runtime sheets `details.rgba`/`veg.rgba`, specs), `.gitattributes`, `.vscode/` (portable settings/MCP), `docs-3d/` (this documentation). The local working
 directory `dumped/` and custom atlas pages are not part of the repository (`.gitignore`).
 

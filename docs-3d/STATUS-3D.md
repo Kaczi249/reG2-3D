@@ -2928,6 +2928,117 @@ way while it climbs. `REG2_3D_NOSWOOP` keeps the cut, `REG2_3D_EYEDIVEAT=<0..1>`
 **Also.** Upstream PRs `#266`, `#267`, `#268`, `#263`, `#180`, `#181` (open item 40). The weapons' 13 material tiles were ignored by
 git, so a build from a clone drew plain weapons. A dead Elvis is silent (upstream `#170`; not checked by ear).
 
+## Turn 1063 — the hero wears his sprite: a sleeveless jacket, bare arms, lighter skin, clean-shaven
+
+- **Date:** 2026-12-29
+- **Area:** models (peds), renderer
+- **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `assets/models/peds/ped_*.glb`,
+  `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp` (`kPedGilet`), `port/3D/frame3d.cpp`
+- **Verified:** hidden, silent runs on bil, OpenGL and Vulkan: 154 models, 0 failed; the hero from four sides, with a pistol,
+  from the eyes, and from above next to his own sprite. Walk, run and aim in `pedpose.py`.
+  **Not checked:** a phone, the jump, the falls and the car seats up close.
+
+**Problem.** The hero wore a leather jacket with rolled sleeves over a white T-shirt and had stubble and a dark tan. His sprite
+(block 158, `tools/atlas/player-atlas/player_labelled.png`, frames +70..+72) shows a grey sleeveless jacket, arms bare from the
+shoulder, a brown strap over the right shoulder and a shaven face.
+**Fix.** A new garment, `ped_gilet` (outfit bit 30): `tailored_top` without sleeves ends at the armhole, `ped_gilet_skin` is the
+arm with its shoulder, `ped_gilet_strap` the strap. `DressHero` no longer paints the T-shirt white and gives him the light end
+of the sprite's skin run, 0.74 0.52 0.40 (the average was 0.45 0.28 0.17). `PedHeadLook`: beard 0 for the player. The leather
+jacket stays in the model for the other looks. The models are 311 262 / 317 350 / 319 963 triangles after `pedslim.py`.
+**Left.** The dark thing the sprite carries behind the right shoulder (a slung gun, by its shape) is not modelled.
+
+## Turn 1064 — a rocket in the air is a 3D model in the third and first person views
+
+- **Date:** 2026-12-29
+- **Area:** renderer, props
+- **Files:** `port/3D/frame3d.cpp` (`AddRocketModel`, `RocketTrailOffset`, `FpShotOffset`, `StaticPropModel`),
+  `tools/models/propsmith/pickups.py` (`rocket`), `assets/models/objects/obj_128.glb`
+- **Verified:** hidden runs: behind the back (OpenGL, Vulkan), first person (Vulkan), level and climbing shots; the trail's puffs lie
+  on the rocket's line (z 2.30 to 2.36, the rocket 2.35). Top-down 3D view (OpenGL): no model is drawn, the sprite stays.
+  **Not checked:** a rocket fired by somebody else or from a car, the classic 2D frame, a phone.
+
+**Problem.** A viewer asked for 3D bullets and rockets. The rocket was the flat top-down card with a bullet's tracer on it. The
+owner wants the rocket only, and no models in the top-down views.
+**Fix.** `rocket_bullet_128` draws `obj_128.glb` (1158 triangles, 0.30 cells long) nose along the flight, pitched with a 3D SHOTS climb,
+and from the launcher's mouth in first person. It has no tracer. Bullets keep the card and the tracer.
+**Found on the way.** The trail's puffs were drawn 0.30 cells above an aimed rocket and off its line in first person: they now
+take the offset the rocket had where they were left. `REG2_3D_TRACERDBG` logs the rocket and the puffs.
+
+## Turn 1065 — OUTFIT: the hero in the vest or in the jacket
+
+- **Date:** 2026-12-29
+- **Area:** frontend, peds
+- **Files:** `port/src/settings.cpp`, `port/src/settings.hpp`, `port/3D/ped_looks.hpp`, `port/3D/frame3d.cpp`,
+  `port/resources/translations/*_ui.txt`
+- **Verified:** hidden runs. JACKET from the registry on OpenGL; switched in the pause menu both ways, `port_outfit` saved
+  each time; from VEST to JACKET the hero wears the jacket when the menu closes. The row fits in English, Turkish and
+  Russian. **Not checked:** the other languages on screen, a phone, MENU STYLE CLASSIC, a network game.
+
+**Request.** A choice in the menu between the jacket and the vest, both on the hero of turn 1063.
+**Fix.** OUTFIT, the first row of GAME > PLAYER: VEST (default) or JACKET. The head, the lighter skin, the trousers and the
+gear are the same; the jacket brings its rolled sleeves and the white T-shirt.
+
+## Turn 1067 — fork #64 on Android: the road seen from the driver's seat, QUIT ends the game
+
+- **Date:** 2026-12-29
+- **Area:** android, 3d, frontend
+- **Files:** `port/3D/models3d_draw.cpp`, `port/android/jni/start.cpp`, `port/src/touch_controls.cpp`
+- **Verified:** x86_64 APK on the Android 16 emulator (no window, tier LOW), built from a frozen copy of the afternoon's
+  commit `95079e813` with these three changes, not from the current one. Before: the first-person view in a car showed
+  dark panes and no road, as the report's screenshot; QUIT, then BACK during the credits, logged `Exit code 0` and left
+  the last frame on the screen with the process alive (`debuggerd -b`: the main thread in `fflush_all`, the log
+  thread in `fgets`). After: the road, the traffic and the bridge are seen through the windscreen and the side
+  windows; QUIT with the credits skipped by a tap and by BACK ends the process both times and the launcher is on top;
+  the log lines still reach logcat. **Not checked:** a real phone; the credits left to run to their end; tiers HIGH
+  and ULTRA from the driver's seat (the full shader's clear panes, as on a PC); a current-commit build.
+
+**Problem.** Fork #64 (warpedmind17, a 2340x1080 phone): 1. in the in-car camera the windows are black. A phone's tiers
+LOW and MEDIUM set `REG2_3D_CLEARGLASS` to 0 and their shader (`REG2_LOW`) has no clear pane, so the driver's own car
+kept its dark glass around the eye. 2. Quitting from the title freezes when the credits are skipped. `start.cpp` read
+the stdout pipe with `fgets`, which holds its stream's lock while it waits; `fflush(NULL)` at the end of `main` waits
+for every stream's lock, so `main` never returned. A tap did not skip the credits either: they end on a key.
+
+**Fix.** 1. The car the eye sits in (`mEyeInside`) has clear windows at any reach; where the shader is the low
+profile's, its panes are left out. 2. `PumpLog` reads the pipe with `read()` into its own line buffer. 3. A tap on the
+credits presses A, as on the intro.
+
+## Turn 1066 — the neck is thinner than the jaw it carries
+
+- **Date:** 2026-12-29
+- **Area:** models (peds)
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_*.glb`, `docs-3d/models-kb/06-peds.md`
+- **Verified:** head close-ups in Blender (front, three quarters, side, back) of the hero and of two street looks (face 1
+  with hair 0 and stubble, face 4 with the buzz cut and a full beard): the stubble has no edge line on face 1 either.
+  A hidden, silent run of the Linux release on bil, OpenGL, with the checkout's models: 154 models, 0 failed, the hero
+  in the vest from four sides at 0.45 cells. **Not checked:** Vulkan, a phone, the masks round the neck (they are lofted
+  on the neck's own rings) and the collars up close, the heavy build's neck.
+
+**Problem.** Left by turn 1058: from the front the hero's jaw had no outline. `HEAD_SCALE` (0.86) draws the head in but
+not the neck, so the neck's top (radius 0.0150) was as wide as the lower jaw (0.572 x 0.0305 x 0.86 = 0.0150).
+**Fix.** `_neck`: 0.0146 at the joint and 0.0134 under the chin, for every pedestrian. 310 922 / 317 208 / 319 789
+triangles after `pedslim.py`.
+
+## Turn 1068 — arms outside the body with a gun, every shot from the barrel to the crosshair
+
+- **Date:** 2026-12-29
+- **Area:** peds, weapons, 3d
+- **Files:** `port/3D/models3d_draw.cpp/.hpp`, `port/3D/frame3d.cpp/.hpp`, `port/src/shot3d.cpp/.hpp`, `tools/models/pedpose.py`,
+  `tools/models/pedholds.py` (new)
+- **Verified:** `pedholds.py`; hidden games on bil with the pistol, SMG, launcher, shotgun, silenced SMG and paired pistols, behind
+  the back and from the eyes, OpenGL and Vulkan mixed, three pitches each, some while strafing: every logged shot left a barrel;
+  standing, single shots pass the crosshair's point by 1 to 5 thousandths of the range. **Not checked:** a network game, a phone,
+  bullets of other people up close, the electro gun and the flamethrower.
+
+**Problem.** Behind the back the arms with a weapon folded into the trunk: the right arm's roll had the wrong sign and the solved
+holds took no account of the body. Shots came out at the feet, where the game's bullet starts, and only closed on the crosshair
+some cells out; strafing and the paired pistols missed it. A shotgun showed only sparks on the road, and a shot at the ground
+slid on past the crosshair.
+**Fix.** Every hold but the first-person ones solved again with the trunk in the sum; the shoulders follow the view's pitch. One
+aim point (`TppShotAim`), the bullet's heading from its own start to it (`Register`), the picture from the muzzle to it
+(`ShotFromBarrel`), pellets drawn, shots at the ground end there (`EndOnGround`).
+**Measured.** Arm in the trunk (404 mm body): pistol 14 -> 2..5 mm, long guns 21..34 -> 5 mm at most, at rest 9 -> 2, thrown weapons
+3..7, launcher 9 (its tube lies on the shoulder); an empty arm reads 2.
+
 ## Turn 1071 — a car driven into a shadow darkens with it and no longer goes out
 
 - **Date:** 2026-12-29
@@ -2942,6 +3053,23 @@ the sky visibility, read at one point for flat ground, took the sky from the who
 **Fix.** Cars only: a fifth (facing up) to 45 % (upright faces) of the lost sky and a quarter of the cast shadow are given back.
 **Measured.** Brightness in the shadow over that in the sun, noon: car 1 roof 0.51 -> 0.67, rear 0.48 -> 0.64; car 10 roof 0.43 ->
 0.58, rear 0.48 -> 0.63. In the sun +1 to +4 %. The road is as it was.
+
+## Turn 1072 — CHARACTER MODEL: CLASSIC, the man of GTA2's cover, or NEW, the hero of GTA III
+
+- **Date:** 2026-12-29
+- **Area:** peds, menu
+- **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `assets/models/peds/ped_000/158/316.glb`,
+  `port/3D/models3d_draw.cpp/.hpp`, `port/3D/frame3d.cpp`, `port/3D/ped_looks.hpp`, `port/src/settings.cpp/.hpp`,
+  `port/resources/translations/*_ui.txt` (r2_603, r2_606; r2_604 and r2_605 are gone)
+- **Verified:** hidden games on bil, OpenGL and Vulkan: both models close up from three sides and at 0.6 cells; the menu row in
+  English, Polish, Russian and Turkish, changed there and saved. **Not checked:** a phone, ste and wil, a network game.
+
+**Problem.** The owner: with the vest the hero should have the face of GTA2's cover, only with light skin, and the vest should be
+zipped (the sprite shows no blue shirt); with the jacket he should look like the hero of GTA III; two choices in the menu.
+**Fix.** Face 8 and hair 9 redone after the cover, face 9 and hair 10 are new; `PedHeadLook` picks the pair by the garment. The
+gilet is closed up to the collar. OUTFIT (VEST, JACKET) is now CHARACTER MODEL (CLASSIC, NEW), registry `port_outfit` as before.
+The jacket's clothes are unchanged. `hair_cap` got `dome`: the crop's cap showed skin at the crown, or a knob when raised.
+**Measured.** Hair over the skin at the crown at least 0.42 mm (was -0.15). 328 828 / 335 208 / 337 795 triangles.
 
 ## Turn 1079 — the tails of the Romero, the Stinger and the Bulwark follow their sprites, the Zaibatsu Z-Type is black
 
@@ -2963,3 +3091,20 @@ the end. The Z-Type reads its paint at places that are black in paint 2.
 **Measured.** The Z-Type's paint in variant 2: 51 64 58 -> 22 24 26. Its other colours are 8 to 15 % darker than the bonnet
 in the sprite (red 155 -> 143, white 202 -> 173).
 **Open.** Fourteen other cars that wear paint 2 are still grey-green in it, the Stinger among them.
+
+## Turn 1081 — a plain car wears its bonnet's dominant colour, and black paint is black
+
+- **Date:** 2026-12-29
+- **Area:** cars
+- **Files:** `tools/models/carsmith/lacquer.py`, `lacquer.json`, `port/3D/models3d_draw.cpp` (`CarLacquerTexture`),
+  29 models in `assets/models/cars`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** three hidden games on bil (Vulkan, OpenGL), the chase camera, nine cars in twelve pictures; `pixelcheck.py` on
+  the 29 cars the same as before; `cabincheck.py` clean. The Meteor 48 changed after that and was not seen in the game.
+  **Not checked:** every colour of every car, a phone, night.
+
+**Problem.** The owner: the Zaibatsu's Z-Type still leaned to green; take the dominant colour of the bonnet instead of a mixture.
+**Cause.** The bonnet's paint was mixed with the roof's, which the sprites draw in another hue. And the black variant itself is
+a greenish near black (22 31 32). The gang's yellow logo is a picture of its own and never was in the mixture.
+**Fix.** One colour a car, from the bonnet alone. The renderer makes the black variant's paint a neutral black.
+**Measured.** The Z-Type's boot lid at noon: 37 42 45 (turn 1079) -> 44 45 47. The one place paint of turn 1079 is gone.
+**Changed looks.** No lighter roofs on these cars any more; their paint is about a quarter darker than the mixture was.

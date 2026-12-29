@@ -78,7 +78,7 @@ const Id kGameSettings[] = {
 const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 // reG2-3D: the GAME page's PLAYER subpage: PLAY (SPRINT, JUMP ASSIST, WEAPON WHEEL) and BLOOD & GORE (the merged
 // BLOOD option, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS)
-const Id kPlayerSettings[] = {kPlayGroup, kSprint, kAnalogWalk, kJumpAssist, kWeaponWheel, kWheelSlow,
+const Id kPlayerSettings[] = {kPlayGroup, kOutfit, kSprint, kAnalogWalk, kJumpAssist, kWeaponWheel, kWheelSlow,
                               kGoreGroup, kBlood, kKeepBodies, kBigPools, kLongBlood, kFootprints};
 const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[0]);
 // reG2-3D (turn 993): the CONTROLS page's AIMING subpage: the crosshair, the reticle, the 3D view's aim assist and its
@@ -241,7 +241,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D: the PAD page's INVERT Y and PEDALS
                                        L"INVERT Y", L"PEDALS",
                                        // reG2-3D: RENDER SCALE (port/3D/pass3d.cpp)
-                                       L"RENDER SCALE"};
+                                       L"RENDER SCALE",
+                                       // reG2-3D (turn 1065): CHARACTER MODEL (port/3D/ped_looks.hpp)
+                                       L"CHARACTER MODEL"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -311,6 +313,8 @@ const wchar_t* const kAnalogFeels[] = {L"ORIGINAL", L"SMOOTH", L"SNAPPY", L"HEAV
 const wchar_t* const kPadPictures[] = {L"AUTO", L"XBOX", L"PLAYSTATION", L"NINTENDO"};
 // reG2-3D: PEDALS (compat/src/pad.cpp)
 const wchar_t* const kPedalModes[] = {L"TRIGGERS", L"FACE BUTTONS"};
+// reG2-3D (turn 1072): CHARACTER MODEL (turn 1065: OUTFIT, VEST or JACKET)
+const wchar_t* const kOutfits[] = {L"CLASSIC", L"NEW"};
 const s32 kFeelDead[] = {25, 10, 8, 12};    // the steering's dead zone, percent of the stick's travel
 const s32 kFeelCurve[] = {10, 16, 12, 20};  // the steering's curve, tenths
 const s32 kSteerDeads[] = {4, 6, 8, 10, 12, 14, 16, 18, 20, 25}; // 25 % is ORIGINAL's (the port's old 8192 of 32767)
@@ -404,6 +408,11 @@ const Translation kTranslations[] = {
       L"DER LINKE STICK BESTIMMT DAS TEMPO ZU FUSS: LEICHT GEHT, GANZ GEDRÜCKT RENNT",
       L"LA LEVETTA SINISTRA REGOLA IL PASSO A PIEDI: POCO CAMMINA, A FONDO CORRE",
       L"EL STICK IZQUIERDO MARCA EL PASO A PIE: UN POCO ANDA, A FONDO CORRE"}},
+    // reG2-3D (turn 1072): CHARACTER MODEL's texts; its values are CLASSIC and NEW (r2_197, r2_506)
+    {L"CHARACTER MODEL", NULL, "r2_603", {L"PERSONNAGE", L"FIGUR", L"PERSONAGGIO", L"PERSONAJE"}},
+    {L"YOU IN THE 3D VIEW: CLASSIC IN A VEST, NEW IN A JACKET", NULL, "r2_606",
+     {L"VOUS DANS LA VUE 3D : CLASSIQUE EN GILET, NOUVEAU EN BLOUSON", L"DU IN DER 3D-ANSICHT: KLASSISCH MIT WESTE, NEU MIT JACKE",
+      L"TU NELLA VISTA 3D: CLASSICO COL GILET, NUOVO CON LA GIACCA", L"TÚ EN LA VISTA 3D: CLÁSICO CON CHALECO, NUEVO CON CHAQUETA"}},
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's texts
     {L"GORE", NULL, "r2_356", {L"GORE", L"BLUT", L"GORE", L"SANGRE"}},
     // reG2-3D: the ADVANCED page and its EFFECTS group
@@ -1651,6 +1660,9 @@ const char* ScreenName(Id id)
         // reG2-3D (turn 1050): ANALOGUE WALK
         case kAnalogWalk:
             return "port_analog_walk";
+        // reG2-3D (turn 1065): CHARACTER MODEL (0, CLASSIC, by default)
+        case kOutfit:
+            return "port_outfit";
         // reG2-3D: INVERT Y and PEDALS (both 0 by default)
         case kInvertY:
             return "port_invert_y";
@@ -2900,6 +2912,11 @@ bool AnalogWalk()
 {
     return Screen(kAnalogWalk) != 0;
 }
+// reG2-3D (turn 1065): CHARACTER MODEL
+bool HeroJacket()
+{
+    return Screen(kOutfit) == 1;
+}
 // reG2-3D: INVERT Y and PEDALS
 bool InvertY()
 {
@@ -3144,6 +3161,9 @@ const wchar_t* Help(Id id)
         // reG2-3D (turn 1050): ANALOGUE WALK
         case kAnalogWalk:
             return L"THE LEFT STICK SETS THE PACE ON FOOT: A LITTLE WALKS, ALL THE WAY RUNS";
+        // reG2-3D (turn 1065): CHARACTER MODEL
+        case kOutfit:
+            return L"YOU IN THE 3D VIEW: CLASSIC IN A VEST, NEW IN A JACKET";
         // reG2-3D: INVERT Y and PEDALS
         case kInvertY:
             return Screen(id) ? L"IN THE 3D VIEW THE RIGHT STICK PUSHED UP LOOKS DOWN"
@@ -4015,6 +4035,9 @@ void Value(Id id, wchar_t* pOut)
         case kAnalogFeel:
             Format(pOut, kValueLength, L"%ls", Translate(kAnalogFeels[AnalogFeel()]));
             break;
+        case kOutfit: // reG2-3D (turn 1065)
+            Format(pOut, kValueLength, L"%ls", Translate(kOutfits[HeroJacket() ? 1 : 0]));
+            break;
         case kPedals:
             Format(pOut, kValueLength, L"%ls", Translate(kPedalModes[FacePedals() ? 1 : 0]));
             break;
@@ -4151,6 +4174,7 @@ void Change(Id id, s32 delta)
         case kSprint:
         case kJumpAssist:
         case kAnalogWalk: // reG2-3D (turn 1050)
+        case kOutfit:     // reG2-3D (turn 1065)
         case kInvertY:    // reG2-3D: the PAD page's two
         case kPedals:
         case kKeepBodies:

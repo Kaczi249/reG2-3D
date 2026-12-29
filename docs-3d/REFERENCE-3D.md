@@ -1341,11 +1341,11 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
 
 ```sh
 sudo pacman -S unshield            # required by gta2setup
-tools/build3d.sh                   # CMake -> reG2-3D/build/build-linux, runtime -> reG2-3D/release/release-linux
+tools/build.sh                     # CMake -> reG2-3D/build/build-linux, runtime -> reG2-3D/release/release-linux
 ./release/release-linux/reG23D     # first start asks for the game files and installs them into the per-user folder
 ```
 
-`tools/build3d.sh` derives paths from its own location (portable checkout), configures `port/` in a separate
+`tools/build.sh` derives paths from its own location (portable checkout), configures `port/` in a separate
 CMake directory (`build/build-linux`: cache, generated headers, static libraries, objects) and builds `gta2` (output `reG23D`) and
 `reg2_assets`.
 
@@ -1359,7 +1359,7 @@ and for Android). Without the headers or the compiler the configure prints
 picks the backend up once the tools are there. On a Windows host there is no `glslc` on `PATH` by default: a
 Windows-host one is staged in `build/tools/glslc/bin` (`glslc.exe` with `glslang.dll`/SPIRV-Tools and the mingw
 runtime DLLs, unpacked from the msys2 packages `mingw-w64-x86_64-shaderc/glslang/spirv-tools/cc-libs`), and
-`tools/build-release.sh` plus the `windows` preset put that directory on `PATH` — no Vulkan SDK is needed (turn 331).
+`tools/build.sh` plus the `windows` preset put that directory on `PATH` — no Vulkan SDK is needed (turn 331).
 Each shot configuration keeps its Vulkan objects in a small cache (`WorldShotEntry`), so a repeated shot only
 re-uploads the frame's buffers and re-records its command buffer (turn 331: build 2.1–2.7 ms on Windows).
 The desktop binary is **`reG23D`** (`reG23D.exe` on Windows, `reG23D.app` in the macOS build); Android keeps
@@ -1392,33 +1392,38 @@ The fork keeps its build trees in `build/` and its runnable outputs in `release/
 |---|---|
 | `build/build-linux`, `build/build-windows`, `build/build-android` | the CMake / Gradle build trees |
 | `release/release-linux` | `reG23D` + `assets/` |
-| `release/release-windows` | `reG23D.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets/` + `README.md`, `recomplauncher.json`, `licenses/` |
+| `release/release-windows` | `reG23D.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets.pak` + `README.md`, `recomplauncher.json`, `licenses/` |
 | `release/release-android` | `reG2-android-debug.apk` and `reG2-android-release-unsigned.apk` (the 3D models and atlases are inside the APK, under `assets/assets/`) |
 | `build/tools/` | the toolchains and libraries used for them: `llvm-mingw-linux`, `llvm-mingw-win`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `vulkan-headers`, `glslc` (the Windows-host Vulkan shader compiler, `bin/`), `dl` (the downloaded sources) |
 
 ```sh
-tools/build-release.sh linux      # tools/build3d.sh: for this machine only, it needs the libraries of the system it was built on
-tools/build-release.sh linux-portable  # the one to publish: port/packaging/ci.sh linux64 in a Debian container (podman or docker)
-tools/build-release.sh windows    # llvm-mingw cross build (port/toolchain-mingw64-clang.cmake)
-tools/build-release.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
-tools/build-release.sh all
+tools/build.sh linux      # the default on Linux: for this machine only, it needs the libraries of the system it was built on
+tools/build.sh linux-portable  # the one to publish: port/packaging/ci.sh linux64 in a Debian container (podman or docker)
+tools/build.sh windows    # llvm-mingw cross build (port/toolchain-mingw64-clang.cmake)
+tools/build.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
+tools/build.sh all
 ```
 
 - **Windows**: the [reG2 packaging scripts](../port/packaging/) pin the toolchain and the libraries:
   `port/packaging/fetch.sh` downloads llvm-mingw 20261215 (UCRT), SDL3 3.4.22, zlib 1.4, xz 5.8.5, unshield, libarchive and
   ANGLE into `build/tools/dl`; `port/packaging/deps.sh mingw64 <dl> build/tools/deps-mingw64 <build dir>` builds the
   libraries (SDL3 static, OpenAL Soft DLL); `port/packaging/build.sh mingw64` is the equivalent of what
-  `tools/build-release.sh windows` does (the reverse: it checks `-Wshorten-64-to-32` for 64-bit values narrowed into
+  `tools/build.sh windows` does (the reverse: it checks `-Wshorten-64-to-32` for 64-bit values narrowed into
   a `long`; the same gate passes on this tree). OpenAL Soft needs GCC (`x86_64-w64-mingw32-gcc`, Arch's mingw-w64);
   the rest builds with llvm-mingw. **A checkout under a path with a space (`GTA 2`) broke the packaging shell scripts**
   (`$C` expanded unquoted, `-ffile-prefix-map` in `CMAKE_C_FLAGS`): the deps were built from a space-free temp path
   and copied into `build/tools/deps-mingw64`, and the Android Gradle file's prefix-map flags were quoted (see below).
+- **What the exe tells Windows 10 and 11**: `port/3D/windows_gpu.cpp` exports `NvOptimusEnablement` and
+  `AmdPowerXpressRequestHighPerformance`, so a laptop with two graphics chips runs the game on the fast one;
+  `port/setup/gta2.manifest` declares Windows 10/11, per-monitor DPI and long paths. The compiler stays at `-O2` for
+  plain x86-64: `-O3`, `-march=x86-64-v2` and ThinLTO made no measurable difference to a 3D frame's processor time
+  under Wine (2026-12-29); ThinLTO took about 5 % off the simulation alone.
 - **Windows host (no WSL, no MSYS shell needed for the build)**: `cmake` and `ninja` come from `pip` (both land in
   the Python `Scripts` folder on `PATH`); `build/tools/deps-mingw64` is reused unchanged (its libraries target mingw);
   the llvm-mingw directory carries the host in its name — `llvm-mingw-win` (Windows-host `.zip` from
-  `port/packaging/versions.sh`) or `llvm-mingw-linux` (Linux-host `.tar.xz`) — and `tools/build-release.sh windows`
+  `port/packaging/versions.sh`) or `llvm-mingw-linux` (Linux-host `.tar.xz`) — and `tools/build.sh windows`
   picks the one for the running host and unpacks it from `build/tools/dl` when it is missing. Run the shell scripts
-  from Git Bash: `"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows` (on a Windows host `all` builds
+  from Git Bash: `"C:\Program Files\Git\bin\sh.exe" tools/build.sh windows` (on a Windows host `all` builds
   just the Windows target; `linux`/`android` refuse). The build itself is plain CMake/Ninja — a checkout with a
   space in the path (`D:\Games\GTA 2\reG2-3D`) configures and builds. The result is
   `release/release-windows/reG23D.exe`, stripped, with the symbols in `build/build-windows/reG23D-x64-symbols.exe`.
@@ -1428,7 +1433,7 @@ tools/build-release.sh all
   `.vscode/settings.json` on both: it only says `"cmake.useCMakePresets": "always"` and
   [`port/CMakePresets.json`](../port/CMakePresets.json) has a `windows` and a `linux` configure/build preset, each
   guarded by `condition` on `${hostSystemName}`, with its own binaryDir, toolchain and runtime directory (the
-  Windows preset puts `build/tools/llvm-mingw-win/bin` on `PATH`). The CMake line in `tools/build-release.sh`
+  Windows preset puts `build/tools/llvm-mingw-win/bin` on `PATH`). The CMake line in `tools/build.sh`
   (`build_windows`) stays the same variables as the preset.
 - **Android** (turn 775): the SDK (platform 37.2, build-tools 37.0.0, NDK 30.0.16248370, cmake 4.4.5) sits in
   `build/tools/android-sdk` (installed with `sdkmanager` from `cmdline-tools`), AGP 9.5.3 with Gradle 9.9.4 and
@@ -1514,7 +1519,7 @@ sprite-trim caps, the mesh counts (faces, zero-area, non-manifold), the `.glb` o
 symmetric in the game's table — the model's own mirror symmetry through `audit_car_models.symmetry`.
 
 The model builders are plain Python + Blender (no Windows-only code); the runtime changes of turn 388
-(`models3d_draw.cpp`/`frame3d.cpp`) are standard C++, so a Linux checkout needs only `tools/build3d.sh` — the
+(`models3d_draw.cpp`/`frame3d.cpp`) are standard C++, so a Linux checkout needs only `tools/build.sh` — the
 rebuilt `.glb` files are committed and are not rebuilt per host.
 
 The driver does, in order: `tools/models/peds.py --dump-spec` → `tools/specs/peds/ped_spec.json` (pose, builds),
@@ -1617,8 +1622,8 @@ the project must be configured from scratch.
 - A tree shared by Windows and Linux keeps both sides: `build/build-<target>`, `release/release-<target>`,
   `build/tools/llvm-mingw-linux` and `build/tools/llvm-mingw-win` are separate, and the toolchain for the running
   host is unpacked on demand. Delete `build/` and `release/` only when moving to another machine/folder: CMake caches
-  contain absolute paths. `tools/build3d.sh` and `tools/build-release.sh` notice a CMake cache configured for
-  another checkout (or a cached compiler that is gone) and reconfigure from scratch. `deps-mingw64` target libraries
+  contain absolute paths. `tools/build.sh` notices a CMake cache configured for
+  another checkout (or a cached compiler that is gone) and reconfigures from scratch. `deps-mingw64` target libraries
   do not depend on the host.
 - Required tools: `cmake`, `ninja`, `clang`/`lld` (the repo toolchain), SDL3 ≥ 3.4, `zlib`, `libarchive`, `unshield`,
   Python 3 with Pillow (and PyYAML for the workflow check), Blender 5.x for model builds, optionally `codegraph`.
@@ -1942,8 +1947,8 @@ deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 | `ped_suit`, `ped_sleeve_suit` | `kPedSuit` (Z-Men, Yakuza) | `vest` |
 | `ped_tie` / `ped_collar_formal` | `kPedLongCoat` or `kPedSuit` | fixed / `shirt` |
 | `ped_glasses`, `ped_glasses_lens` | `kPedGlasses` | fixed |
-| `ped_mask`, `ped_mask_f0..8`, `ped_lab*` | `kPedLab` (the scientist; hides the brows) | fixed |
-| `ped_balaclava`, `ped_balaclava_f0..8` | `kPedBalaclava` (SWAT; hides the hair) | `shirt` |
+| `ped_mask`, `ped_mask_f0..9`, `ped_lab*` | `kPedLab` (the scientist; hides the brows) | fixed |
+| `ped_balaclava`, `ped_balaclava_f0..9` | `kPedBalaclava` (SWAT; hides the hair) | `shirt` |
 | `ped_loony_*` | `kPedLoony` (not in a car: the eyes go through the roof) | fixed |
 | `ped_krishna_*`, `ped_zaibatsu*` | `kPedKrishna`, `kPedZaibatsu` | fixed |
 | `ped_plaid` | `kPedPlaid`, over the overshirt | the `vest` colour with a light thread in it |
@@ -5414,9 +5419,9 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTBEARD=<0..4>` | with `REG2_3D_TESTMODEL=<ped>`: which beard (0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble) |
 | `REG2_3D_TESTFACE=<0..2>` | with `REG2_3D_TESTMODEL=<ped>`: which face shape (0 oval, 1 square jaw, 2 long narrow) |
 | `REG2_3D_DRIVERLOOK=<0\|1>` | turn 1019: a traffic driver thrown out keeps the outfit and head he had at the wheel (default **1**); `0` = the original's random outfit |
-| `REG2_3D_PLAYERHAIR=<0..8>` | player's hairstyle (default 3 = buzz cut, the reference sheet; pedestrians pick from 9 sprite-address daughters) |
+| `REG2_3D_PLAYERHAIR=<0..10>` | player's hairstyle (default 9 with CHARACTER MODEL CLASSIC, 10 with NEW; pedestrians pick from 0..8) |
 | `REG2_3D_PLAYERBEARD=<0..4>` | player's beard (default 4 = stubble; pedestrians: half without beard, the rest moustache/goatee/beard/stubble) |
-| `REG2_3D_PLAYERFACE=<0..2>` | player's face shape (default 1 = square jaw; 0 oval, 2 long narrow; pedestrians pick from three) |
+| `REG2_3D_PLAYERFACE=<0..9>` | player's face (default 8 with CHARACTER MODEL CLASSIC, 9 with NEW; pedestrians pick from 0..7) |
 | `REG2_3D_PEDMUTE=<0..1>` | ped colour saturation: by default per slot (0,42-0,90), `1` = sprite palette unchanged, `0` = greyscale |
 | `REG2_3D_SOUNDDBG=1` | `[sound3d]` log every 60 frames: listener = TPP camera (rel, height above the listener's plane, fwd, up), the state of the 3D sound option and whether the spatial listener is active (`spatial`) |
 | `REG2_3D_PEDSCALEDBG=1` | `[pedscale]` log: reference height of each sprite type and heights of frames 0..39 (where the ped scale comes from) |
@@ -7679,6 +7684,11 @@ tab's root):
 keeps its direction, as does a finger's drag on a touch screen, which moves the picture with it (`AddLook`, its own
 path); TWIN STICK's aim in the top-down view is not a pitch and stays as it is.
 
+**CHARACTER MODEL** (`kOutfit`, registry `port_outfit`, GAME > PLAYER; OUTFIT until turn 1072): who the player is in 3D,
+CLASSIC (0, the default: his sprite's zipped vest, the head of GTA2's cover) or NEW (1: the leather jacket, the head of GTA
+III's hero). The look cache in `frame3d.cpp` keeps the two looks apart, so a change
+shows as soon as the menu closes.
+
 **ANALOGUE WALK** (`port_analog_walk`, GAME > PLAYER) also works with the CLASSIC controls in the top-down view: the
 stick still presses the game's FORWARD or BACKWARD key, and `port_WalkPush` (`compat/src/pad.cpp`) gives how far it is
 pushed; under two thirds he walks, past that he runs, and a key always runs. Single player only, as before.
@@ -9230,7 +9240,7 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   drop in z. The target is the locked body's **feet** (the collision's z slab is `gDummyZ` 0.25 at the feet) or the
   point under the crosshair — the camera's ray marched with `CameraBlocked` to the geometry it meets, to the player's
   own floor plane when it looks down and meets nothing (a level shot), else its far point — as a slope per cell, capped
-  at `kAimShotsMaxSlope` 1.2. Each step `z = z0 + dz·age` through `Sprite::set_z_lazy`; the game's own collision
+  at `kMaxSlope` 2.5 (1.2 until turn 1068; that turn also changed the heading, see "Every shot from the barrel" below). Each step `z = z0 + dz·age` through `Sprite::set_z_lazy`; the game's own collision
   (body/car z slab, wall region, ground) does the rest; the bullet's horizontal flight is untouched, and a shot at the
   player's own level keeps `dz` 0 (bit for bit the original's). 32 records, dropped with the bullet, `ResetLevel`
   clears. With 3D SHOTS off the aim assist's instant hit (`twin_stick.cpp: VerticalAssist`) still lands the shot on an
@@ -10130,7 +10140,7 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   `port_lens_flare` keeps a dead key — harmless.
 - `vk3d.hpp` / `vulkan3d/post_frame.glsl`: the Vulkan `PostFrame` block is back from 28 rows to **16**
   (`kPostFrameRows`): row 15 is `mCloudSun` with x = `uSunCloud`; `mFocusDofRays.w` (the old flare) is unused.
-- Verified: `sh tools/build3d.sh` green (the GL text header and the Vulkan SPIR-V recompiled; the binary holds no
+- Verified: `sh tools/build.sh` green (the GL text header and the Vulkan SPIR-V recompiled; the binary holds no
   `uFlare`/`uLightA` string), night street (50,95) and (50,95) facing the other way — no blobs on any light, the 2D
   view and the Vulkan frame (`REG2_3D_VULKAN=1`, renderer=vulkan) render; midday shot toward the sun: the sky's own
   disc/glow and the god rays remain, no ghost discs. `[sunclouddbg] … cover 0.22 sunCloud 1.000 | rays 0.55`.
@@ -10250,7 +10260,7 @@ the sun's own ghosts added nothing; all of it is gone and the frame pays for non
   pose-weight step **0.054**, lift 0 -> 0.250 (peak) -> 0, across 0.19 -> 1.00, w 0.99 -> 0.65 over the hold, landing
   w 0.35 -> 0.18 -> 0.08 -> 0.03 -> 0 monotonic; plain jump — lift peak 0.250, w peak 0.995, max step 0.068;
   `pedpose.py jump` / `vault` strips and the clearance table re-rendered (vault min_y 0.196 at t 0.65, 0.224 at 0.50;
-  `+0.25` lift = 0.446 over the road at the hang); `tools/build3d.sh --target gta2` green. TPP stills over the car
+  `+0.25` lift = 0.446 over the road at the hang); `tools/build.sh --target gta2` green. TPP stills over the car
   show the body above the roof through the crossing and landing past it.
 
 ## Turn 929 — the gang emblems line up with their respect bars in the NEW HUD
@@ -10297,7 +10307,7 @@ sprites above the radar, the test car its own, and the noted types are 2 (car) a
   `MatBlend`ing the joints (`JointPose(previous)` → `JointPose(current)`). Hidden run, `REG2_3D_PEDSYNC=1`, API
   `weapon 0 100`: `weapon 1 (from 0, 0.06)` … `(from 0, 0.94)` in 15 rendered frames at 144 fps (was: one frame).
   `[pedsync]` now logs `weapon <class> (from <class>, <blend>)`.
-- `tools/build3d.sh --target gta2` green; hidden run in the street (bil, 2560×1440, OPENGL) clean: `149 models,
+- `tools/build.sh --target gta2` green; hidden run in the street (bil, 2560×1440, OPENGL) clean: `149 models,
   777 217 triangles, 0 failed`; TPP stills of the running player and the walking pedestrians unchanged otherwise.
 
 ## Turn 939 — the level's 3D preparation runs on the loading screen instead of the level's first frame
@@ -10343,6 +10353,27 @@ sprites above the radar, the test car its own, and the noted types are 2 (car) a
   per step steepened), and `Flight` returns z, the slope (climb per cell) and a lift: **0** for a free-aimed shot
   (card and tracer lie on the line to the crosshair), the locked body's chest height on an aim-assist shot, the old
   0.30 gun height on flat shots. Top-down views keep the 0.06 lift.
+
+## Turn 1068 — every shot from the barrel to the middle of the crosshair
+
+- **The point.** `PortFrame3D::TppShotAim(out, &hitZ)` is the one place a shot of the player's goes to, behind the back and
+  from the eyes: the locked body's chest, else what the crosshair is on. It is always valid: a level look or the sky gives
+  the end of the ray's march (30 cells), a pedestrian (cylinder) or a car (box) under the crosshair comes before the level
+  behind it, and a point too near to head for is moved 0.55 cells on along the ray. `hitZ` is the level the game's bullet
+  must be on there to hit (a body's feet, a car's wheels).
+- **The flight** (`shot3d.cpp`, `Register`): the heading is taken from the bullet's own spawn point to that point, without
+  the shooter's movement, so both guns of a pair meet there and a shot fired while strafing does not drift. A shotgun
+  keeps its spread about the line. `EndOnGround`: a shot aimed at the ground ends there through its own definition timer (a
+  rocket explodes); before, it slid on along the road past the crosshair. This needs 3D SHOTS on.
+- **The picture** (`frame3d.cpp`, `ShotFromBarrel`): bullet card, tracer and rocket lie on the straight line from the gun
+  model's muzzle (`PedMuzzle`, the left gun for every second shot of a pair) to the point; the difference from the game's
+  own bullet runs out evenly over the way. The shot is first drawn one frame late, when the gun is up. Other people's shots
+  leave their barrel as well and reach the game's line within two cells. The game draws no picture for a shotgun's
+  pellets, only sparks on the road where they end: in 3D each has a tracer, and the sparks lie at its end.
+- **The arms.** With the shot the gun comes up at once (`mAttack` 1), and `SetLastAimPitch` turns the shoulders to the
+  view's pitch behind the back.
+- **Check.** `REG2_3D_TRACERDBG=1` logs `shot from the barrel` with the muzzle, the reach and the aim, and each drawn bullet
+  with its distance off the middle of the screen.
 
 ## Four upstream reports: display modes, narrow screens, the aim camera, straight shots
 

@@ -8,19 +8,43 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 namespace
 {
 int sLogPipe[2];
 
+// The pipe is read with read(), not through a FILE: a thread waiting in fgets holds its stream's lock, and the
+// fflush(NULL) at the end of the game's main (and exit's own) waits for every stream's. The game then never ended:
+// QUIT left its last frame on the screen (GitHub #64).
 void* PumpLog(void*)
 {
-    FILE* pIn = fdopen(sLogPipe[0], "r");
     char line[1024];
-    while (pIn && fgets(line, sizeof(line), pIn))
+    size_t used = 0;
+    for (;;)
     {
-        __android_log_write(ANDROID_LOG_INFO, "reG2", line);
+        const ssize_t got = read(sLogPipe[0], line + used, sizeof(line) - 1 - used);
+        if (got <= 0)
+        {
+            break;
+        }
+        used += static_cast<size_t>(got);
+        // Each whole line; a line longer than the buffer in pieces.
+        size_t start = 0;
+        for (size_t i = 0; i < used; i++)
+        {
+            if (line[i] == '\n' || (i + 1 == sizeof(line) - 1 && start == 0))
+            {
+                const char last = line[i + 1];
+                line[i + 1] = 0;
+                __android_log_write(ANDROID_LOG_INFO, "reG2", line + start);
+                line[i + 1] = last;
+                start = i + 1;
+            }
+        }
+        memmove(line, line + start, used - start);
+        used -= start;
     }
     return NULL;
 }

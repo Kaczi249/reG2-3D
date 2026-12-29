@@ -111,6 +111,9 @@ void* TppAimTargetPed();
 // and climbs to its z from the bullet's own spawn point, so the shot meets the crosshair (turn 806: the climb alone,
 // from the player and along the camera's yaw, left every shot the shoulder offset's width beside the crosshair).
 bool TppAimPoint(float* pX, float* pY, float* pZ);
+// Turn 1068: the point a shot of the player's has to go through to land on the reticle (the locked body's chest, else the
+// point under the crosshair: a body, a car or the level) and the level the game's bullet has to be on there to hit it.
+bool TppShotAim(float out[3], float* pHitZ);
 
 // What the camera looks at (the player's position, or the cell REG2_3D_CAMAT pointed it at): the coordinates the
 // debug overlay shows so a place on a screenshot can be reported and found again.

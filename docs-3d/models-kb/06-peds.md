@@ -50,22 +50,22 @@ Files:
 everything else is keyed on the name:
 
 - **Base**: `ped_shirt`, `ped_pants`, `ped_skin`, `ped_hair`, `ped_eye`, `ped_iris`, `ped_pupil`, `ped_lip`,
-  `ped_buckle`, `ped_sole`, `ped_seam_f0..8`.
-- **Faces 0..8** (`FACE_TABLES`): the jaw rings of the authored heads (`JAWS`) and of mixes between them, and
+  `ped_buckle`, `ped_sole`, `ped_seam_f0..9`.
+- **Faces 0..9** (`FACE_TABLES`): the jaw rings of the authored heads (`JAWS`) and of mixes between them, and
   `FACE_TRAITS` — the nose, the lips, the cheekbone, the chin, the mouth's width and the expression: `lids` (how far the
   eye is open), `tilt`, `droop` (the corners of the mouth), `fold` (nose to mouth), `frown`, `ridge` and `brow` (inner end
   lower, outer end higher, thickness). Materials per face: `ped_skin_f*`, `ped_lip_f*`, `ped_seam_f*`, `ped_brow_f*` (brows
   and lashes, the hair's colour darkened) and the beards `ped_beard_1..4_f*`.
-- **Face 8 is the hero's**, since turn 1058 halfway between the official GTA2 render and the actor of the game's film:
-  a strong square jaw that stays inside the cheekbones (`JAWS[3]`), low brows drawn together, open eyes, a closed
-  straight mouth, a light fold from the nose (the render's slab jaw, slit eyes and hanging mouth read as a caricature
-  up close). `PedHeadLook` gives it to the player only (the street's hash is `% 8`), with hair 9 and beard
-  4. `DressHero` (`frame3d.cpp`) makes his T-shirt white, the one colour that is not the sprite's: the sprite has no pixel
-  for what is under the jacket.
-- **Hair 0..9** (`ped_hair_0..9`): 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap
-  (beanie), 8 mop, 9 the hero's short tousled crop (a full level hairline, short sides, the top standing in uneven tufts that
-  are highest over the forehead; until turn 1058 the render's receding hairline, hence `HAIR_RECEDE`; the player's
-  default: hair 9, beard 4, face 8).
+- **Faces 8 and 9 are the hero's** (turn 1072), one for each CHARACTER MODEL; `PedHeadLook` gives them to the player only
+  (the street's hash is `% 8`), without a beard. **8, CLASSIC**: the man of GTA2's cover: a slab of a jaw (`JAWS[3]`), brows
+  drawn down over narrow eyes, deep folds, the corners of the mouth down; with hair 9. **9, NEW**: the hero of GTA III: a
+  longer calm face (`JAWS[4]`), thick straight brows, a thin mouth; with hair 10. `DressHero` (`frame3d.cpp`) gives both a
+  light skin (0.92, 0.72, 0.60) and the NEW one auburn hair.
+- **Hair 0..10** (`ped_hair_0..10`): 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap
+  (beanie), 8 mop, 9 the CLASSIC hero's crop with the hairline climbed at the temples (`HAIR_RECEDE`; its cap has a
+  `dome`: over the skull's flat top a cap that only follows the skull reads as a knob), 10 the NEW hero's full hair swept over
+  from a side parting, with sideburns (`HAIR_SWEPT`). The number of cuts and faces is `kPedHairCuts` / `kPedFaces`
+  (`models3d_draw.hpp`); the shaven head is the number after the last cut.
 - **Beards 0..4**: 0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble (the skin's colour under a shade baked
   into `COLOR_0` that fades out at the edge, so it has no outline; its shell never dips under the skin, turn 1058: where
   it did, the edge cut the cheek in a ragged line from the ear to the mouth).
@@ -86,8 +86,13 @@ everything else is keyed on the name:
 - **The special agent's two pistols** (only with `REG2_3D_AGENTPISTOLS=1`, not yet seen in play) are not in the model: `HeldShape` (`frame3d.cpp`) draws the paired pistols
   (`wpn_10`) for the silenced machine pistol the game gives him. The weapon itself, its sound and its pace stay the
   game's; an agent whose weapon is the shotgun is drawn with the shotgun.
-- The player's default look (block 158, look 25) is the leather-jacket look: `kPedJacket | kPedRolledSleeves |
-  kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` with `kPlayerColours`.
+- The player's default look (block 158, look 25) is his sprite's: `kPedGilet | kPedBareArms | kPedDutyBelt | kPedBoots |
+  kPedCargoPants | kPedWatch`. `ped_gilet` is a grey sleeveless jacket (`tailored_top` with no sleeves: the cloth ends at the
+  armhole), `ped_gilet_skin` the whole arm with its shoulder (drawn instead of `ped_skin_arm`), `ped_gilet_zip` the zip,
+  buttons and rivets (zipped up to the collar since turn 1072: the sprite shows no shirt), `ped_gilet_strap` the brown strap over the right shoulder. The sprite's frames of the body on its
+  back (`tools/atlas/player-atlas/player_labelled.png`, +70..+72) show all of it.
+- **CHARACTER MODEL** (GAME > PLAYER, registry `port_outfit`, 0 CLASSIC, 1 NEW; until turn 1072 OUTFIT, VEST or JACKET):
+  NEW has its own head (above) and the leather jacket on the same trousers: `kPedJacket | kPedRolledSleeves` for the gilet's two bits, and `DressHero` makes the T-shirt white.
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
 - **Mannequin layer** (`ped_mannequin`, turn 934; waist t935; silhouette and face t938): the NEKKID cheat's look
   (remap 26, `kPedMannequin`) — the **base character body**, clothes to be laid over it separately. A copy of the
@@ -214,7 +219,12 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
 - **Pose easing is the renderer's** (`frame3d.cpp`): `mFall`, `mAirFall`, `mClimbT`, `mSmoke`, `mPunch`, `mAttack`
   ease toward the game's frames; the two-hand hold, the rest hold and the smoke hold are solved tables in
   `JointPose` (`kTwoHandCarry`, `kTwoHandAim`, `kSmoke`, `kTwoHandRest`, `kWeaponMotion`), mirrored in `pedpose.py`.
-  A change to a hold is solved with `pedpose.py` (support point error, barrel level, cant) and mirrored in both.
+  A change to a hold is solved with `pedholds.py --solve` (support point error, barrel level, cant, arms outside the
+  trunk) and mirrored in both. First person keeps its own aim rows (`kEyeTwoHandAim`, `kEyePistolAim`); the launcher has
+  `kTubeAim`.
+- **Arms and the trunk** (turn 1068): `python3 tools/models/pedholds.py` prints for every weapon and gait how deep the arms
+  and the gun are in the trunk (mm on the 404 mm body), and the barrel's pitch and yaw. An empty arm reads 2 mm, a good hold
+  under 8. For the right arm a positive roll is **towards** the body: that sign was the fault behind the folded arms.
 - **Walk and run**: the legs are motion capture (`kGait`); the rest of the body follows them, each joint a little later
   than the one it hangs on. `TorsoWave` (`kTorsoTwist`, `kTorsoNod`, `kTorsoRoll`) twists the shoulders against the hips,
   gives at each foot strike and drops the hip of the leg in the air; it fades out as a gun is aimed, so the barrel keeps
@@ -248,6 +258,8 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
 - **The head's size** (2026-12-29): `HEAD_SCALE` 0.86 in `build_ped.py` draws every vertex in by its Head weight about
   the crown, after the whole model is built. The head was 64 mm on a 404 mm body (1 : 6.3) with its chin level with
   the shoulders and under every collar's top, so no neck showed; it is 55 mm now (1 : 7.3), the chin 9 mm higher.
+  The neck's top (`_neck`, radius 0.0146 then 0.0134, turn 1066; it was 0.0158 / 0.0150) is nine tenths of the drawn-in
+  lower jaw: at the old radius it was as wide as the jaw, whose outline from the front was shading only.
   The body's height and the rig are as they were. The mouth moved, so the smoking arm was solved again
   (`kSmoke` / `SMOKE_POSE`).
 - **Faces** (2026-12-28): a straighter nose bridge and rounder tip (`nose_ridge`), wider wings, the middle of the face
@@ -282,7 +294,7 @@ python3 tools/models/render_model.py assets/models/peds/ped_158.glb --out /tmp/p
 `modelsheet.py` ped flags: `--ped-hair` (0..9 in the model; the CLI help still says 0..8 — outdated),
 `--ped-beard 0..4`, `--ped-face 0..7` (help says 0..2 — outdated), `--ped-outfit <bits>` (1 short sleeves, 2 bare
 arms, 4 vest, 8 gloves, 16 duty belt, 32 boots, 64 cargo pants, 128 helmet, 256 jacket, 512 rolled sleeves,
-1024 watch; the rest as in `PedOutfitBits`), `--all-ped-variants`.
+1024 watch, 1073741824 the hero's gilet; the rest as in `PedOutfitBits`), `--all-ped-variants`.
 
 In-game test switches (hidden run, see [10](10-running-debugging.md)): `REG2_3D_TESTPEDMODEL=<addons index or model
 number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `REG2_3D_TESTFACE`, `REG2_3D_TESTWEAPON`,

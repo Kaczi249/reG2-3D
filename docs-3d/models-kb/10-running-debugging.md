@@ -15,14 +15,14 @@ Every command that builds, measures, audits, renders or previews a model. Run ev
 ## 2. Build the runtime (only when C++/shaders change)
 
 ```sh
-tools/build3d.sh                       # build/build-linux + release/release-linux (targets: gta2 reg2_assets)
-tools/build-release.sh linux|windows|android|all
+tools/build.sh                       # build/build-linux + release/release-linux (targets: gta2 reg2_assets)
+tools/build.sh windows               # or: linux-portable, android, all; --help lists the options
 ```
 
 `reg2_assets` copies `assets/` (models, atlases, specs …) into `<runtime>/assets` and writes
 `models/index.txt`. The game reads `assets/models` next to the binary or `<game folder>/addons/models` recursively.
-On Windows the scripts run from Git Bash:
-`& 'C:\Program Files\Git\bin\sh.exe' tools/build-release.sh windows`.
+On Windows the script runs from Git Bash:
+`& 'C:\Program Files\Git\bin\sh.exe' tools/build.sh windows`.
 
 **A rebuilt `.glb` must still be copied to `<runtime>/assets/models/...`** — either by the `reg2_assets` target or by
 copying the file next to the binary; the game does not read `assets/models` from the source tree.

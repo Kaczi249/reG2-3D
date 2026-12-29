@@ -973,7 +973,8 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         }
         // A tap skips the intro as A does: a click does not. reG2-3D (turn 1013): and a movie, now that MENU STYLE
         // NEW has no OK button to skip it with.
-        if (!port_GameRunning() && (port_MovieShowing() || (gFrontend && gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO)))
+        if (!port_GameRunning() && (port_MovieShowing() || (gFrontend && (gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO ||
+                                                                               gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS)))) // the credits too (GitHub #64)
         {
             sTapAUntil = SDL_GetTicks() + kMinPressMs;
             sTapAFrame = port_FrameCount() + kMinPressFrames;

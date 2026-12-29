@@ -131,7 +131,7 @@ materials `veg_bark`, `veg_leaf`, `veg_leaf_dark`. Details: [08](08-props-and-ve
 
 ## 5. How the runtime finds the models
 
-- `assets/models/` is copied into `<runtime>/assets/` by the CMake target `reg2_assets` (part of `tools/build3d.sh`,
+- `assets/models/` is copied into `<runtime>/assets/` by the CMake target `reg2_assets` (part of `tools/build.sh`,
   which builds `gta2 reg2_assets`); the loader reads `assets/models` next to the binary, or `<game folder>/addons/models`
   (also `<data>/addons/models` and `<data>/assets/models`) recursively — subfolders are transparent.
 - For an APK the model list is a generated `models/index.txt` (all `.glb` under `assets/models`, relative); on the
@@ -188,4 +188,4 @@ done
 | a weapon or a pickup | `build_weapon.py`, `build_pickup.py` | the weapon/pickup set |
 | a prop / tree | its `build_*.py` | that object |
 | a material name / colour rule / livery | `build_car.py` / builder + `port/3D/models3d_draw.cpp` / `car_livery.cpp` / shaders | runtime build (+ the models if names change) |
-| a test switch or the test stand | `port/3D/*` + `docs-3d/REFERENCE-3D.md` | `tools/build3d.sh` |
+| a test switch or the test stand | `port/3D/*` + `docs-3d/REFERENCE-3D.md` | `tools/build.sh` |

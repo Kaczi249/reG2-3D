@@ -10,10 +10,12 @@
 // along the line to its target's feet — the aim assist's locked body, else the point under the crosshair
 // (TppAimPoint) — and the game's own collision does the rest (the z slab of the body's or car's box, the wall region
 // test at the bullet's z, the ground). The z is the spawn's plus the slope over the horizontal distance actually
-// flown, so the bullet stays on that straight line as the game's friction slows it down. The horizontal flight stays
-// the game's own, untouched; a shot at the player's own level keeps slope 0 and is the original's, bit for bit. Its
-// heading is the aim's own (TppAimYaw): the direction from the player to the crosshair point, so a free-aimed shot
-// meets the crosshair rather than the parallel line the aim camera's shoulder offset used to give it (turn 999).
+// flown, so the bullet stays on that straight line as the game's friction slows it down.
+//
+// Turn 1068: the heading is this module's as well. Every shot goes from its own spawn point to the one point the
+// crosshair is on (PortFrame3D::TppShotAim), without the shooter's own movement and for both guns of a pair; a shotgun
+// keeps its spread about that line. A shot aimed at the ground ends there (EndOnGround). The picture of all this runs from
+// the muzzle of the gun model to the same point (frame3d.cpp, ShotFromBarrel).
 //
 // reG2-3D (turn 831): BULLET MAGNET — with that setting on, a shot fired at the aim assist's locked body is steered in
 // flight onto it: each logic step the heading turns towards the point the body will be at (3.5 degrees a step) and the
@@ -43,6 +45,10 @@ void AfterStep();
 // how far its card and tracer are drawn above the bullet (0 on a free-aimed 3D shot, the chest's height on a locked
 // body, the gun-height 0.30 on a flat shot), for the tracer. False for every other sprite.
 bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift = nullptr);
+// Turn 1068: where that shot left and how far off its aimed point is, in cells: its picture runs from the gun's muzzle to
+// that point (frame3d.cpp's ShotFromBarrel). False for every other sprite.
+// `down`: it is aimed at the ground and ends at the point.
+bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown);
 // A new game or a loaded save: the old level's shots are gone.
 void Reset();
 } // namespace PortShot3D

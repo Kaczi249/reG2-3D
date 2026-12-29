@@ -645,7 +645,7 @@ machine.
 together because the second one needed the first measured on the new host:
 - *Windows*: the host had no `glslc`, so the configure printed `Vulkan 3D backend off`. A Windows-host `glslc`
   (2026.5, with `glslang.dll`/SPIRV-Tools and the mingw runtime DLLs, extracted from the msys2 packages
-  `mingw-w64-x86_64-shaderc/glslang/spirv-tools/cc-libs`) is staged in `build/tools/glslc/bin`; `tools/build-release.sh`
+  `mingw-w64-x86_64-shaderc/glslang/spirv-tools/cc-libs`) is staged in `build/tools/glslc/bin`; `tools/build.sh`
   and the `windows` CMake preset put that directory on `PATH`, and `port/cmake3d.cmake` now recognises `glslc.exe`
   (the stage was inferred from a `.glsl` name only when the tool matched `glslc$`). No Vulkan SDK is needed — the entry
   points still come through SDL and nothing links a Vulkan library.

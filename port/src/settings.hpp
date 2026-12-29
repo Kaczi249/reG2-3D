@@ -155,6 +155,8 @@ enum Id
     kPedals,
     // reG2-3D: RENDER SCALE — the 3D picture's size, of the frame (port/3D/pass3d.cpp)
     kRenderScale,
+    // reG2-3D (turn 1065): CHARACTER MODEL — the player in 3D: CLASSIC in the vest, NEW in the jacket (port/3D/ped_looks.hpp)
+    kOutfit,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -372,6 +374,8 @@ bool Sprint();
 bool JumpAssist();
 // reG2-3D (turn 1050): ANALOGUE WALK: a stick pushed part of its way walks, pushed all the way runs.
 bool AnalogWalk();
+// reG2-3D (turn 1065): CHARACTER MODEL: true for NEW (the jacket), false for CLASSIC (the vest of his sprite).
+bool HeroJacket();
 // reG2-3D: INVERT Y (the pad's right stick alone) and PEDALS: true for FACE BUTTONS
 bool InvertY();
 bool FacePedals();

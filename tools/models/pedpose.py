@@ -77,12 +77,13 @@ LOONY = 1 << 26         # the round L badge and the eyes on springs
 KRISHNA = 1 << 27       # the mark on the forehead and the tract on the coat
 ZAIBATSU = 1 << 28      # the Z on the suit's breast
 PLAID = 1 << 29         # the checks of the overshirt
+GILET = 1 << 30         # the hero's sleeveless jacket, his arms bare from the shoulder
 FORMAL = LONG_COAT | SUIT
 OUTER = JACKET | HOODIE | SWEATER | BOMBER | COAT | OVERSHIRT
 TEE = SHORT_SLEEVES | BARE_ARMS | OUTER
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
 # and a strip of a smoking body passes it here the same way (a bit above the outfit's own).
-SMOKING = 1 << 30
+SMOKING = 1 << 31
 
 
 def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
@@ -98,15 +99,15 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     if "ped_cig" in name or "ped_ember" in name:
         return bool(outfit & SMOKING)
     if name.startswith("ped_hair_"):
-        return int(name[9]) == hair if len(name) > 9 and name[9].isdigit() else True
+        return int(name[9:]) == hair if name[9:].isdigit() else True
     if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit() and int(name[10]) != beard:
         return False
-    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012345678":
+    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "0123456789":
         if int(name[-1]) != face:
             return False
     for _garment, _bit in (("longcoat", LONG_COAT), ("ped_sleeve_suit", SUIT), ("ped_suit", SUIT), ("ped_tie", FORMAL), ("ped_glasses", GLASSES),
                            ("ped_mask", LAB), ("ped_lab", LAB), ("ped_balaclava", BALACLAVA), ("ped_loony", LOONY),
-                           ("ped_krishna", KRISHNA), ("ped_zaibatsu", ZAIBATSU), ("ped_plaid", PLAID)):
+                           ("ped_krishna", KRISHNA), ("ped_gilet", GILET), ("ped_zaibatsu", ZAIBATSU), ("ped_plaid", PLAID)):
         if _garment in name:
             return (outfit & _bit) != 0
     if "ped_cap" in name:                       # the redneck's, over the long hair only
@@ -115,6 +116,8 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return (outfit & PLAID) != 0
     if "ped_tattoo" in name:                    # the Yakuza's: the suit without the Zaibatsu's Z
         return (outfit & (SUIT | ZAIBATSU)) == SUIT
+    if "ped_skin_arm" in name:
+        return (outfit & GILET) == 0
     if "ped_brow" in name and outfit & LAB:
         return False
     if "ped_sleeve_long" in name:
@@ -248,16 +251,18 @@ def smoothstep01(e0, e1, v):
 # the bore — the weapons are built at 0.72 of the icon design space). The aim pose points the barrel dead ahead of the body — at the crosshair — within a degree, level and
 # upright; the carry holds it low with the muzzle down. Between the two poses the arms blend with the game's
 # `attack` flag.
-# Synced with models3d_draw.cpp kTwoHandCarry / kTwoHandAim (turn 753's re-solve: carry yaw 10.9 -> 0 deg, cant
-# 72.9 -> 77.9, aim cant 87.4 -> 90, yaw 1.5 -> 0; the Python copy had kept the pre-753 numbers, turn 802).
-TWO_HAND_CARRY = ((0.226, 0.436, -0.284, 2.792, -1.145, 0.463), (1.134, -1.030, 0.424, 0.475, 0.000, 0.000))
-TWO_HAND_AIM = ((0.216, 0.733, 0.182, 2.661, -1.226, 0.812), (1.006, -1.271, 0.572, 0.295, 0.000, 0.000))
+# Synced with models3d_draw.cpp kTwoHandCarry / kTwoHandAim. Turn 1068 solved every hold again with pedholds.py: the old
+# ones had the elbows and the left upper arm up to 34 mm inside the chest.
+TWO_HAND_CARRY = ((-0.861, -0.049, 0.486, 1.821, -1.096, -0.119), (1.700, -0.082, 1.011, 0.736, 0.213, -0.263))
+TWO_HAND_AIM = ((-1.070, 0.099, 0.435, 1.577, -0.431, -1.000), (1.700, -0.349, 1.089, 0.655, -0.087, -0.217))
+# The rocket launcher's own aim: its tube lies over the shoulder.
+TUBE_AIM = ((-0.868, -0.152, 0.291, 2.094, -0.595, -0.977), (1.700, -0.606, 0.996, 0.740, -0.042, -0.349))
 # The pistol in both hands before the chest: the right hand keeps the barrel's line, the left closes over it.
-PISTOL_CARRY = ((-0.363, 0.322, 0.354, 0.926, -0.438, -0.351), (1.502, -0.475, 0.701, 0.198, 0.000, -0.044))
-PISTOL_AIM = ((-0.481, 0.368, 0.507, 1.040, -0.075, -0.357), (1.115, -0.302, 0.848, 0.606, 0.053, -0.171))
+PISTOL_CARRY = ((-1.205, 0.023, 0.524, 1.402, -1.100, -0.922), (1.700, -0.013, 0.837, 1.392, 0.160, -0.198))
+PISTOL_AIM = ((-1.198, 0.042, 0.911, 1.390, -0.829, -1.000), (1.492, -0.022, 1.031, 1.424, -0.049, -0.134))
 # Turn 803: the two-handed gun at rest (the player's, not aiming) — lowered to the right thigh, the left arm free
 # (TWO_HAND_REST's left row is unused: the left arm takes the free arm's pose). models3d_draw.cpp kTwoHandRest.
-TWO_HAND_REST = ((0.000, 0.140, 0.120, 0.320, 0.000, 0.000), (0.000, 0.000, 0.000, 0.160, 0.000, 0.000))
+TWO_HAND_REST = ((-0.150, -0.100, 0.120, 0.320, 0.000, 0.050), (0.000, 0.000, 0.000, 0.160, 0.000, 0.000))
 # Turn 803: per weapon type (weapon_type 0..10): {restSwing, runFold, aimSway, runLift} — how the weapon arm swings
 # with the step at rest, how far a run tucks it up, the vertical give of the aimed gun and how far the run lifts the
 # carried gun's muzzle off the road (models3d_draw.cpp kWeaponMotion; turn 979 added runLift).
@@ -287,6 +292,10 @@ def finger_pose(name, open_k, left):
     out = np.eye(4)
     out[:3, :3] = handmesh.rotation(turn if left else (turn[0], -turn[1], -turn[2]))
     return out
+
+
+# How far the aim points up (radians): both shoulders turn by it, arms and gun in one piece (models3d_draw.cpp mAimPitch).
+AIM_PITCH = 0.0
 
 
 def arm_pose(twist, roll, lean):
@@ -441,6 +450,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     pistol = 0.5 < weapon < 1.5 and int(weapon_type) != 7
     two_handed = 1.0 if 1.5 < weapon < 2.5 or pistol else 0.0
     carry_row, aim_row = (PISTOL_CARRY, PISTOL_AIM) if pistol else (TWO_HAND_CARRY, TWO_HAND_AIM)
+    if two_handed > 0.5 and int(weapon_type) == 2:
+        aim_row = TUBE_AIM
     throwable = 1.0 if 2.5 < weapon < 3.5 else 0.0
     paired = 1.0 if weapon > 3.5 else 0.0
     rc = max(0.0, min(1.4, recoil))
@@ -564,7 +575,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             # in the rest hold (`rest` 1, not aiming) the arm hangs almost straight and the gun points at the road by
             # the thigh instead of the mid-height carry.
             carry = 0.26 + 0.05 * amp * (1.0 - attack) - 0.14 * rest_hold
-            roll = 0.10 + 0.03 * attack + 0.04 * rest_hold
+            roll = -0.06 + 0.03 * attack - 0.04 * rest_hold
             return twist_roll_lean(0.0, -roll if left else roll,
                                    carry + 0.20 * attack + bob * (1.0 - gun_aim) + 0.05 * rc +
                                    0.018 * still * breathe * rest_hold + rest_step + aim_give)
@@ -576,7 +587,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             bob = 0.04 * amp * math.sin(leg + math.pi)
             if punch >= 0.0:
                 return twist_roll_lean(0.0, 0.18, 0.25 + 1.20 * p_ext + 0.45 * p_wind)
-            return twist_roll_lean(0.0, 0.08, 0.22 + 0.10 * attack + bob + rest_step)
+            return twist_roll_lean(0.0, -0.06, 0.22 + 0.10 * attack + bob + rest_step)
         if punch >= 0.0:
             if left:
                 return twist_roll_lean(0.0, -0.28 - 0.10 * p_ext, 0.50 + 0.15 * p_ext)
@@ -592,7 +603,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             # sights come up: a steady aim, a loose carry. Turn 979: the carry's sway grows with the run (both
             # shoulder joints turn together, so the two hands stay on the gun) — the carried gun gave nothing with
             # the steps and read as frozen on a running body.
-            return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.31 * run + 0.11 * attack - 0.40 * port +
+            return twist_roll_lean(0.0, 0.0, 0.09 * amp + 0.31 * run + 0.11 * attack - 0.40 * port + AIM_PITCH * gun_aim +
                                    (0.03 * amp + 0.055 * run * amp + 0.05 * port) * math.sin(leg + math.pi) *
                                    (1.0 - 0.6 * gun_aim))
         # The shoulder goes with its arm and gives at each foot strike.
@@ -694,7 +705,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         lean = -(0.05 * amp + 0.11 * run + 0.05 * attack) + wave_nod[4]
         if weapon > 0.0 and throwable < 0.5:
             lean -= 0.06 * attack
-            yaw += 0.06 * two_handed * attack
+            yaw += 0.06 * two_handed * attack * (0.0 if pistol else 1.0)
             lean += (0.05 + 0.06 * two_handed) * rc
         if punch >= 0.0:
             if throwable > 0.5:

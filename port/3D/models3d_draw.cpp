@@ -1186,6 +1186,12 @@ int PedSlot(const char* pName)
     {
         return 0;
     }
+    // The hero's gilet: the outerwear's colour, the skin's on its arms, the gear's on the zip; the
+    // strap keeps the file's own brown.
+    if (strstr(pName, "ped_gilet") != nullptr)
+    {
+        return strstr(pName, "_skin") != nullptr ? 2 : (strstr(pName, "_strap") != nullptr ? -1 : (strstr(pName, "_zip") != nullptr ? 7 : 6));
+    }
     // The jacket and its sleeves are the outerwear slot too (slot 6: one leather colour and the leather detail tile).
     if (strstr(pName, "ped_jacket") != nullptr || strstr(pName, "ped_sleeve_jacket") != nullptr ||
         strstr(pName, "ped_sleeve_rolled") != nullptr)
@@ -1595,13 +1601,13 @@ static PedPart PedPartOf(const char* pName)
     PedPart part;
     part.mSlot = PedSlot(pName);
     const auto has = [pName](const char* pText) { return strstr(pName, pText) != nullptr; };
-    // A trailing number: ped_hair_0..9, ped_beard_1..4, and ped_skin_f0..8 / ped_lip / ped_brow for the nine face
-    // shapes (8 is the hero's). Everything else on the head (the eyes, the ears) and the body is shared. All four beards
-    // (ped_beard_1..4_f0..8) carry a face suffix as well: they are thin layers on the sculpted face, so they are
+    // A trailing number: ped_hair_0..10, ped_beard_1..4, and ped_skin_f0..9 / ped_lip / ped_brow for the ten face
+    // shapes (8 and 9 are the hero's). Everything else on the head (the eyes, the ears) and the body is shared. All four beards
+    // (ped_beard_1..4_f0..9) carry a face suffix as well: they are thin layers on the sculpted face, so they are
     // built per face shape and the _f check below picks the one the body wears.
     if (strncmp(pName, "ped_hair_", 9) == 0)
     {
-        part.mHair = pName[9] >= '0' && pName[9] <= '9' ? pName[9] - '0' : -1;
+        part.mHair = pName[9] >= '0' && pName[9] <= '9' ? atoi(pName + 9) : -1;
         // A helmet hides the hair: the styles are shells over the whole skull, so drawn under a helmet the afro or
         // the cap would come out through its dome. The brows stay (ped_brow_f0..8). The balaclava covers it too.
         part.mHides = kPedHelmet | kPedBalaclava;
@@ -1611,7 +1617,7 @@ static PedPart PedPartOf(const char* pName)
         part.mBeard = pName[10] >= '0' && pName[10] <= '4' ? pName[10] - '0' : -1;
     }
     const size_t n = strlen(pName);
-    if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '8')
+    if (n >= 3 && pName[n - 3] == '_' && pName[n - 2] == 'f' && pName[n - 1] >= '0' && pName[n - 1] <= '9')
     {
         part.mFace = pName[n - 1] - '0';
     }
@@ -1636,7 +1642,7 @@ static PedPart PedPartOf(const char* pName)
         {"ped_mask", kPedLab},            {"ped_lab", kPedLab},           {"ped_balaclava", kPedBalaclava},
         {"ped_loony", kPedLoony},         {"ped_krishna", kPedKrishna},   {"ped_zaibatsu", kPedZaibatsu},
         {"ped_plaid", kPedPlaid},         {"ped_cap", kPedPlaid},         {"ped_braces", kPedPlaid},
-        {"ped_tattoo", kPedSuit},
+        {"ped_tattoo", kPedSuit},         {"ped_gilet", kPedGilet},
     };
     for (const Wear& wear : kWears)
     {
@@ -1679,6 +1685,10 @@ static PedPart PedPartOf(const char* pName)
     else if (has("ped_sleeve_long"))
     {
         part.mHides = tee | formal | kPedRolledSleeves;
+    }
+    else if (has("ped_skin_arm"))
+    {
+        part.mHides = kPedGilet;  // which brings an arm of its own, with the shoulder
     }
     else if (has("ped_sleeve_short"))
     {
@@ -1887,6 +1897,8 @@ struct MuzzleSlot
     float mP[3];
     float mD[3];
     int mSeq;
+    float mLeft[3]; // the left hand's gun, of a body that holds the paired pistols
+    bool mPaired;
 };
 MuzzleSlot sMuzzles[64];
 int sMuzzleNext;
@@ -1894,7 +1906,20 @@ int sMuzzleSeq;
 } // namespace
 
 static void EyeTiltPoint(const Instance& instance, float p[3], bool direction);
-void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int weaponModel)
+
+// The left fist's gun of the paired pistols: the model is authored for the right hand, so the left takes its mirror
+// image about the body's centre line, one negated basis column of the hand's own matrix.
+static void PairedHandMatrix(const float leftHand[16], float out[16])
+{
+    memcpy(out, leftHand, 16 * sizeof(float));
+    for (int i = 0; i < 4; i++)
+    {
+        out[i] = -out[i];
+    }
+}
+
+// `leftMatrix`: the left hand's gun (PairedHandMatrix), null for a body with one weapon.
+void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], const float* leftMatrix, int weaponModel)
 {
     if (!instance.mSource || weaponModel < 0)
     {
@@ -1909,20 +1934,22 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
     WeaponMuzzlePoint(weaponModel, pWeapon, muzzle);
     // The weapon rides the hand joint's own matrix (models.vert.glsl uAttachMatrix * aPos), then the instance
     // transform: glTF's Y up becomes the level's Z up and the whole turns by the instance angle about it.
-    const float px = handMatrix[0] * muzzle[0] + handMatrix[4] * muzzle[1] + handMatrix[8] * muzzle[2] + handMatrix[12];
-    const float py = handMatrix[1] * muzzle[0] + handMatrix[5] * muzzle[1] + handMatrix[9] * muzzle[2] + handMatrix[13];
-    const float pz = handMatrix[2] * muzzle[0] + handMatrix[6] * muzzle[1] + handMatrix[10] * muzzle[2] + handMatrix[14];
-    float sx = px * instance.mScale;
-    float sy = -pz * instance.mScale;
-    float sz = py * instance.mScale;
-    if (instance.mEyeTilt != 0.0f)
+    const float c = cosf(instance.mAngle);
+    const float s = sinf(instance.mAngle);
+    const auto place = [&](const float* m, float out[3])
     {
-        float at[3] = {sx, sy, sz};
-        EyeTiltPoint(instance, at, false);
-        sx = at[0];
-        sy = at[1];
-        sz = at[2];
-    }
+        const float px = m[0] * muzzle[0] + m[4] * muzzle[1] + m[8] * muzzle[2] + m[12];
+        const float py = m[1] * muzzle[0] + m[5] * muzzle[1] + m[9] * muzzle[2] + m[13];
+        const float pz = m[2] * muzzle[0] + m[6] * muzzle[1] + m[10] * muzzle[2] + m[14];
+        float at[3] = {px * instance.mScale, -pz * instance.mScale, py * instance.mScale};
+        if (instance.mEyeTilt != 0.0f)
+        {
+            EyeTiltPoint(instance, at, false);
+        }
+        out[0] = at[0] * c + at[1] * s + instance.mX;
+        out[1] = -at[0] * s + at[1] * c + instance.mY;
+        out[2] = at[2] + instance.mZ;
+    };
     // The barrel points down the hanging arm in every weapon model's own frame (build_weapon.py: the muzzle is the
     // model's furthest vertex along -Y, the grip at the fist), so the barrel's direction is that axis through the
     // hand's matrix — the same transform as the muzzle point, without the translation.
@@ -1940,8 +1967,6 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
         dsy = dir[1];
         dsz = dir[2];
     }
-    const float c = cosf(instance.mAngle);
-    const float s = sinf(instance.mAngle);
     float dirX = dsx * c + dsy * s;
     float dirY = -dsx * s + dsy * c;
     float dirZ = dsz;
@@ -1967,16 +1992,19 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
         sMuzzleNext = (sMuzzleNext + 1) % 64;
         pSlot->mKey = instance.mSource;
     }
-    pSlot->mP[0] = sx * c + sy * s + instance.mX;
-    pSlot->mP[1] = -sx * s + sy * c + instance.mY;
-    pSlot->mP[2] = sz + instance.mZ;
+    place(handMatrix, pSlot->mP);
+    pSlot->mPaired = leftMatrix != nullptr;
+    if (leftMatrix)
+    {
+        place(leftMatrix, pSlot->mLeft);
+    }
     pSlot->mD[0] = dirX;
     pSlot->mD[1] = dirY;
     pSlot->mD[2] = dirZ;
     pSlot->mSeq = sMuzzleSeq;
 }
 
-bool PedMuzzle(const void* pSource, float out[3])
+bool PedMuzzle(const void* pSource, float out[3], bool left)
 {
     if (!pSource)
     {
@@ -1987,9 +2015,10 @@ bool PedMuzzle(const void* pSource, float out[3])
         // A body not drawn for a few frames (off screen, gone) has no muzzle to give.
         if (sMuzzles[i].mKey == pSource && sMuzzleSeq - sMuzzles[i].mSeq <= 3)
         {
-            out[0] = sMuzzles[i].mP[0];
-            out[1] = sMuzzles[i].mP[1];
-            out[2] = sMuzzles[i].mP[2];
+            const float* pAt = left && sMuzzles[i].mPaired ? sMuzzles[i].mLeft : sMuzzles[i].mP;
+            out[0] = pAt[0];
+            out[1] = pAt[1];
+            out[2] = pAt[2];
             return true;
         }
     }
@@ -2445,10 +2474,10 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mRecoil = recoil;
     // Nine cuts in the ped model (ped_hair_0..8, tools/blender/build_ped.py): short crop, long, cap, buzz, afro,
     // tail, mohawk, watch cap, mop. An instance wears exactly one of them.
-    sInstances.back().mHair = hair == 10 ? hair : ((hair % 10) + 10) % 10;  // 10: a shaven head, no cut drawn
+    sInstances.back().mHair = hair == kPedShavenHead ? hair : ((hair % kPedHairCuts) + kPedHairCuts) % kPedHairCuts;
     sInstances.back().mBeard = ((beard % 5) + 5) % 5;
     // Three face shapes (tools/blender/build_ped.py): jaw, chin, nose and mouth differ, the eyes and the hair do not.
-    sInstances.back().mFace = ((face % 9) + 9) % 9;
+    sInstances.back().mFace = ((face % kPedFaces) + kPedFaces) % kPedFaces;
     sInstances.back().mWeaponModel = weaponModel;
 }
 
@@ -2713,6 +2742,14 @@ void SetLastEyeTilt(float pitch)
     {
         sInstances.back().mEyeTilt = pitch;
         sInstances.back().mFirstPerson = true;
+    }
+}
+
+void SetLastAimPitch(float pitch)
+{
+    if (!sInstances.empty())
+    {
+        sInstances.back().mAimPitch = pitch;
     }
 }
 
@@ -3324,6 +3361,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mixf(instance.mWeapon);
         mixf(instance.mAttack);
         mixf(instance.mRest);
+        mixf(instance.mAimPitch);
         mixf(instance.mLook);
         mixf(instance.mPunch);
         mixf(instance.mRecoil);
@@ -8839,6 +8877,15 @@ static GLuint CarLacquerTexture(const GLFuncs& gl, const void* pKey, const PortM
         {
             rgb[c] = SheetClamp((n ? sum[c] / static_cast<float>(n) : colour.mFixed[c] * 255.0f) * sGain, 0.0f, 255.0f);
         }
+        // Turn 1081: black paint is black. The sprites draw the black variant in near blacks that lean to green (22 31 32,
+        // 34 51 47): on a flat picture among black outlines nobody sees it, on a lit body everybody does. Red lowest, green
+        // and blue level and a weak tint are that paint only: dark blue, green, brown, violet and olive keep their hue.
+        const float top = std::max(rgb[1], rgb[2]);
+        if (n && top < 60.0f && rgb[0] < std::min(rgb[1], rgb[2]) && std::fabs(rgb[1] - rgb[2]) < 0.12f * top &&
+            rgb[0] > 0.62f * top)
+        {
+            rgb[0] = rgb[1] = rgb[2] = 0.7f * rgb[0];
+        }
         const unsigned int packed = SheetPack(rgb);
         for (int y = 0; y < kCell; y++)
         {
@@ -9096,21 +9143,38 @@ static float SmoothStep01(float e0, float e1, float v)
 // blends with the game's `attack` flag; the chest's forward lean is taken out at the shoulders and its twist and
 // roll out at the chest, so walking and running keep the barrel on the target instead of sweeping +-5 degrees with
 // every step.
+// Turn 1068: every hold but the first-person ones solved again (tools/models/pedholds.py --solve): the elbows and the
+// left upper arm were up to 34 mm inside the chest of a 404 mm body, which from behind read as arms broken off under it.
+// The elbows now hang outside the trunk; pedholds.py prints the depth for every armed animation.
 static const float kTwoHandCarry[2][6] = {
-    {0.226f, 0.436f, -0.284f, 2.792f, -1.145f, 0.463f},   // right (weapon) arm
-    {1.134f, -1.030f, 0.424f, 0.475f, 0.000f, 0.000f},    // left (support) arm
+    {-0.861f, -0.049f, 0.486f, 1.821f, -1.096f, -0.119f},   // right (weapon) arm
+    {1.700f, -0.082f, 1.011f, 0.736f, 0.213f, -0.263f},    // left (support) arm
 };
 static const float kTwoHandAim[2][6] = {
-    {0.216f, 0.733f, 0.182f, 2.661f, -1.226f, 0.812f},
-    {1.006f, -1.271f, 0.572f, 0.295f, 0.000f, 0.000f},
+    {-1.070f, 0.099f, 0.435f, 1.577f, -0.431f, -1.000f},
+    {1.700f, -0.349f, 1.089f, 0.655f, -0.087f, -0.217f},
+};
+// The rocket launcher's own aim: its tube lies over the shoulder.
+static const float kTubeAim[2][6] = {
+    {-0.868f, -0.152f, 0.291f, 2.094f, -0.595f, -0.977f},
+    {1.700f, -0.606f, 0.996f, 0.740f, -0.042f, -0.349f},
 };
 // A one-handed gun in both hands before the chest, as the game's sprites hold every gun (frames 37..52 and 139..142):
 // the right hand brings it to the middle without turning the barrel off its line, the left closes over the fist.
 static const float kPistolCarry[2][6] = {
-    {-0.363f, 0.322f, 0.354f, 0.926f, -0.438f, -0.351f},
-    {1.502f, -0.475f, 0.701f, 0.198f, 0.000f, -0.044f},
+    {-1.205f, 0.023f, 0.524f, 1.402f, -1.100f, -0.922f},
+    {1.700f, -0.013f, 0.837f, 1.392f, 0.160f, -0.198f},
 };
 static const float kPistolAim[2][6] = {
+    {-1.198f, 0.042f, 0.911f, 1.390f, -0.829f, -1.000f},
+    {1.492f, -0.022f, 1.031f, 1.424f, -0.049f, -0.134f},
+};
+// The aims of the body seen from its own eyes, set by eye from there; the chest the arms cross is not in that picture.
+static const float kEyeTwoHandAim[2][6] = {
+    {0.216f, 0.733f, 0.182f, 2.661f, -1.226f, 0.812f},
+    {1.006f, -1.271f, 0.572f, 0.295f, 0.000f, 0.000f},
+};
+static const float kEyePistolAim[2][6] = {
     {-0.481f, 0.368f, 0.507f, 1.040f, -0.075f, -0.357f},
     // The left arm, re-set for the first-person view (the hand used to hang a palm's width left of the grip with
     // the fingers loose, which only the eye in the head could see): more twist and elbow bring the palm under the
@@ -9118,12 +9182,13 @@ static const float kPistolAim[2][6] = {
     {1.500f, -0.302f, 0.780f, 0.950f, 0.053f, -0.171f},
 };
 // Turn 803: the two-handed gun at rest (the player's, not aiming). Carried low in the right hand by the thigh —
-// the same arm pose as the one-handed rest hold (shoulder 0.12 rad forward, elbow 0.32, roll 0.14) — with the left
+// the same arm pose as the one-handed rest hold (shoulder 0.12 rad forward, elbow 0.32, a little out) — with the left
 // arm hanging free instead of on the fore-end. The models are built in the fist with the muzzle down the hanging
 // arm, so a lowered arm lays an SMG or a shotgun down the leg pointing at the road; the old carry (kTwoHandCarry,
 // the gun up in both hands at the chest) read as aiming for as long as the player's gun was down.
 static const float kTwoHandRest[2][6] = {
-    {0.000f, 0.140f, 0.120f, 0.320f, 0.000f, 0.000f},   // right (weapon) arm: the pistol rest hold's angles
+    // The right (weapon) arm. Its roll was +0.14, which is towards the body: the hand hung inside the hip.
+    {-0.150f, -0.100f, 0.120f, 0.320f, 0.000f, 0.050f},
     {0.000f, 0.000f, 0.000f, 0.160f, 0.000f, 0.000f},   // left: unused — the left arm takes the free-arm pose
 };
 // Turn 803: how each weapon type (weapon_type 0..10, Instance::mWeaponModel) rides in the hand when the body moves,
@@ -9250,6 +9315,7 @@ static float SkewStride(float leg)
 struct JointPoseValues
 {
     bool pistol;
+    bool tube; // the rocket launcher
     bool left;
     float phase, legPhase, stride, swing, knee, armStride, armSwing, elbow;
     float footPitch, toe, pelvisLift;
@@ -9262,10 +9328,12 @@ struct JointPoseValues
     float hipYaw, hipRoll, hipShift;
     float waveYaw[8], waveNod[8], waveRoll[8]; // TorsoWave
     float fp; // 1 for the player's body seen from its own eyes
+    float aimPitch; // how far the aim points up, radians: both shoulders turn by it, arms and gun in one piece
 };
 
 // Set round BuildBones for the body it poses (the same thread).
 static thread_local float tPoseFirstPerson = 0.0f;
+static thread_local float tPoseAimPitch = 0.0f;
 
 // How far the trunk's own motion over a stride goes past the squared-up body of an aimed gun, as {walk, run, lag} of
 // Pelvis, Spine, Spine2, Spine3, Chest, Neck2, Neck, Head: each joint follows the one under it a little later, which is
@@ -9405,6 +9473,8 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
 {
     v->left = left;
     v->fp = tPoseFirstPerson;
+    v->aimPitch = tPoseAimPitch;
+    v->tube = weaponType == 2;
     v->phase = phase;
     v->legPhase = left ? phase : phase + 3.14159265f;
     const float legPhase = v->legPhase;
@@ -9580,7 +9650,9 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
     // weapon arm's {twist, roll, lean, elbow, wrist, wrist_yaw} for one arm.
     const float restHold = rest * (1.0f - attack) * (1.0f - pv.port);
     const auto& carryHold = pv.pistol ? kPistolCarry : kTwoHandCarry;
-    const auto& aimHold = pv.pistol ? kPistolAim : kTwoHandAim;
+    const bool eyes = pv.fp > 0.5f;
+    const auto& aimHold = pv.pistol ? (eyes ? kEyePistolAim : kPistolAim)
+                                    : (eyes ? kEyeTwoHandAim : (pv.tube ? kTubeAim : kTwoHandAim));
     const auto twoHand = [&](int arm, int k)
     {
         return carryHold[arm][k] + (aimHold[arm][k] - carryHold[arm][k]) * attack +
@@ -9705,7 +9777,8 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 // the hip, a ready pose that never relaxed. Raised to the aim the rest terms drop out and the
                 // carry/aim angles are what they were; a body with no rest (a pedestrian) keeps the old carry.
                 const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.14f * restHold;
-                const float roll = 0.10f + 0.03f * attack + 0.04f * restHold;
+                // Turn 1068: below 0 is away from the body (it was 0.10..0.14, the arm inside the ribs).
+                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - 0.04f * restHold;
                 // Turn 803: the rest hold swings with the step by the weapon's own share (restStep: a pistol at the
                 // thigh follows the walk, a baton more, a launcher barely) and the aimed gun gives a little.
                 MatTwistAndRoll(0.0f, left ? -roll : roll,
@@ -9741,7 +9814,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
                 // Turn 803: a bottle or a grenade carried at rest swings with the step by the weapon's own share.
                 // First person: held up ahead of the shoulder, where the eye sees what is in the hand.
                 const float held = pv.fp;
-                MatTwistAndRoll(0.0f, 0.08f + (PortModels3DDraw::FpTune(1) - 0.08f) * held,
+                MatTwistAndRoll(0.0f, -0.06f + (PortModels3DDraw::FpTune(1) + 0.06f) * held,
                                 (0.22f + 0.10f * attack + restStep) * (1.0f - held) + PortModels3DDraw::FpTune(0) * held +
                                     bob * (1.0f - 0.5f * held),
                                 out);
@@ -9781,7 +9854,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             // Turn 979: the carry's sway grows with the run (both shoulder joints turn together, so the two hands
             // stay on the gun) — the carried gun gave nothing with the steps and read as frozen on a running body.
             MatTwistAndRoll(0.0f, 0.0f,
-                            0.09f * amp + 0.31f * run + 0.11f * attack - 0.40f * pv.port +
+                            0.09f * amp + 0.31f * run + 0.11f * attack - 0.40f * pv.port + pv.aimPitch * gunAim +
                                 (0.03f * amp + 0.055f * run * amp + 0.05f * pv.port) * sinf(legPhase + 3.14159265f) *
                                     (1.0f - 0.6f * gunAim),
                             out);
@@ -10017,7 +10090,7 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
             // Aiming squares the shoulders on the target; a long gun turns the body slightly into the stock, and
             // the kick of a shot lifts the chest back off it.
             lean -= 0.06f * attack;
-            yaw += 0.06f * twoHanded * attack;
+            yaw += pv.pistol && pv.fp < 0.5f ? 0.0f : 0.06f * twoHanded * attack;
             lean += (0.05f + 0.06f * twoHanded) * recoilClamped;
         }
         if (punch >= 0.0f)
@@ -11580,7 +11653,7 @@ void Draw(const GLFuncs& gl)
             BuildModel(gl, pHost->mModel);
             const bool open = pHost->mDoors[0] + pHost->mDoors[1] + pHost->mDoors[2] + pHost->mDoors[3] > 0.0f;
             const float hx = pHost->mX - viewCam.mEye.mX, hy = pHost->mY - viewCam.mEye.mY, hz = pHost->mZ - viewCam.mEye.mZ;
-            if (!open && sModels[static_cast<size_t>(pHost->mModel)].mShut &&
+            if (!open && sModels[static_cast<size_t>(pHost->mModel)].mShut && !pHost->mEyeInside &&
                 hx * hx + hy * hy + hz * hz >= sGlassReach * sGlassReach)
             {
                 continue;
@@ -11903,6 +11976,7 @@ void Draw(const GLFuncs& gl)
             instance.mPose = static_cast<int>(sPoses.size());
             Pose& pose = sPoses.emplace_back();
             tPoseFirstPerson = instance.mFirstPerson ? 1.0f : 0.0f;
+            tPoseAimPitch = instance.mAimPitch;
             pose.mBoneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
                                          instance.mJump, instance.mVault, instance.mWeapon, instance.mWeaponPrev,
                                          instance.mWeaponBlend, instance.mAttack,
@@ -11911,6 +11985,7 @@ void Draw(const GLFuncs& gl)
                                          instance.mShock, instance.mRest,
                                          instance.mLook, instance.mWeaponModel);
             tPoseFirstPerson = 0.0f;
+            tPoseAimPitch = 0.0f;
             if (instance.mNoHead)
             {
                 // The first-person body: where its eyes are in this pose, from the body's own place (EyeHeadOffset).
@@ -12005,7 +12080,9 @@ void Draw(const GLFuncs& gl)
                 const int muzzleModel = PortModels3D::FindWeapon(instance.mWeaponModel);
                 if (muzzleModel >= 0)
                 {
-                    PedMuzzleRecord(instance, pose.mHand, muzzleModel);
+                    float left[16];
+                    PairedHandMatrix(pose.mLeftHand, left);
+                    PedMuzzleRecord(instance, pose.mHand, instance.mWeaponModel == 10 ? left : nullptr, muzzleModel);
                 }
             }
         }
@@ -12083,7 +12160,14 @@ void Draw(const GLFuncs& gl)
             clearGlass = (sGlassReach - viewDist) / (sGlassReach * 0.33f);
             clearGlass = clearGlass > 1.0f ? 1.0f : clearGlass;
         }
-        if (clearGlass > 0.0f && !paneTurn && !depthOnly)
+        // reG2-3D (turn 1067, GitHub #64): the car the eye sits in has clear windows whatever the reach. A phone's tiers
+        // (LOW, MEDIUM) set the reach to 0, and the driver looked at dark panes: the first-person view showed no road.
+        if (colorPass && gpu.mHasCabin && instance.mEyeInside && !PortPass3D::ReflectionClipOn())
+        {
+            clearGlass = 1.0f;
+        }
+        // The low profile's shader has no clear pane (REG2_LOW): from inside, that car's panes are left out.
+        if (clearGlass > 0.0f && !paneTurn && !depthOnly && !(instance.mEyeInside && PortShader::LowProfile()))
         {
             panes.emplace_back(viewDist, order[n]);
         }
@@ -12690,16 +12774,10 @@ void Draw(const GLFuncs& gl)
                     const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
                     ModelUniform1f(gl, uAttach, 1.0f);
                     // weapon_type 10 (the paired pistols) is the same model in both fists: the right hand takes it
-                    // as it is, the left its mirror image about the body's centre line (the model is authored for
-                    // the right hand). The mirror is one negated basis column of the left hand's own matrix; the
-                    // shader's mat3 carries the normals through it and nothing in the model pass is culled, so
-                    // the reversed winding does not tell.
+                    // as it is, the left its mirror image (PairedHandMatrix). The shader's mat3 carries the normals
+                    // through it and nothing in the model pass is culled, so the reversed winding does not tell.
                     float pairedAttach[16];
-                    memcpy(pairedAttach, pPose->mLeftHand, sizeof(pairedAttach));
-                    pairedAttach[0] = -pairedAttach[0];
-                    pairedAttach[1] = -pairedAttach[1];
-                    pairedAttach[2] = -pairedAttach[2];
-                    pairedAttach[3] = -pairedAttach[3];
+                    PairedHandMatrix(pPose->mLeftHand, pairedAttach);
                     const int weaponHands = instance.mWeaponModel == 10 ? 2 : 1;
                     for (int weaponHand = 0; weaponHand < weaponHands; weaponHand++)
                     {

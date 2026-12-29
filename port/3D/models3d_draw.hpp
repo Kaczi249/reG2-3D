@@ -14,6 +14,10 @@ namespace PortModels3DDraw
 // — the T-shirt's short sleeve and a jacket's long one, the vest and its pouches, gloves, a duty belt with a
 // holster, boots or low shoes, cargo pockets — and the outfit of the look the body wears picks the ones drawn.
 // The bits are the look's (`port/src/ped_looks.hpp`: what each ped_remap_enum look wears).
+// The head's variants in the ped model (build_ped.py): haircuts ped_hair_0..10 and faces ped_skin_f0..9.
+const int kPedHairCuts = 11;
+const int kPedFaces = 10;
+const int kPedShavenHead = kPedHairCuts; // no cut drawn
 enum PedOutfitBits
 {
     kPedShortSleeves = 1u << 0,   // ped_sleeve_short instead of the long sleeve
@@ -56,6 +60,7 @@ enum PedOutfitBits
     kPedKrishna = 1u << 27,    // the mark on the forehead and the tract on the coat
     kPedZaibatsu = 1u << 28,   // the Z on the suit's breast
     kPedPlaid = 1u << 29,      // the checks of the overshirt, with the redneck's braces and cap
+    kPedGilet = 1u << 30,      // the hero's sleeveless jacket and its strap, the arms bare from the shoulder
     kPedOvershirt = 1u << 18,  // the open overshirt worn over the tee: open front, shirt collar, flap chest pockets
 };
 
@@ -147,6 +152,8 @@ struct Instance
     // gun follow a look upwards and stay in the picture (SetLastEyeTilt).
     float mEyeTilt = 0.0f;
     bool mFirstPerson = false;  // the player's own body seen from its eyes: the arms take the first-person holds
+    // How far his aim points up (radians): the shoulders lift the arms and the gun by it (SetLastAimPitch).
+    float mAimPitch = 0.0f;
     // A ground decal: a skid mark or a blood pool lies on the floor at the sprite's own angle instead of standing
     // up facing the camera, which is how the game's own top-down view shows it.
     bool mFlat;
@@ -251,13 +258,13 @@ struct Instance
     float mTilt[2];
     float mSkyline[8];  // what stands round a car (SetLastSurroundings)
     float mSkyOpen[2];
-    // Which of the pedestrian model's hair styles this body wears (ped_hair_0..8, tools/blender/build_ped.py): the
-    // model carries all nine and only the chosen one is drawn.
+    // Which of the pedestrian model's hair styles this body wears (ped_hair_0..10, tools/blender/build_ped.py): the
+    // model carries all of them and only the chosen one is drawn.
     int mHair;
-    // And which facial hair: a moustache, a goatee, a full beard or a stubble (ped_beard_1..4_f0..7, one set per face
+    // And which facial hair: a moustache, a goatee, a full beard or a stubble (ped_beard_1..4_f0..9, one set per face
     // shape, like the skin); 0 is clean-shaven and has no geometry in the model.
     int mBeard;
-    // And which of the three face shapes the head is built in (ped_skin_f0..2 / ped_lip_f0..2): jaw, chin, nose and
+    // And which of the ten face shapes the head is built in (ped_skin_f0..9 / ped_lip_f0..9): jaw, chin, nose and
     // mouth differ between them; the eyes, the brows, the ears and the hair are shared.
     int mFace;
         // The hand weapon this body carries, by its shape (0 pistol, 1 two-handed gun, 2 molotov, 3 grenade;
@@ -372,7 +379,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
 // under the sprite. False when that body was not drawn holding a weapon this frame (or at all).
-bool PedMuzzle(const void* pSource, float out[3]);
+// `left`: the gun in the left hand, for a body that holds the paired pistols (else the one it has).
+bool PedMuzzle(const void* pSource, float out[3], bool left = false);
 // Frames since the body's muzzle was recorded; -1: never (REG2_3D_TRACERDBG's line).
 int PedMuzzleAge(const void* pSource);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
@@ -432,6 +440,8 @@ void SetEyeInside(int instance);
 // The instance added last is the first-person view's own body (Instance::mNoHead).
 void SetLastNoHead();
 void SetLastEyeTilt(float pitch);
+// The player behind his back: the arms and the gun he aims with point up by this angle, at what the crosshair is on.
+void SetLastAimPitch(float pitch);
 // The first-person holds' numbers (REG2_3D_FPT=<v0,v1,...>, read every frame under REG2_3D_FPLIVE): see FpTune's
 // table in models3d_draw.cpp.
 float FpTune(int index);

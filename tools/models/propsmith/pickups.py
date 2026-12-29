@@ -296,8 +296,33 @@ def thrown(kind, size):
     return kit.moved(m, shift=(0, -size / 2, 0))            # it tumbles about its middle
 
 
+def rocket(length=.30):
+    """The launcher's round in the air, nose on -z: a drab body, a red-banded warhead, four fins and a lit nozzle."""
+    m = core.Mesh()
+    body, head, dark = weapons.TUBE, weapons.OLIVE, weapons.DARK
+    red = colour("wpn_rocket_band", 176, 30, 18)
+    lathe = lambda mat, pr, sides=20: kit.turned(m, mat, (0, 0, 0), (0, 0, 1), pr, sides)
+    lathe(weapons.LIGHT, [(0, 0), (.7, .3), (.9, 1.6)], 14)                                       # the fuse
+    lathe(head, [(.9, 1.6), (1.9, 4.2), (2.9, 7.4), (3.5, 10.6), (3.7, 13.4), (3.7, 15), (3.2, 15.8), (2.6, 16.6)])
+    lathe(red, [(3.68, 12.2), (3.86, 12.4), (3.86, 14), (3.68, 14.2)])
+    lathe(body, [(2.55, 16.2), (2.6, 16.6), (2.6, 42), (2.2, 43.4)])
+    for c in (20, 36):
+        lathe(dark, [(2.55, c), (2.85, c + .2), (2.85, c + 1.4), (2.55, c + 1.6)])
+    lathe(dark, [(2.2, 43), (1.7, 44), (2.3, 47), (2.0, 47), (1.4, 44.6)])                       # the nozzle
+    lathe(weapons.FLAME, [(1.5, 45.2), (0, 45.2)], 14)
+    lathe(weapons.FLAME, [(1.7, 46.2), (1.9, 47.6), (1.2, 50.4), (0, 54)], 14)
+    for k in range(4):
+        a = math.radians(45 + 90 * k)
+        out = np.array([math.cos(a), math.sin(a), 0])
+        f = kit.Frame((0, 0, 1), tuple(out), tuple(np.cross((0, 0, 1), out)))
+        kit.plate(m, dark, [(33, 2.3), (38.5, 7.6), (43.6, 7.6), (42.4, 2.0)], -.22, .22, .1, f)
+    k = length / 47
+    return kit.moved(m, scale=k, shift=(0, 0, -length / 2))      # it flies and pitches about its middle
+
+
 MODELS = {
     "obj_10": mine_laid,
+    "obj_128": rocket,
     "obj_138": lambda: thrown(4, .20),
     "obj_183": lambda: thrown(5, .10),
     "obj_215": dynamite, "obj_216": jerrycan, "obj_217": mine,

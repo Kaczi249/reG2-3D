@@ -53,7 +53,7 @@ lines that F-Droid and Obtainium show as the release's changes.
 
 ```bash
 sh tools/android/android-sign.sh keygen    # once: port/android/reg2-release.p12 + keystore.properties (both git-ignored)
-sh tools/build-release.sh android  # signs by itself: release/release-android/reG2-android-release.apk
+sh tools/build.sh android  # signs by itself: release/release-android/reG2-android-release.apk
 sh tools/android/android-sign.sh sign [in.apk] [out.apk]   # or sign an already built APK, then verify it
 sh tools/android/android-sign.sh info      # alias, owner, validity and the SHA-256 fingerprint
 ```
@@ -62,7 +62,7 @@ sh tools/android/android-sign.sh info      # alias, owner, validity and the SHA-
 writes it, with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, into `port/android/keystore.properties`
 (both files are in `.gitignore` — never commit them; **back them up**, an app signed with another key cannot update
 an installed one). `app/build.gradle.kts` reads that file when the `REG2_KEYSTORE*` environment variables are not set;
-`tools/build-release.sh android` then copies Gradle's signed `app-release.apk` to
+`tools/build.sh android` then copies Gradle's signed `app-release.apk` to
 `release/release-android/reG2-android-release.apk` (and the unsigned build stays as
 `reG2-android-release-unsigned.apk` only when there is no key). `sign` uses the newest `apksigner` in the checkout's
 SDK (then the environment's SDK, then the PATH) and verifies the result.
@@ -137,7 +137,7 @@ SDK="$PWD/build/tools/android-sdk"; export ANDROID_AVD_HOME="$PWD/build/emu/avd"
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" emulator "system-images/android-36/default/x86_64"
 echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n reg2_a36 -k "system-images;android-36;default;x86_64" -d pixel_6
 "$SDK/emulator/emulator" -avd reg2_a36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu host -memory 6144 -port 5560 &
-REG2_VERSION=0.1.4 REG2_ANDROID_ABIS=x86_64 sh tools/build-release.sh android   # needs build/tools/deps-android/x86_64
+REG2_VERSION=0.1.4 REG2_ANDROID_ABIS=x86_64 sh tools/build.sh android   # needs build/tools/deps-android/x86_64
 adb -s emulator-5560 install -r release/release-android/reG2-android-release.apk
 adb -s emulator-5560 push <game>/data /sdcard/Android/data/io.github.kaczi249.reg23d/files/game/
 python3 tools/android/emu_tiers.py emulator-5560 a36 auto low medium high ultra
