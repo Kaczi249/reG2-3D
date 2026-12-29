@@ -760,7 +760,8 @@ GLuint GLRenderer::CompileProgram(const char* vs, const char* fs, const char** p
     const char* version = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
     const char* header = (version && strncmp(version, "OpenGL ES", 9) == 0)
         ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D;\nprecision highp sampler2DArray;\n"
-        : "#version 330 core\n";
+        // reG2-3D (turn 1086): core.glsl gathers its shadow taps where the driver knows the extension, which has to be asked for
+        : "#version 330 core\n#extension GL_ARB_texture_gather : enable\n";
     GLuint shaders[2];
     const char* srcs[2] = {vs, fs};
     const GLenum types[2] = {GL_VERTEX_SHADER, GL_FRAGMENT_SHADER};

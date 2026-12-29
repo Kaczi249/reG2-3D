@@ -3293,6 +3293,7 @@ Meteor at full speed into a full-lock bend: largest slip angle 73 -> 27 degrees.
 - **Files:** `port/patches/InputRecorder_67F8B0.cpp.patch`, `port/src/playextras.cpp`, `port/src/playextras.hpp`,
   `port/src/driving.cpp`, `port/src/driving.hpp`, `port/compat/src/pad.cpp`, `port/3D/vk3d.cpp`, `port/3D/frame3d.cpp`,
   `port/src/options_menu.cpp`, `port/README.md`, `port/packaging/assets.sh` and the scripts that call it,
+  `port/renderer/gl_renderer.cpp`,
   `docs-3d/REFERENCE-3D.md`, `docs-3d/VULKAN-3D.md`
 - **Verified:** recordings made with scripted keys and played back in a new process, hidden, bil, CLASSIC controls. On foot with
   sprints and two assisted jumps: the same place and facing at the end. In a car, MODERN three times and ORIGINAL once: all
@@ -3312,3 +3313,8 @@ two shadow render passes match, and the shared frame is a linear image by its DR
 AppImage was 9 MB, 78 MB in v0.1.3. `port/packaging/assets.sh` copies either one and fails when there is neither. In the macOS
 bundle they now go to `Contents/Resources`, the folder `SDL_GetBasePath` gives there. **Not verified:** the macOS bundle and the
 Flatpak.
+
+**MODERN LIGHTING of the classic view was gone on desktop OpenGL** (Windows; on Linux only where OpenGL ES is not taken first).
+The smooth shadow taps of turn 1083 use `textureGather` where the driver knows `GL_ARB_texture_gather`; a driver defines that
+name also when the program has not enabled the extension, and `gl_renderer.cpp` had not. The program failed, and the log said
+`no enhanced scene program`. Found with the Windows package under Wine.
