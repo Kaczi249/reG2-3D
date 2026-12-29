@@ -1578,7 +1578,7 @@ s32 ScreenDefault(Id id)
     {
         return 100;
     }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: not saved yet, the first start's check picks VULKAN or OPENGL
     if (id == kRenderer3D)
     {
         return PortOptions3D::DefaultRenderer();

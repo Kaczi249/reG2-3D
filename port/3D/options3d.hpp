@@ -21,8 +21,9 @@ void SetView3DEnabled(bool enabled);
 bool FppEnabled();
 void SetFppEnabled(bool enabled);
 
-// RENDERER: 0 OPENGL, 1 VULKAN. A value never saved reads the default: OPENGL (the restored classic back-end; turn
-// 366), VULKAN is an independent option the menu selects (only when the machine can run it).
+// RENDERER: 0 OPENGL, 1 VULKAN. A setup that never saved one is checked on its first start (a desktop): VULKAN where
+// the machine has a Vulkan GPU the backend starts on, OPENGL elsewhere; the answer is saved and the menu changes it.
+// DefaultRenderer is the stored value before that check (2 on a desktop, 0 OPENGL on a phone and the web).
 int Renderer();
 int DefaultRenderer();
 // Whether the Vulkan backend draws the 3D view and renders the top-down shadow maps: RENDERER is VULKAN and the

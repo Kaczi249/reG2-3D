@@ -2849,9 +2849,10 @@ GL error (`[render3d] tdex: … err 0x…`) and the fixed path matches the GL-ma
 
 **RENDERER: OPENGL or VULKAN (Turn 353; OPENGL default since turn 366).** The 3D layer has two independent back-ends
 and the **RENDERER** option in the GRAPHICS menu (registry `port_3d_renderer`: `0` OPENGL, `1` VULKAN) says which one
-runs the 3D layer. A value never saved reads the default (`PortOptions3D::DefaultRenderer`,
-[options3d.cpp](../port/3D/options3d.cpp)): **OPENGL** (the restored classic back-end — top-down tiles + GL shadow
-maps, GL 3D view); VULKAN is the independent option. The backend switches read the option live (`VulkanFramePath()` in
+runs the 3D layer. A value never saved is checked on the first start of a desktop (turn 1042, `Renderer` in
+[options3d.cpp](../port/3D/options3d.cpp)): **VULKAN** where `PortVk3D::Init` succeeds (a Vulkan 1.1 GPU), **OPENGL**
+elsewhere (the classic back-end — top-down tiles + GL shadow maps, GL 3D view); the answer is saved and the option
+changes it. A phone and the web build are OPENGL. The backend switches read the option live (`VulkanFramePath()` in
 `pass3d.cpp` = `PortOptions3D::VulkanRenderer()`, `VulkanRetainOn()` in `world3d.cpp` = `PortOptions3D::VulkanRetain()`),
 recomputed only when the registry generation moves, so a change in the frontend or the pause menu takes effect on the
 next frame with no reload:

@@ -9,6 +9,7 @@
 #include "vk3d.hpp"
 #endif
 
+#include <stdio.h>
 #include <stdlib.h>
 
 #if defined(GTA2_PORT_SDL)
@@ -43,6 +44,9 @@ bool sVulkanFrame;
 bool sVulkanRetain;
 bool sStateValid;
 bool sVulkanBroken; // VulkanFailed
+bool sCheckedThisRun; // Renderer: this run's first-start check saved the RENDERER
+// RENDERER as stored before the first start's check ran (DefaultRenderer): neither OPENGL (0) nor VULKAN (1).
+const int kRendererUnchecked = 2;
 #if defined(GTA2_PORT_SDL)
 unsigned sStateAt;
 #endif
@@ -117,12 +121,13 @@ void SetFppEnabled(bool enabled)
 
 int DefaultRenderer()
 {
-    // VULKAN is the default on a desktop (turn 366 to 1012 it was OPENGL); a phone always renders with OPENGL
-    // (Renderer, below) and the web build has no Vulkan.
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-    return 0;
+    // Not checked yet on a desktop (the first start's check, Renderer below, saves OPENGL or VULKAN in its place; turn
+    // 1012 to 1040 the default was VULKAN, before that OPENGL). A phone always renders with OPENGL and the web build
+    // has no Vulkan.
+#if defined(REG2_VK3D) && defined(GTA2_PORT_SDL) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    return kRendererUnchecked;
 #else
-    return 1;
+    return 0;
 #endif
 }
 
@@ -156,9 +161,28 @@ int Renderer()
         sReadAt = at;
         sValue = gRegistry.Get_Screen_Setting(kRendererKey, DefaultRenderer());
     }
-    return sValue != 0 ? 1 : 0;
+#if defined(REG2_VK3D)
+    // The first start's check: a setup that never saved a RENDERER gets VULKAN where the machine has a Vulkan GPU the
+    // backend starts on (PortVk3D::Init: a loader, Vulkan 1.1, not the processor's device, and the start's guard did
+    // not find Vulkan ending the last starts), OPENGL elsewhere. The answer is saved, so the check runs once; the
+    // RENDERER row changes it afterwards as before. A measurement switch (REG2_3D_VULKAN) leaves the check for a
+    // later start.
+    if (sValue == kRendererUnchecked)
+    {
+        if (EnvSwitch("REG2_3D_VULKAN") >= 0)
+        {
+            return 0;
+        }
+        const bool vulkan = PortVk3D::Init();
+        fprintf(stderr, "[render3d] first start: the 3D renderer is %s\n", vulkan ? "VULKAN" : "OPENGL");
+        sCheckedThisRun = true;
+        sValue = vulkan ? 1 : 0;
+        gRegistry.Set_Screen_Setting(kRendererKey, sValue);
+    }
+#endif
+    return sValue == 1 ? 1 : 0;
 #else
-    return gRegistry.Get_Screen_Setting(kRendererKey, DefaultRenderer()) != 0 ? 1 : 0;
+    return gRegistry.Get_Screen_Setting(kRendererKey, DefaultRenderer()) == 1 ? 1 : 0;
 #endif
 }
 
@@ -171,6 +195,12 @@ bool VulkanRenderer()
 void VulkanFailed()
 {
     sVulkanBroken = true;
+    // VULKAN chosen by this run's first-start check, and its frames keep failing: the setup stays on OPENGL.
+    if (sCheckedThisRun)
+    {
+        sCheckedThisRun = false;
+        gRegistry.Set_Screen_Setting(kRendererKey, 0);
+    }
     sStateValid = false;
 }
 
