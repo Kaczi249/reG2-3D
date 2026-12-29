@@ -22,6 +22,7 @@ head_bow = share of the windscreen's bow that is gone at its upper edge (1 = the
 roof_from = row from which the roof has its own width, when it is `roof_wf` wide over the windscreen.
 side_windows = ((row, row), ...): the panes of a side from the front, instead of those the doors give.
 rs_end = row where the glass of a rear screen ends when the slope runs on behind it as sheet metal (a boat tail), or None.
+rs_wrap = the rear screen and the last of side_windows are one pane on each side, bent over the edge of the roof (needs side_windows and rs_end).
 Everything ending in _h, and belt/valley/fend/sill, is a share of the car's height H above the road; H, radii and
 offsets are cells. Change a number here, rebuild that car, look at it: tools/models/carsmith/preview.py.
 """
@@ -47,7 +48,7 @@ BASE = dict(
     tail_in=.024, tail_d=.034, tail_exp=.58, tail_c=.28, tail_tuck=.05, tail_lean=.05,
     # parts
     wheel=.066, tyre=.040, rim="cap", arch=1.13, lip=.0045, lip_mat=None, skirt=False,
-    glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rear_flat=.45, cone=None, cone_rows=None, rs_end=None, head_bow=.25,
+    glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rs_wrap=False, rear_flat=.45, cone=None, cone_rows=None, rs_end=None, head_bow=.25,
     side_sill=.015, rail=.018, pillar=.021, quarter=True, door_top=True, win_ease=.012, calm=1.2, canvas=0, side_open=None, seat_rows=None, rear_bumper=True,
     grille=None, lamps=("round", .015, .50, .74), tails=("round", .010, .47, .80), bumper=("car_chrome", .235, .032, .013), guards=2,
     spear=None, strips=(), mirrors=True, plate=True, win_r=.006, gull=None, door_swing=None, fold=False, rail_line=None, panes=0, win_doors=9, quarter_min=.085, tail_glass=None, exhaust=1, wipers=True, interior=True, extras=(), kit=("hinges", "cap", "cowl"), lamp_size=1.22, grille_size=1.15,
@@ -155,7 +156,7 @@ CARS = {
             fend_f=.60),
     45: car("sport", (36.7, 44, 8), (88, 93, 11), 21.7, 17, (13, 21), H=.275, tails=("twin", .009, .47, .74), grille=MOUTH(.07, .32, .42, 3),
             lamps=("twin", .012, .48, .72), glass_frame="car_chrome"),
-    46: car("sport", (44, 56.5, 11), (83, 118, 0), 21, 15.5, (12, 21), split_rear=.050, rs_vee=True, rs_end=97.5, cone=(82, 1.5, 1.6),
+    46: car("sport", (44, 56.5, 11), (83, 118, 0), 21, 15.5, (12, 21), split_rear=.050, rs_vee=True, rs_wrap=True, rs_end=97.5, cone=(82, 1.5, 1.6),
             cone_rows=((77, 21), (84, 18.6), (90, 17.5), (94, 16), (97, 14), (104, 10.5), (110, 7), (114, 4.5), (118, 1.8)),
             head_bow=.7, roof_wf=18, roof_from=62, roof_wr=12.8, side_windows=((60.5, 78), (84, 95.5)), H=.265, lamps=("slim", .016, .47, .72),
             # (a boat tail: the roof runs on between the two panes and out to a point above the bumper)

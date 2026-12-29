@@ -107,6 +107,8 @@ runs on behind it as sheet metal. `boot_h` stays at `valley_r` and `boot_crown` 
 point. Such a car has no row in `roof.json`: `trace.py` skips it, and its `cab` and `roof` columns count.
 Where one curve does not follow the sprite, `cone_rows` gives the cone's foot point by point; `side_windows` then places the
 panes, `roof_wf` with `roof_from` widens the roof over the windscreen only, and `head_bow` straightens the windscreen's head.
+`rs_wrap` makes the rear pane and the last of `side_windows` one piece of glass on each side, bent over the edge of the roof.
+Its foot is the sill of the side windows, its inner edge `split_rear`, its end `rs_end`. Only the Stinger has it.
 
 The third number of `rs`, the bow of the rear screen, also bends the sheet metal behind it. With a large bow and a short boot
 (Bulwark 10 had 8) the whole tail curved away from the bumper, and `belly.fill` closed the gap with a flat dark plate.

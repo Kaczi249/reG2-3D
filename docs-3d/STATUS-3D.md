@@ -3001,14 +3001,14 @@ ambient occlusion again.
 
 - **Date:** 2026-12-29
 - **Area:** cars
-- **Files:** `tools/models/carsmith/styles.py` (row 46; `cone_rows`, `head_bow`, `roof_from`), `hull.py`, `assets/models/cars/car_046.glb`
-- **Verified:** `compare.py`; in the game from above beside its own sprite, Vulkan and OpenGL; `cabincheck.py` 0 flagged, `pixelcheck.py`
+- **Files:** `tools/models/carsmith/styles.py` (row 46; `cone_rows`, `head_bow`, `roof_from`, `rs_wrap`), `hull.py`, `car.py`, `assets/models/cars/car_046.glb`
+- **Verified:** `compare.py`; in the game on Vulkan and OpenGL, from above (before the panes were joined) and from behind (after); `cabincheck.py` 0 flagged, `pixelcheck.py`
   unchanged; seven other cars rebuild byte for byte. **Not checked:** the windscreen from the driver's seat, doors open, damaged.
 
 **Problem.** The owner: the Stinger's windows do not match its sprite. The rear side windows were too wide and too long, the two rear
 panes too wide, and the windscreen's upper edge bowed deep into the roof.
-**Fix.** The cabin's foot follows points read off the sprite, so the rear side window lies against the rear pane as one dark patch.
-The rear panes are as wide as the sprite's. The windscreen has blunt corners and a flatter head.
+**Fix.** The cabin's foot follows points read off the sprite. The rear side window and the rear pane are one piece of glass on
+each side, bent over the edge of the roof (`rs_wrap`), as the sprite's one dark patch; the spine between left and right stays. The windscreen has blunt corners and a flatter head.
 
 ## Turn 1070 — every text of OPTIONS in eleven languages; long texts stay inside the menu's frame
 
