@@ -34,29 +34,26 @@ The standing task list — only open items (the closed ones were dropped in turn
 log). The numbering is the original one: other entries refer to these numbers.
 
 21. **PARTLY DONE — the 3D view to Vulkan.** Design and the stage log: [VULKAN-3D.md](VULKAN-3D.md). Vulkan draws the 3D view on
-    the desktop and its picture reaches OpenGL without a read-back (turn 538, on by default). OpenGL stays: it is the
-    fallback of the start guard (turns 1028, 1030) and the renderer of the phones. **Left, after 0.2.0:** one walk
-    over the models per frame instead of one per pass (0.8-2.0 ms a frame today, 0.2-0.5 of it the capture itself);
-    measured on 2026-12-29, the plan is in VULKAN-3D.md, "What "the GL capture loop" still is".
+    the desktop and its picture reaches OpenGL without a read-back (turn 538). OpenGL stays: it is the fallback of the
+    start guard (turns 1028, 1030) and the renderer of the phones. The shadow passes share one walk over the models since
+    turn 1077. **Left:** the mirror, the colour pass and the far sun map still walk by themselves (VULKAN-3D.md, "What "the GL
+    capture loop" still is"); the validation layer reports a wrong image layout of the shadow map (`imageLayout-00344`,
+    `09600`), render passes that do not match (`00904`, `02684`) and two external-memory messages (`00990`, `09860`); the
+    pictures of the two renderers are further apart than the limits of that section allow, also before turn 1077.
 
-22. **OPEN — Android device checks, on a real phone.** The code is there (turn 1061): FRAME LIMIT 30 / 60 / SCREEN with 60
-    as a phone's default, RENDER SCALE, 30 frames a second in the pause menu. Checked on a desktop with a simulated
-    refresh rate only. **Left:** the heat, the battery and the frame rate in play on a phone (fork issue #63); a 90 Hz
-    phone draws 45 at "60", because the limit is a whole number of refreshes: `preferFastestRefresh()` in
-    `GameActivity.java` could ask for a 60 Hz mode instead.
+22. **OPEN — Android device checks, on a real phone.** FRAME LIMIT, RENDER SCALE and 30 frames a second in the pause menu are in
+    (turn 1061); the phone picks a display mode that fits the limit (turn 1073). **Left:** the heat, the battery and the
+    frame rate in play (fork issue #63), and one look at the log of a 60/90 Hz phone: it should say
+    `frame limit 60, rates [60.0, 90.0] -> 60.0 Hz`.
 
-40. **OPEN — upstream GitHub triage.** Triaged on 2026-12-29 (read only; "clean" is `git merge-tree`'s word, nothing
-    was built): `reG2-project/reG2` has 66 open PRs and 45 open issues. In our `main`: 30 of the jochenparm series
-    `#232`–`#262` (t652), all but `#251`, which was deferred there and still conflicts in five particle files; fork
-    PRs `#45`–`#59` (t705–t759). **Merged on 2026-12-29:** `#266` (over 1000
-    sprites in view), `#267` (the 51st patrol guard), `#268` (the start menu after a long minimise), `#263` (issue `#200`),
-    `#180` (church saves), `#181` (the tutorial phone after a load); they build and the game starts, the fixed cases
-    themselves were not played. **Done by hand in turn 1061:** issues `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of
-    `#179` (issue `#170`). `#219` (the phone after a replay) was looked at and left: `#243` has shortened the wait, and
-    less would run the level's set-up commands faster and could change replays.
-    **Later** (conflicts, or files open in other work): `#251`, `#274`, `#276`, `#282`, `#183`, `#196`. **The owner's
-    call:** `#147` (macOS), `#188` (chain explosions count for car frenzies). The netcode PRs (`#195`, `#123`, `#197`,
-    `#208`) wait for upstream: they change what a client and a server exchange. `#172` is fixed here (t655).
+40. **OPEN — upstream GitHub triage: only the owner's calls are left.** Triaged on 2026-12-29: `reG2-project/reG2` had 66 open PRs
+    and 45 open issues. In our tree: the jochenparm series `#232`–`#262` complete, `#266`, `#267`, `#268`, `#263`, `#180`, `#181`,
+    fork PRs `#45`–`#59`, and by hand in turn 1072 `#274`, `#276`, `#282`, `#183`, `#251`, `#196`. **Done by hand in turn 1061:** issues
+    `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of `#179` (issue `#170`). `#219` was looked at and left: less
+    waiting than after `#243` could change replays. **The owner's call:** `#147` (macOS), `#188` (chain explosions count for car
+    frenzies; it changes a rule of the game, so if at all as a switch that is off by default). The netcode PRs (`#195`,
+    `#123`, `#197`, `#208`) wait for upstream: they change what a client and a server exchange. `#172` is fixed here (t655).
+    `upstream_report.py --check` needs the local refs `refs/remotes/upstream/pr/<N>` of the merged PRs.
 
 44. **DONE — the peds' clothing layers.** The three `ped_*.glb` come from `build_ped.py` again and carry every layer
     (checked in turn 1039: hair, beards, faces, garments, mannequin), not the scan's 9 materials.
@@ -67,7 +64,7 @@ log). The numbering is the original one: other entries refer to these numbers.
     service palettes (t964), the night city glow (t968) and the Race render's magenta dusk with the darker nights
     (t973). Left, in order of value:
     a., b. **the characters**: done in turn 1039 (special agent, Z-Men, Yakuza, scientist, SWAT, Loonies, Krishnas,
-       rednecks); the Yakuza's tattoos, the redneck's cap and braces in turn 1061. Left: the agent's two pistols;
+       rednecks); the Yakuza's tattoos, the redneck's cap and braces in turn 1061, the agent's two pistols in turn 1074;
     c. **the weapons' art**: done on 2026-12-29 (the ElectroGun's cyan lamps, coil and tip, the baton's tip;
        [models-kb/07-weapons-and-pickups.md](models-kb/07-weapons-and-pickups.md)). The art's teal is those lamps' light
        on dark steel, so no receiver was repainted;
@@ -84,10 +81,12 @@ log). The numbering is the original one: other entries refer to these numbers.
     the 3D view the pace follows the stick between the two and the body blends walk and run by the ground it covers;
     in the top-down view, where the player is a sprite with only walk and run frames, the pace is one of the two and
     changes at the middle of the band (t1050). SPRINT and jumps are as they were. OPTIONS → GAME → PLAYER has the
-    switch ANALOGUE WALK (`port_analog_walk`, on by default, t1050). A single player's game only (the pace is part
-    of the simulation, as SPRINT's). CLASSIC controls in the top-down view take the
-    pace too, forward and back (turn 1061). **Left:** the network game and replays (the travel would have to go into the input word), and a look on a
-    phone: the touch stick is the virtual pad's left stick, so it should walk when dragged part of its ring.
+    switch ANALOGUE WALK (`port_analog_walk`, on by default, t1050). CLASSIC controls in the
+    top-down view take the pace too (turn 1061), and there it is in replays and network games (turn 1076). **Left:**
+    (1) the 3D view and TWIN STICK / HYBRID: a walk's direction and pace are in no recording, so a replay made there goes
+    out of step or is empty (`Read failure in file: test\replay.rep`). (2) SPRINT (on by default), JUMP ASSIST and MODERN
+    HANDLING are off in playback, so a recording made with them goes out of step (1.7, 1.0 and 23 blocks in a short
+    test): the header has to say that they were on, and SPRINT needs a bit for its key.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -2895,6 +2894,78 @@ removed off the screen: 75 deaths with the mod menu's teleport, none without a b
 **Peds.** The long-haired rednecks wear a cap and braces, the Yakuza tattoos on the neck and the hands (test stand only).
 **MOD MENU.** RESET ALL CHEATS leaves BLOOD and EXPLODING SCORES at their options: with CHEATS off, BLOOD was cleared on every
 step. ENTER AS PASSENGER no longer makes him the driver.
+
+## Turn 1072 — six upstream pull requests merged by hand; the ledger check is green
+
+- **Date:** 2026-12-29
+- **Area:** input, frontend, effects, build
+- **Files:** merges of upstream `#274`, `#276`, `#282`, `#183`, `#251`, `#196`; `port/src/particles.*` (`Quad::mLayer`), `PortView::LayerAt`
+- **Verified:** after each merge except `#276` (packaging only) a build and a hidden run on bil and ste. `upstream_report.py --check`:
+  0 unmarked hunks. The cabinet reader alone unpacked 374 of 374 GTA 2 files, the same as unshield's. **Not checked:** tyre
+  tracks, blood and fire on a ramp, the Wang Cars counter rising in play, the setup built with `GTA2_BUILTIN_CABINET=ON`.
+
+**What is new.** A binding can be cleared and the wait for a key cancelled; "Wang Cars Found" in the statistics; casings and
+smoke on ramps in the classic 2D view; the setup reads the installer's cabinets without unshield; Polish menu texts.
+**Different from upstream.** `#282`'s text is `r2_620` (`r2_344` is SAVE ANYWHERE); `#183`'s `kClear` is our `kDelete`; a shot reads its
+layer from the map (`PortView::LayerAt`) and does not write the sprite's box, so a replay cannot depend on GUN EFFECTS.
+
+## Turn 1073 — a phone picks a display mode that fits FRAME LIMIT
+
+- **Date:** 2026-12-29
+- **Area:** android, build
+- **Files:** `RefreshPick.java`, `GameActivity.java` (`setFrameLimit`), `port/compat/src/main.cpp`, `video_port.cpp`,
+  `port/src/frame_loop.cpp`, `tools/android/RefreshPickTest.java`, `tools/build-release.sh` (target `android-debug`)
+- **Verified:** the table test passes. Debug APK on emulators (Android 16 and 8): starts, 0 of 153 models and 0 shaders failed, touch checks
+  5 of 5. Windows: builds without warnings, runs in wine on Vulkan and OpenGL. **Not checked:** a real change from 90 to
+  60 Hz (no emulator has two rates), a real phone, real Windows.
+
+**Problem.** A 60/90 Hz phone drew 45 frames at "60": the limit is a whole number of refreshes and the game always asked for the
+fastest mode.
+**Fix.** The lowest multiple of the limit from 60 Hz up, within 1 %; the fastest mode when none fits or the limit is SCREEN. The loop
+takes the screen's rate from Java: SDL reads it only when the surface changes its size, so after the switch it would have gone on
+counting 90 Hz. A screen with 90 Hz only still draws 45.
+
+## Turn 1074 — the special agent holds two pistols
+
+- **Date:** 2026-12-29
+- **Area:** peds, weapons
+- **Files:** `port/3D/frame3d.cpp` (`HeldShape`, `FlashAtLeft`), `port/3D/models3d_draw.cpp` (`PedMuzzle`, `PairedHandMatrix`)
+- **Verified:** hidden runs, OpenGL and Vulkan: standing, walking, aiming, dead, and agents sent by the game (`wanted 8000`). The
+  flashes change hands over 40 shots in a row (OpenGL). **Not checked:** the phone profile, ste, a real roadblock.
+
+**Fix.** What `REG2_3D_AGENTPISTOLS=1` drew is always on, and the switch is gone. Only the picture: the game still gives him the
+silenced machine gun, one bullet a shot, and he drops it. **Left.** Smoke and casings come from the right hand only, as they do
+for the player's two pistols.
+
+## Turn 1076 — ANALOGUE WALK in replays and network games, with the CLASSIC controls
+
+- **Date:** 2026-12-29
+- **Area:** input, netcode
+- **Files:** `port/src/playextras.*`, `twin_stick.*`, `touch_controls.cpp`, `port/net/core/protocol.*`, `port/net/session/*`,
+  `port/net/engine/rollback.cpp`, `port/patches/InputRecorder_67F8B0.cpp.patch`, `Player.cpp.patch`, `port/docs/netcode.md`
+- **Verified:** a slow walk recorded and played: 0 of 575 ticks differ (481 before). Older replays and the four 1999 demos: 0 differ.
+  Server with two clients, also with lag and loss: 0 of 1440 each. The ten steps of `net_check.sh` pass. `test_transport`
+  fails at line 184, and does so on the unchanged code. **Not checked:** a real network, a real phone, more than three clients.
+
+**Problem.** The stick's travel was in no recording and no message. In CLASSIC the touch stick always sent full travel, so he ran.
+**Fix.** The walk is bit 0x400000 of the input word; `Player::SetInputs` takes it out. A replay's header says that it has such bits. In
+a network game (still protocol 52) it is on only while every client has announced it, and off for all as soon as one has not.
+**Left.** Open item 48.
+
+## Turn 1077 — one gathering of the shadow casters a frame on Vulkan; shadows follow a body that moves on the spot
+
+- **Date:** 2026-12-29
+- **Area:** renderer
+- **Files:** `port/3D/models3d_casters.inl` (new), `models3d_draw.cpp` (`MakePose`, `PoseKey`), `models3d.cpp` (`JointParts`), `vk_models.*`,
+  `vk3d.cpp`, `vk3d_trace.inl`; [VULKAN-3D.md](VULKAN-3D.md)
+- **Verified:** `REG2_3D_CASTERCHECK=1` compares the new way with the old one: 72.9 million draws on bil, 7.9 million on ste, 0 wrong. The
+  joints are bit-identical in 15 million poses. **Not checked:** a held weapon seen in a reflection, Android, Windows.
+
+**Fix.** The near sun map and the lamp tiles share one list of casters. The joints' names are read once a model, not for every body
+and frame. **Measured.** The walks together on Vulkan, first step: 1.4-1.7 to 1.2-1.6 ms by day, 2.1-2.3 to 1.3-1.5 at night; the
+joints then took another 0.2-0.4 ms off (a quieter machine: 1.13 to 0.81 at the start street). The plan had hoped for 1.0-1.7.
+**Bugs on the way.** The shadow maps' key left the pose out, so a body moving on the spot could keep an old shadow (up to a cell off
+on Vulkan). The ray tracer bound 336 bytes of a 368-byte block: a held gun cast its shadow in a wrong place.
 
 ## Turn 1070 — every text of OPTIONS in eleven languages; long texts stay inside the menu's frame
 
