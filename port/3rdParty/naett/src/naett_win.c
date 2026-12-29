@@ -363,7 +363,8 @@ void naettPlatformMakeRequest(InternalResponse* res) {
 
     int contentLength = req->options.bodyReader(NULL, 0, req->options.bodyReaderData);
     if (contentLength > 0) {
-        swprintf(contentLengthHeader, 64, L"Content-Length: %d", contentLength);
+        // reG2: not swprintf, which takes no length under the port's _CRT_NON_CONFORMING_SWPRINTFS.
+        _snwprintf(contentLengthHeader, 64, L"Content-Length: %d", contentLength);
         extraHeaders = contentLengthHeader;
     }
 

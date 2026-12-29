@@ -1,6 +1,24 @@
 #!/usr/bin/env sh
-# Builds reG2-3D releases for Linux, Windows and/or Android into the fork's own folders:
+# Builds reG2-3D for Linux, Windows and Android: the one build script of the fork. Every path is derived from where
+# this script sits, so the checkout can be moved.
 #
+#   tools/build.sh [linux|linux-portable|windows|android|all] [options]
+#
+#   linux           (the default on Linux) for this machine: it takes the C library, SDL3, libarchive and libunshield of
+#                   the system it was built on and starts on no older one
+#   linux-portable  the one to publish: port/packaging/ci.sh in a Debian container (podman or docker) against
+#                   Debian 11's libraries, the tarball and the AppImage
+#   windows         (the default on Windows) with llvm-mingw, from Linux or from Git Bash
+#   android         the APKs, with Gradle
+#   all             linux, windows and android; on a Windows host windows alone
+#
+# Options, for linux and windows:
+#   --clean         remove the CMake tree and the runtime folder first
+#   --target T      one CMake target (gta2: the binary, reg2_assets: assets.pak) instead of both
+#   --build-dir D   another runtime folder (default: release/release-<target>)
+#   --cmake-dir D   another CMake tree (default: build/build-<target>)
+#
+# The folders, all inside the fork; nothing is written into the game's data folder:
 #   build/build-<target>     the CMake / Gradle build tree
 #   release/release-<target> the runnable output: the binary (or the APKs) with the runtime libraries and the
 #                            assets the game loads (port/stage_assets.cmake) next to it, packed into assets.pak
@@ -11,19 +29,15 @@
 #                                                                                system's, or jdk21 here without one
 #                              gradle-home, dl                                   Gradle's cache and the downloaded sources
 #
-#   tools/build-release.sh linux|linux-portable|windows|android|all
-#
-# linux is for this machine: it takes the C library, SDL3, libarchive and libunshield of the system it was built on and
-# starts on no older one. linux-portable is the one to publish: port/packaging/ci.sh in a Debian container (podman or
-# docker) against Debian 11's libraries, the tarball and the AppImage, in release/release-linux-portable.
-# Linux uses the system clang/lld, Ninja and SDL3 (the same as tools/build3d.sh). The Windows and Android
-# toolchains must already be in build/tools; see docs-3d/REFERENCE-3D.md ("building a release").
+# Linux uses the system clang/lld, Ninja and SDL3. The Windows and Android toolchains must already be in build/tools;
+# see docs-3d/REFERENCE-3D.md ("Releases for Linux, Windows and Android").
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FORK=$(dirname "$SCRIPT_DIR")
 TOOLS="$FORK/build/tools"
 J=$(getconf _NPROCESSORS_ONLN)
-TARGET=${1:-all}
+
+usage() { sed -n '2,/^# The folders/{/^# The folders/d;s/^# \{0,1\}//;p;}' "$0"; }
 
 # One checkout is used from both Linux and Windows: the llvm-mingw toolchain directory carries the host in its name
 # (llvm-mingw-linux, llvm-mingw-win) and the one for the running host is unpacked on demand from build/tools/dl.
@@ -54,14 +68,14 @@ ensure_llvm_mingw() {
     rm -rf "$TMP"
     mkdir -p "$TMP"
     if host_is_windows; then
-        echo "[build-release] llvm-mingw for the Windows host -> $DIR"
+        echo "[build] llvm-mingw for the Windows host -> $DIR"
         sh "$FORK/port/packaging/fetch.sh" "$TOOLS/dl" "$LLVM_ARCHIVE_WIN"
         PY=python
         command -v python > /dev/null || PY=python3
         "$PY" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
             "$TOOLS/dl/$LLVM_ARCHIVE_WIN" "$TMP"
     else
-        echo "[build-release] llvm-mingw for the Linux host -> $DIR"
+        echo "[build] llvm-mingw for the Linux host -> $DIR"
         sh "$FORK/port/packaging/fetch.sh" "$TOOLS/dl" "$LLVM_ARCHIVE_LINUX"
         tar -xf "$TOOLS/dl/$LLVM_ARCHIVE_LINUX" -C "$TMP" --strip-components=1
     fi
@@ -85,23 +99,59 @@ same_dir() {
     [ "$(echo "$A" | tr 'A-Z' 'a-z')" = "$(echo "$B" | tr 'A-Z' 'a-z')" ]
 }
 
+# prepare_tree <target>: sets TREE, RUNTIME and CONFIGURE, and drops what must not be reused. The tree goes when it belonged to
+# another checkout or when its compiler is gone: CMake caches both as absolute paths.
+prepare_tree() {
+    TREE=${CMAKE_DIR:-$FORK/build/build-$1}
+    RUNTIME=${RUNTIME_DIR:-$FORK/release/release-$1}
+    echo "[build] $1 -> $TREE, $RUNTIME"
+    if [ "$CLEAN" = 1 ]; then
+        rm -rf "$TREE" "$RUNTIME"
+    fi
+    if [ -f "$TREE/CMakeCache.txt" ]; then
+        CACHED_HOME=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$TREE/CMakeCache.txt")
+        CACHED_CC=$(sed -n 's/^CMAKE_C_COMPILER:[A-Z]*=//p' "$TREE/CMakeCache.txt")
+        if ! same_dir "$CACHED_HOME" "$FORK/port"; then
+            echo "[build] $TREE was configured for another checkout; removing it"
+            rm -rf "$TREE"
+        elif [ -n "$CACHED_CC" ] && [ ! -x "$CACHED_CC" ] && ! command -v "$CACHED_CC" > /dev/null; then
+            echo "[build] $TREE points at a missing compiler ($CACHED_CC); removing it"
+            rm -rf "$TREE"
+        fi
+    fi
+    # A tree is configured when it is new, or when it writes to another runtime folder than the one asked for.
+    CONFIGURE=1
+    if [ -f "$TREE/CMakeCache.txt" ] &&
+        same_dir "$(sed -n 's/^REG2_RUNTIME_DIR:[A-Z]*=//p' "$TREE/CMakeCache.txt")" "$RUNTIME"; then
+        CONFIGURE=0
+    fi
+}
+
 build_linux() {
     if host_is_windows; then
-        echo "[build-release] the linux target needs a Linux host (on Windows use: build-release.sh windows)" >&2
+        echo "[build] the linux target needs a Linux host (on Windows use: build.sh windows)" >&2
         return 1
     fi
-    echo "[build-release] linux -> $FORK/build/build-linux, $FORK/release/release-linux"
-    sh "$FORK/tools/build3d.sh"
+    prepare_tree linux
+    if [ "$CONFIGURE" = 1 ]; then
+        cmake -S "$FORK/port" -B "$TREE" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$FORK/port/toolchain-linux64-clang.cmake" -DGTA2_UPDATE_CHECK=OFF \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$RUNTIME" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$RUNTIME" \
+            -DREG2_RUNTIME_DIR="$RUNTIME"
+    fi
+    # shellcheck disable=SC2086 # a list of targets
+    ninja -C "$TREE" -j"$J" $CMAKE_TARGETS
+    echo "[build] $RUNTIME/reG23D"
 }
 
 build_linux_portable() {
     RUN=$(command -v podman || command -v docker) || {
-        echo "[build-release] linux-portable needs podman or docker" >&2
+        echo "[build] linux-portable needs podman or docker" >&2
         return 1
     }
     OUT="$FORK/release/release-linux-portable"
     WORK="$FORK/build/build-linux-portable"
-    echo "[build-release] linux-portable -> $WORK, $OUT"
+    echo "[build] linux-portable -> $WORK, $OUT"
     # The work folder stays inside the container: the Debian system root has file names (Dpkg::...) an NTFS or exFAT
     # checkout refuses. The downloads and the packages alone are outside.
     rm -rf "$WORK/out"
@@ -114,10 +164,7 @@ build_linux_portable() {
 }
 
 build_windows() {
-    echo "[build-release] windows -> $FORK/build/build-windows, $FORK/release/release-windows"
     DEPS="$TOOLS/deps-mingw64"
-    RUNTIME="$FORK/release/release-windows"
-    TREE="$FORK/build/build-windows"
     ensure_llvm_mingw
     PATH="$(llvm_mingw_dir)/bin:$PATH"
     # The Vulkan 3D backend (docs-3d/VULKAN-3D.md, turn 278) compiles its shaders with glslc when one is found;
@@ -126,27 +173,18 @@ build_windows() {
         PATH="$TOOLS/glslc/bin:$PATH"
     fi
     export PATH
-    # The tree is dropped when it belonged to another checkout or to the old, host-less toolchain directory:
-    # CMake caches the absolute compiler path and would keep pointing at the missing binary.
-    if [ -f "$TREE/CMakeCache.txt" ]; then
-        CACHED_HOME=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$TREE/CMakeCache.txt")
-        CACHED_CC=$(sed -n 's/^CMAKE_C_COMPILER:FILEPATH=//p' "$TREE/CMakeCache.txt")
-        if ! same_dir "$CACHED_HOME" "$FORK/port"; then
-            echo "[build-release] $TREE was configured for another checkout; removing it"
-            rm -rf "$TREE"
-        elif [ -n "$CACHED_CC" ] && [ ! -x "$CACHED_CC" ]; then
-            echo "[build-release] $TREE points at a missing compiler ($CACHED_CC); removing it"
-            rm -rf "$TREE"
-        fi
-    fi
-    if [ ! -f "$TREE/CMakeCache.txt" ]; then
+    prepare_tree windows
+    if [ "$CONFIGURE" = 1 ]; then
         cmake -S "$FORK/port" -B "$TREE" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_TOOLCHAIN_FILE="$FORK/port/toolchain-mingw64-clang.cmake" \
             -DSDL3_DIR="$DEPS/lib/cmake/SDL3" -DGTA2_SETUP_DEPS_DIR="$DEPS" -DGTA2_OPENAL_DIR="$DEPS" \
             -DGTA2_WARN_SHORTEN=ON \
             -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$RUNTIME" -DREG2_RUNTIME_DIR="$RUNTIME"
     fi
-    ninja -C "$TREE" -j"$J" gta2 reg2_assets
+    # shellcheck disable=SC2086 # a list of targets
+    ninja -C "$TREE" -j"$J" $CMAKE_TARGETS
+    # The assets alone: there may be no exe yet, and one that is there is stripped already.
+    case " $CMAKE_TARGETS " in *" gta2 "*) ;; *) return 0 ;; esac
     # The debug symbols stay in the build tree; the release exe is the stripped one, as in the zip package.
     cp "$RUNTIME/reG23D.exe" "$TREE/reG23D-x64-symbols.exe"
     llvm-strip --strip-debug -o "$RUNTIME/reG23D.exe" "$TREE/reG23D-x64-symbols.exe"
@@ -157,6 +195,7 @@ build_windows() {
     cp "$FORK/port/README.md" "$FORK/port/packaging/recomplauncher.json" "$RUNTIME/"
     rm -rf "$RUNTIME/licenses"
     cp -r "$DEPS/licenses" "$RUNTIME/licenses"
+    echo "[build] $RUNTIME/reG23D.exe"
 }
 
 # The JDK Gradle runs on: $JAVA_HOME, the system's (17 or newer), else the one in build/tools/jdk21.
@@ -176,20 +215,20 @@ find_jdk() {
         echo "$TOOLS/jdk21"
         return 0
     fi
-    echo "[build-release] no JDK 17 or newer: install one or set JAVA_HOME" >&2
+    echo "[build] no JDK 17 or newer: install one or set JAVA_HOME" >&2
     return 1
 }
 
 build_android() {
     if host_is_windows; then
-        echo "[build-release] the android target needs a Linux host" >&2
+        echo "[build] the android target needs a Linux host" >&2
         return 1
     fi
-    echo "[build-release] android -> $FORK/build/build-android, $FORK/release/release-android"
+    echo "[build] android -> $FORK/build/build-android, $FORK/release/release-android"
     NDK="$TOOLS/android-sdk/ndk/30.0.16248370"
     unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT || true
     JAVA_HOME=$(find_jdk)
-    echo "[build-release] JDK $JAVA_HOME"
+    echo "[build] JDK $JAVA_HOME"
     export JAVA_HOME ANDROID_HOME="$TOOLS/android-sdk" ANDROID_NDK_HOME="$NDK"
     export GRADLE_USER_HOME="$TOOLS/gradle-home" REG2_ANDROID_BUILD_DIR="$FORK/build/build-android"
     PATH="$JAVA_HOME/bin:$PATH"
@@ -212,6 +251,43 @@ build_android() {
     fi
 }
 
+TARGET=
+CLEAN=0
+CMAKE_TARGETS="gta2 reg2_assets"
+RUNTIME_DIR=
+CMAKE_DIR=
+OPTIONS=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --clean) CLEAN=1; OPTIONS=1; shift ;;
+        --target|--build-dir|--cmake-dir)
+            [ -n "${2:-}" ] || { echo "[build] $1 needs a value" >&2; exit 2; }
+            case "$1" in
+                --target) CMAKE_TARGETS=$2 ;;
+                --build-dir) RUNTIME_DIR=$2 ;;
+                --cmake-dir) CMAKE_DIR=$2 ;;
+            esac
+            OPTIONS=1
+            shift 2 ;;
+        linux|linux-portable|windows|android|all)
+            [ -z "$TARGET" ] || { echo "[build] one target at a time: $TARGET or $1 (or all)" >&2; exit 2; }
+            TARGET=$1; shift ;;
+        *) echo "[build] unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+if [ -z "$TARGET" ]; then
+    TARGET=linux
+    if host_is_windows; then TARGET=windows; fi
+fi
+case "$TARGET" in
+    linux|windows) ;;
+    *) [ "$OPTIONS" = 0 ] || { echo "[build] the options are for linux and windows, not $TARGET" >&2; exit 2; } ;;
+esac
+# Absolute: CMake reads a relative output folder from its own build tree.
+case "$RUNTIME_DIR" in ''|/*|[A-Za-z]:*) ;; *) RUNTIME_DIR=$PWD/$RUNTIME_DIR ;; esac
+case "$CMAKE_DIR" in ''|/*|[A-Za-z]:*) ;; *) CMAKE_DIR=$PWD/$CMAKE_DIR ;; esac
+
 case "$TARGET" in
     linux) build_linux ;;
     linux-portable) build_linux_portable ;;
@@ -225,9 +301,5 @@ case "$TARGET" in
             build_windows
             build_android
         fi
-        ;;
-    *)
-        echo "usage: tools/build-release.sh linux|linux-portable|windows|android|all" >&2
-        exit 2
         ;;
 esac

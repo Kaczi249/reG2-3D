@@ -8,7 +8,7 @@
 #   tools/android/android-sign.sh info        the keystore's certificate fingerprint
 #
 # The keystore and its passwords are git-ignored and never leave this checkout: back them up, because an app signed
-# with another key cannot update an installed one. tools/build-release.sh android signs by itself when the
+# with another key cannot update an installed one. tools/build.sh android signs by itself when the
 # properties file is there (app/build.gradle.kts reads it); REG2_KEYSTORE and the three REG2_* password variables
 # override it, as the CI does.
 set -eu
@@ -20,7 +20,7 @@ PROPS="$ANDROID/keystore.properties"
 KEYSTORE="$ANDROID/reg2-release.p12"
 ALIAS=reg2
 
-# The JDK: $JAVA_HOME, the system's, else the one in build/tools/jdk21 (as tools/build-release.sh picks it).
+# The JDK: $JAVA_HOME, the system's, else the one in build/tools/jdk21 (as tools/build.sh picks it).
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/keytool" ]; then
     KEYTOOL="$JAVA_HOME/bin/keytool"
 elif command -v keytool >/dev/null 2>&1; then
@@ -31,7 +31,7 @@ else
     export JAVA_HOME
 fi
 
-# apksigner from the newest build-tools: the checkout's own SDK (the one tools/build-release.sh builds with), the
+# apksigner from the newest build-tools: the checkout's own SDK (the one tools/build.sh builds with), the
 # environment's, then the PATH.
 find_apksigner() {
     IFS='
@@ -103,7 +103,7 @@ sign() {
     [ -f "$KEYSTORE" ] && [ -f "$PROPS" ] ||
         { echo "[android-sign] no keystore: run tools/android/android-sign.sh keygen first" >&2; exit 1; }
     [ -f "$in" ] ||
-        { echo "[android-sign] no APK at $in (build it with tools/build-release.sh android)" >&2; exit 1; }
+        { echo "[android-sign] no APK at $in (build it with tools/build.sh android)" >&2; exit 1; }
     SIGNER=$(find_apksigner)
     "$SIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$(prop keyAlias)" --ks-pass "pass:$(prop storePassword)" \
         --key-pass "pass:$(prop keyPassword)" --out "$out" "$in"

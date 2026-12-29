@@ -23,7 +23,14 @@ if [ -n "$SYM" ]; then
 fi
 cp "$B/OpenAL32.dll" "$Z/"
 # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside reG23D.exe
-[ -d "$B/assets" ] && cp -r "$B/assets" "$Z/assets"
+if [ -f "$B/assets.pak" ]; then
+    cp "$B/assets.pak" "$Z/"
+elif [ -d "$B/assets" ]; then
+    cp -r "$B/assets" "$Z/assets"
+else
+    echo "windows_zip.sh: no assets.pak or assets/ in $B" >&2
+    exit 1
+fi
 if [ -f "$P/bin/libEGL.dll" ]; then
     cp "$P/bin/libEGL.dll" "$P/bin/libGLESv2.dll" "$Z/"
 fi

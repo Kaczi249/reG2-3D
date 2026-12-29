@@ -82,8 +82,8 @@ used. The `reG2` folder itself is not changed.
 ## Building
 
 ```sh
-tools/build3d.sh                 # Linux, runs from release/release-linux
-tools/build-release.sh windows   # or: linux, linux-portable, android, all
+tools/build.sh           # Linux, runs from release/release-linux
+tools/build.sh windows   # or: linux-portable, android, all
 ```
 
 More in [`docs-3d/README-3D.md`](docs-3d/README-3D.md) (the 3D layer), [`tools/README.md`](tools/README.md) (tools) and

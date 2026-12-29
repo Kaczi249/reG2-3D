@@ -1,3 +1,5 @@
 // Common controls 6: SDL's message boxes are then Windows task dialogs. The UTF-8 code page (Windows 10 1903 and later):
 // the arguments, variables and narrow file calls are UTF-8, as the setup reads paths.
+// reG2-3D: written for Windows 10 and 11 (one id for both), so no compatibility layer for older programs; the setup's
+// windows, which open before SDL starts, are sharp on a scaled screen; paths over 260 characters work.
 1 24 "gta2.manifest"

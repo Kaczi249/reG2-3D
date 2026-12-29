@@ -49,6 +49,10 @@ if(TARGET gta2)
             target_sources(gta2 PRIVATE "${src}")
         endif()
     endforeach()
+    # Laptops with two graphics chips: the exe itself has to export the wish for the fast one, so not in a library.
+    if(WIN32)
+        target_sources(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/3D/windows_gpu.cpp)
+    endif()
     # port/3D includes the port's own headers by their bare names (settings.hpp, gl_funcs.hpp, ...), the way the
     # folders they came from did.
     target_include_directories(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/3D ${CMAKE_CURRENT_LIST_DIR}/src
@@ -120,7 +124,7 @@ file(WRITE "${REG2_SHADER_DEFAULTS_HEADER}"
     "#define REG2_SHADER_PCF_RADIUS ${REG2_SHADER_PCF_RADIUS}\n"
     "#define REG2_SHADER_CLOUD_SHADOW ${REG2_SHADER_CLOUD_SHADOW}\n"
     "#define REG2_SHADER_DYN_LIGHTS ${REG2_SHADER_DYN_LIGHTS}\n")
-# The runtime folder: the binary and the assets (tools/build3d.sh points this at build-3d-linux while keeping CMake's
+# The runtime folder: the binary and the assets (tools/build.sh points this at release/release-<target> while keeping CMake's
 # own files in a separate build tree). Plain cmake builds default to their binary dir. Set here, before the Vulkan
 # block copies the compiled SPIR-V next to the binary.
 if(NOT REG2_RUNTIME_DIR)

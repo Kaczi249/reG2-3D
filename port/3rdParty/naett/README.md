@@ -25,3 +25,5 @@ Marked `reG2:` in the source. Items marked (ngspades) follow https://github.com/
 - Linux: a read timeout (under 1 byte/s for the connection timeout's length), redirects to HTTPS only and at most 5;
   `CURLOPT_REDIR_PROTOCOLS_STR`, else the older bitmask for a libcurl before 7.85.
 - Windows: the system's proxy settings (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`, Windows 8.1 and later), else no proxy.
+- Windows: `_snwprintf` for the Content-Length header, as the port builds with `_CRT_NON_CONFORMING_SWPRINTFS`, whose
+  `swprintf` takes no length.
