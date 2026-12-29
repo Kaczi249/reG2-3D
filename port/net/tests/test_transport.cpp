@@ -172,7 +172,8 @@ int main()
     net::Transport* lone = net::CreateClientTransport("127.0.0.1", port + 1, &error);
     CHECK(lone);
     bool failed = false;
-    for (int i = 0; i < 15000 && !failed; i++)
+    // reG2-3D: 15.5 s, ENet looks at its 10 s only when it sends again (at 0.5, 1.5, 3.5, 7.5 and 15.5)
+    for (int i = 0; i < 20000 && !failed; i++)
     {
         while (lone->Poll(e))
         {
