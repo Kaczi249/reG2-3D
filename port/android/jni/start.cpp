@@ -8,29 +8,30 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+#include <string.h> // reG2-3D: PumpLog's memmove
 #include <unistd.h>
 
 namespace
 {
 int sLogPipe[2];
 
-// The pipe is read with read(), not through a FILE: a thread waiting in fgets holds its stream's lock, and the
+// reG2-3D: the pipe is read with read(), not through a FILE: a thread waiting in fgets holds its stream's lock, and the
 // fflush(NULL) at the end of the game's main (and exit's own) waits for every stream's. The game then never ended:
 // QUIT left its last frame on the screen (GitHub #64).
 void* PumpLog(void*)
 {
     char line[1024];
-    size_t used = 0;
+    size_t used = 0; // reG2-3D
     for (;;)
     {
+        // reG2-3D
         const ssize_t got = read(sLogPipe[0], line + used, sizeof(line) - 1 - used);
         if (got <= 0)
         {
             break;
         }
         used += static_cast<size_t>(got);
-        // Each whole line; a line longer than the buffer in pieces.
+        // reG2-3D: each whole line; a line longer than the buffer in pieces.
         size_t start = 0;
         for (size_t i = 0; i < used; i++)
         {
