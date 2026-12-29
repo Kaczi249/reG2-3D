@@ -19,7 +19,9 @@ GRIP = colour("wpn_grip", 38, 36, 34)
 CHECK = colour("wpn_grip_check", 72, 58, 46)
 TUBE = colour("wpn_tank", 118, 108, 88)
 HOSE = colour("wpn_hose", 70, 70, 74)
-COIL = colour("wpn_coil", 176, 196, 255)
+# The lit parts are the cyan of the ElectroGun in the concept render sheet (ConceptArt-GTA2-Weapons.png: its lit
+# pixels average 31, 170, 199), not the lavender they were; the pickup sprites' coil is the same cyan.
+COIL = colour("wpn_coil", 48, 196, 240)
 BOTTLE = colour("wpn_bottle", 122, 74, 30)
 RAG = colour("wpn_rag", 206, 198, 172)
 FLAME = colour("wpn_flame", 255, 138, 16)
@@ -120,6 +122,7 @@ class Gun(object):
     def spark(self, row, c=0.0, r=1.0):
         """The live electrode of the shocker and the baton: a needle, cooling discs and lit coils between them."""
         self.tube(LIGHT, row, [(0, c + .8), (.5, c + 1.2), (1.1, c + 5), (1.1, c + 27), (0, c + 27)], 10)
+        self.tube(COIL, row, [(0, c + .7), (.58, c + 1.1), (.92, c + 3.0), (.92, c + 3.4), (0, c + 3.4)], 10)    # the live tip
         for a, b, rr in ((5, 6.2, 2.7), (8.8, 10.2, 3.6), (12.2, 13.4, 3.9), (14.8, 16, 4.1)):
             self.cyl(BODY, row, c + a, c + b, rr * r, 16, .3)
         for a, b, rr in ((6.4, 8.6, 1.9), (10.4, 12, 2.4), (13.5, 14.7, 2.7)):
@@ -216,6 +219,10 @@ def shocker():
     g.side(BODY, [(17, 4.8), (28, 4.8), (28, 6.6), (17, 6.6)], 3.2, .4)
     g.cell(row, 18, 26, 3.7)
     g.rear(12, 4, sight=False)
+    # The lamps of the concept render: a row of four on the round rear end and a strip along the lower frame.
+    for c in (42, 44.1, 46.2, 48.3):
+        g.pin(COIL, 9.4, c, .62, 4.2, .3, 12)
+    g.flanks(COIL, kit.soft([(18.2, 17.4), (28.6, 17.4), (28.6, 18.4), (18.2, 18.4)], .4), 3.6, .25)
     g.cyl(TUBE, 3.2, 14.6, 45, 1.9, 16, .5)
     for c in (20, 35.4, 40.6):
         g.tube(DARK, 3.2, [(1.8, c), (2.35, c + .2), (2.35, c + 1.6), (1.8, c + 1.8)], 16)
