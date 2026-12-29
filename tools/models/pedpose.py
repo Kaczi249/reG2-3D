@@ -653,7 +653,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # also takes back the elbow's tuck; turn 979 adds the run's muzzle lift and the step's bob; turn 985 the
         # step's swing of the arm (rest_line), which kept the pistol's muzzle sweeping.
         return rot_x(0.10 * amp * max(0.0, math.sin(leg + math.pi + 0.2)) * (1.0 - gun_aim) - rest_tuck -
-                     0.5 * rest_bob + rest_lift - rest_line)
+                     0.5 * rest_bob + rest_lift - rest_line + (0.35 if throwable > 0.5 else 0.0))
     if "Pelvis" in name:
         yaw = hip_yaw
         if punch >= 0.0 and throwable < 0.5:

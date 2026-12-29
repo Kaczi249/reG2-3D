@@ -342,7 +342,7 @@ THROWN = {4: (molotov, 8.2, .00173), 5: (grenade, 5.0, .00180)}
 # stands in it with its neck past the thumb, leant forward so that it is upright while the forearm is held out. The
 # point is the middle of the channel of a hand opened to 0.75 (models3d_draw.cpp kThrownGrip, pedpose.py THROWN_GRIP).
 THROWN_FIST = np.array([-.0565, .1640, 0.0])
-THROWN_LEAN = .40
+THROWN_LEAN = .25
 FIST = np.array([-.062, .1836, 0.0])                    # Hand.R's fist in the pedestrian's rest pose, with the ground lift
 PALM = np.array([-.0577, .1418, .0058])                 # the left palm of a two-handed hold
 PICKUP_PX = {0: 26, 1: 28, 2: 46, 3: 34, 4: 24, 5: 16, 6: 46, 7: 26, 8: 36, 9: 38, 10: 28}

@@ -53,8 +53,9 @@ blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/
   `!! … the left palm's SUPPORT point is … mm from the gun` (a palm holding air). Every two-handed weapon
   (`wpn_1, 2, 6, 8, 9, 10`) carries the magazine/pump/fore-grip at this same point, because the renderer holds all of
   them with one solved pair of arm poses (`kTwoHandCarry` / `kTwoHandAim`).
-- The two thrown weapons `wpn_4` (molotov) and `wpn_5` (grenade) are the exception for the up axis (their vertical
-  axis is the opposite way in the hand frame).
+- The two thrown weapons `wpn_4` (molotov) and `wpn_5` (grenade) stand across the fist: their up axis is -z (past the
+  thumb), leant a little towards -y (`THROWN_FIST`, `THROWN_LEAN` in `propsmith/weapons.py`, which builds the shipped
+  weapon files; turn 1041).
 
 ### Geometry and budget
 

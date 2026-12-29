@@ -9459,7 +9459,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     }
     else if (v->throwable > 0.5f && !left)
     {
-        // Turn 1040: a bottle is thicker than a gun's grip, so the fingers lie wider round it
+        // Turn 1041: a bottle is thicker than a gun's grip, so the fingers lie wider round it
         // (tools/models/propsmith/weapons.py THROWN_FIST is the middle of this hand).
         const float kThrownGrip = 0.75f;
         fingerOpen = punch >= 0.0f ? kThrownGrip + (1.0f - kThrownGrip) * v->pExt : kThrownGrip;
@@ -9914,7 +9914,10 @@ static void JointPose(const char* pName, const JointPoseValues& pv, float out[16
         // also takes back the elbow's tuck (restTuck); turn 979 adds the run's muzzle lift and the step's bob;
         // turn 985 the step's swing of the arm (restLine), which kept the pistol's muzzle sweeping.
         MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim) - restTuck -
-                         0.5f * restBob + restLift - restLine,
+                         0.5f * restBob + restLift - restLine +
+                         // Turn 1041: the wrist cocks to keep a carried bottle upright; in first person, where the
+                         // forearm points up, it tips forward instead.
+                         (throwable > 0.5f ? 0.35f * (1.0f - pv.fp) - 0.40f * pv.fp : 0.0f),
                      out);
         return;
     }
