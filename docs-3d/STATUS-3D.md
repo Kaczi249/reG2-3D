@@ -2405,3 +2405,26 @@ nothing changed.
 **Problem.** `ResolveAimedSprite` tested the crosshair's ray against the models' boxes only, so a car or a pickup behind a building had its card.
 **Fix.** `CrosshairReaches`: the ray has to get to the nearest model without meeting the level (`CameraBlocked`: walls, roofs, ground).
 An openwork fence does not stop it (`WallStopsCamera`). `REG2_3D_AIMDBG=1` logs "behind a wall: sprite N".
+
+## Turn 1044 — the branch relief3 merged (windows, water, PATH TRACING); release v0.1.3
+
+- **Date:** 2026-12-29
+- **Area:** renderer, release
+- **Files:** the merge of `relief3` (turns 1009-1011 above); `port/3D/vk3d_trace.inl`, `port/3D/shader/models.frag.glsl`,
+  `port/3D/options3d.cpp`, `port/src/settings.cpp`, `port/resources/translations/*_ui.txt`
+- **Verified:** Linux (RX 9070 XT, RADV), hidden runs in an isolated game folder, a level started: the 3D view with
+  VULKAN and with OPENGL, the top-down view, and the 3D view with `REG2_3D_PATHTRACE=1`. PATH TRACING is off in a
+  fresh setup (`port_3d_path_tracing` 0). Not checked: PATH TRACING's picture against the branch's own; Windows.
+
+`relief3` was 16 commits behind `main`. What the merge needed by hand:
+- `vk3d_trace.inl` allocated with `VkDeviceMemory`; `main` has `GpuMemory` since (`CreateImage`, `CreateHostBuffer`).
+- The car shader's coat and glass were rewritten on `main` (turns 1015-1027): PATH TRACING's hooks are in the new code,
+  with the coat's present share (`cfres * 0.75`, at most 0.45).
+- Both sides had used `r2_587`-`r2_589` for new texts: PATH TRACING's are `r2_591`-`r2_593` now.
+- `docs-3d/README-3D.md` stays `main`'s short one.
+
+The branch `pr59` was not merged: its one commit is the fork's PR #59 as first sent (2026-12-24), which turn 735
+merged already; the fills (`assets/facefills`) changed in 300 commits since and the branch would put the old ones back.
+
+A test run that is stopped while it starts leaves `start.txt` and `guard.txt` in the shader cache's folder, which the
+player's own game reads too (the 3D view off, the cache off): test runs take `REG2_3D_STARTGUARD=0`.
