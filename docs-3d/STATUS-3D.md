@@ -2942,3 +2942,24 @@ the sky visibility, read at one point for flat ground, took the sky from the who
 **Fix.** Cars only: a fifth (facing up) to 45 % (upright faces) of the lost sky and a quarter of the cast shadow are given back.
 **Measured.** Brightness in the shadow over that in the sun, noon: car 1 roof 0.51 -> 0.67, rear 0.48 -> 0.64; car 10 roof 0.43 ->
 0.58, rear 0.48 -> 0.63. In the sun +1 to +4 %. The road is as it was.
+
+## Turn 1079 — the tails of the Romero, the Stinger and the Bulwark follow their sprites, the Zaibatsu Z-Type is black
+
+- **Date:** 2026-12-29
+- **Area:** cars
+- **Files:** `tools/models/carsmith/styles.py`, `car.py` (`rs_end`), `lacquer.py` (`"at"`), `lacquer.json`, `roof.json`,
+  `assets/models/cars/car_000/010/046/070.glb`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** hidden games on bil with these four cars, Vulkan and OpenGL, the chase camera; `compare.py`; `pixelcheck.py`
+  (30 pixels missing, 58 extra; before 29 and 62); `cabincheck.py` and `audit_car_models.py` clean; cars 36 and 62 rebuild
+  byte for byte. **Not checked:** the other colours one by one, damaged cars, a phone.
+
+**Problem.** The owner: a flat object above the Bulwark's bumper; the Z-Type dark green instead of black; the tails of the
+Stinger and the Romero unlike their sprites.
+**Cause.** Bulwark: the bow of its rear screen bent the whole tail away from the bumper and `belly.fill` closed the gap with a
+dark plate. Z-Type: the script gives the Zaibatsu paint 2, whose greys lean to green on the lit roof, and the model's paint was
+half roof. Stinger and Romero: a boot where the sprites draw a cabin that runs out to a point.
+**Fix.** The Bulwark's tail is straight and reaches the bumper. The two others have a boat tail; the Romero's deck turns up at
+the end. The Z-Type reads its paint at places that are black in paint 2.
+**Measured.** The Z-Type's paint in variant 2: 51 64 58 -> 22 24 26. Its other colours are 8 to 15 % darker than the bonnet
+in the sprite (red 155 -> 143, white 202 -> 173).
+**Open.** Fourteen other cars that wear paint 2 are still grey-green in it, the Stinger among them.

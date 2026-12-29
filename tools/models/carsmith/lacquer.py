@@ -13,7 +13,7 @@ that change their hue from one colour variant to another. PAINT names the places
 
 PAINT[car][name] is a list of boxes (x0, x1, r0, r1) in art pixels - |x| from the centre line, rows from the nose - or
 ("fixed", r, g, b), or ("bright", boxes) for a thin light line among darker art, or ("lit", boxes) for paint among black
-panel gaps. The first name, `body`, is the lacquer of everything that has no colour of its own; `hood`, `roof`, `boot`,
+panel gaps, or ("at", points) for single places (x from the centre line, signed; row from the nose). The first name, `body`, is the lacquer of everything that has no colour of its own; `hood`, `roof`, `boot`,
 `nose`, `flank` recolour that part of the shell. `cabin` is the pillars and window frames: a hardtop
 with a colour of its own (`roof` and `cabin`), which the sprite draws the same grey in every colour of the car.
 """
@@ -68,6 +68,11 @@ PAINT = {
     66: dict(body=[(6, 30, 50, 62), (20, 34, 215, 240)]),
     67: dict(body=[(6, 30, 30, 100)]),
     68: dict(body=[(6, 30, 30, 100)]),
+    # The black car (variant 2, the Zaibatsu's) is painted in greys that lean to green, most of all on the lit roof. These
+    # are the places whose shades are black there and still the car's own colour in the other eleven variants.
+    70: dict(body=("at", [(-7, 17), (-27, 9), (-23, 9), (23, 9), (-25, 11), (-27, 15), (-13, 19), (13, 21), (-13, 23),
+                          (13, 23), (-13, 25), (13, 25), (-13, 119), (-13, 119), (-13, 119), (-13, 119), (-27, 7), (27, 7),
+                          (27, 13), (15, 21), (-23, 109), (-23, 111), (25, 113), (-11, 121)])),
     71: dict(body=[(0, 5, 18, 55), (0, 5, 76, 108)], stripe=[(8, 14, 20, 55)]),
     83: dict(body=[(9, 20, 20, 35), (9, 13, 62, 90)], stripe=[(0, 6, 62, 90)]),
     86: dict(body=[(12, 28, 60, 170)], strip=[(0, 8, 80, 110)]),
@@ -179,6 +184,13 @@ def measure(atlases, sheets=None, sty=None):
                 continue
             if boxes and boxes[0] == "fixed":
                 out[name], seen[name] = list(boxes[1:]), np.array(boxes[1:]) * 255
+                continue
+            if boxes and boxes[0] == "at":
+                picks = [((q + w / 2) / w, (r + .5) / h) for q, r in boxes[1]]
+                picks = [(u, 1 - v) for u, v in picks]       # (the picture is stored tail first)
+                out[name] = [round(float(q), 4) for p in picks for q in p]
+                c = seen[name] = np.mean([art[int(v * h), int(u * w)] for u, v in picks], 0)
+                print("car %2d %-14s %-8s %s (at)" % (spec["car"], spec["name"][:14], name, c.astype(int)))
                 continue
             if boxes and boxes[0] == "bright":
                 boxes, lo, hi = boxes[1], .86, .97
