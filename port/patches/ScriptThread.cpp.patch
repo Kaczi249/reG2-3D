@@ -1,0 +1,21 @@
+ScriptThread::Handle_CAR_IN_AREA() tested the corners of the car's sprite as they were. Only collision tests bring them
+up to date, and a car on a crane's hook takes none: they stayed where the crane picked it up. "Sink or Swim!" (ste_se1)
+missed the taxi over the water when the crane brought it from the east, and failed the job as it sank. The test brings
+them up to date first (upstream's PR 179, commit 881416a6a).
+
+--- a/Source/ScriptThread.cpp
++++ b/Source/ScriptThread.cpp
+@@ -2730,6 +2730,13 @@
+     Fix16 lz = pCmd->mRect.mPos.z - kFpHalf_6F75F0;
+     gScriptManager->mAreaRect.SetHiLowZ(lz, hz);
+ 
++    // Port: a car on a crane's hook takes no collision tests, which alone bring its corners up to date
++    if (pPointer->mCar != NULL && pPointer->mCar->mDespawnStatus != car_despawn_status::despawned_6 &&
++        pPointer->mCar->mCarSprite->mpCollisionShape != NULL)
++    {
++        pPointer->mCar->mCarSprite->UpdateCollisionBoundsIfNeeded();
++    }
++
+     if (pPointer->mCar != NULL && pPointer->mCar->mDespawnStatus != car_despawn_status::despawned_6 &&
+         (pPointer->mCar->mCarSprite->IntersectsRectSAT(&gScriptManager->mAreaRect) ||
+          gScriptManager->mAreaRect.IntersectsSpriteRenderingRect(pPointer->mCar->mCarSprite)))

@@ -590,9 +590,9 @@ bool EnsureReflectTarget(int width, int height)
     return true;
 }
 
-// Turn 359: the SPIR-V files the build writes next to the binary (<exe>/shaders/<stage>.spv, port/cmake3d.cmake
-// copies every compiled module there) are preferred over the embedded copies: dropping a recompiled .spv beside the
-// game replaces a shader without a rebuild, and the embedded module stays the fallback when the folder is missing.
+// Turn 359: a SPIR-V file next to the binary (<exe>/shaders/<stage>.spv) is preferred over the embedded copy:
+// dropping a recompiled .spv beside the game replaces a shader without a rebuild. The game ships without that folder
+// and runs on the embedded modules (turn 1054; -DREG2_VK_RUNTIME_SHADERS=ON makes the build fill it).
 // REG2_3D_VKSHADERS names another folder. A file that is missing or not a whole number of 32-bit words is reported
 // once and the embedded copy is used.
 const std::vector<unsigned int>* LoadShaderFile(const char* pName)
@@ -684,7 +684,10 @@ VkShaderModule ShaderModule(const char* pName, const SpvCode& code)
         info.pCode = code.mWords;
     }
     VkShaderModule module = VK_NULL_HANDLE;
-    if (sVk.vkCreateShaderModule(sDevice, &info, nullptr, &module) != VK_SUCCESS)
+    const bool created = sVk.vkCreateShaderModule(sDevice, &info, nullptr, &module) == VK_SUCCESS;
+    // Turn 1055: the shaders' tally (shader_common.hpp).
+    PortShader::TallyNote("vulkan", (std::string(pName) + (pFile ? " (file)" : "")).c_str(), created);
+    if (!created)
     {
         return VK_NULL_HANDLE;
     }
@@ -2532,7 +2535,9 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    const bool pipelineBuilt = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS;
+    PortShader::TallyNote("vulkan", "pipeline SkyShot", pipelineBuilt); // turn 1055
+    if (!pipelineBuilt)
     {
         Log("vkCreateGraphicsPipelines failed");
         return false;
@@ -3158,7 +3163,9 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    const bool pipelineBuilt = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS;
+    PortShader::TallyNote("vulkan", "pipeline BuildWorldPipeline", pipelineBuilt); // turn 1055
+    if (!pipelineBuilt)
     {
         return VK_NULL_HANDLE;
     }
@@ -3294,7 +3301,9 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    const bool pipelineBuilt = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS;
+    PortShader::TallyNote("vulkan", "pipeline BuildModelPipeline", pipelineBuilt); // turn 1055
+    if (!pipelineBuilt)
     {
         return VK_NULL_HANDLE;
     }
@@ -3396,7 +3405,9 @@ VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout,
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    const bool pipelineBuilt = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS;
+    PortShader::TallyNote("vulkan", "pipeline BuildSpritePipeline", pipelineBuilt); // turn 1055
+    if (!pipelineBuilt)
     {
         return VK_NULL_HANDLE;
     }
@@ -3470,7 +3481,9 @@ VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layou
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    const bool pipelineBuilt = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS;
+    PortShader::TallyNote("vulkan", "pipeline BuildWorldSkyPipeline", pipelineBuilt); // turn 1055
+    if (!pipelineBuilt)
     {
         return VK_NULL_HANDLE;
     }
@@ -3540,7 +3553,9 @@ VkPipeline BuildPostPipeline(VkRenderPass renderPass, VkPipelineLayout layout, V
     pipelineInfo.renderPass = renderPass;
     pipelineInfo.subpass = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    const bool pipelineBuilt = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS;
+    PortShader::TallyNote("vulkan", "pipeline BuildPostPipeline", pipelineBuilt); // turn 1055
+    if (!pipelineBuilt)
     {
         return VK_NULL_HANDLE;
     }
@@ -3735,7 +3750,14 @@ void ReleaseAfterShotWait()
     {
         // Turn 797: the GPU holds the level — the CPU copies the upload read (the batch vertices, the tile pixels)
         // are dropped. The cached batch list's pointers go with them; the counts and offsets stay.
-        PortWorld3D::MarkVulkanUploaded();
+        // Turn 1059: only when what the GPU holds is this bake. A shot is waited for a frame late, and a level baked
+        // again in between (a script changed blocks: a building blown up) lost its new copies here before any shot
+        // had read them - "world tile pixels are gone", and the level was baked a second time on the next frame.
+        if (sWorldCache.mVertexGeneration == PortWorld3D::VulkanGeneration() &&
+            sWorldCache.mGeneration == PortWorld3D::VulkanTileGeneration())
+        {
+            PortWorld3D::MarkVulkanUploaded();
+        }
         for (size_t i = 0; i < sWorldBatches.mBatches.size(); i++)
         {
             sWorldBatches.mBatches[i].mVertices = nullptr;

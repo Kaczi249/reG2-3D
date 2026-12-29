@@ -47,7 +47,8 @@ bool BoxInView(const View& v, const float mn[3], const float mx[3], float radius
 // ---- screen-space occlusion (software occlusion culling) ------------------------------------------------
 const int kOccCols = 96;
 const int kOccRows = 54;
-// REG2_3D_OCCLUSION=0 turns the occlusion test off (A/B measurement); the frustum tests stay.
+// REG2_3D_OCCLUSION=1 turns the occlusion test on (off by default: it costs more than it saves, see cull3d.cpp);
+// the frustum tests always run.
 bool OcclusionEnabled();
 // A frame's grid: called once per view (world3d.cpp PortWorld3D::EnsureViewCull).
 void OcclusionReset(const View& v);

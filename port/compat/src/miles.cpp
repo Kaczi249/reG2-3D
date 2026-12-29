@@ -6,6 +6,7 @@
 #include "miles3d.hpp"
 #include "port_platform.hpp"
 #include "../../src/net_hooks.hpp" // gPortNoAudio
+#include "../../3D/asset_pack.hpp" // reG2-3D: the weather sounds of the asset pack
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -215,6 +216,10 @@ u32 Rd32(const u8* p)
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)p[3] << 24);
 }
 
+// reG2-3D: the WAV starts where s->mFile stands and ends at `end` of the stream (a file of the asset pack), or at the
+// stream's own end for -1.
+bool ReadWavHead(Stream* s, long end);
+
 bool OpenWav(Stream* s, const char* path)
 {
     char real[PATH_MAX];
@@ -223,6 +228,11 @@ bool OpenWav(Stream* s, const char* path)
     {
         return false;
     }
+    return ReadWavHead(s, -1);
+}
+
+bool ReadWavHead(Stream* s, long end)
+{
     u8 hdr[12];
     if (fread(hdr, 1, 12, s->mFile) != 12 || memcmp(hdr, "RIFF", 4) || memcmp(hdr + 8, "WAVE", 4))
     {
@@ -254,8 +264,12 @@ bool OpenWav(Stream* s, const char* path)
         {
             s->mDataStart = ftell(s->mFile);
             // reG2-3D (turn 1031): a file cut short holds less than its header says
-            fseek(s->mFile, 0, SEEK_END);
-            const long left = ftell(s->mFile) - s->mDataStart;
+            if (end < 0)
+            {
+                fseek(s->mFile, 0, SEEK_END);
+                end = ftell(s->mFile);
+            }
+            const long left = end - s->mDataStart;
             s->mDataSize = left > 0 && (u32)left < size ? (u32)left : size;
             break;
         }
@@ -932,6 +946,22 @@ Stream* OpenWeatherWav(const char* name)
             fclose(candidate->mFile);
         }
         delete candidate;
+    }
+    // The asset pack beside the binary (port/3D/asset_pack.hpp): the stream reads its part of the pack.
+    {
+        long start = 0;
+        long bytes = 0;
+        if (FILE* pPacked = PortAssetPack::OpenStdio((std::string("audio/") + name).c_str(), &start, &bytes))
+        {
+            Stream* candidate = new Stream();
+            candidate->mFile = pPacked;
+            if (ReadWavHead(candidate, start + bytes))
+            {
+                return candidate;
+            }
+            fclose(pPacked);
+            delete candidate;
+        }
     }
     const char* pBase = SDL_GetBasePath();
     const char* prefixes[5] = {NULL, NULL, "assets/audio/", "../assets/audio/", "../../assets/audio/"};

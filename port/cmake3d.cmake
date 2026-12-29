@@ -27,6 +27,7 @@ set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/src/font_face.cpp)
 # The renderer side of the 3D layer is part of the port's GL library (it includes gl_funcs.hpp / gl_renderer.hpp).
 set(RE_G2_3D_RENDER_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/3D/asset_pack.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/car_livery.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d_draw.cpp
@@ -68,7 +69,11 @@ endif()
 # PLAN-VR stage 2: the headset through OpenXR (port/vr/xr_session.cpp, REG2_VR=1 at run time). A Linux desktop build
 # that finds the OpenXR and EGL headers gets it; the loader itself is opened at run time, so nothing is linked and the
 # binary starts on a machine without one. Every other build compiles the header's empty stand-ins.
-option(REG2_VR "PC VR through OpenXR (docs-3d/PLAN-VR.md)" ON)
+# 2026-12-29: off by default (the owner: VR is not part of v0.2.0, switched off in the code). The option has a new
+# name, REG2_VR_BUILD, so a build tree that cached the old REG2_VR=ON drops the headset too; -DREG2_VR_BUILD=ON
+# builds it in again.
+option(REG2_VR_BUILD "PC VR through OpenXR (docs-3d/PLAN-VR.md); off: not part of the releases" OFF)
+set(REG2_VR ${REG2_VR_BUILD})
 if(TARGET gta2gl)
     target_include_directories(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr)
 endif()
@@ -211,9 +216,16 @@ if(TARGET gta2gl)
             "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/gather_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/gather_main.glsl"
             "${REG2_VK_SHADER_SOURCE_DIR}/gather_rays.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/trace_frame.glsl")
-        # Turn 359: the shared shader constants (see the top of this file) go to glslc as -D, and every compiled
-        # module is also copied next to the binary (<runtime>/shaders/<stage>.spv): vk3d.cpp loads a file from there
-        # in place of the embedded copy, so a shader can be replaced without rebuilding the game.
+        # Turn 359: the shared shader constants (see the top of this file) go to glslc as -D. The game runs on the
+        # modules embedded in the binary; vk3d.cpp still prefers a <stage>.spv in <runtime>/shaders (or in the folder
+        # REG2_3D_VKSHADERS names), so a shader can be replaced without rebuilding the game. Turn 1054: the build
+        # no longer fills that folder (the owner wants no loose files beside the binary) and reg2_assets removes the
+        # one an older build left; -DREG2_VK_RUNTIME_SHADERS=ON copies the modules there again.
+        find_program(REG2_SPIRV_VAL spirv-val)
+        if(NOT REG2_SPIRV_VAL)
+            message(WARNING "reG2-3D: no spirv-val - the Vulkan shader modules are embedded unchecked")
+        endif()
+        option(REG2_VK_RUNTIME_SHADERS "Copy the compiled SPIR-V modules into <runtime>/shaders" OFF)
         set(REG2_VK_CONSTANT_FLAGS
             -DREG2_PCF_RADIUS=${REG2_SHADER_PCF_RADIUS}
             -DREG2_CLOUD_SHADOW=${REG2_SHADER_CLOUD_SHADOW}
@@ -236,6 +248,12 @@ if(TARGET gta2gl)
                 set(variant -DREG2_PATH=1)
             endif()
             set(spv "${REG2_VK_GENERATED_DIR}/${file}.spv")
+            set(REG2_VK_SHADER_COPY)
+            if(REG2_VK_RUNTIME_SHADERS)
+                set(REG2_VK_SHADER_COPY
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv")
+            endif()
             # Both compilers infer the stage from the extension; the file is named .vert.glsl / .frag.glsl, so it is named
             # explicitly (vert or frag, not sky.vert).
             string(REPLACE "." ";" stageParts "${file}")
@@ -247,19 +265,29 @@ if(TARGET gta2gl)
                 set(spvVersion --target-spv=spv1.4)
                 set(glslangEnv vulkan1.1 --target-env spirv1.4)
             endif()
+            # Turn 1055: every module goes through the SPIR-V validator before it is embedded, so a module a driver
+            # would refuse stops the build instead of reaching a player.
+            set(REG2_VK_SHADER_CHECK)
+            if(REG2_SPIRV_VAL)
+                set(valEnv vulkan1.1)
+                if(file MATCHES "_rt")
+                    set(valEnv vulkan1.1spv1.4)
+                endif()
+                set(REG2_VK_SHADER_CHECK COMMAND "${REG2_SPIRV_VAL}" --target-env ${valEnv} "${spv}")
+            endif()
             if(REG2_GLSLC MATCHES "glslc(\\.exe)?$")
                 add_custom_command(OUTPUT "${spv}"
                     COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 ${spvVersion} -I "${CMAKE_CURRENT_LIST_DIR}/3D" -fshader-stage=${stage}
                             ${REG2_VK_CONSTANT_FLAGS} ${variant} "${src}" -o "${spv}"
-                    COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
+                    ${REG2_VK_SHADER_CHECK}
+                    ${REG2_VK_SHADER_COPY}
                     DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslc ${file}.glsl")
             else()
                 add_custom_command(OUTPUT "${spv}"
                     COMMAND "${REG2_GLSLC}" -V --target-env ${glslangEnv} "-I${CMAKE_CURRENT_LIST_DIR}/3D" ${REG2_VK_CONSTANT_FLAGS} ${variant}
                             -S ${stage} "${src}" -o "${spv}"
-                    COMMAND ${CMAKE_COMMAND} -E make_directory "${REG2_VK_RUNTIME_SHADER_DIR}"
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${spv}" "${REG2_VK_RUNTIME_SHADER_DIR}/${file}.spv"
+                    ${REG2_VK_SHADER_CHECK}
+                    ${REG2_VK_SHADER_COPY}
                     DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslangValidator ${file}.glsl")
             endif()
             list(APPEND REG2_VK_SPV_LIST "${spv}")
@@ -289,18 +317,44 @@ endif()
 
 # --- the 3D view's assets, from one place ---------------------------------------------------------------
 # assets/ holds the files the game loads and nothing else: models/{cars,peds,objects,vegetation,weapons}, atlases/,
-# audio/, facefills/ and fonts/. That folder is the only place they are edited; every build copies what changed into
-# <runtime>/assets, next to the binary (stage_assets.cmake has the list). What the builders of these files read, and
+# audio/, facefills/ and fonts/. That folder is the only place they are edited; every build packs what the game loads
+# (stage_assets.cmake has the list) into one file next to the binary, <runtime>/assets.pak, whose checksums the game
+# compares at start-up (3D/asset_pack.hpp, tools/repo/pack_assets.py), and removes the loose <runtime>/assets of
+# older builds. -DREG2_ASSET_PACK=OFF, or a machine without Python, copies the files into <runtime>/assets as before;
+# the game reads that folder when there is no pack. What the builders of these files read, and
 # the sheets made for looking at, lie beside the scripts in tools/ (tools/specs, tools/models/hero/glb, ...).
 # Nothing is ever written into the game's data folder: the port reads that folder and keeps the rest in memory.
 if(NOT REG2_ASSETS_DIR)
     set(REG2_ASSETS_DIR "${CMAKE_CURRENT_LIST_DIR}/../assets")
 endif()
 if(EXISTS "${REG2_ASSETS_DIR}")
-    add_custom_target(reg2_assets ALL
-        COMMAND ${CMAKE_COMMAND} "-DSRC=${REG2_ASSETS_DIR}" "-DDEST=${REG2_RUNTIME_DIR}/assets"
-                -P "${CMAKE_CURRENT_LIST_DIR}/stage_assets.cmake"
-        VERBATIM COMMENT "copying the game's assets into ${REG2_RUNTIME_DIR}/assets")
+    option(REG2_ASSET_PACK "Pack the runtime's assets into assets.pak" ON)
+    # The loose SPIR-V folder of older builds goes too (the modules are in the binary), unless this build fills it.
+    set(REG2_DROP_SHADER_DIR)
+    if(NOT REG2_VK_RUNTIME_SHADERS)
+        set(REG2_DROP_SHADER_DIR COMMAND ${CMAKE_COMMAND} -E rm -rf "${REG2_RUNTIME_DIR}/shaders")
+    endif()
+    find_program(REG2_PYTHON NAMES python3 python)
+    if(REG2_ASSET_PACK AND REG2_PYTHON AND NOT ANDROID)
+        add_custom_target(reg2_assets ALL
+            COMMAND ${CMAKE_COMMAND} "-DSRC=${REG2_ASSETS_DIR}" "-DDEST=${CMAKE_CURRENT_BINARY_DIR}/reg2_staged/assets"
+                    -P "${CMAKE_CURRENT_LIST_DIR}/stage_assets.cmake"
+            COMMAND "${REG2_PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/../tools/repo/pack_assets.py"
+                    "${CMAKE_CURRENT_BINARY_DIR}/reg2_staged/assets" "${REG2_RUNTIME_DIR}/assets.pak"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${REG2_RUNTIME_DIR}/assets"
+            ${REG2_DROP_SHADER_DIR}
+            VERBATIM COMMENT "packing the game's assets into ${REG2_RUNTIME_DIR}/assets.pak")
+    else()
+        if(REG2_ASSET_PACK AND NOT ANDROID)
+            message(WARNING "reG2-3D: no python3 - the assets are copied loose, not packed into assets.pak")
+        endif()
+        add_custom_target(reg2_assets ALL
+            COMMAND ${CMAKE_COMMAND} "-DSRC=${REG2_ASSETS_DIR}" "-DDEST=${REG2_RUNTIME_DIR}/assets"
+                    -P "${CMAKE_CURRENT_LIST_DIR}/stage_assets.cmake"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${REG2_RUNTIME_DIR}/assets.pak"
+            ${REG2_DROP_SHADER_DIR}
+            VERBATIM COMMENT "copying the game's assets into ${REG2_RUNTIME_DIR}/assets")
+    endif()
     # The car models are built from their sources here (tools/models/carsmith, plain Python + numpy, a few seconds) when
     # the generator, a paint job or a car spec changed since the last time, so a release never ships last week's cars.
     # A .glb in assets/models/cars edited by hand is overwritten then; -DREG2_BUILD_CARS=OFF leaves the folder alone.

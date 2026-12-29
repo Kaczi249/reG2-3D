@@ -3160,6 +3160,10 @@ Result HandleInput(Input input)
                     {
                         return kNothing;
                     }
+                    if (PortSettings::ConfirmDisplayMode(static_cast<PortSettings::Id>(item.mArg)))
+                    {
+                        return kEntered; // reG2-3D (upstream issue #284): the new full screen mode is kept
+                    }
                     PortSettings::Change(static_cast<PortSettings::Id>(item.mArg), 1);
                     return kRaised;
                 case kBinding:

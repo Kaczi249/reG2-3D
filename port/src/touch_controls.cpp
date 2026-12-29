@@ -1,4 +1,5 @@
 #include "touch_controls.hpp"
+#include "Camera.hpp"
 #include "Frontend.hpp"
 #include "gtx_0x106C.hpp"
 #include "Game.hpp"
@@ -132,18 +133,18 @@ enum Label
 
 // ASCII for SDL's debug font, '\n' between two lines. The game's languages in their codes' order below.
 const char kLanguageCodes[] = "efgis";
-// reG2-3D (turn 693): every row gains CAMERA, the 2D/3D view toggle.
+// reG2-3D (turn 693): every row gains CAMERA, the 2D/3D view toggle. Short (turn 1057): its button is a small one.
 const char* const kLabels[5][kNumLabels] = {
     {"ATTACK", "JUMP", "ENTER", "GAS", "BRAKE", "FIRE", "HORN", "EXIT", "OK", "BACK", "<", ">", "II", "^",
-     "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA", "AIM", "HAND-\nBRAKE"},
+     "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "AIM", "HAND-\nBRAKE"},
     {"FRAPPER", "SAUTER", "MONTER", "GAZ", "FREIN", "TIRER", "KLAXON", "SORTIR", "OK", "RETOUR", "<", ">",
-     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAMERA", "VISER", "FREIN\nA MAIN"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "VISER", "FREIN\nA MAIN"}, // reG2-3D (turn 693)
     {"ANGRIFF", "SPRINGEN", "EIN-\nSTEIGEN", "GAS", "BREMSE", "FEUER", "HUPE", "AUS-\nSTEIGEN", "OK",
-     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAMERA", "ZIELEN", "HAND-\nBREMSE"}, // reG2-3D (turn 693)
+     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAM", "ZIELEN", "HAND-\nBREMSE"}, // reG2-3D (turn 693)
     {"ATTACCA", "SALTA", "SALI", "GAS", "FRENO", "SPARA", "CLACSON", "SCENDI", "OK", "INDIETRO", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAMERA", "MIRA", "FRENO\nA MANO"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAM", "MIRA", "FRENO\nA MANO"}, // reG2-3D (turn 693)
     {"ATACAR", "SALTAR", "SUBIR", "GAS", "FRENO", "DISPARAR", "CLAXON", "BAJAR", "OK", "ATRAS", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAMARA", "APUNTAR", "FRENO\nDE MANO"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAM", "APUNTAR", "FRENO\nDE MANO"}, // reG2-3D (turn 693)
 };
 
 // The port's languages (PortLanguages): each label's key in <code>_ui.txt, NULL for the symbols. Drawn in the game's font
@@ -175,8 +176,11 @@ void LabelText(Label label, s32 lang, wchar_t* pOut, size_t size)
     pOut[n] = 0;
 }
 
-// Places from the safe area's right and bottom edges (top, a share of its height, for the pause button), size: in
-// density-independent pixels at SIZE 100. Either a button bit or a trigger axis.
+// Places and sizes in density-independent pixels at SIZE 100. A button is in one of three places:
+// - the corner: mRight and mBottom from the safe area's right and bottom edges, the thumb's block;
+// - the row under the HUD's corner group (mBottom kRow): mRight from the right edge, at the group's bottom edge;
+// - the strip along the top (mBottom kStrip): mRight from the HUD group's left edge, for what a game seldom needs.
+// Either a button bit or a trigger axis.
 struct Button
 {
     Label mLabel;
@@ -184,8 +188,7 @@ struct Button
     s32 mAxis; // -1 none
     u32 mModes;
     f32 mRight;
-    f32 mBottom; // < 0: mTop instead
-    f32 mTop;
+    f32 mBottom; // kRow, kStrip: not in the corner
     f32 mSize;
     bool mNet; // only in a network game's round
     SDL_Scancode mKey; // pressed as this key instead
@@ -193,55 +196,60 @@ struct Button
     bool mLatch; // a tap holds it down until the next tap
     bool mLooks; // in the 3D view, the finger on it dragged turns the camera too
 };
-const f32 kPauseTop = 0.21f;
-// Under the HUD's money, hearts and weapon, which grow with HUD SCALE.
-f32 PauseTop()
-{
-    return kPauseTop * PortSettings::HudScale();
-}
+const f32 kRow = -1.0f, kStrip = -2.0f;
+// The HUD's corner group (weapon, clock, bars, money, the lives beside the weapon and the wanted heads under them) in
+// the 640x480 layout's units, as hud_sa.cpp places it from the layout's right edge at 624 and its top: its width
+// and its height. The classic HUD's corner is no larger.
+const f32 kHudRight = 624.0f, kHudGroupWidth = 140.0f, kHudGroupHeight = 104.0f;
+// Screens shorter than this many density-independent pixels get the controls smaller in proportion, down to
+// kShortestScale of their size.
+const f32 kFullHeight = 420.0f, kShortestScale = 0.75f;
+// The strip's gap to the top edge; the corner block's height with the row above it (ENTER's top edge at 176, a gap and
+// the row), which a short screen has to hold under the HUD group (MakeLayout).
+const f32 kStripTop = 6.0f;
+const f32 kRowSize = 46.0f;
+const f32 kColumnHeight = 176.0f + 8.0f + kRowSize + 4.0f;
 // reG2-3D (turn 911): the touch buttons follow the modern default pad map (compat/src/pad.cpp's kDefaultPad): attack
 // is RT, jump X, prev / next the d-pad's left and right (weapons on foot, radio in a car), the car's horn B and its
 // roof gun RB, as the pad's own buttons.
-// On a short screen the pause button's row starts 228 units up (MakeLayout), so nothing in a game's modes may reach
-// higher: EXIT and NEXT once lay under CAMERA there, and a tap on it left the car.
+// reG2-3D (turn 1057): fewer and smaller, for a phone's screen. The corner holds four buttons at most, the big one
+// under the thumb and the others a thumb's reach around it, the same places on foot and in a car; what is pressed
+// now and then (the weapons' arrows on foot, HORN and EXIT in a car) is a row of small buttons under the HUD's weapon,
+// and PAUSE, the camera, SCORES and CHAT are a strip along the top. The middle of the screen stays clear.
 const Button kButtons[] = {
-    // reG2-3D (turn 911): RT attacks, X jumps, the left stick's direction d-pad buttons step the weapons
-    {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnClassic, 24, 28, 0, 92},
-    {kJumpLabel, kX, -1, kOnClassic, 132, 22, 0, 68},
-    {kEnterLabel, kY, -1, kOnClassic, 30, 136, 0, 68},
-    // reG2-3D (turn 911): d-pad left / right (weapons on foot, radio in a car)
-    {kPrevLabel, kLeft, -1, kOnClassic, 128, 112, 0, 56},
-    {kNextLabel, kRight, -1, kOnClassic, 108, 169, 0, 56},
-    // reG2-3D (turn 911): the same on foot in TWIN STICK
-    {kJumpLabel, kX, -1, kOnTwin, 20, 20, 0, 64},
-    {kEnterLabel, kY, -1, kOnTwin, 20, 96, 0, 64},
-    {kPrevLabel, kLeft, -1, kOnTwin, 84, 168, 0, 56},
-    {kNextLabel, kRight, -1, kOnTwin, 20, 168, 0, 56},
-    // On foot in the 3D view: ATTACK under the thumb, whose drag also aims it, and the others on two arcs around it.
-    // AIM (LT) is a latch: a thumb cannot hold it and turn the camera.
-    {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnFoot3D, 24, 28, 0, 92, false, SDL_SCANCODE_UNKNOWN, false, false, true},
-    {kJumpLabel, kX, -1, kOnFoot3D, 140, 18, 0, 64},
-    {kAimLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnFoot3D, 126, 90, 0, 64, false, SDL_SCANCODE_UNKNOWN, false, true},
-    {kEnterLabel, kY, -1, kOnFoot3D, 32, 150, 0, 64},
-    {kPrevLabel, kLeft, -1, kOnFoot3D, 172, 160, 0, 48},
-    {kNextLabel, kRight, -1, kOnFoot3D, 112, 166, 0, 48},
-    // reG2-3D (turn 911): the car's roof gun on RB, the horn on B
-    {kGasLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnCar, 24, 28, 0, 96},
-    {kBrakeLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnCar, 138, 22, 0, 80},
-    {kFireLabel, kRb, -1, kOnCar, 34, 140, 0, 64},
-    {kHornLabel, kB, -1, kOnCar, 236, 30, 0, 56},
-    {kHandbrakeLabel, kX, -1, kOnCar, 114, 112, 0, 64},
-    {kExitLabel, kY, -1, kOnCar, 190, 118, 0, 60},
-    // Under the HUD's money, hearts and weapon, which take the top fifth of the right edge at HUD SCALE 100.
-    {kPauseLabel, kStart, -1, kInGame, 16, -1, kPauseTop, 56},
-    // reG2-3D (turn 693): left of the pause button, the 2D <-> 3D camera toggle (V on a keyboard).
-    {kCameraLabel, 0, -1, kInGame, 80, -1, kPauseTop, 56, false, SDL_SCANCODE_UNKNOWN, true},
+    // CLASSIC on foot
+    {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnClassic, 20, 22, 84},
+    {kJumpLabel, kX, -1, kOnClassic, 114, 14, 60},
+    {kEnterLabel, kY, -1, kOnClassic, 22, 116, 60},
+    // TWIN STICK on foot: the right thumb is on the aiming stick, which fires
+    {kJumpLabel, kX, -1, kOnTwin, 16, 16, 56},
+    {kEnterLabel, kY, -1, kOnTwin, 16, 82, 56},
+    // On foot in the 3D view: ATTACK under the thumb, whose drag also aims it. AIM (LT) is a latch: a thumb cannot
+    // hold it and turn the camera.
+    {kAttackLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnFoot3D, 20, 22, 84, false, SDL_SCANCODE_UNKNOWN, false, false, true},
+    {kJumpLabel, kX, -1, kOnFoot3D, 114, 14, 60},
+    {kAimLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnFoot3D, 96, 86, 60, false, SDL_SCANCODE_UNKNOWN, false, true},
+    {kEnterLabel, kY, -1, kOnFoot3D, 22, 116, 60},
+    // On foot, the weapons: the d-pad's left and right, under the HUD's weapon
+    {kPrevLabel, kLeft, -1, kOnFoot, 68, kRow, kRowSize},
+    {kNextLabel, kRight, -1, kOnFoot, 14, kRow, kRowSize},
+    // A vehicle: GAS and BRAKE where ATTACK and JUMP are, the roof gun on RB
+    {kGasLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnCar, 20, 22, 88},
+    {kBrakeLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnCar, 118, 14, 72},
+    {kHandbrakeLabel, kX, -1, kOnCar, 102, 96, 56},
+    {kFireLabel, kRb, -1, kOnCar, 24, 122, 54},
+    // Out of the driving thumb's way: a slip from GAS must not leave the car
+    {kHornLabel, kB, -1, kOnCar, 68, kRow, kRowSize},
+    {kExitLabel, kY, -1, kOnCar, 14, kRow, kRowSize},
+    {kPauseLabel, kStart, -1, kInGame, 0, kStrip, 40},
+    // reG2-3D (turn 693): the 2D <-> 3D camera toggle (V on a keyboard).
+    {kCameraLabel, 0, -1, kInGame, 48, kStrip, 40, false, SDL_SCANCODE_UNKNOWN, true},
     // A network game's round: SCORES held shows the scoreboard (the pad's Back), CHAT starts a line (F10)
-    {kScoresLabel, kBackBit, -1, kInGame, 172, -1, kPauseTop, 56, true},
-    {kChatLabel, 0, -1, kInGame, 236, -1, kPauseTop, 56, true, SDL_SCANCODE_F10},
-    {kOkLabel, kA, -1, kOnMenu, 18, 22, 0, 84},
-    {kBackLabel, kB, -1, kOnMenu, 28, 128, 0, 64},
-    {kCloseLabel, kB, -1, kOnMap, 16, 0, 0, 56},
+    {kScoresLabel, kBackBit, -1, kInGame, 104, kStrip, 40, true},
+    {kChatLabel, 0, -1, kInGame, 152, kStrip, 40, true, SDL_SCANCODE_F10},
+    {kOkLabel, kA, -1, kOnMenu, 18, 22, 84},
+    {kBackLabel, kB, -1, kOnMenu, 28, 128, 64},
+    {kCloseLabel, kB, -1, kOnMap, 16, 0, 56},
 };
 const s32 kNumButtons = sizeof(kButtons) / sizeof(kButtons[0]);
 
@@ -316,6 +324,7 @@ struct Layout
     f32 mWindowScale; // window units per frame pixel
     f32 mWindowX, mWindowY; // the frame's corner in the window
     s32 mWindowW, mWindowH;
+    f32 mHudLeft, mHudBottom; // the HUD's corner group: its left and bottom edges
 };
 Layout sLayout;
 
@@ -337,7 +346,8 @@ void MakeLayout()
     l.mWindowX = (l.mWindowW - frameW * l.mWindowScale) / 2;
     l.mWindowY = (l.mWindowH - frameH * l.mWindowScale) / 2;
     const f32 density = pWindow ? SDL_GetWindowDisplayScale(pWindow) / SDL_GetWindowPixelDensity(pWindow) : 1.0f;
-    l.mUnit = (density > 0 ? density : 1.0f) / l.mWindowScale * PortSettings::TouchSize();
+    const f32 dp = (density > 0 ? density : 1.0f) / l.mWindowScale;
+    l.mUnit = dp * PortSettings::TouchSize();
     SDL_Rect safe = {0, 0, l.mWindowW, l.mWindowH};
     if (pWindow && !SDL_GetWindowSafeArea(pWindow, &safe))
     {
@@ -347,8 +357,21 @@ void MakeLayout()
     l.mTop = SDL_max(0.0f, (safe.y - l.mWindowY) / l.mWindowScale);
     l.mRight = SDL_min(static_cast<f32>(frameW), (safe.x + safe.w - l.mWindowX) / l.mWindowScale);
     l.mBottom = SDL_min(static_cast<f32>(frameH), (safe.y + safe.h - l.mWindowY) / l.mWindowScale);
-    // No larger than the screen's height holds without overlaps: the right column (284 units) under the pause button.
-    l.mUnit = SDL_min(l.mUnit, (l.mBottom - l.mTop) * (1.0f - PauseTop()) / 284.0f);
+    // reG2-3D (turn 1057): a short screen has less room between the thumbs
+    l.mUnit *= SDL_clamp((l.mBottom - l.mTop) / dp / kFullHeight, kShortestScale, 1.0f);
+    // The HUD's corner group, as the HUD's own layout places it
+    f32 ui = (l.mBottom - l.mTop) / 480.0f * PortSettings::HudScale();
+    f32 hudRight = l.mRight, hudTop = l.mTop;
+    if (gViewCamera && port_GameRunning())
+    {
+        ui = gViewCamera->mUiScale.ToFloat();
+        hudRight = UI_X(Fix16(kHudRight)).ToFloat();
+        hudTop = UI_Y(Fix16(0)).ToFloat();
+    }
+    l.mHudLeft = SDL_min(hudRight, l.mRight) - kHudGroupWidth * ui;
+    l.mHudBottom = SDL_max(hudTop, l.mTop) + kHudGroupHeight * ui;
+    // No larger than the screen's height holds without overlaps: the corner's column and its row, under the HUD group.
+    l.mUnit = SDL_min(l.mUnit, (l.mBottom - l.mHudBottom) / kColumnHeight);
 }
 
 bool TapMenu(); // reG2-3D (turn 1013)
@@ -359,7 +382,17 @@ void ButtonPlace(const Button& b, f32* pX, f32* pY, f32* pR)
     const Layout& l = sLayout;
     *pR = b.mSize * l.mUnit / 2;
     *pX = l.mRight - b.mRight * l.mUnit - *pR;
-    *pY = b.mBottom < 0 ? l.mTop + (l.mBottom - l.mTop) * b.mTop * PortSettings::HudScale() + *pR : l.mBottom - b.mBottom * l.mUnit - *pR;
+    *pY = l.mBottom - b.mBottom * l.mUnit - *pR;
+    if (b.mBottom == kRow)
+    {
+        *pY = l.mHudBottom + 4 * l.mUnit + *pR;
+    }
+    else if (b.mBottom == kStrip)
+    {
+        // Left of the HUD's corner group, at the top edge
+        *pX = SDL_max(l.mHudLeft - 8 * l.mUnit, l.mLeft + 220 * l.mUnit) - b.mRight * l.mUnit - *pR;
+        *pY = l.mTop + kStripTop * l.mUnit + *pR;
+    }
     if (b.mLabel == kBackLabel && TapMenu()) // reG2-3D (turn 1013): the corner, under the menu's rows
     {
         *pR = 48 * l.mUnit / 2;
@@ -412,20 +445,13 @@ void DpadPlace(f32* pX, f32* pY, f32* pR)
     *pY = l.mBottom - 28 * l.mUnit - *pR;
 }
 
-// reG2-3D (turn 1013): the 3D view has a right stick too, which turns the camera (the virtual pad's right stick, as a
-// real pad's does); a drag anywhere else on the right half still turns it by the finger's travel.
-bool LookStick()
-{
-    return (sMode == kFoot3D || sMode == kCar) && PortFrame3D::TppActive();
-}
-
 // A stick's place at rest, where it shows faint.
 void StickHome(s32 stick, f32* pX, f32* pY)
 {
     const Layout& l = sLayout;
     const f32 r = kStickRadius * l.mUnit;
-    // The aiming stick's left of TWIN STICK's buttons; the 3D view's camera stick left of its wider button block.
-    *pX = stick == 0 ? l.mLeft + 48 * l.mUnit + r : l.mRight - (LookStick() ? 280 : 170) * l.mUnit - r; // reG2-3D (turn 1013)
+    // The aiming stick's left of TWIN STICK's buttons.
+    *pX = stick == 0 ? l.mLeft + 48 * l.mUnit + r : l.mRight - 100 * l.mUnit - r;
     *pY = l.mBottom - 48 * l.mUnit - r;
 }
 
@@ -599,6 +625,81 @@ void Mouse(Uint32 type, f32 nx, f32 ny)
     port_OnInputEvent(e);
 } // reG2-3D (turn 1000)
 
+// reG2-3D (turn 1057): a finger in the tap menu (TapMenu) is a tap or a drag. It points at once; lifted where it
+// landed it clicks there; dragged up or down it scrolls the page, a wheel's notch for every row passed, and clicks
+// nothing (a tap on a setting's row changes it: a page could not be scrolled without); dragged sideways it holds
+// the button down from where it landed, for a slider. The other menus get the button down as the finger lands.
+enum MenuGesture
+{
+    kMenuUndecided,
+    kMenuScroll,
+    kMenuHeld,
+};
+MenuGesture sMenuGesture;
+f32 sMenuScrollY;
+// A finger has to move this far, in dp, to be a drag; the options' touch row in the menus' 640x480 canvas.
+const f32 kMenuDragStart = 10.0f;
+const f32 kMenuScrollStep = 22.0f;
+
+void MenuMove(Finger& f, const SDL_TouchFingerEvent& t, f32 x, f32 y)
+{
+    if (sMenuGesture == kMenuUndecided)
+    {
+        const f32 dx = fabsf(x - f.mX), dy = fabsf(y - f.mY);
+        if (SDL_max(dx, dy) < kMenuDragStart * sLayout.mUnit)
+        {
+            return;
+        }
+        sMenuGesture = dy > dx ? kMenuScroll : kMenuHeld;
+        sMenuScrollY = f.mY;
+        if (sMenuGesture == kMenuHeld)
+        {
+            Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, f.mNx, f.mNy);
+        }
+    }
+    if (sMenuGesture == kMenuHeld)
+    {
+        Mouse(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
+        return;
+    }
+    int frameW = 640, frameH = 480;
+    port_FrameSize(&frameW, &frameH);
+    const f32 step = kMenuScrollStep * frameH / 480.0f;
+    f32 notches = 0;
+    for (; y - sMenuScrollY >= step; sMenuScrollY += step)
+    {
+        notches += 1; // the finger down the screen: the rows above come into view, as the wheel turned up
+    }
+    for (; sMenuScrollY - y >= step; sMenuScrollY -= step)
+    {
+        notches -= 1;
+    }
+    if (notches != 0)
+    {
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = SDL_EVENT_MOUSE_WHEEL;
+        e.wheel.which = SDL_TOUCH_MOUSEID;
+        e.wheel.y = notches;
+        e.wheel.mouse_x = f.mNx * sLayout.mWindowW;
+        e.wheel.mouse_y = f.mNy * sLayout.mWindowH;
+        port_OnInputEvent(e);
+    }
+}
+
+void MenuUp(Finger& f)
+{
+    if (sMenuGesture == kMenuUndecided)
+    {
+        Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, f.mNx, f.mNy);
+    }
+    if (sMenuGesture != kMenuScroll)
+    {
+        Mouse(SDL_EVENT_MOUSE_BUTTON_UP, f.mNx, f.mNy);
+    }
+    sMenuGesture = kMenuHeld;
+}
+
 // The finger's travel since its last place, as the 3D view's camera turn.
 void Look(Finger& f, f32 x, f32 y)
 {
@@ -639,7 +740,7 @@ void ReleaseAll()
 {
     for (Finger& f : sFingers)
     {
-        if (f.mKind == kMouseFinger)
+        if (f.mKind == kMouseFinger && sMenuGesture == kMenuHeld)
         {
             Mouse(SDL_EVENT_MOUSE_BUTTON_UP, 0, 0);
         }
@@ -736,7 +837,7 @@ void EndFinger(Finger& f)
             DpadSet(0);
             break;
         case kMouseFinger:
-            Mouse(SDL_EVENT_MOUSE_BUTTON_UP, 0, 0);
+            MenuUp(f);
             break;
         case kMapFinger:
             MapUp(f);
@@ -840,18 +941,8 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         }
         else
         {
-            s32 stick = x < (l.mLeft + l.mRight) / 2 ? 0 : (sMode == kTwin ? 1 : -1);
-            // reG2-3D (turn 1013): the 3D view's camera stick, where it is drawn.
-            if (stick < 0 && LookStick())
-            {
-                f32 hx, hy;
-                StickHome(1, &hx, &hy);
-                const f32 reach = kStickRadius * l.mUnit * 1.5f;
-                if ((x - hx) * (x - hx) + (y - hy) * (y - hy) <= reach * reach)
-                {
-                    stick = 1;
-                }
-            }
+            // reG2-3D (turn 1057): the 3D view has no camera stick: a drag anywhere on the right turns the camera.
+            const s32 stick = x < (l.mLeft + l.mRight) / 2 ? 0 : (sMode == kTwin ? 1 : -1);
             if (stick >= 0 && !sSticks[stick].mOn)
             {
                 f.mKind = stick ? kAimStick : kMoveStick;
@@ -872,8 +963,14 @@ void StartFinger(const SDL_TouchFingerEvent& t)
     if (sMode == kMenu)
     {
         f.mKind = kMouseFinger;
+        f.mX = x, f.mY = y, f.mNx = t.x, f.mNy = t.y;
         Mouse(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
-        Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, t.x, t.y);
+        // reG2-3D (turn 1057): the tap menu's finger clicks as it lifts (MenuMove)
+        sMenuGesture = TapMenu() ? kMenuUndecided : kMenuHeld;
+        if (sMenuGesture == kMenuHeld)
+        {
+            Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, t.x, t.y);
+        }
         // A tap skips the intro as A does: a click does not. reG2-3D (turn 1013): and a movie, now that MENU STYLE
         // NEW has no OK button to skip it with.
         if (!port_GameRunning() && (port_MovieShowing() || (gFrontend && gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO)))
@@ -916,7 +1013,7 @@ void MoveFinger(const SDL_TouchFingerEvent& t)
             DpadAim(x, y);
             break;
         case kMouseFinger:
-            Mouse(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
+            MenuMove(*pF, t, x, y);
             break;
         case kMapFinger:
             MapMove(*pF, t, x, y);
@@ -1681,7 +1778,8 @@ f32 GameButtonsLeft() // reG2-3D (turn 1000)
     MakeLayout();
     for (const Button& b : kButtons)
     {
-        if (Active(b) && b.mBottom >= 0)
+        // Those in the corner, which reach the bottom edge
+        if (Active(b) && b.mBottom >= 0 && b.mBottom < 60)
         {
             f32 x, y, r;
             ButtonPlace(b, &x, &y, &r);
@@ -1756,7 +1854,7 @@ void Draw()
         return;
     }
     const f32 stickR = kStickRadius * sLayout.mUnit;
-    for (s32 i = 0; i < (sMode == kTwin || LookStick() ? 2 : 1); i++) // reG2-3D (turn 1013): the camera stick
+    for (s32 i = 0; i < (sMode == kTwin ? 2 : 1); i++)
     {
         const Stick& s = sSticks[i];
         f32 x, y;

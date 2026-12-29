@@ -1,0 +1,24 @@
+The block range of each layer was three quarters of its width high, right for 4:3 and wider screens only: on a screen
+narrower than 4:3 (a nearly square folding phone, a phone held upright) the view is higher than that, and the blocks at
+its top and bottom were never drawn (upstream issue #277).
+--- a/Source/MapRenderer.cpp
++++ b/Source/MapRenderer.cpp
+@@ -3598,6 +3598,9 @@
+     ++pThis->mCurrDrawLayerSize;
+ }
+ 
++#if defined(GTA2_PORT)
++Fix16 PortViewHeightFactor(); // port/src/game_hooks.cpp
++#endif
+ // https://decomp.me/scratch/VJVUz
+ MATCH_FUNC(0x4f6a20)
+ void MapRenderer::Draw()
+@@ -3674,6 +3677,8 @@
+ #if defined(GTA2_PORT)
+             // Port: widescreen, the block range widens as the view does (Camera::UpdateBoundaries).
+             layer_row_width = layer_row_width * PortViewWidthFactor();
++            // Port: and grows higher on a screen narrower than 4:3.
++            layer_column_width = layer_column_width * PortViewHeightFactor();
+ #endif
+ 
+             // compute x boundary

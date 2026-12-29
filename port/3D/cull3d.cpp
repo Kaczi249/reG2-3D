@@ -273,8 +273,11 @@ bool OcclusionEnabled()
 {
     // Read every call (once per view): the API's `env` command can flip it while the game runs, so on/off pictures
     // can be taken from one process at one game time.
+    // Off unless asked for (REG2_3D_OCCLUSION=1). Since the mass rule of turn 1000 (386 cells in 180 boxes) the grid
+    // hides 0 to 91 of about 4 100 batches in a street view and 0 lights, and the draw count moves by -34 to +14,
+    // against 0.01 ms of grid and 0.02 to 0.05 ms of box tests a frame: it costs more than it saves.
     const char* pSwitch = getenv("REG2_3D_OCCLUSION");
-    return !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
+    return pSwitch && *pSwitch && atoi(pSwitch) != 0;
 }
 
 void OcclusionReset(const View& v)

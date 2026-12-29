@@ -47,6 +47,11 @@ unsigned port_FrameCount();
 
 // The full screen mode chosen in the settings, NULL for the desktop's.
 const SDL_DisplayMode* port_FullscreenMode();
+// reG2-3D (upstream issue #284): a newly chosen mode is on trial until kept (video_port.cpp).
+void port_DropUntestedFullscreenMode();
+void port_FullscreenApplied(bool fullscreen, bool worked);
+bool port_PollFullscreenTrial();
+void port_LogFullscreenModes();
 
 // GTA2_SPEED (the game's clock that many times faster) and GTA2_HEADLESS (no window content, sound or gamepads).
 double port_ClockSpeed();
@@ -79,6 +84,8 @@ void port_RecoverGLContext();
 // Scripted key presses and exit (GTA2_INPUT, GTA2_EXIT_AT), checked as the message loop pumps.
 void port_InitTestInput();
 void port_InjectTestInput(unsigned frame);
+// The test API's `pad` command: a virtual gamepad's button (0 or 1) or axis (-1 to 1, a trigger 0 to 1) by SDL's name.
+bool port_TestPad(const char* pName, float value);
 // SDL_OpenURL, but not with GTA2_INPUT: a run nobody watches opens no browser.
 bool port_OpenURL(const char* pUrl);
 
@@ -124,6 +131,9 @@ void port_StopRumble();
 bool port_RumbleAllowed();
 bool port_MouseMode(); // the mouse gave the last input
 int port_GetPadBinding(int control);
+// reG2-3D: the pad code a control has in a vehicle with PEDALS on FACE BUTTONS (-1 none): what A and X carried moves to
+// RT and LT.
+int port_FacePedalCode(int control);
 void port_SetPadBinding(int control, int code);
 int port_DefaultPadBinding(int control);
 int port_GetAltBinding(int control);
@@ -279,6 +289,12 @@ bool port_InRadioCar();
 void port_PadKeyState(DWORD dik, bool down);
 // TWIN STICK aims: on foot, or in a vehicle with a roof gun.
 bool port_TwinStickAims();
+// reG2-3D: the vehicle the local player drives has a weapon ATTACK would fire now (machine guns, mines, oil, a bomb, a
+// roof gun), with ammo left.
+bool port_CarWeapon();
+// reG2-3D: CLASSIC controls on foot: how far the left stick is pushed (0..1) while it presses FORWARD (or BACKWARD), 1
+// with a key or a button.
+float port_WalkPush(bool back);
 // The local player with the controls on, in a vehicle or driving one by remote control, in either CONTROLS style.
 bool port_Driving();
 // The local player in a vehicle or driving one by remote control, in any game (port_Driving: single player only).

@@ -23,6 +23,7 @@
 // left stick's left, right, up, down) and the pad at hand (0 Xbox, 1 PlayStation, 2 Nintendo).
 int port_GetPadBinding(int control);
 int port_PadKind();
+int port_FacePedalCode(int control); // reG2-3D: a control's button in a car with PEDALS on FACE BUTTONS
 // port/renderer/gbh_api.cpp: slot -1 draws untextured triangles (the leader lines), 13..15 the pad pictures.
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 #endif
@@ -179,8 +180,8 @@ bool ControlLabel(s32 control, bool inCar, bool ltLooks, bool wheel, bool punch,
         case 1: *pOut = {L"BACKWARD", L"BACKWARD"}; return true;
         case 2: *pOut = {L"LEFT", L"LEFT"}; return true;
         case 3: *pOut = {L"RIGHT", L"RIGHT"}; return true;
-        // In a car the right trigger is the accelerator and the left one the brake (CarPadDown gives them to the pedals).
-        case 4: if (inCar) { return false; } *pOut = {L"ATTACK", L"ATTACK"}; return true;
+        // In a car too, unless its trigger is a pedal there (AnchorLabel); it fires the car's weapon
+        case 4: *pOut = {L"ATTACK", L"ATTACK"}; return true;
         case 5: *pOut = {L"ENTER OR EXIT", inCar ? L"EXIT" : L"ENTER"}; return true;
         case 6: *pOut = inCar ? Label{L"HANDBRAKE", L"BRAKE"} : Label{L"JUMP", L"JUMP"}; return true;
         // In a car the d-pad's left and right are the radio stations (the weapon switching is on foot).
@@ -195,13 +196,13 @@ bool ControlLabel(s32 control, bool inCar, bool ltLooks, bool wheel, bool punch,
             *pOut = inCar ? Label{L"HORN", L"HORN"} : Label{L"TAUNT", L"TAUNT"};
             return true;
         case 10:
-            // In a car the camera pan is the right stick's; ON FOOT with TWIN STICK and LOOK AROUND on its default
-            // button it would be LOOK FURTHER.
-            if (inCar)
+            // ON FOOT with TWIN STICK and LOOK AROUND on its default button it would be LOOK FURTHER. In a car it pans
+            // the top-down view too; AIM's button is not its own (compat/src/pad.cpp's AimSharesLook).
+            if (inCar && port_GetPadBinding(kLookAround) == port_GetPadBinding(kAimControl))
             {
                 return false;
             }
-            *pOut = ltLooks ? Label{L"LOOK FURTHER", L"LOOK"} : Label{L"LOOK AROUND", L"LOOK"};
+            *pOut = ltLooks && !inCar ? Label{L"LOOK FURTHER", L"LOOK"} : Label{L"LOOK AROUND", L"LOOK"};
             return true;
         case 11:
             return false;
@@ -239,6 +240,8 @@ void AnchorLabel(s32 anchor, bool inCar, wchar_t* pOut, size_t size)
     // The triggers and the stick drive the car while FORWARD and BACKWARD keep the movement directions (CarAnalog).
     const int fwd = port_GetPadBinding(0), back = port_GetPadBinding(1);
     const bool analog = (fwd == kStickUp && back == kStickDown) || (fwd == kPadUp && back == kPadDown);
+    // reG2-3D: PEDALS on FACE BUTTONS: A and X drive, and the triggers do what those did
+    const bool face = inCar && analog && PortSettings::FacePedals();
     Label labels[4];
     s32 n = 0;
     const auto add = [&](const wchar_t* pLong, const wchar_t* pShort)
@@ -271,7 +274,12 @@ void AnchorLabel(s32 anchor, bool inCar, wchar_t* pOut, size_t size)
     {
         for (s32 control = 0; control < kNumControls; control++)
         {
-            if (port_GetPadBinding(control) != code)
+            if ((face ? port_FacePedalCode(control) : port_GetPadBinding(control)) != code)
+            {
+                continue;
+            }
+            // The triggers are the pedals: the game's own controls on them do nothing in a car (CarPadDown)
+            if (inCar && analog && !face && (code == 10 || code == 11) && (control < 12 || control == 13))
             {
                 continue;
             }
@@ -285,13 +293,23 @@ void AnchorLabel(s32 anchor, bool inCar, wchar_t* pOut, size_t size)
         {
             add(L"ATTACK", L"ATTACK"); // RT attacks on foot with TWIN STICK
         }
-        if (code == 11 && inCar && analog)
+        if (code == 5 && inCar && port_GetPadBinding(4) != 5)
         {
-            add(L"GAS", L"GAS"); // the right trigger drives
+            // RB fires the car's weapon while it has one with ammo, else it keeps its own control
+            for (s32 i = n < 3 ? n : 3; i > 0; i--)
+            {
+                labels[i] = labels[i - 1];
+            }
+            labels[0] = {L"ATTACK", L"ATTACK"};
+            n++;
         }
-        if (code == 10 && inCar && analog)
+        if (code == (face ? 0 : 11) && inCar && analog)
         {
-            add(L"BRAKE", L"BRAKE"); // the left trigger brakes or reverses
+            add(L"GAS", L"GAS"); // the right trigger drives, or A
+        }
+        if (code == (face ? 2 : 10) && inCar && analog)
+        {
+            add(L"BRAKE", L"BRAKE"); // the left trigger brakes or reverses, or X
         }
         if (code == 7)
         {

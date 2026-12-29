@@ -538,6 +538,7 @@ struct TraceScene
         info.renderPass = mSkinPass;
         const VkResult made = sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &info, nullptr, &mSkinPipeline);
         sVk.vkDestroyShaderModule(sDevice, vert, nullptr);
+        PortShader::TallyNote("vulkan", "pipeline trace_skin", made == VK_SUCCESS); // turn 1055
         if (made != VK_SUCCESS)
         {
             mSkinPipeline = VK_NULL_HANDLE;
@@ -988,6 +989,7 @@ struct TracePass
             const bool made = module && sVk.vkCreateComputePipelines(sDevice, VK_NULL_HANDLE, 1, &info, nullptr,
                                                                      &mPipeline[i]) == VK_SUCCESS;
             if (module) { sVk.vkDestroyShaderModule(sDevice, module, nullptr); }
+            PortShader::TallyNote("vulkan", i == 0 ? "pipeline trace_rt" : "pipeline trace_blur", made); // turn 1055
             if (!made)
             {
                 mPipeline[i] = VK_NULL_HANDLE;

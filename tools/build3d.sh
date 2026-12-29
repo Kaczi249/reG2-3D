@@ -9,7 +9,7 @@
 #   reG2-3D/tools/build3d.sh --target gta2  # a single target instead of the default set
 #
 # The runtime folder holds only what the game needs: reG23D, any runtime libraries the build copies beside it, and the
-# assets folder (only what the game loads: port/stage_assets.cmake). CMake's cache, headers, static libraries and object files stay in the separate
+# assets packed into assets.pak (only what the game loads: port/stage_assets.cmake, tools/repo/pack_assets.py). CMake's cache, headers, static libraries and object files stay in the separate
 # CMake tree. Both live inside reG2-3D, so the folder above the fork holds nothing but the code and the game's data;
 # nothing is written into the game's data folder at any point.
 set -e
@@ -64,7 +64,7 @@ if [ -d "$RUNTIME_DIR" ]; then
           "$RUNTIME_DIR/CTestTestfile.cmake" "$RUNTIME_DIR/.ninja_deps" "$RUNTIME_DIR/.ninja_log" \
           "$RUNTIME_DIR/reg2_commit.h" "$RUNTIME_DIR/reg2_version.h" "$RUNTIME_DIR/translations.list" \
           "$RUNTIME_DIR/libbink.a" "$RUNTIME_DIR/libenet.a" "$RUNTIME_DIR/libgta2gl.a" "$RUNTIME_DIR/libgta2setup.a"
-    if [ -d "$RUNTIME_DIR/assets" ] && [ -d "$RUNTIME_DIR/addons" ]; then
+    if { [ -d "$RUNTIME_DIR/assets" ] || [ -f "$RUNTIME_DIR/assets.pak" ]; } && [ -d "$RUNTIME_DIR/addons" ]; then
         rm -rf "$RUNTIME_DIR/addons"
     fi
 fi

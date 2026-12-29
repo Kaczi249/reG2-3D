@@ -1,5 +1,7 @@
 # Copies the assets the game loads into the runtime folder and removes what does not belong there:
 #   cmake -DSRC=<repo>/assets -DDEST=<runtime>/assets -P stage_assets.cmake        (cmake3d.cmake's reg2_assets)
+# reg2_assets stages into the build tree and packs that folder into <runtime>/assets.pak (tools/repo/pack_assets.py);
+# without Python, or with -DREG2_ASSET_PACK=OFF, DEST is <runtime>/assets itself.
 # DEST is an output: a file in it that is not in the list below is deleted, so models renamed or dropped from the
 # repository do not stay in a release. port/android/app/build.gradle.kts (copy3dAssets) takes the same files.
 cmake_minimum_required(VERSION 3.21)

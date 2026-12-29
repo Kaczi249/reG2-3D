@@ -375,6 +375,15 @@ void TestKillNearest()
     pBest->Kill();
 }
 
+void TestKillPlayer()
+{
+    if (Ped* pMe = LocalPlayerPed())
+    {
+        fprintf(stderr, "[gore] test kill: the player at %.2f,%.2f\n", pMe->mCam.x.ToFloat(), pMe->mCam.y.ToFloat());
+        pMe->Kill();
+    }
+}
+
 void TestSpawnPool()
 {
     Ped* pMe = LocalPlayerPed();

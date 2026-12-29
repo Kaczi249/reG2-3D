@@ -136,6 +136,8 @@ enum Id
     kShot3D,
     // reG2-3D (turn 831): BULLET MAGNET — the player's shots on a locked body steer onto it in flight (shot3d.cpp)
     kBulletMagnet,
+    // reG2-3D (upstream issue #278): AIMED SHOTS — the player's shots do not drift with his walk (twin_stick.cpp)
+    kAimedShots,
     // reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu on/off and its native cheats' master switch
     kSeukoMod,
     kSeukoCheats,
@@ -145,6 +147,14 @@ enum Id
     kMenuStyle,
     // reG2-3D (turn 1047): QUALITY — a phone's quality tier, AUTO from the device's measurement (port/3D/device_tier.cpp)
     kDeviceQuality,
+    // reG2-3D (turn 1050): ANALOGUE WALK — the left stick's travel sets the pace on foot (port/src/playextras.cpp)
+    kAnalogWalk,
+    // reG2-3D: INVERT Y — the right stick's camera pitch in the 3D view (port/3D/frame3d.cpp), and PEDALS — the pad's
+    // gas and brake on the triggers or the face buttons (compat/src/pad.cpp)
+    kInvertY,
+    kPedals,
+    // reG2-3D: RENDER SCALE — the 3D picture's size, of the frame (port/3D/pass3d.cpp)
+    kRenderScale,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -327,10 +337,18 @@ bool Shot3D();
 // reG2-3D (turn 831): BULLET MAGNET: a shot at the aim assist's locked body steers onto it in flight and reaches it
 // (port/src/shot3d.cpp).
 bool BulletMagnet();
+// reG2-3D (upstream issue #278): AIMED SHOTS: the player's shots and flames go where he aims, however he walks
+// (port/src/twin_stick.cpp).
+bool AimedShots();
+// reG2-3D (upstream issue #284): Enter on DISPLAY MODE while a new mode is on trial keeps it. True if it did.
+bool ConfirmDisplayMode(Id id);
 // reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu (F11) in game, and whether its NATIVE CHEATS page
 // may set the game's cheat flags (OFF clears them and keeps them clear).
 bool SeukoMod();
 bool SeukoCheats();
+// The options behind two of those flags, which the menu's reset puts back: BLOOD (not NO BLOOD) and EXPLODING SCORES.
+bool BloodOption();
+bool ExplodingScoresOption();
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
 // the mouse pointer (twin_stick.cpp).
 bool MouseAim();
@@ -352,6 +370,11 @@ bool SaveAnywhere();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT (hold to run 1.4 x until the stamina bar runs out) and JUMP ASSIST.
 bool Sprint();
 bool JumpAssist();
+// reG2-3D (turn 1050): ANALOGUE WALK: a stick pushed part of its way walks, pushed all the way runs.
+bool AnalogWalk();
+// reG2-3D: INVERT Y (the pad's right stick alone) and PEDALS: true for FACE BUTTONS
+bool InvertY();
+bool FacePedals();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE (gore.hpp): dead bodies stay while the player is near, the share of
 // pools of blood drawn bigger in percent, pools that last twice as long and dry to a stain, and who footprints.
 bool KeepBodies();
@@ -424,6 +447,10 @@ f32 SafeArea();
 
 // FRAME LIMIT: frames drawn per second, 30 the original's pacing, 0 no limit.
 s32 MaxFps();
+// reG2-3D: whether the frame loop and the menu follow a phone's rules (Android, or REG2_3D_PHONERULES=1 on a desktop).
+bool PhoneRules();
+// reG2-3D: RENDER SCALE in percent of the frame (50, 75, 100), 0 where nothing pins it (a phone's AUTO; a desktop's 100 %).
+s32 RenderScalePercent();
 
 // The renderer's options from the registry, at start-up.
 void ApplyRenderOptions();

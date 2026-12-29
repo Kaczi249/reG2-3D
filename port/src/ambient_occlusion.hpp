@@ -8,4 +8,11 @@ namespace PortAmbientOcclusion
 {
 // Once per drawn frame, before the map: builds the volume for a new map and keeps it in step with block changes.
 void Update();
+
+// What the renderer bakes from the same blocks for a tile, worked out for one point (in blocks) for a body that is not
+// a tile - a car: the share of the sky open over it (1 in the open, about a half in a narrow street, 0 under a deck)
+// and how much of the ambient light a face turned up loses there (0 to the setting's strength). 1 and 0 while AMBIENT
+// OCCLUSION is off, as the tiles then have neither.
+f32 SkyOpenAt(f32 x, f32 y, f32 z);
+f32 UpOcclusionAt(f32 x, f32 y, f32 z);
 } // namespace PortAmbientOcclusion

@@ -42,7 +42,7 @@ The user does **not** want a game window popping up on his desktop: run the game
 background, from the test folder that has its own registry with `skip_frontend`:
 
 ```
-GAME_DIR="${GTA2_DIR:-${RECOMPLAUNCHER_DATA:-$HOME/.local/share/reG2}}"   # game data folder (the first start fills the per-user one)
+GAME_DIR="${GTA2_DIR:-${RECOMPLAUNCHER_DATA:-$HOME/.local/share/reG2-3D}}"   # game data folder (the first start fills the per-user one)
 REG2="$(pwd)/release/release-linux/reG23D"
 cd "$GAME_DIR" && SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
   REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 "$REG2" > log 2>&1 &
@@ -57,7 +57,7 @@ Wait ~40 s for the API, then drive it with `tools/audit/gameapi.py` (`state`, `t
 `gameapi.py quit`. The repository has no `GTA2 DATA`: use `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` (or `--data`) for
 existing files; otherwise the first start asks for the game folder and installs into the per-user reG2 folder.
 
-Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reG23D` and `assets/`);
+Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reG23D` and `assets.pak`);
 `tools/build-release.sh linux|windows|android|all` builds the releases into `release/release-<target>` —
 Windows is a llvm-mingw build in `build/tools/`, Android a Gradle build with the SDK/NDK in `build/tools/`.
 `build/` and `release/` are ignored by git. One checkout is used on both Linux and Windows: the per-host trees sit
@@ -68,7 +68,7 @@ switch the settings to one OS. On a Windows host (the user's current machine, ch
 `D:\Games\GTA 2\reG2-3D`, a path with a space) the scripts run from Git Bash
 (`& 'C:\Program Files\Git\bin\sh.exe' tools/build-release.sh windows`), `cmake`/`ninja` come from `pip`, and the
 runtime is `release/release-windows/reG23D.exe` (hidden run: isolate a game folder via `GTA2_DIR` with junctions to
-`%APPDATA%\reG2` and its own registry — `docs-3d/REFERENCE-3D.md`, "Moving the checkout"). Blender on Windows is
+`%APPDATA%\reG2-3D` and its own registry — `docs-3d/REFERENCE-3D.md`, "Moving the checkout"). Blender on Windows is
 `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (on the user `PATH` since turn 327).
 Car models: `python3 tools/models/carsmith/build.py --only N --install` (no Blender; 83 of them, and the game build
 rebuilds them when the generator changes — `docs-3d/models-kb/14-carsmith.md`; the user often says

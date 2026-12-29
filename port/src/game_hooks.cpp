@@ -205,6 +205,15 @@ Fix16 PortViewWidthFactor()
     return width > width_4_3 && width_4_3 > 0 ? FromF(static_cast<f32>(width) / width_4_3) : Fix16(1);
 }
 
+// reG2-3D (upstream issue #277): how much higher than a 4:3 screen of its width the screen is, 1 at 4:3 and wider.
+Fix16 PortViewHeightFactor()
+{
+    const s32 width = gViewCamera->mScreenPxWidth;
+    const s32 height_4_3 = width * 3 / 4;
+    const s32 height = gViewCamera->mScreenPxHeight;
+    return height > height_4_3 && height_4_3 > 0 ? FromF(static_cast<f32>(height) / height_4_3) : Fix16(1);
+}
+
 bool gPortScriptView;
 
 bool PortReplaying()

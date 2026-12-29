@@ -137,8 +137,10 @@ struct GatherPass
             info.stage.module = module;
             info.stage.pName = "main";
             info.layout = mLayout;
-            if (!module ||
-                sVk.vkCreateComputePipelines(sDevice, VK_NULL_HANDLE, 1, &info, nullptr, &mPipeline[i]) != VK_SUCCESS)
+            const bool made = module &&
+                              sVk.vkCreateComputePipelines(sDevice, VK_NULL_HANDLE, 1, &info, nullptr, &mPipeline[i]) == VK_SUCCESS;
+            PortShader::TallyNote("vulkan", (std::string("pipeline ") + names[i]).c_str(), made); // turn 1055
+            if (!made)
             {
                 mPipeline[i] = VK_NULL_HANDLE;
                 Log(i == 2 ? "no rays in the light gather: the pipeline failed" : "no light gather: its pipeline failed");

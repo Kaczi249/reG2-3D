@@ -1,0 +1,18 @@
+AIMED SHOTS (port/src/twin_stick.cpp): the flames in the air turn with the shooter, so when the mouse turns him at once the
+whole stream bends back on itself and burns around him (upstream issue #278). With the option on, each of the player's
+flames keeps the way it left the gun. They still move along with his walk, which holds the stream on the crosshair.
+--- a/Source/Particle_4C.cpp
++++ b/Source/Particle_4C.cpp
+@@ -1500,6 +1500,12 @@
+     if (pChar)
+     {
+         vel = pChar->mpPed->GetVelocityVector();
++#if defined(GTA2_PORT)
++        if (PortTwinStick::AimedShots(pChar->mpPed))
++        {
++            angle = mpOwnSprite->mRotation;
++        }
++#endif
+     }
+     else
+     {

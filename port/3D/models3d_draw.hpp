@@ -55,7 +55,7 @@ enum PedOutfitBits
     kPedLoony = 1u << 26,      // the round L badge and the eyes on springs
     kPedKrishna = 1u << 27,    // the mark on the forehead and the tract on the coat
     kPedZaibatsu = 1u << 28,   // the Z on the suit's breast
-    kPedPlaid = 1u << 29,      // the checks of the overshirt
+    kPedPlaid = 1u << 29,      // the checks of the overshirt, with the redneck's braces and cap
     kPedOvershirt = 1u << 18,  // the open overshirt worn over the tee: open front, shirt collar, flap chest pockets
 };
 

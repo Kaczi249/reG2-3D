@@ -4,6 +4,7 @@
 #include "gbh_graphics.hpp"
 #include "map_0x370.hpp"
 #include "settings.hpp"
+#include <math.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
@@ -101,6 +102,97 @@ void ClassifyRow(s32 y, u8 (*pRows)[kSize])
     }
 }
 } // namespace
+
+namespace
+{
+// How solid the map is at a point, trilinear between block centres: the bake shader's Solid (kAoBakeFS in
+// port/renderer/gl_renderer.cpp), clamped at the volume's edges as its texture is.
+f32 SolidAt(f32 x, f32 y, f32 z)
+{
+    const f32 at[3] = {x - 0.5f, y - 0.5f, z - 0.5f};
+    const s32 size[3] = {kSize, kSize, kDepth};
+    s32 lo[3], hi[3];
+    f32 t[3];
+    for (s32 i = 0; i < 3; i++)
+    {
+        const f32 f = floorf(at[i]);
+        t[i] = at[i] - f;
+        lo[i] = static_cast<s32>(f);
+        hi[i] = lo[i] + 1;
+        lo[i] = lo[i] < 0 ? 0 : (lo[i] >= size[i] ? size[i] - 1 : lo[i]);
+        hi[i] = hi[i] < 0 ? 0 : (hi[i] >= size[i] ? size[i] - 1 : hi[i]);
+    }
+    f32 sum = 0.0f;
+    for (s32 c = 0; c < 8; c++)
+    {
+        const s32 cx = (c & 1) ? hi[0] : lo[0], cy = (c & 2) ? hi[1] : lo[1], cz = (c & 4) ? hi[2] : lo[2];
+        const f32 w = ((c & 1) ? t[0] : 1.0f - t[0]) * ((c & 2) ? t[1] : 1.0f - t[1]) * ((c & 4) ? t[2] : 1.0f - t[2]);
+        sum += w * static_cast<f32>(sCells[cz][cy][cx]);
+    }
+    return sum / 255.0f;
+}
+
+f32 Smoothstep(f32 lo, f32 hi, f32 v)
+{
+    const f32 t = v <= lo ? 0.0f : (v >= hi ? 1.0f : (v - lo) / (hi - lo));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// RayOpen of the bake shader: the product of what is not solid along a ray.
+f32 RayOpen(f32 x, f32 y, f32 z, f32 dx, f32 dy, f32 dz)
+{
+    f32 open = 1.0f;
+    f32 t = 0.4f;
+    for (s32 s = 0; s < 12; s++)
+    {
+        open *= 1.0f - Smoothstep(0.35f, 0.65f, SolidAt(x + dx * t, y + dy * t, z + dz * t));
+        if (open < 0.01f)
+        {
+            break;
+        }
+        t += 0.45f + 0.12f * t;
+    }
+    return open;
+}
+} // namespace
+
+// SkyOpen of the bake shader: eight azimuths, three elevation bands.
+f32 SkyOpenAt(f32 x, f32 y, f32 z)
+{
+    if (!sOn)
+    {
+        return 1.0f;
+    }
+    f32 sum = 0.0f;
+    for (s32 k = 0; k < 8; k++)
+    {
+        const f32 a = (static_cast<f32>(k) + 0.5f) * 0.78539816f;
+        const f32 cx = cosf(a), cy = sinf(a);
+        sum += 0.22f * RayOpen(x, y, z, cx * 0.9703f, cy * 0.9703f, 0.2419f);
+        sum += 0.50f * RayOpen(x, y, z, cx * 0.6820f, cy * 0.6820f, 0.7314f);
+        sum += 0.28f * RayOpen(x, y, z, cx * 0.2756f, cy * 0.2756f, 0.9613f);
+    }
+    return sum * 0.125f;
+}
+
+// Occlusion of the bake shader for the facing up (a ring of half a block, half a block over the point), times the
+// strength the renderer darkens with.
+f32 UpOcclusionAt(f32 x, f32 y, f32 z)
+{
+    if (!sOn)
+    {
+        return 0.0f;
+    }
+    static const f32 kRing[8][2] = {{0.92388f, 0.38268f},   {0.38268f, 0.92388f},   {-0.38268f, 0.92388f},
+                                    {-0.92388f, 0.38268f},  {-0.92388f, -0.38268f}, {-0.38268f, -0.92388f},
+                                    {0.38268f, -0.92388f},  {0.92388f, -0.38268f}};
+    f32 sum = 0.0f;
+    for (s32 k = 0; k < 8; k++)
+    {
+        sum += SolidAt(x + kRing[k][0] * 0.5f, y + kRing[k][1] * 0.5f, z + 0.5f);
+    }
+    return sum * 0.125f * kStrength;
+}
 
 void Update()
 {

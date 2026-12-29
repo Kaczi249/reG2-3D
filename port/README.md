@@ -74,7 +74,8 @@ between window and full screen, and is no Enter for the game or the menus. Other
 `GTA2_GAMEPAD` if set): a button counts on any of them, the sticks are those of the pad used last.
 Bind them in the game's control options (stick and d-pad are the two axes).
 In a vehicle, with FORWARD and BACKWARD on the pad's up and down (the default), RT accelerates, LT brakes
-or reverses, both as far as they are pressed, the left stick only steers, more gently when pushed part
+or reverses, both as far as they are pressed (PEDALS on FACE BUTTONS: A and X, with the handbrake on LT and
+ATTACK on RT), RB fires the vehicle's weapon while it has ammo, the left stick only steers, more gently when pushed part
 way, and the d-pad works as on foot; LOOK AROUND (the camera pan, LT
 by default) is then on L3, unless a control uses it.
 The menus, the pause menu too, move with the arrows or WASD by their position (ZQSD on AZERTY), whatever the
@@ -114,7 +115,7 @@ LOOK AROUND, while that keeps its default LT) or R3 (unless a control is bound t
 the reticle, as far as keeps the player on screen.
 In vehicles the controls stay classic, but the fire truck's, the tank's and the gun jeep's roof gun turns
 toward the mouse or the right stick's reticle at the original's turret speed; ATTACK fires it as before, RB
-too (instead of NEXT WEAPON, while that keeps its default RB), and HORN OR TAUNT with left or right still turns it
+too, and HORN OR TAUNT with left or right still turns it
 while held. The stick and mouse are not recorded in replays.
 VIBRATION (on by default) shakes the pad used last when the player is hit on foot, at an explosion within a few
 blocks (more the nearer it is) and when the car he drives crashes (more the harder the hit), never in the menus or the pause.
@@ -143,12 +144,21 @@ data (`data/fstyle.sty`), and writes its settings and saves there:
 
 | Platform | Per-user folder (`SDL_GetPrefPath`) |
 |---|---|
-| Linux | `$XDG_DATA_HOME/reG2/`, by default `~/.local/share/reG2/` (Flatpak: `~/.var/app/<app id>/data/reG2/`) |
-| Windows | `%APPDATA%\reG2\` |
-| macOS | `~/Library/Application Support/reG2/` |
+| Linux | `$XDG_DATA_HOME/reG2-3D/`, by default `~/.local/share/reG2-3D/` (Flatpak: `~/.var/app/<app id>/data/reG2-3D/`) |
+| Windows | `%APPDATA%\reG2-3D\` |
+| macOS | `~/Library/Application Support/reG2-3D/` |
+
+reG2-3D (turn 1056): the folder is `reG2-3D`, not upstream's `reG2`, so the two games share no settings, saves or logs
+(`PORT_USER_FOLDER` in `setup/setup.hpp`). When it has neither game data nor `gta2_registry.ini`, and a `reG2` folder
+beside it holds complete data, the start copies `data/`, `gta2_registry.ini`, `gta2gl.ini` and `player/` from there once
+(`CopyOldUserFolder`). `GTA2_SETUP_PATH` turns that off. A server does not copy: give it `--data` or `GTA2_DIR`.
 
 It holds `data/` (the game's data, the music in `data/GTAudio/`), `gta2_registry.ini` (settings),
 `gta2gl.ini` (renderer options), `player/` (saves and high scores) and `test/` (replays, logs).
+
+The main menu can have its own music: a `m.wav` put into `data/GTAudio/` plays in the menu after a game is left
+(the game's own behaviour; the PC data ships only `d.wav`, which plays there otherwise). The file name may be in
+any case.
 
 <!-- reG2-3D (turn 1026): one log, named after the executable -->
 The log is `reG23D.log` (a network server's: `reG23D-server.log`): the start-up steps, the OpenGL driver, the 3D view's lines,
@@ -277,6 +287,9 @@ machine) is not read. The DISPLAY settings page chooses how often frames are dra
   refreshes nearest the frame limit (60 on a 144 Hz screen: every 2, 72 per second) and the last one
   again in between, so each frame stays on the screen equally long. Without it, or when the screen
   does not give its refresh rate, a timer paces them.
+- reG2-3D: a phone's FRAME LIMIT is 30, 60 (the default) or SCREEN, and the frames in between are not
+  presented again. A paused game draws at most 60 frames a second (30 on a phone), a window nobody
+  sees at most 30.
 - DISPLAY MODE (`port_fullscreen_width`, `_height`, `_centihz`): full screen at the desktop's
   mode (borderless) or one of the screen's own modes (resolution and refresh rate).
 - ASPECT RATIO (`port_aspect_ratio`): AUTO follows the screen, the others keep that shape with black bars.
@@ -445,7 +458,7 @@ The releases are 64-bit:
   on the `org.freedesktop.Platform` 26.08 runtime, whose SDL 3, OpenAL Soft and libarchive it uses
   (`flatpak install --user reG2-linux-x86_64.flatpak` fetches the runtime from Flathub). It needs no
   access to the files: the setup's choosers go through the desktop portal, and the game's data goes to
-  `~/.var/app/<app id>/data/reG2/`.
+  `~/.var/app/<app id>/data/reG2-3D/`.
 - Dedicated server: `reG2-server-linux-x86_64.tar.gz`, the portable package's `bin/` with a start script and
   its manual, `packaging/server/README.md`; `reG2-server-windows-x64.zip`, the Windows exe with
 <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->

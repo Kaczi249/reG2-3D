@@ -1,12 +1,15 @@
 // MOD MENU — a native, cross-platform port of the GTA2 trainer "gta2-seuko-mod" (izawartka): the player's stats
 // (money, health, armor, wanted level with its lock, invulnerability, invisibility, lives, multiplier, gang respect),
 // teleport to the MAP's waypoint, spawning cars and controlling the current one, weapons (give, ammo, infinite ammo,
-// instant reload), the game's own cheat flags and a quick save. The original is an ASI plugin for the Windows
-// gta2.exe, patching the original binary's addresses; this one lives inside reG2-3D and works on every platform.
+// instant reload), the game's own cheat flags (with a keeper: a flag held on or off) and a quick save; the WORLD page
+// (spawn an object, spawn a character), the player's remap and body, entering a car as a passenger, saved vehicles.
+// The original is an ASI plugin for the Windows gta2.exe, patching the original binary's addresses; this one lives
+// inside reG2-3D and works on every platform.
 //
-// Keys (the original's): F11 opens and closes the menu, [ and ] move (also the arrow keys), \ chooses (also Enter),
-// left and right change a value, Escape or Backspace goes back. While the menu is open the player's input word is
-// empty, so the game does not move or read keys under it.
+// Keys (the original's, the KEYS page changes them): F11 opens and closes the menu, [ and ] move (also the arrow
+// keys), \ chooses (also Enter), left and right change a value, Escape or Backspace goes back, Insert on a row gives
+// it a quick key (the row run by that key while the menu is closed). While the menu is open the player's input word
+// is empty, so the game does not move or read keys under it.
 #pragma once
 
 #include "types.hpp"

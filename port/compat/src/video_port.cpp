@@ -166,6 +166,28 @@ unsigned long long port_SwapRefreshNs()
     return pMode && pMode->refresh_rate > 0.0f ? static_cast<unsigned long long>(1e9 / pMode->refresh_rate + 0.5) : 0;
 }
 
+// reG2-3D: whether the window cannot be seen: minimised, or wholly covered where the desktop says so. A window made
+// hidden (REG2_3D_HIDDEN, a test run) is not counted.
+bool port_WindowOutOfSight()
+{
+#if defined(__EMSCRIPTEN__)
+    return false;
+#else
+    SDL_Window* pWindow = port_MainSDLWindow();
+    return pWindow && (SDL_GetWindowFlags(pWindow) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) != 0;
+#endif
+}
+
+// reG2-3D: a phone's wait: sleep all of it. SDL_DelayPrecise spends the last part of each wait in a busy loop.
+void port_SleepNs(unsigned long long ns)
+{
+#if defined(__EMSCRIPTEN__)
+    port_DelayNs(ns);
+#else
+    SDL_DelayNS((Uint64)(ns / port_ClockSpeed()));
+#endif
+}
+
 void port_PresentAgain()
 {
 #if defined(__EMSCRIPTEN__)
@@ -318,6 +340,14 @@ struct FullscreenMode
     int mCentiHz;
 };
 
+// reG2-3D (upstream issue #284): the display whose modes are offered: the one the window is on, not always the primary.
+SDL_DisplayID WindowDisplay()
+{
+    SDL_Window* pWindow = port_MainSDLWindow();
+    const SDL_DisplayID display = pWindow ? SDL_GetDisplayForWindow(pWindow) : 0;
+    return display ? display : SDL_GetPrimaryDisplay();
+}
+
 int CentiHz(const SDL_DisplayMode& mode)
 {
     return (int)(mode.refresh_rate * 100.0f + 0.5f);
@@ -328,13 +358,13 @@ std::vector<FullscreenMode> FullscreenModes()
     std::vector<FullscreenMode> modes(1);
     modes[0].mMode = SDL_DisplayMode();
     modes[0].mCentiHz = 0;
-    if (const SDL_DisplayMode* pDesktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()))
+    if (const SDL_DisplayMode* pDesktop = SDL_GetDesktopDisplayMode(WindowDisplay()))
     {
         modes[0].mMode = *pDesktop;
         modes[0].mCentiHz = CentiHz(*pDesktop);
     }
     int count = 0;
-    SDL_DisplayMode** ppModes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &count);
+    SDL_DisplayMode** ppModes = SDL_GetFullscreenDisplayModes(WindowDisplay(), &count);
     for (int i = 0; ppModes && i < count; i++)
     {
         const FullscreenMode mode = {*ppModes[i], CentiHz(*ppModes[i])};
@@ -418,6 +448,26 @@ void port_FullscreenModeSize(int index, int* pW, int* pH, int* pCentiHz)
     *pCentiHz = mode.mCentiHz;
 }
 
+// reG2-3D (upstream issue #284): a mode the monitor may not show is on trial until the player says he sees it: written as
+// untested, and after kTrialMs in full screen the last tested one comes back by itself (port_PollFullscreenTrial).
+namespace
+{
+const Uint64 kTrialMs = 12000;
+int sTested[3]; // the last tested mode's width, height and centihertz; zeros: the desktop's
+Uint64 sTrialEnd; // when the mode on the screen goes back; 0 without a trial
+
+void StoreFullscreenMode(int w, int h, int centiHz, bool untested)
+{
+    ScreenSet("port_fullscreen_width", w);
+    ScreenSet("port_fullscreen_height", h);
+    ScreenSet("port_fullscreen_centihz", centiHz);
+    if (untested || ScreenGet("port_fullscreen_untested", 0))
+    {
+        ScreenSet("port_fullscreen_untested", untested);
+    }
+}
+} // namespace
+
 void port_SetFullscreenModeIndex(int index)
 {
     int w = 0;
@@ -427,10 +477,94 @@ void port_SetFullscreenModeIndex(int index)
     {
         port_FullscreenModeSize(index, &w, &h, &centiHz);
     }
-    ScreenSet("port_fullscreen_width", w);
-    ScreenSet("port_fullscreen_height", h);
-    ScreenSet("port_fullscreen_centihz", centiHz);
+    if (!ScreenGet("port_fullscreen_untested", 0))
+    {
+        sTested[0] = (int)ScreenGet("port_fullscreen_width", 0);
+        sTested[1] = (int)ScreenGet("port_fullscreen_height", 0);
+        sTested[2] = (int)ScreenGet("port_fullscreen_centihz", 0);
+    }
+    sTrialEnd = 0;
+    const bool tested = !index || (w == sTested[0] && h == sTested[1] && centiHz == sTested[2]);
+    StoreFullscreenMode(w, h, centiHz, !tested);
     port_UpdateGameResolution();
+}
+
+// At the start: a mode still untested was on when the last run ended, so the monitor may not have shown it.
+void port_DropUntestedFullscreenMode()
+{
+    if (ScreenGet("port_fullscreen_untested", 0))
+    {
+        SDL_Log("Full screen: the mode left untested by the last run is dropped for the desktop's");
+        StoreFullscreenMode(0, 0, 0, false);
+    }
+}
+
+// The window went full screen (worked: SDL took the mode) or back to a window.
+void port_FullscreenApplied(bool fullscreen, bool worked)
+{
+    const bool chosen = port_FullscreenModeIndex() != 0;
+    if (!fullscreen || !chosen)
+    {
+        sTrialEnd = 0;
+    }
+    else if (!worked)
+    {
+        if (!ScreenGet("port_fullscreen_untested", 0))
+        {
+            sTested[0] = sTested[1] = sTested[2] = 0; // a tested mode that fails now: the desktop's
+        }
+        sTrialEnd = 1;
+    }
+    else if (ScreenGet("port_fullscreen_untested", 0) && !sTrialEnd)
+    {
+        sTrialEnd = SDL_GetTicks() + kTrialMs;
+    }
+}
+
+// The seconds left to keep the mode on the screen, 0 without a trial.
+int port_FullscreenTrialSeconds()
+{
+    const Uint64 now = SDL_GetTicks();
+    return !sTrialEnd ? 0 : (sTrialEnd > now ? (int)((sTrialEnd - now + 999) / 1000) : 1);
+}
+
+void port_KeepFullscreenMode()
+{
+    if (sTrialEnd)
+    {
+        sTrialEnd = 0;
+        ScreenSet("port_fullscreen_untested", 0);
+        SDL_Log("Full screen: the mode is kept");
+    }
+}
+
+// True when the trial ran out: the last tested mode is stored again, and the caller sets it.
+bool port_PollFullscreenTrial()
+{
+    if (!sTrialEnd || SDL_GetTicks() < sTrialEnd)
+    {
+        return false;
+    }
+    sTrialEnd = 0;
+    SDL_Log("Full screen: back to %dx%d (0x0: the desktop's mode)", sTested[0], sTested[1]);
+    StoreFullscreenMode(sTested[0], sTested[1], sTested[2], false);
+    port_UpdateGameResolution();
+    return true;
+}
+
+// REG2_3D_MODELOG=1: the modes the menu offers, for the display the window is on.
+void port_LogFullscreenModes()
+{
+    if (!getenv("REG2_3D_MODELOG"))
+    {
+        return;
+    }
+    const char* pName = SDL_GetDisplayName(WindowDisplay());
+    SDL_Log("Full screen modes of %s:", pName ? pName : "?");
+    for (const FullscreenMode& mode : FullscreenModes())
+    {
+        SDL_Log("  %dx%d %.2f Hz", mode.mMode.w, mode.mMode.h, mode.mCentiHz / 100.0);
+    }
 }
 
 const SDL_DisplayMode* port_FullscreenMode()
@@ -493,7 +627,7 @@ void port_UpdateGameResolution()
     const SDL_DisplayMode* pMode = port_FullscreenMode();
     if (!pMode)
     {
-        pMode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+        pMode = SDL_GetDesktopDisplayMode(WindowDisplay());
     }
     if (pMode)
     {

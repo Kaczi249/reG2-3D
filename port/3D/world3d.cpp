@@ -2291,6 +2291,37 @@ void BuildTileRelief(TileLoader loader)
         inputs[k] = in;
     }
 
+    // Turn 1059: a script that changes blocks (a building blown up in a mission) has the world baked again, and the
+    // relief maps were worked out again with it: six tenths of a second of a frame that takes nine, for tiles whose
+    // pictures are what they were. The maps of the last build are taken when the tile set is the same - the same
+    // textures with the same pixels and the same kind. Which tile lies beside which is left out on purpose: a seam
+    // that a few changed blocks would join differently keeps the join it had.
+    unsigned long long reliefKey = 1469598103934665603ull;
+    const auto mixKey = [&reliefKey](unsigned long long value) { reliefKey = (reliefKey ^ value) * 1099511628211ull; };
+    mixKey(bumpOn ? 1u : 0u);
+    mixKey(static_cast<unsigned long long>(keys.size()));
+    for (size_t k = 0; k < keys.size(); k++)
+    {
+        const PortTileRelief::TileInput& in = inputs[k];
+        mixKey(static_cast<unsigned long long>(reinterpret_cast<size_t>(keys[k])));
+        mixKey(static_cast<unsigned long long>(in.mWidth) << 20 | static_cast<unsigned long long>(in.mHeight) << 4 |
+               (in.mCutOut ? 4u : 0u) | (in.mWater ? 2u : 0u) | (in.mRoad ? 1u : 0u));
+        const size_t count = in.mPixels ? static_cast<size_t>(in.mWidth) * static_cast<size_t>(in.mHeight) : 0;
+        for (size_t i = 0; i < count; i++)
+        {
+            mixKey(in.mPixels[i]);
+        }
+    }
+    static unsigned long long sReliefKey;
+    static std::map<const void*, PortTileRelief::Result> sReliefKept;
+    if (bumpOn && reliefKey == sReliefKey && !sReliefKept.empty())
+    {
+        sTileRelief = sReliefKept;
+        fprintf(stderr, "[render3d] tile relief: %d maps kept from the last build (the same %d tiles)\n",
+                static_cast<int>(sTileRelief.size()), static_cast<int>(keys.size()));
+        return;
+    }
+
     std::vector<float> triNormals(sCaptured.size() * 3, 0.0f);
     for (size_t i = 0; i < sCaptured.size(); i++)
     {
@@ -2538,6 +2569,13 @@ void BuildTileRelief(TileLoader loader)
         {
             DumpTileRelief(sTileRelief, pDump);
         }
+    }
+    // Kept for the next bake of the same tiles (above). Not in the phone's profile: it builds no relief, the step is
+    // short there and the memory is not to spare.
+    if (bumpOn)
+    {
+        sReliefKept = sTileRelief;
+        sReliefKey = reliefKey;
     }
 }
 

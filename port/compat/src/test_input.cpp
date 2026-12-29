@@ -288,6 +288,31 @@ void InjectMouse(const KeyEvent& event)
 }
 } // namespace
 
+bool port_TestPad(const char* pName, float value)
+{
+    const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(pName);
+    const SDL_GamepadButton button = SDL_GetGamepadButtonFromString(pName);
+    if (axis == SDL_GAMEPAD_AXIS_INVALID && button == SDL_GAMEPAD_BUTTON_INVALID)
+    {
+        return false;
+    }
+    if (!sPads[0])
+    {
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // as in Load: a hidden window has no focus
+        AttachPad(0);
+        // A trigger's rest is the axis' lowest value, not the 0 a new virtual axis starts at
+        SDL_SetJoystickVirtualAxis(sPads[0], SDL_GAMEPAD_AXIS_LEFT_TRIGGER, -32768);
+        SDL_SetJoystickVirtualAxis(sPads[0], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
+    }
+    if (axis == SDL_GAMEPAD_AXIS_INVALID)
+    {
+        return SDL_SetJoystickVirtualButton(sPads[0], button, value != 0.0f);
+    }
+    const bool trigger = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    const float raw = trigger ? value * 65535.0f - 32768.0f : value * 32767.0f;
+    return SDL_SetJoystickVirtualAxis(sPads[0], axis, static_cast<Sint16>(SDL_clamp(raw, -32768.0f, 32767.0f)));
+}
+
 void port_InitTestInput()
 {
     Load();

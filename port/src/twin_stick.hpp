@@ -21,7 +21,7 @@ namespace PortTwinStick
 // At the end of Player::DoPedControlInputs.
 void PedControls(Player* pPlayer, Ped* pPed);
 // reG2-3D (turn 1045): how far the player's move is pushed in this step, 0..1: the left stick's travel past its dead
-// zone; 1 with keys, buttons, or where these controls do not move him (CLASSIC controls in the top-down view).
+// zone; 1 with keys, buttons, or while he stands with the CLASSIC controls of the top-down view.
 f32 MoveAmount();
 // At the start of Char::UpdateWalking: true if this step walks along the move, the facing to end with in *pFacing.
 bool Walk(Char* pChar, Ang16* pFacing);
@@ -32,6 +32,11 @@ void WalkVelocity(Char* pChar);
 // walk is along the facing; the TWIN STICK player's adds only its part toward the facing, so a walk off it keeps them
 // at the gun and the throw along the aim, and a walk toward it looks as the original's.
 Fix16_Point ShotLead(const Char* pChar);
+// reG2-3D (upstream issue #278): AIMED SHOTS is on and pPed is the player on foot who aims by mouse, stick or 3D view.
+bool AimedShots(const Ped* pPed);
+// The part of the shooter's speed his shot along angle takes on: all of it as in the original, or with AIMED SHOTS only
+// what goes along the shot.
+Fix16_Point ShotSpeed(const Ped* pPed, const Fix16_Point& speed, Ang16 angle);
 // In Sprite::Draw, for a quad of the sprite (its world corners after it if count is 8): draws the player's walk off the
 // facing, its steps shorter toward the side and turned to the move backpedalling. False if the quad is drawn as usual.
 bool DrawLegs(const Sprite* pSprite, STexture* pTexture, u32 flags, const Vert* pVerts, s32 count);

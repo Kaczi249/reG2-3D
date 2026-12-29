@@ -69,6 +69,8 @@ void DrawFps();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // The frames drawn per second the on-screen counter would show (the rate over the last half second).
 u32 Fps();
+// The frame limit in force, 0 none: FRAME LIMIT, or the lower one of a paused game or a window out of sight.
+u32 FrameLimit();
 
 // The FRAME LIMIT setting changed.
 void ApplySettings();

@@ -162,8 +162,19 @@ float BaseRenderScale()
 
 float sAdaptiveScale = -1.0f;
 
+// The menu's RENDER SCALE (50, 75 or 100 %) as a fraction, 0 where it pins nothing or REG2_3D_RENDERSCALE does.
+static float MenuRenderScale()
+{
+    static const bool sEnv = getenv("REG2_3D_RENDERSCALE") != nullptr && *getenv("REG2_3D_RENDERSCALE");
+    return sEnv ? 0.0f : static_cast<float>(PortSettings::RenderScalePercent()) / 100.0f;
+}
+
 float RenderScale()
 {
+    if (const float menu = MenuRenderScale())
+    {
+        return menu;
+    }
     return sAdaptiveScale > 0.0f ? sAdaptiveScale : BaseRenderScale();
 }
 
@@ -182,11 +193,16 @@ void SetReachScale(float scale)
 
 float ReachScale()
 {
-    return sReachScale;
+    // A scale pinned in the menu stops the frame-time controller: its shortened reach would stay for good.
+    return MenuRenderScale() > 0.0f ? 1.0f : sReachScale;
 }
 
 bool AdaptiveRenderScale()
 {
+    if (MenuRenderScale() > 0.0f)
+    {
+        return false;
+    }
     static const bool sOn = [] {
         if (const char* pSwitch = getenv("REG2_3D_RENDERSCALE"))
         {

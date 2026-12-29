@@ -18,6 +18,8 @@
 #endif
 
 void __stdcall ApplyChangedScreenSettings(); // Source/winmain.cpp
+void __stdcall SetVideoModeFromSettings();
+void OnVideoModeChanged();
 
 namespace
 {
@@ -197,11 +199,38 @@ void port_SetFullscreen(HWND h, bool fullscreen)
     if (h)
     {
         sFullscreen = fullscreen;
-        if (fullscreen)
+        // reG2-3D (upstream issue #284): a mode SDL refuses gives way to the desktop's at once, and the settings go back
+        // to the last one that worked (port_PollFullscreenTrial). REG2_3D_MODEFAIL=1 refuses every chosen mode. A hidden
+        // test run never touches the screen: it only logs what it would do.
+        SDL_Window* pSdl = W(h)->mSdl;
+        const SDL_DisplayMode* pMode = fullscreen ? port_FullscreenMode() : NULL;
+        const bool dry = getenv("REG2_3D_HIDDEN") != NULL;
+        bool worked = !(pMode && getenv("REG2_3D_MODEFAIL"));
+        if (dry)
         {
-            SDL_SetWindowFullscreenMode(W(h)->mSdl, port_FullscreenMode());
+            SDL_Log("Full screen (dry run): %s %dx%d", fullscreen ? "on" : "off", pMode ? pMode->w : 0, pMode ? pMode->h : 0);
         }
-        SDL_SetWindowFullscreen(W(h)->mSdl, fullscreen);
+        else
+        {
+            if (fullscreen)
+            {
+                worked = worked && SDL_SetWindowFullscreenMode(pSdl, pMode);
+            }
+            if (worked || !pMode)
+            {
+                worked = SDL_SetWindowFullscreen(pSdl, fullscreen);
+            }
+        }
+        if (!worked)
+        {
+            SDL_Log("Full screen %dx%d failed: %s", pMode ? pMode->w : 0, pMode ? pMode->h : 0, SDL_GetError());
+            if (pMode && !dry)
+            {
+                SDL_SetWindowFullscreenMode(pSdl, NULL);
+                SDL_SetWindowFullscreen(pSdl, true);
+            }
+        }
+        port_FullscreenApplied(fullscreen, worked);
     }
 }
 
@@ -281,6 +310,8 @@ HWND WINAPI CreateWindowExA(DWORD exStyle, LPCSTR className, LPCSTR title, DWORD
         }
         sMainWindow = pWin;
         port_SetWindowIcon(pSdl);
+        port_DropUntestedFullscreenMode(); // reG2-3D
+        port_LogFullscreenModes(); // reG2-3D
         port_UpdateGameResolution();
     }
     return reinterpret_cast<HWND>(pWin);
@@ -352,6 +383,12 @@ BOOL WINAPI PeekMessageA(MSG* pMsg, HWND, UINT, UINT, UINT flags)
             port_UpdatePad();
         }
 #if !defined(__EMSCRIPTEN__) // port_WebYield does it
+        // reG2-3D (upstream issue #284): a full screen mode nobody confirmed goes back
+        if (port_PollFullscreenTrial())
+        {
+            SetVideoModeFromSettings();
+            OnVideoModeChanged();
+        }
         // The game reads its screen size when the window gets the focus: until then a resize would leave black bars.
         if (sResizedAt && SDL_GetTicks() - sResizedAt >= 200 && port_GameRunning())
         {

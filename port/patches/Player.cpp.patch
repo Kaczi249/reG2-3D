@@ -1,17 +1,17 @@
 Player::Wasted() ended the respawn countdown with Ped::ResetForPlayerRespawn() whether or not the player still had the
-body Player::RespawnPlayer() made 70 steps before (seen once without one: a segmentation fault, cause not found; see
-Ped.cpp.patch). Without a body, and not in a car, the respawn is made again at the restart zone, without taking a
-life, and the countdown runs once more (30 steps).
+body Player::RespawnPlayer() made 70 steps before: it has none when the pools had no room for it (Ped::AllocCharB4; the
+pool also took it away, see Ped.cpp.patch). Without a body, and not in a car, the respawn is made again at the restart
+zone, without taking a life, and the countdown runs once more (30 steps), until there is one.
 
 --- a/Source/Player.cpp
 +++ b/Source/Player.cpp
-@@ -1924,6 +1924,22 @@
+@@ -1924,6 +1924,19 @@
          {
              if (mLives.get_value() > 0 || bStartNetworkGame)
              {
 +                if (!mPlayerPed->mGameObject && !mPlayerPed->mCar)
 +                {
-+                    // The body RespawnPlayer made is gone: made again as there (no life taken), and the wait once more
++                    // RespawnPlayer had no room for the body: made again as there (no life taken), and the wait once more
 +                    gmp_map_zone* pZone = IsNetworkGame()
 +                        ? gMap_0x370->GetNextZoneOfTypeRoundRobin(0x10u)
 +                        : gMap_0x370->GetNearestZoneOfType(mPlayerPed->get_cam_x().ToInt(), mPlayerPed->get_cam_y().ToInt(), Restart_16);
@@ -19,11 +19,8 @@ life, and the countdown runs once more (30 steps).
 +                    {
 +                        mPlayerPed->RespawnPed(pZone);
 +                    }
-+                    if (mPlayerPed->mGameObject)
-+                    {
-+                        mDeathCountdown = 30;
-+                        return;
-+                    }
++                    mDeathCountdown = 30;
++                    return;
 +                }
                  Player::ClearKFWeapon();
                  if (!bKeep_weapons_after_death)

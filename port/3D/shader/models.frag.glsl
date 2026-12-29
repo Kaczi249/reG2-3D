@@ -295,10 +295,15 @@ vec3 StreetMirror(vec3 r)
   }
   roofs += 0.035 * sin(az * 5.0 + 0.7) + 0.020 * sin(az * 13.0 + 2.1);
   vec3 lamps = min(gLampLight, vec3(1.2));
-  vec3 road = uAmbientLight * vec3(0.105, 0.100, 0.095) + lamps * 0.13;
-  vec3 house = uAmbientLight * vec3(0.200, 0.185, 0.170) + lamps * 0.07;
-  vec3 sky = mix(uSkyColour * 1.75 + vec3(0.06), uSkyColour * 0.85, smoothstep(0.15, 0.95, r.z));
-  sky = mix(sky, uAmbientLight * 0.15 + lamps * 0.12, uSkyOpen.y);
+  // Turn 1052: the street in the mirror stands in the light the street itself stands in (Shade: the level's ambient times
+  // the sun's or the moon's tint), so at dusk a flank mirrors a pink road and not a grey one; and the sky's haze over the
+  // roofs is as bright as the hour, where a fixed share of white made a car glow against a street at night.
+  vec3 hour = uAmbientLight * uSunColour;
+  vec3 road = hour * vec3(0.105, 0.100, 0.095) + lamps * 0.13;
+  vec3 house = hour * vec3(0.200, 0.185, 0.170) + lamps * 0.07;
+  float daylight = clamp(dot(uAmbientLight, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
+  vec3 sky = mix(uSkyColour * 1.75 + vec3(0.06) * daylight, uSkyColour * 0.85, smoothstep(0.15, 0.95, r.z));
+  sky = mix(sky, hour * 0.15 + lamps * 0.12, uSkyOpen.y);
   vec3 env = mix(road, house, smoothstep(-0.10, 0.03, r.z));
   return mix(env, sky, smoothstep(roofs - 0.035, roofs + 0.035, r.z));
 }
@@ -670,7 +675,20 @@ void main()
     float lacquerGrey = dot(albedo, vec3(0.299, 0.587, 0.114));
     float lacquerMax = max(albedo.r, max(albedo.g, albedo.b));
     float vivid = (lacquerMax - min(albedo.r, min(albedo.g, albedo.b))) / max(lacquerMax, 0.02);
-    vec2 lift = uModern > 0.5 ? vec2(mix(0.90, 0.68, smoothstep(0.45, 0.90, vivid)), 1.34) : vec2(1.28, 1.75);
+    // Turn 1052: measured against the car's own sprite in the classic view, on the same paving at noon, dusk and night
+    // (the ground reads the same in both views): the cars were a tenth to a fifth darker than their street and the vivid
+    // paints a quarter greyer, so every car was the same dull brown beside tiles that kept their colour. The paint keeps
+    // its sprite's colour now, and the lift is what the measurement asks for.
+    vec2 lift = uModern > 0.5 ? vec2(mix(1.00, 0.90, smoothstep(0.45, 0.90, vivid)), 1.14) : vec2(1.02, 1.06);
+#if defined(REG2_LOW)
+    // The phone's flat light takes less from a body than the sun's shape does.
+    if (uModern > 0.5) { lift.y = 0.92; }
+#endif
+#ifdef REG2_PATH_LIT
+    // PATH TRACING: the traced light falls on a car as it falls on a tile and on the car's sprite, and takes next to
+    // nothing that a lift has to give back: with the 1.34 of the plain view the cars were 1.4 times as bright as the paving.
+    if (uModern > 0.5) { lift.y = 1.05; }
+#endif
     albedo = max(mix(vec3(lacquerGrey), albedo, lift.x), vec3(0.0)) * lift.y;
 #if !defined(REG2_LOW)
     // Sun-bleached and unevenly worn paint, dust that settles on what faces up, road dirt thrown up from the wheels
@@ -689,8 +707,9 @@ void main()
       float streak = CoatNoise(vec3(p.x * 130.0, p.y * 6.0 + broad * 3.0, p.z * 130.0)) * 0.6 + CoatNoise(vec3(p.x * 47.0, p.y * 4.0 + broad * 5.0, p.z * 47.0)) * 0.4;
       streak = smoothstep(0.52, 0.92, streak) * side * smoothstep(0.15, 0.55, high);
       float settled = smoothstep(0.45, 0.85, patchy) * max(ln.y, 0.0);
-      coatDirt = clamp((splash * 0.75 + streak * 0.34 + settled * 0.30) * wear * (0.75 + 0.50 * fine), 0.0, 0.80);
-      albedo *= 1.0 + (patchy - 0.5) * 0.26 * wear + (fine - 0.5) * 0.10;
+      // Turn 1052: the tiles of the map carry no dirt of their own, so a car wears a trace of it and not a crust.
+      coatDirt = clamp((splash * 0.75 + streak * 0.34 + settled * 0.30) * wear * (0.75 + 0.50 * fine) * 0.45, 0.0, 0.36);
+      albedo *= 1.0 + (patchy - 0.5) * 0.12 * wear + (fine - 0.5) * 0.05;
       albedo = mix(albedo, vec3(0.200, 0.185, 0.155), coatDirt);
     }
 #endif
@@ -752,10 +771,10 @@ void main()
     {
 // The sky a car sees where it stands (its surroundings, frame3d.cpp SetCarSurroundings), and what its own body and the road
 // under it hide: the sills, the wheels and the skirts are darker than the shoulders.
-      gStreetFill = 0.45;
-      gModelSky = 0.95 * (uSkyOpen.x - 0.01);
+      gStreetFill = 0.25; // turn 1052: 0.45 lit every side of a car as if it faced the lamp
+      gModelSky = uSkyOpen.x - 0.01; // turn 1059: the tiles' own sky visibility at the car, whole
       float up = clamp(vLocal.y / max(uPlanSize.z, 0.05), 0.0, 1.0);
-      bodyAo = 1.0 - 0.50 * (1.0 - smoothstep(0.02, 0.50, up)) * (1.0 - clamp(nrm.z, 0.0, 1.0));
+      bodyAo = 1.0 - 0.38 * (1.0 - smoothstep(0.02, 0.50, up)) * (1.0 - clamp(nrm.z, 0.0, 1.0));
     }
 #if !defined(REG2_LOW)
     if (lacquered || glassFace || (uMetal > 0.001 && uMetal < 3.5))
@@ -788,11 +807,13 @@ void main()
 // Dents and soot take the shine off with the paint.
     float gloss = (1.0 - 0.55 * dented) * clamp(vDent.y, 0.25, 1.0) * (1.0 - coatDirt);
 #ifdef REG2_PATH_LIT
-    gPathMirror = clamp(cfres * 0.75, 0.0, 0.45) * gloss;
+    gPathMirror = clamp(cfres * 0.60, 0.0, 0.30) * gloss;
     gPathKeep = 1.0 - gPathMirror;
     cenv = vec3(0.0);
 #endif
-    lit = mix(lit, cenv, clamp(cfres * 0.75, 0.0, 0.45) * gloss);
+    // Turn 1052: no more than three tenths of mirror at the grazing edge (was 0.45): the sky on a flank took the hour's
+    // tint off the paint, and the street beside it has no mirror at all.
+    lit = mix(lit, cenv, clamp(cfres * 0.60, 0.0, 0.30) * gloss);
 // The sun: a small hard glint with a faint halo of the varnish round it.
     float s = max(dot(cr, uSunDir), 0.0);
     lit += uSunColour * (pow(s, 420.0) * 0.55 + pow(s, 36.0) * 0.07) * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength);

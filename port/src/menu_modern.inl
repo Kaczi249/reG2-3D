@@ -33,6 +33,22 @@ const f32 kModernListRight = 560.0f;
 // reG2-3D (turn 1020): a list's rows stand further apart than the options' (GAME, the quit question: a few rows in
 // a panel of their own read as one block at the options' step).
 const f32 kModernListRow = 22.0f;
+// reG2-3D (turn 1057): under a finger (the touch controls are shown) the rows stand half as far apart again: a row of
+// 15 canvas units is 13 dp high on a phone, too low to tap one and not its neighbour. Fewer fit: the page scrolls.
+const f32 kTouchRow = 22.0f;
+const f32 kTouchListRow = 30.0f;
+f32 ModernRow()
+{
+    return TouchHints() ? kTouchRow : kModernRow;
+}
+f32 ModernMinRow()
+{
+    return TouchHints() ? kTouchRow : kModernMinRow;
+}
+f32 ModernListRow()
+{
+    return TouchHints() ? kTouchListRow : kModernListRow;
+}
 // The tab row: from one label to the next.
 const f32 kModernTabGap = 30.0f;
 
@@ -460,7 +476,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
             widest = Max(widest, TextAt(CategoryName(view.mCats[i]), 0, 0, normal, true, false, false));
             y += view.mCatGaps[i] ? kModernGap : 0;
             view.mCatY[i] = y;
-            y += kModernRow;
+            y += ModernRow();
         }
         view.mSideRight = PortMenuShell::Left() + Max(150.0f, widest + 26);
         left = view.mSideRight + 8;
@@ -577,7 +593,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
     // The rows, from the top of their window: closer together before the page scrolls.
     f32 rel[kMaxItems];
     f32 total = 0;
-    for (f32 step = (options || saves || content) ? kModernRow : kModernListRow;; step--)
+    for (f32 step = (options || saves || content) ? ModernRow() : ModernListRow();; step--)
     {
         layout.mLineStep = step;
         f32 y = 0;
@@ -596,9 +612,9 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
         }
         total = y;
         // The window is known only for the options and the saves; a list's panel grows with its rows.
-        const f32 window = view.mBottom - view.mTop - (options ? 8 + 6 + 2 * kModernHelpStep + 12 + (controls ? kModernRow + 4 : 0)
+        const f32 window = view.mBottom - view.mTop - (options ? 8 + 6 + 2 * kModernHelpStep + 12 + (controls ? ModernRow() + 4 : 0)
                                                                : (saves ? 60.0f : 80.0f));
-        if (total <= window || step <= kModernMinRow)
+        if (total <= window || step <= ModernMinRow())
         {
             break;
         }
@@ -625,7 +641,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
             if (controls)
             {
                 view.mHeadY = view.mRowsTop;
-                view.mRowsTop += kModernRow + 4;
+                view.mRowsTop += ModernRow() + 4;
             }
         }
         if (saves)
@@ -867,10 +883,10 @@ void ModernDraw(f32 scale, f32 left, f32 top)
                 const bool current = view.mCats[i] == sPage;
                 if (current)
                 {
-                    PortMenuShell::SelectedRow(PortMenuShell::Left() + 4, view.mCatY[i], view.mSideRight - 4, view.mCatY[i] + kModernRow,
+                    PortMenuShell::SelectedRow(PortMenuShell::Left() + 4, view.mCatY[i], view.mSideRight - 4, view.mCatY[i] + ModernRow(),
                                                pageFocus && sSideFocus);
                 }
-                Text(CategoryName(view.mCats[i]), PortMenuShell::Left() + 14, view.mCatY[i] + (kModernRow - 16.0f * kBodyScale) / 2, normal,
+                Text(CategoryName(view.mCats[i]), PortMenuShell::Left() + 14, view.mCatY[i] + (ModernRow() - 16.0f * kBodyScale) / 2, normal,
                      current);
             }
         }
@@ -1147,7 +1163,7 @@ Result ModernMouse(f32 scale, f32 left, f32 top)
     {
         for (s32 i = 0; i < view.mNumCats && leftClicks; i++)
         {
-            if (y >= view.mCatY[i] && y < view.mCatY[i] + kModernRow)
+            if (y >= view.mCatY[i] && y < view.mCatY[i] + ModernRow())
             {
                 sDragging = false;
                 sPauseTabBar = false;
@@ -1195,6 +1211,41 @@ Result ModernMouse(f32 scale, f32 left, f32 top)
     // The wheel moves along the rows (and scrolls a long page with them), over the page's panel.
     if (wheel && view.mRows && layout.mCount > 0 && x >= view.mPanel[0] && x < view.mPanel[2] && y >= view.mPanel[1] && y < view.mPanel[3])
     {
+        // reG2-3D (turn 1057): a finger's drag (the touch controls send it as the wheel) moves the page itself, a row a
+        // notch, and the selection only as far as it has to, to stay on the page: ModernLayout keeps the selected row
+        // in view.
+        if (TouchHints())
+        {
+            const f32 window = view.mRowsBottom - view.mRowsTop;
+            if (view.mTotal <= window)
+            {
+                return kNothing;
+            }
+            f32 scroll = sModernScroll[sPage] - static_cast<f32>(wheel) * layout.mLineStep;
+            scroll = scroll > view.mTotal - window ? view.mTotal - window : (scroll < 0 ? 0 : scroll);
+            // The rows wholly on the page at that scroll (a group's first with its title): the selection goes to the
+            // nearest of them.
+            s32 first = -1, last = -1;
+            for (s32 i = 0; i < layout.mCount; i++)
+            {
+                const f32 rowTop = layout.mY[i] - view.mRowsTop + view.mScroll - (i && layout.mItems[i].mTitle ? kModernTitle : 0.0f);
+                const f32 rowBottom = layout.mY[i] - view.mRowsTop + view.mScroll + Height(layout.mItems[i], layout.mLineStep);
+                if ((i ? rowTop : 0.0f) >= scroll - 0.5f && rowBottom <= scroll + window + 0.5f)
+                {
+                    first = first < 0 ? i : first;
+                    last = i;
+                }
+            }
+            if (first < 0)
+            {
+                return kNothing;
+            }
+            selected = selected < first ? first : (selected > last ? last : selected);
+            sModernScroll[sPage] = scroll;
+            sSideFocus = false;
+            sPauseTabBar = false;
+            return kNothing;
+        }
         const s32 next = selected + (wheel < 0 ? 1 : -1);
         if (next < 0 || next >= layout.mCount)
         {

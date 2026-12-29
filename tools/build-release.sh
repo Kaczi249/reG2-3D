@@ -3,7 +3,8 @@
 #
 #   build/build-<target>     the CMake / Gradle build tree
 #   release/release-<target> the runnable output: the binary (or the APKs) with the runtime libraries and the
-#                            assets the game loads (port/stage_assets.cmake) next to it
+#                            assets the game loads (port/stage_assets.cmake) next to it, packed into assets.pak
+#                            on Linux and Windows (tools/repo/pack_assets.py); the APK holds them itself
 #   build/tools/             the toolchains and the libraries built for them (not committed, like build/ itself):
 #                              llvm-mingw-linux, llvm-mingw-win, deps-mingw64   Windows (port/packaging/deps.sh mingw64)
 #                              android-sdk, deps-android                         Android (port/android/deps.sh); the JDK is the

@@ -1,0 +1,23 @@
+AIMED SHOTS (port/src/twin_stick.cpp): with the option on, the player's flamethrower lays its flames along the aim, not
+the body's facing of the step before (upstream issue #278).
+--- a/Source/ParticleManager.cpp
++++ b/Source/ParticleManager.cpp
+@@ -422,9 +422,18 @@
+                 {
+                     ped_offset.x = -kFpPoint03_6FD464;
+                     ped_offset.y = kFpPoint02 + kFpPoint1_6FD2E8;
++#if defined(GTA2_PORT)
++                    const Ang16 flame_ang = PortTwinStick::AimedShots(pPed->mpPed)
++                        ? PortTwinStick::ShotAngle(pPed->mpPed, pSprt->mRotation)
++                        : pSprt->mRotation;
++                    ped_offset.RotateByAngle(flame_ang);
++                    ped_offset = ped_offset + *reinterpret_cast<Fix16_Point*>(&pPed->mVelocityVector);
++                    pParticle->mpOwnSprite->set_ang_lazy(flame_ang);
++#else
+                     ped_offset.RotateByAngle(pSprt->mRotation);
+                     ped_offset = ped_offset + *reinterpret_cast<Fix16_Point*>(&pPed->mVelocityVector);
+                     pParticle->mpOwnSprite->set_ang_lazy(pSprt->mRotation);
++#endif
+                     pParticle->mpOwnSprite->set_xyz_lazy(pSprt->mXy.x + ped_offset.x, pSprt->mXy.y + ped_offset.y, zpos);
+                 }
+                 pParticle->mpSprite = pSprt;

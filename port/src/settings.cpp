@@ -46,6 +46,8 @@ int port_FullscreenModeCount();
 int port_FullscreenModeIndex();
 void port_FullscreenModeSize(int index, int* pW, int* pH, int* pCentiHz);
 void port_SetFullscreenModeIndex(int index);
+int port_FullscreenTrialSeconds(); // reG2-3D (upstream issue #284)
+void port_KeepFullscreenMode();
 void port_UpdateGameResolution();
 #endif
 #if defined(GTA2_PORT_SDL)
@@ -76,13 +78,13 @@ const Id kGameSettings[] = {
 const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 // reG2-3D: the GAME page's PLAYER subpage: PLAY (SPRINT, JUMP ASSIST, WEAPON WHEEL) and BLOOD & GORE (the merged
 // BLOOD option, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS)
-const Id kPlayerSettings[] = {kPlayGroup, kSprint, kJumpAssist, kWeaponWheel, kWheelSlow,
+const Id kPlayerSettings[] = {kPlayGroup, kSprint, kAnalogWalk, kJumpAssist, kWeaponWheel, kWheelSlow,
                               kGoreGroup, kBlood, kKeepBodies, kBigPools, kLongBlood, kFootprints};
 const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[0]);
 // reG2-3D (turn 993): the CONTROLS page's AIMING subpage: the crosshair, the reticle, the 3D view's aim assist and its
 // settings, the aim camera and 3D shots
 const Id kAimingSettings[] = {kCrosshair, kReticle, kAimAssist, kAimAssistRange, kAimLead, kBulletMagnet, kAimView,
-                              kShot3D, kAimCamera};
+                              kShot3D, kAimedShots, kAimCamera};
 const s32 kNumAimingSettings = sizeof(kAimingSettings) / sizeof(kAimingSettings[0]);
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (turn 993): the DISPLAY page's MINIMAP subpage
@@ -94,7 +96,7 @@ const Id kGeneralSettings[] = {kControls, kHandling, kMouseAim, kStrafeAnimation
 const s32 kNumGeneralSettings = sizeof(kGeneralSettings) / sizeof(kGeneralSettings[0]);
 // reG2-3D (turn 997): the CONTROLS page's PAD subpage: the rumble, the DualSense effects, the steering's feel and the
 // pedals' curve
-const Id kPadSettings[] = {kVibration, kDualSense, kAnalogFeel, kSteerDead, kSteerCurve, kPedalCurve};
+const Id kPadSettings[] = {kVibration, kDualSense, kInvertY, kPedals, kAnalogFeel, kSteerDead, kSteerCurve, kPedalCurve};
 const s32 kNumPadSettings = sizeof(kPadSettings) / sizeof(kPadSettings[0]);
 // reG2-3D: the GRAPHICS page: PRESET, RENDERER, LIGHTING (MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS)
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
@@ -102,13 +104,13 @@ const s32 kNumPadSettings = sizeof(kPadSettings) / sizeof(kPadSettings[0]);
 #if defined(__ANDROID__)
 // reG2-3D (turn 806): PRESET is MODE on the GAME page now
 // reG2-3D (turn 1047): QUALITY first, the phone's tier
-const Id kGraphicsSettings[] = {kDeviceQuality,
+const Id kGraphicsSettings[] = {kDeviceQuality, kRenderScale,
                                 kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #else
 // reG2-3D (turn 806): PRESET is MODE on the GAME page now
 // reG2-3D (turn 1011): PATH TRACING after MODERN LIGHTING, which it needs along with the VULKAN renderer
-const Id kGraphicsSettings[] = {kRenderer3D,
+const Id kGraphicsSettings[] = {kRenderer3D, kRenderScale,
                                 kLightingGroup, kShaders3D, kPathTracing, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #endif
@@ -224,6 +226,8 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (turn 806): the 3D view's aiming
                                        // reG2-3D (turn 831): BULLET MAGNET (port/src/shot3d.cpp)
                                        L"AIM ASSIST", L"AIM ASSIST RANGE", L"AIM LEAD", L"AIM VIEW", L"3D SHOTS", L"BULLET MAGNET",
+                                       // reG2-3D (upstream issue #278): AIMED SHOTS (port/src/twin_stick.cpp)
+                                       L"AIMED SHOTS",
                                        // reG2-3D (turn 993): SEUKO MOD (the mod menu) and its native cheats' master switch
                                        L"MOD MENU", L"CHEATS",
                                        // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
@@ -231,7 +235,13 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (turn 1011): MENU STYLE (menu_shell.hpp)
                                        L"MENU STYLE",
                                        // reG2-3D (turn 1047): QUALITY (port/3D/device_tier.cpp)
-                                       L"QUALITY"};
+                                       L"QUALITY",
+                                       // reG2-3D (turn 1050): ANALOGUE WALK (port/src/playextras.cpp)
+                                       L"ANALOGUE WALK",
+                                       // reG2-3D: the PAD page's INVERT Y and PEDALS
+                                       L"INVERT Y", L"PEDALS",
+                                       // reG2-3D: RENDER SCALE (port/3D/pass3d.cpp)
+                                       L"RENDER SCALE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -256,6 +266,12 @@ const s32 kNumAllLanguages = kNumLanguages + PortLanguages::kLanguageCount;
 const wchar_t* const kTextSpeeds[] = {L"VERY FAST", L"FAST", L"NORMAL", L"SLOW", L"VERY SLOW"};
 const s32 kMaxFpsValues[] = {30, 60, 120, 144, 240, 0};
 const s32 kNumMaxFpsValues = sizeof(kMaxFpsValues) / sizeof(kMaxFpsValues[0]);
+// reG2-3D: a phone's FRAME LIMIT: 30, 60 or the screen's own rate (0)
+const s32 kPhoneMaxFpsValues[] = {30, 60, 0};
+const s32 kNumPhoneMaxFpsValues = sizeof(kPhoneMaxFpsValues) / sizeof(kPhoneMaxFpsValues[0]);
+// reG2-3D: RENDER SCALE; the 0 (AUTO) only where the 3D picture's size adapts by itself
+const s32 kRenderScales[] = {0, 50, 75, 100};
+const s32 kNumRenderScales = sizeof(kRenderScales) / sizeof(kRenderScales[0]);
 const wchar_t* const kTextureFilters[] = {L"BILINEAR", L"ANISOTROPIC", L"PIXELATED", L"SHARP BILINEAR"};
 // The gl_texture_filter value of each; a stored 1 (trilinear) shows as anisotropic.
 const s32 kTextureFilterValues[] = {0, 2, 3, 4};
@@ -293,6 +309,8 @@ const wchar_t* const kMixtapeOrders[] = {L"ALBUMS", L"SHUFFLE"};
 const wchar_t* const kAnalogFeels[] = {L"ORIGINAL", L"SMOOTH", L"SNAPPY", L"HEAVY", L"CUSTOM"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: AUTO draws the pad at hand (compat/src/pad.cpp port_PadKind)
 const wchar_t* const kPadPictures[] = {L"AUTO", L"XBOX", L"PLAYSTATION", L"NINTENDO"};
+// reG2-3D: PEDALS (compat/src/pad.cpp)
+const wchar_t* const kPedalModes[] = {L"TRIGGERS", L"FACE BUTTONS"};
 const s32 kFeelDead[] = {25, 10, 8, 12};    // the steering's dead zone, percent of the stick's travel
 const s32 kFeelCurve[] = {10, 16, 12, 20};  // the steering's curve, tenths
 const s32 kSteerDeads[] = {4, 6, 8, 10, 12, 14, 16, 18, 20, 25}; // 25 % is ORIGINAL's (the port's old 8192 of 32767)
@@ -379,6 +397,13 @@ const Translation kTranslations[] = {
     {L"EVERY JUMP GOES A LITTLE FURTHER", NULL, "r2_355",
      {L"CHAQUE SAUT VA UN PEU PLUS LOIN", L"JEDER SPRUNG GEHT ETWAS WEITER", L"OGNI SALTO ARRIVA UN PO' PIÙ LONTANO",
       L"CADA SALTO LLEGA UN POCO MÁS LEJOS"}},
+    // reG2-3D (turn 1050): ANALOGUE WALK's texts
+    {L"ANALOGUE WALK", NULL, "r2_601", {L"MARCHE ANALOGIQUE", L"ANALOGES GEHEN", L"CAMMINATA ANALOGICA", L"ANDAR ANALÓGICO"}},
+    {L"THE LEFT STICK SETS THE PACE ON FOOT: A LITTLE WALKS, ALL THE WAY RUNS", NULL, "r2_602",
+     {L"LE STICK GAUCHE RÈGLE L'ALLURE À PIED: UN PEU POUR MARCHER, À FOND POUR COURIR",
+      L"DER LINKE STICK BESTIMMT DAS TEMPO ZU FUSS: LEICHT GEHT, GANZ GEDRÜCKT RENNT",
+      L"LA LEVETTA SINISTRA REGOLA IL PASSO A PIEDI: POCO CAMMINA, A FONDO CORRE",
+      L"EL STICK IZQUIERDO MARCA EL PASO A PIE: UN POCO ANDA, A FONDO CORRE"}},
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's texts
     {L"GORE", NULL, "r2_356", {L"GORE", L"BLUT", L"GORE", L"SANGRE"}},
     // reG2-3D: the ADVANCED page and its EFFECTS group
@@ -1406,6 +1431,8 @@ const char* ScreenName(Id id)
         // reG2-3D (turn 831): the aim assist's BULLET MAGNET
         case kBulletMagnet:
             return "port_bullet_magnet";
+        case kAimedShots:
+            return "port_aimed_shots";
         // reG2-3D (turn 993): SEUKO MOD (the mod menu) and its native cheats' master switch
         case kSeukoMod:
             return "port_seuko_mod";
@@ -1479,6 +1506,14 @@ const char* ScreenName(Id id)
             return "port_sprint";
         case kJumpAssist:
             return "port_jump_assist";
+        // reG2-3D (turn 1050): ANALOGUE WALK
+        case kAnalogWalk:
+            return "port_analog_walk";
+        // reG2-3D: INVERT Y and PEDALS (both 0 by default)
+        case kInvertY:
+            return "port_invert_y";
+        case kPedals:
+            return "port_pedals";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
         case kKeepBodies:
             return "port_keep_bodies";
@@ -1544,6 +1579,9 @@ const char* ScreenName(Id id)
         // reG2-3D (turn 1047): QUALITY (the name PortDeviceTier reads)
         case kDeviceQuality:
             return "port_tier";
+        // reG2-3D: RENDER SCALE
+        case kRenderScale:
+            return "port_render_scale";
         // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp reads the switch too)
         case kMotionBlur:
             return "port_motion_blur";
@@ -1610,6 +1648,11 @@ s32 ScreenDefault(Id id)
         return 1;
     }
     if (id == kVibration)
+    {
+        return 1;
+    }
+    // reG2-3D (turn 1050): ANALOGUE WALK on by default
+    if (id == kAnalogWalk)
     {
         return 1;
     }
@@ -2626,6 +2669,23 @@ bool BulletMagnet()
     return Screen(kBulletMagnet) != 0;
 }
 
+bool AimedShots()
+{
+    return Screen(kAimedShots) != 0;
+}
+
+bool ConfirmDisplayMode(Id id)
+{
+#if defined(GTA2_PORT_SDL)
+    if (id == kDisplayMode && port_FullscreenTrialSeconds() > 0)
+    {
+        port_KeepFullscreenMode();
+        return true;
+    }
+#endif
+    return false;
+}
+
 // reG2-3D (turn 993): SEUKO MOD (port/src/modmenu.cpp): the mod menu in game, and its native cheats' master switch
 bool SeukoMod()
 {
@@ -2635,6 +2695,16 @@ bool SeukoMod()
 bool SeukoCheats()
 {
     return Screen(kSeukoCheats) != 0;
+}
+
+bool BloodOption()
+{
+    return BloodLevel() != 0;
+}
+
+bool ExplodingScoresOption()
+{
+    return Screen(kExplodingScores) == 1;
 }
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM (HYBRID uses it whenever the keyboard and mouse are the device)
 bool MouseAim()
@@ -2682,6 +2752,20 @@ bool Sprint()
 bool JumpAssist()
 {
     return Screen(kJumpAssist) != 0;
+}
+// reG2-3D (turn 1050): ANALOGUE WALK
+bool AnalogWalk()
+{
+    return Screen(kAnalogWalk) != 0;
+}
+// reG2-3D: INVERT Y and PEDALS
+bool InvertY()
+{
+    return Screen(kInvertY) != 0;
+}
+bool FacePedals()
+{
+    return Screen(kPedals) != 0;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
@@ -2900,6 +2984,7 @@ void ApplyInfiniteLives(bool demo)
     gDo_infinite_lives = (InfiniteLives() && !demo) || gRegistry.Debug_Setting_Exists("do_infinite_lives");
 }
 
+static bool RenderScaleHasAuto(); // reG2-3D: RENDER SCALE, below
 const wchar_t* Help(Id id)
 {
     switch (id)
@@ -2914,6 +2999,16 @@ const wchar_t* Help(Id id)
             return L"HOLD SPRINT TO RUN FASTER UNTIL THE STAMINA BAR RUNS OUT";
         case kJumpAssist:
             return L"EVERY JUMP GOES A LITTLE FURTHER";
+        // reG2-3D (turn 1050): ANALOGUE WALK
+        case kAnalogWalk:
+            return L"THE LEFT STICK SETS THE PACE ON FOOT: A LITTLE WALKS, ALL THE WAY RUNS";
+        // reG2-3D: INVERT Y and PEDALS
+        case kInvertY:
+            return Screen(id) ? L"IN THE 3D VIEW THE RIGHT STICK PUSHED UP LOOKS DOWN"
+                              : L"IN THE 3D VIEW THE RIGHT STICK PUSHED UP LOOKS UP";
+        case kPedals:
+            return Screen(id) ? L"IN A CAR: THE BOTTOM BUTTON IS THE GAS, THE LEFT ONE THE BRAKE; THE TRIGGERS DO WHAT THOSE DID"
+                              : L"IN A CAR: THE RIGHT TRIGGER IS THE GAS, THE LEFT ONE THE BRAKE";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
             return L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY";
@@ -2980,6 +3075,10 @@ const wchar_t* Help(Id id)
         case kStartTime:
             return L"THE HOUR A LEVEL STARTS AT";
         case kFrameLimit:
+            if (PhoneRules() && MaxFps() == 0) // reG2-3D
+            {
+                return L"A FRAME FOR EVERY REFRESH OF THE SCREEN: THE SMOOTHEST, BUT THE DEVICE GETS WARMER";
+            }
             return MaxFps() == 30 ? L"THE ORIGINAL'S PACE: A FRAME FOR EACH GAME STEP"
                                   : L"FRAMES BETWEEN THE GAME'S 30 STEPS A SECOND, INTERPOLATED";
         case kSafeArea:
@@ -3043,6 +3142,9 @@ const wchar_t* Help(Id id)
         case kBulletMagnet:
             return Screen(id) ? L"YOUR SHOTS FOLLOW THE LOCKED BODY THROUGH THE AIR AND REACH IT, EVEN WHEN IT TURNS"
                               : L"YOUR SHOTS FLY STRAIGHT FROM THE GUN";
+        case kAimedShots:
+            return Screen(id) ? L"YOUR SHOTS AND FLAMES GO WHERE YOU AIM, HOWEVER YOU WALK OR TURN"
+                              : L"THE ORIGINAL'S: YOUR WALK CARRIES SHOTS TO THE SIDE, FLAMES TURN WITH YOU";
         // reG2-3D (turn 993): SEUKO MOD and its native cheats' master switch
         case kSeukoMod:
             return Screen(id) ? L"THE SEUKO MOD MENU IN GAME: F11 OPENS IT (PLAYER, VEHICLES, WEAPONS, CHEATS)"
@@ -3095,6 +3197,11 @@ const wchar_t* Help(Id id)
             return PortDeviceTier::Setting() == 0
                        ? L"THE GAME MEASURES THIS DEVICE AND PICKS THE 3D VIEW'S QUALITY. A CHANGE APPLIES AFTER A RESTART"
                        : L"PICTURE SIZE, LIGHTS, SHADOWS AND DRAW DISTANCE OF THE 3D VIEW. A CHANGE APPLIES AFTER A RESTART";
+        // reG2-3D: RENDER SCALE
+        case kRenderScale:
+            return RenderScaleHasAuto() && !RenderScalePercent()
+                       ? L"THE 3D PICTURE GETS SMALLER WHEN THE DEVICE IS SLOW. THE HUD AND THE MENUS STAY SHARP"
+                       : L"THE 3D PICTURE'S SIZE: SMALLER IS FASTER, COOLER AND SOFTER. THE HUD AND THE MENUS STAY SHARP";
         // reG2-3D: HUD STYLE
         case kHudStyle:
             return HudStyle() == 2   ? L"THE ORIGINAL GTA2 HUD IN THE TOP-DOWN VIEW, THE NEW HUD IN THE 3D VIEW"
@@ -3137,6 +3244,13 @@ const wchar_t* Help(Id id)
         case kTrueColour:
             return L"FULL COLOURS INSTEAD OF THE ORIGINAL'S 16-BIT TEXTURES";
         case kDisplayMode:
+            // reG2-3D (upstream issue #284): a new mode goes back by itself unless kept
+            if (const int seconds = port_FullscreenTrialSeconds())
+            {
+                static wchar_t sKeep[96];
+                Format(sKeep, GTA2_COUNTOF(sKeep), Translate(L"KEEP THIS MODE? PRESS ENTER OR A, OR THE LAST ONE COMES BACK IN %d"), seconds);
+                return sKeep;
+            }
             return port_FullscreenModeIndex() ? L"FULL SCREEN IN THIS RESOLUTION AND REFRESH RATE"
                                               : L"FULL SCREEN AT THE DESKTOP'S RESOLUTION";
 #endif
@@ -3250,10 +3364,43 @@ bool BloodEffects()
     return BloodLevel() == 2;
 }
 
+// reG2-3D: a phone's rules for the frame rate (GitHub #63). REG2_3D_PHONERULES=1 tries them on a desktop.
+bool PhoneRules()
+{
+#if defined(__ANDROID__)
+    return true;
+#else
+    static const bool sOn = []
+    {
+        const char* pSwitch = getenv("REG2_3D_PHONERULES");
+        return pSwitch && atoi(pSwitch) != 0;
+    }();
+    return sOn;
+#endif
+}
+
+// reG2-3D: whether RENDER SCALE has an AUTO: the frame-time controller sizes the 3D picture (a phone, a forced tier)
+static bool RenderScaleHasAuto()
+{
+    return PhoneRules() || PortDeviceTier::Current() >= 0;
+}
+
+// reG2-3D: RENDER SCALE
+s32 RenderScalePercent()
+{
+    const s32 percent = Screen(kRenderScale);
+    return percent == 50 || percent == 75 || percent == 100 ? percent : 0;
+}
+
 // The original's max_frame_rate is not read: off, it ran the game as fast as the machine.
 s32 MaxFps()
 {
     const s32 fps = Screen(kFrameLimit);
+    // reG2-3D: a phone's own list; a rate that is not on it (an older version's 120) is its default
+    if (PhoneRules())
+    {
+        return fps == 30 || fps == 0 ? fps : 60;
+    }
     for (s32 i = 0; i < kNumMaxFpsValues; i++)
     {
         if (kMaxFpsValues[i] == fps)
@@ -3363,6 +3510,17 @@ void MigrateDefaults()
         return;
     }
     sDone = true;
+    // reG2-3D (GitHub #63): the RE-G2 style used to set FRAME LIMIT to UNLIMITED on a phone as well, 120 frames a
+    // second on a 120 Hz screen. Such a profile goes to 60 once; a later pick of the screen's rate stays.
+    if (PhoneRules() && gRegistry.Get_Screen_Setting("port_phone_fps", 0) == 0)
+    {
+        gRegistry.Set_Screen_Setting("port_phone_fps", 1);
+        if (Screen(kFrameLimit) == 0)
+        {
+            gRegistry.Set_Screen_Setting(ScreenName(kFrameLimit), 60);
+            PortFrameLoop::ApplySettings();
+        }
+    }
     // reG2-3D (turn 838): AIM LEAD is MODERN's alone now (the original game has no lead), so an old RE-G2 profile
     // still carrying the old ON default loses it once; MODERN keeps it, and a later pick of ON stays.
     if (gRegistry.Get_Screen_Setting("port_aimlead_838", 0) == 0)
@@ -3436,7 +3594,8 @@ void ApplyStyle(Style style)
     sTwinStick = -1;
     SetStyleSetting(kInfiniteLives, 0);
     // reG2-3D (turn 830): RE-G2 draws a frame each refresh of the screen
-    if (reG2)
+    // reG2-3D (GitHub #63): not on a phone, which gets hot at 120: it keeps the default 60
+    if (reG2 && !PhoneRules())
     {
         SetStyleSetting(kFrameLimit, 0);
     }
@@ -3544,6 +3703,17 @@ void Value(Id id, wchar_t* pOut)
             }
             break;
         }
+        // reG2-3D: RENDER SCALE
+        case kRenderScale:
+            if (RenderScalePercent() || !RenderScaleHasAuto())
+            {
+                swprintf(pOut, L"%d%%", RenderScalePercent() ? RenderScalePercent() : 100);
+            }
+            else
+            {
+                Format(pOut, kValueLength, L"%ls", Translate(L"AUTO"));
+            }
+            break;
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:
             Format(pOut, kValueLength, L"%ls", Translate(MenuStyleNew() ? L"NEW" : L"CLASSIC"));
@@ -3619,6 +3789,10 @@ void Value(Id id, wchar_t* pOut)
             else if (MaxFps())
             {
                 swprintf(pOut, L"%d", MaxFps());
+            }
+            else if (PhoneRules() && Screen(kVsync)) // reG2-3D: the screen's own rate
+            {
+                Format(pOut, kValueLength, L"%ls", Translate(L"SCREEN"));
             }
             else
             {
@@ -3698,6 +3872,9 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL
         case kAnalogFeel:
             Format(pOut, kValueLength, L"%ls", Translate(kAnalogFeels[AnalogFeel()]));
+            break;
+        case kPedals:
+            Format(pOut, kValueLength, L"%ls", Translate(kPedalModes[FacePedals() ? 1 : 0]));
             break;
         case kPadPicture:
             Format(pOut, kValueLength, L"%ls", Translate(kPadPictures[PadPicture()]));
@@ -3831,6 +4008,9 @@ void Change(Id id, s32 delta)
         case kSaveAnywhere:
         case kSprint:
         case kJumpAssist:
+        case kAnalogWalk: // reG2-3D (turn 1050)
+        case kInvertY:    // reG2-3D: the PAD page's two
+        case kPedals:
         case kKeepBodies:
         case kLongBlood:
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD, WEATHER on/off
@@ -3862,6 +4042,7 @@ void Change(Id id, s32 delta)
         case kAimView:
         case kShot3D:
         case kBulletMagnet: // reG2-3D (turn 831)
+        case kAimedShots:
         // reG2-3D (turn 993): SEUKO MOD and its native cheats' master switch on/off
         case kSeukoMod:
         case kSeukoCheats:
@@ -3886,12 +4067,15 @@ void Change(Id id, s32 delta)
             break;
         case kFrameLimit:
         {
+            // reG2-3D: a phone has its own, shorter list
+            const s32* pValues = PhoneRules() ? kPhoneMaxFpsValues : kMaxFpsValues;
+            const s32 count = PhoneRules() ? kNumPhoneMaxFpsValues : kNumMaxFpsValues;
             s32 i = 0;
-            while (i < kNumMaxFpsValues - 1 && kMaxFpsValues[i] != MaxFps())
+            while (i < count - 1 && pValues[i] != MaxFps())
             {
                 i++;
             }
-            gRegistry.Set_Screen_Setting(ScreenName(id), kMaxFpsValues[Wrap(i + delta, kNumMaxFpsValues)]);
+            gRegistry.Set_Screen_Setting(ScreenName(id), pValues[Wrap(i + delta, count)]);
             PortFrameLoop::ApplySettings();
             break;
         }
@@ -4039,6 +4223,19 @@ void Change(Id id, s32 delta)
         case kDeviceQuality:
             PortDeviceTier::SetSetting(Wrap(PortDeviceTier::Setting() + delta, 5));
             break;
+        // reG2-3D: RENDER SCALE, at once (the 3D pass makes its target again)
+        case kRenderScale:
+        {
+            const s32 first = RenderScaleHasAuto() ? 0 : 1;
+            const s32 percent = first && !RenderScalePercent() ? 100 : RenderScalePercent();
+            s32 i = first;
+            while (i < kNumRenderScales - 1 && kRenderScales[i] != percent)
+            {
+                i++;
+            }
+            gRegistry.Set_Screen_Setting(ScreenName(id), kRenderScales[first + Wrap(i - first + delta, kNumRenderScales - first)]);
+            break;
+        }
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);

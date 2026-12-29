@@ -106,6 +106,9 @@ cannot update it.
   Escape. DISPLAY's TOUCH SCREEN group sets the controls (AUTO, ON, OFF), their SIZE and OPACITY.
 - **Display**: full screen in landscape, at the display's resolution and fastest refresh rate, under the camera
   cutout; the HUD keeps to a 16:9 area on wider screens. No 3D sound (no OpenAL Soft in the APK).
+- **Heat and battery**: the game draws 60 frames a second at most (DISPLAY's FRAME LIMIT: 30, 60 or SCREEN, the
+  display's own rate) and 30 in the pause menu. If the phone still gets hot: FRAME LIMIT 30, then GRAPHICS' RENDER
+  SCALE 50 % (the 3D picture only, at once; AUTO sizes it by the frame time) and a lower QUALITY (after a restart).
 
 ## Testing
 
@@ -130,7 +133,7 @@ takes them all. Game data can be pushed straight into the game folder with `adb 
 reG2-3D, an emulator without a window (turn 1051; everything under `build/`, the SDK is `build/tools/android-sdk`):
 
 ```sh
-SDK="$PWD/build/tools/android-sdk"; export ANDROID_AVD_HOME="$PWD/build/emu/avd" ANDROID_SDK_ROOT="$SDK"
+SDK="$PWD/build/tools/android-sdk"; export ANDROID_AVD_HOME="$PWD/build/emu/avd" ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK"
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" emulator "system-images/android-36/default/x86_64"
 echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n reg2_a36 -k "system-images;android-36;default;x86_64" -d pixel_6
 "$SDK/emulator/emulator" -avd reg2_a36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu host -memory 6144 -port 5560 &
@@ -138,7 +141,13 @@ REG2_VERSION=0.1.4 REG2_ANDROID_ABIS=x86_64 sh tools/build-release.sh android   
 adb -s emulator-5560 install -r release/release-android/reG2-android-release.apk
 adb -s emulator-5560 push <game>/data /sdcard/Android/data/io.github.kaczi249.reg23d/files/game/
 python3 tools/android/emu_tiers.py emulator-5560 a36 auto low medium high ultra
+python3 tools/android/emu_touch.py emulator-5560 a36                  # the touch layouts' screenshots, and its buttons pressed
+python3 tools/android/emu_touch.py emulator-5560 small 720x1280 320   # the same screenshots on a 360 dp screen
 ```
+
+An `ANDROID_HOME` that names another SDK wins over `ANDROID_SDK_ROOT`: the emulator then stops with "Broken AVD system
+path". `emu_touch.py` (turn 1057) sets the screen's size with `wm size` / `wm density` and resets it when run without
+one; it presses the buttons at the Pixel 6 profile's places, `PLACES` gives another screen's.
 
 `emu_tiers.py` needs `skip_frontend = dword:00000001` with `mapname` / `scriptname` / `stylename` in the `Debug`
 section of the device's `gta2_registry.ini`. `deps.sh` does not work from a path with a space in it: build the

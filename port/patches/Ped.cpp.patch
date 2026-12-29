@@ -1,7 +1,12 @@
-Ped::ResetForPlayerRespawn() read the player's body (mGameObject->mSpritePtr) without checking that there is one. A
-player whose body was gone when the respawn countdown ended (seen once: a segmentation fault 70 steps after a death,
-mGameObject NULL, cause not found) took the game down. Player::Wasted makes the body again (Player.cpp.patch); this
-is the last guard: without a body the camera point stays where it was.
+1. Ped::PoolUpdate() removed a dead ped that had been off the screen for more than 200 steps, the player's too. The
+   player's stays dead at the restart zone for the 70 steps of the respawn, off the screen, and the count goes on from
+   what it was as he died: after a teleport (a script's, the MOD MENU's, the test API's) the camera is still on its way
+   and it is high already. His body was freed and his place in the pool given back, for the next pedestrian to take,
+   while Player still held it: a segmentation fault as the countdown ended. The ped a player is, and the corpse his
+   camera stays with meanwhile, are the player's to free, not the pool's. The same goes for the port's own check just
+   before, which removes a ped with no body and no car: a player's has none when there was no room for one.
+2. Ped::ResetForPlayerRespawn() read the body (mGameObject->mSpritePtr) without checking that there is one; without one
+   the camera point stays where it was.
 
 --- a/Source/Ped.cpp
 +++ b/Source/Ped.cpp
@@ -21,3 +26,37 @@ is the last guard: without a body the camera point stays where it was.
  
      this->set_health(100);
      this->SetPedType(ped_type::player_2);
+@@ -4454,6 +4457,12 @@
+     }
+ }
+ 
++// Port: the ped a player is, or the corpse his camera stays with until he respawns: his to free, not the pool's
++static bool PlayersOwnPed(const Ped* pPed)
++{
++    return pPed->mPlayer && (pPed->mPlayer->mPlayerPed == pPed || pPed->mPlayer->mAuxPed == pPed);
++}
++
+ MATCH_FUNC(0x462e70)
+ bool Ped::PoolUpdate()
+ {
+@@ -4583,6 +4592,10 @@
+     // Port: a broken snapshot leaves a network client's ped without a body and without a car. The game read his car.
+     if (mBf21C.bActive && !mGameObject && !mCar)
+     {
++        if (PlayersOwnPed(this))
++        {
++            return false; // there was no room for his body: Player::Wasted tries again at the countdown's end
++        }
+         Ped::Deallocate();
+         return false;
+     }
+@@ -4631,7 +4644,8 @@
+                         mPedState1 = ped_state_1::dead_9;
+                         mPedState2 = ped_state_2::ped2_dead_15;
+                     }
+-                    if (mOffscreenCounter > 200u && mOccupation != ped_ocupation_enum::paramedic_23 && mPedType != ped_type::script_created_5)
++                    if (mOffscreenCounter > 200u && mOccupation != ped_ocupation_enum::paramedic_23 && mPedType != ped_type::script_created_5 &&
++                        !PlayersOwnPed(this))
+                     {
+                         Ped::Deallocate();
+                     }

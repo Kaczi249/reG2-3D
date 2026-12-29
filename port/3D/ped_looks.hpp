@@ -46,7 +46,8 @@ inline Look Of(int blockBase, int remap)
     {
         // The special agent of ConceptArts-GTA2-SpecialAgent2/3 (the game's FBI wears the Zaibatsu's palette,
         // frame3d.cpp PedLookRemap sends them here): the black leather coat to the calf, open over a dark shirt and tie, white hair combed back, dark
-        // glasses (turn 1039). His colours are the picture's too (frame3d.cpp, DressHero).
+        // glasses (turn 1039). His colours are the picture's too (frame3d.cpp, DressHero), and so are the two pistols
+        // drawn in place of the silenced machine pistol the game arms him with (frame3d.cpp, HeldShape).
         return {"special agent", kPedLongCoat | kPedBoots | kPedGlasses, "9", "001"};
     }
     // Every other look of the character body is a look of the table below, the same one the civilian body wears:
@@ -88,7 +89,8 @@ inline Look Of(int blockBase, int remap)
     case 5:
         // The open plaid shirt over the orange tee (turn 977: the overshirt layer — open front, collar, chest
         // pockets — carries the plaid, the shirt slot is the tee under it).
-        // The checks of the shirt, the long hair and the beards are the concept art's (turn 1039).
+        // The checks of the shirt, the long hair and the beards are the concept art's (turn 1039), and so are the
+        // braces and the cap over the long hair (ped_braces, ped_cap: they come with kPedPlaid).
     case 6:
         return {"redneck", kPedOvershirt | kPedBoots | kPedPlaid, "1158", "0334"};
     case 7:
@@ -114,7 +116,8 @@ inline Look Of(int blockBase, int remap)
         // Elvis: the rock-and-roll jacket in the sprite's own colours (turn 977).
         return {"elvis", kPedBomber | kPedBoots};
     case 13:
-        // The suit and the dark glasses (ConceptArt-GTA2-Render-Yakuza), the hair combed back or tied.
+        // The suit and the dark glasses (ConceptArt-GTA2-Render-Yakuza), the hair combed back or tied; the render's
+        // tattoos show on the neck and the hands (ped_tattoo_*: a suit without the Z).
         return {"yakuza", kPedSuit | kPedGlasses, "0599", "0"};
     case 14:
         return {"fireman", kPedDutyBelt | kPedBoots};

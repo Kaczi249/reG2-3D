@@ -1,4 +1,5 @@
 #include "tex_rgba.hpp"
+#include "asset_pack.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -37,7 +38,8 @@ Texture Load(const GLFuncs& gl, const char* path, bool repeat)
 {
     Texture texture = {0, 0, 0, false, {}};
     // SDL's IO so the sheets load from the APK's assets on Android, where stdio cannot reach them.
-    SDL_IOStream* pIo = SDL_IOFromFile(path, "rb");
+    // A "pak:" path is a sheet of the asset pack (asset_pack.hpp).
+    SDL_IOStream* pIo = PortAssetPack::OpenIO(path);
     if (!pIo)
     {
         return texture;

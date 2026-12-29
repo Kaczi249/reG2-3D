@@ -6,6 +6,7 @@
 #include "glyph_paint.hpp"
 // reG2-3D (turn 520): the engine writes the style faces itself (port/src/font_face.cpp) where no .ttf file is installed.
 #include "font_face.hpp"
+#include "asset_pack.hpp" // reG2-3D: the fonts of the asset pack
 // reG2-3D (turn 471): the built letters draw with the font's high-resolution glyphs (port/renderer/gbh_api.cpp).
 // reG2-3D (turn 478): the style's own glyphs draw from its rebuilt .ttf faces (port_SetFontFace).
 void port_MarkFontTexture(STexture* pTexture, const char* pFaceKey, s32 unicode);
@@ -487,6 +488,7 @@ bool EnsureFace(s32 font_index)
     }
     dirs.push_back(styleDir + "/fonts");
     dirs.push_back(styleDir);
+    dirs.push_back(std::string(PortAssetPack::kRoot) + "/fonts"); // reG2-3D: the asset pack before the loose folder
     dirs.push_back("assets/fonts");
     if (const char* pBase = SDL_GetBasePath())
     {
@@ -501,7 +503,16 @@ bool EnsureFace(s32 font_index)
     for (size_t i = 0; i < dirs.size() && kind == 0 && !fromEngineOnly; i++)
     {
         const std::string path = dirs[i] + "/" + name;
-        if (ReadWholeFile(path, bytes))
+        // reG2-3D: "pak:" is the asset pack beside the binary (port/3D/asset_pack.hpp).
+        const unsigned char* pPacked = NULL;
+        size_t packedBytes = 0;
+        const bool inPack = PortAssetPack::IsPackPath(path.c_str()) && PortAssetPack::Find(path.c_str(), &pPacked, &packedBytes) &&
+                            packedBytes > 0;
+        if (inPack)
+        {
+            bytes.assign(pPacked, pPacked + packedBytes);
+        }
+        if (inPack || (!PortAssetPack::IsPackPath(path.c_str()) && ReadWholeFile(path, bytes)))
         {
             port_SetFontFace(key.c_str(), &bytes[0], static_cast<s32>(bytes.size()));
             fprintf(stderr, "[font] %s: %s\n", key.c_str(), path.c_str());

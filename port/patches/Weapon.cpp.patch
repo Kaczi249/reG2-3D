@@ -1,0 +1,18 @@
+AIMED SHOTS (port/src/twin_stick.cpp, ShotSpeed): a shot takes on all of the shooter's own movement, so one fired while
+walking sideways drifts off the aim (upstream issue #278). With the option on, the player's own shots keep only the part
+of it along the shot; off, and for everybody else, ShotSpeed gives the speed back unchanged.
+--- a/Source/Weapon.cpp
++++ b/Source/Weapon.cpp
+@@ -273,7 +273,12 @@
+     else
+     {
+         sbAllowFlameSegment = true;
++#if defined(GTA2_PORT)
++        Fix16_Point shot_speed = PortTwinStick::ShotSpeed(mpPed, speed, rot);
++        pNewBullet->SetMovementVector(shot_speed);
++#else
+         pNewBullet->SetMovementVector(speed);
++#endif
+ #if defined(GTA2_PORT)
+         // reG2-3D (turn 775, turn 806): in the 3D view's TPP camera the player's own shot climbs to its target — the
+         // locked body's feet, or the camera's pitch when nothing is locked (port/src/shot3d.cpp). The bullet keeps the

@@ -146,6 +146,8 @@ void LoadAtStartup(const char* dataFolder);
 // Returns how many models were loaded, so the caller can stop at the first hit. A launch from a shortcut, a data
 // folder one level up and the per-user folder all end up working without the player setting a variable.
 int SearchAndLoad(const char* root, int maxDepth);
+// The models of the asset pack beside the binary (asset_pack.hpp); 0 without a pack. AddonsDirectory() is "pak:" then.
+int LoadFromPack();
 
 // Looks a model up by what it is: a car model id, or a pedestrian graphic type. -1 when this district's
 // addons do not carry it.

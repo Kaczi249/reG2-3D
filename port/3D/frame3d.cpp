@@ -12,6 +12,7 @@
 #include "debug3d.hpp"
 #include "device_tier.hpp"
 #include "settings.hpp"
+#include "ambient_occlusion.hpp"
 // reG2-3D (turn 806): 3D SHOTS — the shot's z and climb, for the tracer
 #include "../src/shot3d.hpp"
 #if defined(GTA2_TOUCH_CONTROLS)
@@ -43,6 +44,7 @@ static bool TouchShown()
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 
+#include "asset_pack.hpp"
 #include "models3d.hpp"
 #include "pass3d.hpp"
 #include "world3d.hpp"
@@ -85,6 +87,7 @@ static bool TouchShown()
 #include "map_0x370.hpp"
 #include "sprite.hpp"
 #include "Weapon.hpp"
+#include "WeaponManager.hpp"
 #include "Particle_4C.hpp"
 #include "ParticleManager.hpp"
 #include "Pool.hpp"
@@ -190,8 +193,15 @@ const float kDefaultPitch = -0.06f;
 // and the pitch raise goes 0.04 → 0.13 (the foot view pitch −0.02 → +0.07, the eye 0.475 → ~0.415 cells over the
 // ground: at his shoulder instead of over his head). A slight look up from a low eye — the console third-person
 // framing of the era.
-const float kFootPitchRaise = 0.13f;
-const float kFootBoomScale = 0.84f;
+// 2026-12-29: back to the reference frame, on the owner's own screenshot of GTA III (the figure's head at the middle
+// of the screen, the feet at its bottom edge, the horizon level with the top of the head): the eye stands at the
+// height of the head, 0.66 cells behind the body, and looks 0.023 rad down. With the 1.05 rad lens that is a boom of
+// 0.99 x 0.74 x the CAMERA DISTANCE default of 90 %, a pitch of -0.06 + 0.037 and an aim 0.064 under kFocusHeight
+// (kFootFocusDrop, on foot only: the cars' and the first person's views read kFocusHeight as before). The values of
+// turn 899 (0.13 / 0.84) looked up from the shoulder at a figure two fifths of the screen tall.
+const float kFootPitchRaise = 0.037f;
+const float kFootBoomScale = 0.99f;
+const float kFootFocusDrop = 0.064f;
 const float kMinPitch = -0.95f;
 const float kMaxPitch = 0.85f;
 // Where the camera aims on the body: its head. It was 0.5 — ten centimetres above the head of a 0.40-tall body — and
@@ -903,6 +913,21 @@ void AdvanceScript(bool bComposite)
 
 int sFrameCounter;
 
+// A switch read by every body, car or sprite of a frame: getenv once a frame at each place it stands (the test API's
+// `env`, which changes the switches, runs at the start of a frame). A street full of traffic made some 1700 calls a
+// frame, each a walk through the whole environment; now about 200 (GitHub #63).
+#define FRAME_ENV(name)                                                                                               \
+    ([]() -> const char* {                                                                                            \
+        static int sReadAt = -1;                                                                                      \
+        static const char* spValue;                                                                                   \
+        if (sReadAt != sFrameCounter)                                                                                 \
+        {                                                                                                             \
+            sReadAt = sFrameCounter;                                                                                  \
+            spValue = getenv(name);                                                                                   \
+        }                                                                                                             \
+        return spValue;                                                                                               \
+    }())
+
 // REG2_3D_PROF=1: each pass of the 3D frame timed and the average over 120 frames printed on stderr. The time is the
 // driver's: a pass costs what its draws take to issue and, on an immediate-mode driver, to raster too, so the line
 // says which pass the frame is spent in rather than guessing from the feature list.
@@ -1014,7 +1039,7 @@ bool sViewToggleRequested;
 // wagon, the boxcar) — a ride the player does not steer, on rails and mostly underground.
 bool RideInTrain()
 {
-    if (getenv("REG2_3D_TRAINTPP"))
+    if (FRAME_ENV("REG2_3D_TRAINTPP"))
     {
         return false;
     }
@@ -1083,7 +1108,7 @@ bool PollToggle()
     }
     const bool requested = sViewToggleRequested;
     sViewToggleRequested = false;
-    const bool down = scripted || requested || (!getenv("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
+    const bool down = scripted || requested || (!FRAME_ENV("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
     // Not behind the pause menu, nor for a "v" typed in a network game's chat; and not in a train ride, whose camera
     // is locked to the top-down view (turn 858).
     if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping() && !sRide)
@@ -1170,7 +1195,7 @@ bool PollToggle()
     // REG2_3D_RIDEDBG=1: the camera-mode ped's objective and states, the ride flags, once a second — what a script
     // sees while it walks a hidden run onto a train (trains board fails when the train has left: the objective then
     // fails 4 cells away).
-    if (getenv("REG2_3D_RIDEDBG"))
+    if (FRAME_ENV("REG2_3D_RIDEDBG"))
     {
         static int sDbg;
         Player* pDbgPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
@@ -2653,7 +2678,7 @@ void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, floa
     const float k = 1.0f - expf(-sWalkDt / 0.14f);
     pSlot->mPitch += (pitch - pSlot->mPitch) * k;
     pSlot->mRoll += (roll - pSlot->mRoll) * k;
-    if (getenv("REG2_3D_TILTDBG"))
+    if (FRAME_ENV("REG2_3D_TILTDBG"))
     {
         static int sTiltLogs;
         if (sTiltLogs < 40 && (sFrameCounter % 30) == 0)
@@ -2719,6 +2744,8 @@ struct CarSurround
 CarSurround sCarSurround[kKeptStates];
 
 // The top of the highest lid of a map column, or -1.
+// Turn 1052: a flat lid (bit 12: overhead wires, a fence's top, leaves) is no roof and no house: a car under a tram wire
+// stood "under a deck", lost its sky and was a third as bright as the sunlit paving it stood on.
 float ColumnTop(int x, int y)
 {
     if (x < 0 || y < 0 || x > 255 || y > 255)
@@ -2727,7 +2754,8 @@ float ColumnTop(int x, int y)
     }
     for (int z = 7; z >= 0; z--)
     {
-        if ((PortWorld3D::LookupMapWord(x, y, z, 4) & 1023) != 0)
+        const unsigned short word = PortWorld3D::LookupMapWord(x, y, z, 4);
+        if ((word & 1023) != 0 && !((word >> 12) & 1))
         {
             return static_cast<float>(z + 1);
         }
@@ -2764,7 +2792,13 @@ void ReadCarSurround(float x, float y, float z, float* pOut)
             roof += 0.2f;
         }
     }
-    pOut[8] = open * (1.0f - 0.7f * roof); // a deck is open at its sides
+    // Turn 1059: the light of the sky on a car is the tiles' own, worked out from the same blocks by the same rule
+    // (PortAmbientOcclusion, the renderer's bake): the sky visibility three quarters of a block over the ground, where
+    // the ground's own lookup reads it, and the occlusion at a wall's foot. The skyline above stays for the mirror.
+    // The estimate from the skyline (turn 1015) took more from a car in a street than the street's tiles lose, and
+    // nothing at a wall's foot, where they lose most.
+    (void)open;
+    pOut[8] = PortAmbientOcclusion::SkyOpenAt(x, y, z + 0.55f) * (1.0f - PortAmbientOcclusion::UpOcclusionAt(x, y, z - 0.2f));
     pOut[9] = roof;
 }
 
@@ -3066,6 +3100,10 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     // the focus height instead of above the head); the chase view in a car keeps the player's own pitch. turn 899:
     // the on-foot boom is kFootBoomScale × the boom (see the constants).
     const bool footView = FootView();
+    if (footView)
+    {
+        focus.mZ -= kFootFocusDrop;
+    }
     float pitch = sViewPitch + (sInTank ? kTankPitch : sTppOn && sInVehicle && !sApiCamera && !sTopDownAudit ? kCarPitch : 0.0f) + (footView ? kFootPitchRaise : 0.0f);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE and, in a car, DISTANCE AT SPEED lengthen the boom
     // reG2-3D (turn 779): the aim camera (sAimCam): the boom shortens and the lens narrows with it, so the character
@@ -3410,7 +3448,8 @@ void PollMouse(SDL_Window* pWindow)
             {
                 sYaw -= mx * kPadYaw * frames;
             }
-            sPitch -= my * kPadPitch * frames;
+            // reG2-3D: INVERT Y turns the pad's pitch round (not the mouse's, nor a finger's drag)
+            sPitch -= (PortSettings::InvertY() ? -my : my) * kPadPitch * frames;
         }
     }
     if (dx == 0.0f && dy == 0.0f)
@@ -5453,7 +5492,7 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     const int blockBase = PedSpriteBlockBase(static_cast<int>(spriteIdx));
     const int key = (static_cast<int>(spriteType) << 20) ^ (blockBase << 10) ^
                     (static_cast<int>(palette) << 6) ^ ((static_cast<int>(remap) + 1) & 0x3F);
-    if (getenv("REG2_3D_PEDSCALEDBG"))
+    if (FRAME_ENV("REG2_3D_PEDSCALEDBG"))
     {
         // The frame the body happened to be on, against the reference the scale is taken from, plus every frame's own
         // drawn height of the type so the spread can be checked: the numbers PedReferenceHeight picks the mode of.
@@ -5622,6 +5661,15 @@ int PedLookRemap(const Ped* pPed)
                        (pPed->get_occupation() == ped_ocupation_enum::fbi ||
                         pPed->get_occupation() == ped_ocupation_enum::roadblock_cop_37);
     return agent ? static_cast<int>(ped_remap_enum::ped_remap_blue_police) : remap;
+}
+
+// The shape of the weapon in a hand, a weapon_type. The special agent of the concept art carries two big pistols: they
+// stand for the silenced machine pistol the game gives him. Only the picture; the weapon stays the game's.
+int HeldShape(int type, unsigned int outfit)
+{
+    // Off until it has been seen on an agent in play: REG2_3D_AGENTPISTOLS=1 turns it on.
+    static const bool sOn = getenv("REG2_3D_AGENTPISTOLS") != NULL;
+    return sOn && type == weapon_type::silence_smg && (outfit & PortModels3DDraw::kPedLongCoat) ? weapon_type::dual_pistol : type;
 }
 
 void ReadPedLook(Sprite* pSprite, PedLook* pLook)
@@ -5829,6 +5877,38 @@ void Load(const char* pGameFolder)
     }
     candidates[roots++] = "..";
     candidates[roots++] = "../..";
+    // The asset pack beside the binary (asset_pack.hpp) before any folder, unless REG2_3D_ADDONS names one: a loose
+    // assets folder left from an older version must not win over the pack this binary was built with.
+    if (!getenv("REG2_3D_ADDONS") && PortAssetPack::Available())
+    {
+        const int found = PortModels3D::LoadFromPack();
+        LogLine("[render3d] asset pack %s: %d models\n", PortAssetPack::Path(), found);
+    }
+    if (PortAssetPack::Damaged() != 0)
+    {
+        // Loud, once: the player has a broken download or a failing disk, and what is missing would look like bugs.
+        char text[768];
+        if (PortAssetPack::Damaged() < 0)
+        {
+            snprintf(text, sizeof(text),
+                     "The game's assets file is damaged and cannot be used:\n%s\n\nThe 3D models, fonts and sounds will be "
+                     "missing. Download the game again and replace the whole folder.",
+                     PortAssetPack::Path());
+        }
+        else
+        {
+            snprintf(text, sizeof(text),
+                     "%d file(s) in the game's assets file are damaged:\n%s\n\nSome 3D models, fonts or sounds will be "
+                     "missing. Download the game again and replace the whole folder.",
+                     PortAssetPack::Damaged(), PortAssetPack::Path());
+        }
+        LogLine("[render3d] %s\n", text);
+        // Not in a hidden test run: nobody is there to close the box.
+        if (!port_NoMessageBox() && !getenv("REG2_3D_HIDDEN"))
+        {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "reG2-3D", text, NULL);
+        }
+    }
     for (int i = 0; i < roots && PortModels3D::Count() <= 0; i++)
     {
         const int found = PortModels3D::SearchAndLoad(candidates[i], 3);
@@ -5900,7 +5980,7 @@ void EnsureModelsLoaded()
     {
         DumpAtlases(pDump);
     }
-    if (const char* pCars = getenv("REG2_3D_CARDBG"))
+    if (const char* pCars = FRAME_ENV("REG2_3D_CARDBG"))
     {
         DumpCarInfo(pCars);
     }
@@ -6036,7 +6116,7 @@ bool TopDown3D()
 float ViewBoundsReach()
 {
     if (!sTppOn || PortReplaying() || !sWorldBaked || !PortWorld3D::HasGeometry() || !PortPass3D::Ready() ||
-        PortWorld3D::Capturing() || getenv("REG2_3D_DRAW2D"))
+        PortWorld3D::Capturing() || FRAME_ENV("REG2_3D_DRAW2D"))
     {
         return 0.0f;
     }
@@ -6052,7 +6132,7 @@ bool SkipsWorld2D()
     // top-down view is drawn by the 3D pipeline in both back-ends, so the game's tiles are skipped there too — only
     // while the 3D world and pass are really there to replace them (otherwise the classic 2D frame stays).
     const bool topDown = sTopDown3D && sWorldBaked && PortWorld3D::HasGeometry() && PortPass3D::Ready();
-    return (sTppOn || topDown) && !PortWorld3D::Capturing() && !getenv("REG2_3D_DRAW2D");
+    return (sTppOn || topDown) && !PortWorld3D::Capturing() && !FRAME_ENV("REG2_3D_DRAW2D");
 }
 
 void SetView3D(bool on)
@@ -6116,7 +6196,7 @@ float ViewTransitionModelBlend()
 {
     // REG2_3D_MODELBLEND=<0..1>: the old cross-fade kept as a still tool — holds the blend at that point (0 sprites,
     // 1 models) instead of following the swoop.
-    if (const char* pBlend = getenv("REG2_3D_MODELBLEND"))
+    if (const char* pBlend = FRAME_ENV("REG2_3D_MODELBLEND"))
     {
         const float v = static_cast<float>(atof(pBlend));
         return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
@@ -6132,7 +6212,7 @@ float ViewTransitionModelBlend()
 // from a sprite straight to a model on one frame.
 float ViewTransitionSpriteFade()
 {
-    if (const char* pBlend = getenv("REG2_3D_MODELBLEND"))
+    if (const char* pBlend = FRAME_ENV("REG2_3D_MODELBLEND"))
     {
         const float v = static_cast<float>(atof(pBlend));
         const float blend = v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
@@ -8331,6 +8411,41 @@ const Car* VaultCar(float x, float y)
     return pBest;
 }
 
+// How high a jump on the open road goes, as a share of the game's own 0.25 cells (the lift a vault needs).
+const float kPlainJump = 0.44f;
+
+// Whether the nearest car's footprint is under the body or within 0.6 cells along the way it faces: the jump that is
+// about to cross a car goes up to the car's height before the game flags the collision.
+bool CarWithinStride(float x, float y, float angle)
+{
+    const Car* pCar = VaultCar(x, y);
+    float carW = 0.0f, carL = 0.0f;
+    if (!pCar || !pCar->mCarSprite)
+    {
+        return false;
+    }
+    ReadCarPlan(pCar, &carW, &carL);
+    if (carW <= 0.0f || carL <= 0.0f)
+    {
+        return false;
+    }
+    const float carAng = ToF(pCar->mCarSprite->mRotation.rValue) * kAng16ToRadians;
+    const float cfx = sinf(carAng), cfy = cosf(carAng);
+    const float dx = sinf(angle), dy = cosf(angle);
+    // One step behind as well: a body that has just cleared the car comes down from the car's height, not from a hop's.
+    for (int i = -1; i < 3; i++)
+    {
+        const float ahead = 0.3f * static_cast<float>(i);
+        const float rx = x + dx * ahead - ToF(pCar->mCarSprite->mXy.x);
+        const float ry = y + dy * ahead - ToF(pCar->mCarSprite->mXy.y);
+        if (fabsf(rx * cfx + ry * cfy) <= carL * 0.5f + 0.05f && fabsf(rx * cfy - ry * cfx) <= carW * 0.5f + 0.05f)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The cars are already in cells, but a sinking car's sprite loses mZoom pixels on every side (Sprite::Draw) and a
 // mini car is half as big (Car::mScale): the model follows both.
 float CarScale(const Car* pCar, const Sprite* pSprite)
@@ -8539,6 +8654,53 @@ static bool DupLogFirstTime(const void* p)
 
 // The light lift and the depth plane of the last card HideSprite has added, for what the game draws onto that sprite.
 static float sCardLift, sCardDepthZ;
+
+// A mark lying on the ground of the 3D picture. Both kinds come through AddGroundMark: the game's own flat sprites
+// (IsGroundDecal: a skid, oil, a mine, a pool of blood) as their rectangle, and the quads the port draws beside the
+// sprites (AddTopDownQuad: blood_effects' tyre tracks, footprints and stains) by their corners. Either way it is one
+// flat card of the sprite pass (PortModels3DDraw: lifted 0.02 cells off the floor, blended when it is see-through or
+// soft, no shadow), so alpha, edge and depth are decided here and nowhere else.
+struct GroundMark
+{
+    const void* mTexture;
+    // The floor it lies on, and how solid it is (1: as the art).
+    float mZ, mAlpha;
+    // The art's outline melts into the road (Instance::mMark). Only a rectangle can have it: the edge is measured in
+    // the art's own pixels, which the card's size gives; a run of quads is one card of no size of its own.
+    bool mSoft;
+    // As SetLastSunLift and SetLastDepthZ take them; 0: the card's own place.
+    float mSunLift, mDepthZ;
+};
+
+// `corners`: x, y on the map, then u, v in the texture, going round (AddFlatQuad's); quads that follow one another with
+// the same texture, height, alpha, lift and depth plane are one card. Null: the rectangle below is the mark.
+static void AddGroundMark(const GroundMark& mark, const float (*corners)[4], float x = 0.0f, float y = 0.0f,
+                          float width = 0.0f, float height = 0.0f, float angle = 0.0f)
+{
+    if (!mark.mTexture)
+    {
+        return;
+    }
+    if (corners)
+    {
+        PortModels3DDraw::AddFlatQuad(mark.mTexture, corners, mark.mZ, mark.mAlpha, mark.mSunLift, mark.mDepthZ);
+        return;
+    }
+    PortModels3DDraw::AddFlatSprite(mark.mTexture, x, y, mark.mZ, width, height, angle);
+    PortModels3DDraw::SetLastFade(mark.mAlpha);
+    if (mark.mSunLift > 0.0f)
+    {
+        PortModels3DDraw::SetLastSunLift(mark.mSunLift);
+    }
+    if (mark.mDepthZ > 0.0f)
+    {
+        PortModels3DDraw::SetLastDepthZ(mark.mDepthZ);
+    }
+    if (mark.mSoft)
+    {
+        PortModels3DDraw::SetLastMark();
+    }
+}
 
 // The people in a car. The game takes a body that gets into one out of the world and its top-down picture shows nobody in
 // there; behind the 3D view's clear windows the cars drove themselves. Only a picture: who sits there is read from the
@@ -9255,7 +9417,7 @@ bool HideSprite(void* pSprite)
             const float lampRear = (lampBits & ((1u << 5) | (1u << 22))) != 0u ? 1.0f : 0.0f;
             // A wreck: the game's own `IsMaxDamage()` (mDamage at 32001) — the burnt-out body sits on its springs.
             const float wreck = pCar->IsMaxDamage() ? 1.0f : 0.0f;
-            if (getenv("REG2_3D_CARDBG") && (pCar->mDamagedAreas.GetRaw() != 0u || pCar->mDamage > 0))
+            if (FRAME_ENV("REG2_3D_CARDBG") && (pCar->mDamagedAreas.GetRaw() != 0u || pCar->mDamage > 0))
             {
                 // What the model is given for one car: the damage number and the corner flags, so a car that was
                 // hit in the game can be checked against the dent it shows.
@@ -9442,6 +9604,17 @@ bool HideSprite(void* pSprite)
                         shocked ? static_cast<float>(SDL_GetTicks() % 600000) * 0.001f : 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                         0.0f, hair, beard, face, -1.0f, 0.0f, look.mOutfit);
                     PortModels3DDraw::SetLastPedClip(clip, true, shocked ? 1.0f : 0.0f);
+                    // A body off its feet lies on the ground it fell on. On a ramp it used to lie level: the end that
+                    // pointed up the slope went into the road and the other hung in the air. It takes the ramp's own
+                    // plane now, read under the head and the feet and both sides as a car's is (CarSlopeTilt), about
+                    // the point the game keeps on the ramp's height field. A body still falling through the air
+                    // (Falling_24 and the like have no ground under them yet) reads no slope and stays level.
+                    {
+                        float bodyPitch = 0.0f, bodyRoll = 0.0f;
+                        CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), bodyAngle, 0.2f * look.mScale,
+                                     0.08f * look.mScale, &bodyPitch, &bodyRoll);
+                        PortModels3DDraw::AddCarTilt(bodyPitch, bodyRoll);
+                    }
                     // Turn 556: the player's own body does not dissolve (a warp of the player keeps him solid);
                     // every other body and car follows the spawn/despawn fade.
                     if (!(gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed()))
@@ -9465,7 +9638,7 @@ bool HideSprite(void* pSprite)
                     // speeding up passes through the longer strides (and the bending arms and the lean) instead of
                     // cutting from the game's walk frames to its run frames at a threshold. A body standing in the
                     // walking state (against a wall, turning on the spot) therefore stays standing, which is right.
-                    if (getenv("REG2_3D_GAITDBG"))
+                    if (FRAME_ENV("REG2_3D_GAITDBG"))
                     {
                         static int sStill, sMoving;
                         if (swing > 0.1f)
@@ -9533,6 +9706,15 @@ bool HideSprite(void* pSprite)
                         // when a run is blocked by a wall or a crate.)
                         const bool overCar = pChar->mCollidedEntityType == 1 || pChar->mForceTopLayer;
                         vaultTarget = overCar ? 1.0f : 0.0f;
+                        // The game's 0.25 is the height of a car's bonnet, and it is what the body needs over one. A
+                        // jump on the open road went as high, more than half the body's own height, and read as a
+                        // bounce off a trampoline: it is a hop of kPlainJump of that now, and the whole lift is kept
+                        // for a body that is over a car or has one within a stride ahead.
+                        if (!overCar && !CarWithinStride(ToF(p->mXy.x), ToF(p->mXy.y),
+                                                         ToF(pChar->mRotation.rValue) * kAng16ToRadians))
+                        {
+                            climbTarget *= kPlainJump;
+                        }
                         if (overCar && frame == 5)
                         {
                             // The frame is pinned at 5 for as long as the body is over the car, so a pose read from
@@ -9617,7 +9799,7 @@ bool HideSprite(void* pSprite)
                                 climbTarget, zNow, jumpZ, pChar->mForceTopLayer ? 1 : 0,
                                 static_cast<int>(pChar->mCollidedEntityType));
                     }
-                    if (getenv("REG2_3D_PEDSYNC"))
+                    if (FRAME_ENV("REG2_3D_PEDSYNC"))
                     {
                         // The 3D body stands where the game's own sprite stands and faces where it faces: the numbers
                         // logged here are the ones the sprite itself carries, the same the top-down view draws with.
@@ -9642,7 +9824,8 @@ bool HideSprite(void* pSprite)
                     int weaponModel = -1;
                     if (pPed->mSelectedWeapon)
                     {
-                        const int type = pPed->mSelectedWeapon->GetWeaponType();
+                        const int gameType = pPed->mSelectedWeapon->GetWeaponType();
+                        const int type = HeldShape(gameType, look.mOutfit);
                         const bool throwable = type == weapon_type::molotov || type == weapon_type::grenade;
                         const bool paired = type == weapon_type::dual_pistol;
                         const bool twoHanded = type == weapon_type::smg || type == weapon_type::silence_smg ||
@@ -9687,8 +9870,8 @@ bool HideSprite(void* pSprite)
                         const int reload = pPed->mSelectedWeapon->mReloadTimer;
                         if (!throwable && reload > pAnim->mLastReload && pAnim->mLastReload >= 0)
                         {
-                            const bool rapid = type == weapon_type::smg || type == weapon_type::silence_smg ||
-                                               type == weapon_type::flamethrower;
+                            const bool rapid = gameType == weapon_type::smg || gameType == weapon_type::silence_smg ||
+                                               gameType == weapon_type::flamethrower;
                             // The kick is the weapon's own: a machine pistol barely jumps, a shotgun or a rocket
                             // launcher shoves the chest back and lifts the muzzle well past the pistols'. The
                             // pose code reads the recoil as a 0..1.4 kick (models3d_draw.cpp recoilClamped).
@@ -10018,13 +10201,10 @@ bool HideSprite(void* pSprite)
     {
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS: a chosen pool's decal is 1.6 x as wide
         const float poolScale = PortGore::PoolDecalScale(p);
-        PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
-                                        ToF(p->mpVisualShape->mWidth) * poolScale,
-                                        ToF(p->mpVisualShape->mHeight) * poolScale,
-                                        ToF(p->mRotation.rValue) * kAng16ToRadians);
-        // A drying pool (LONGER BLOOD) grows pale as in the game's own view.
-        PortModels3DDraw::SetLastFade(seeThrough);
-        PortModels3DDraw::SetLastMark();
+        // A drying pool (LONGER BLOOD) grows pale as in the game's own view; the outline is soft.
+        const GroundMark mark = {pSpriteTexture, SpriteZ(p), seeThrough, true, 0.0f, 0.0f};
+        AddGroundMark(mark, nullptr, ToF(p->mXy.x), ToF(p->mXy.y), ToF(p->mpVisualShape->mWidth) * poolScale,
+                      ToF(p->mpVisualShape->mHeight) * poolScale, ToF(p->mRotation.rValue) * kAng16ToRadians);
         sInstances++;
         sSpritesHidden++;
         return true;
@@ -10123,10 +10303,15 @@ void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
         corners[i][2] = pVerts[i].u / static_cast<float>(pTexture->field_E_width);
         corners[i][3] = pVerts[i].v / static_cast<float>(pTexture->field_10_height);
     }
-    // There a mark has to win against the depth of the pool of blood it lies on; from above the order decides.
-    PortModels3DDraw::AddFlatQuad(pTexture, corners, pVerts[4].z + (sTopDown3D ? 0.0f : 0.002f),
-                                  static_cast<float>(pVerts[0].diff >> 24) / 255.0f, onSprite ? sCardLift : 0.0f,
-                                  onSprite ? sCardDepthZ : (sTopDown3D ? static_cast<float>(layer) + 1.0f + 0.02f : 0.0f));
+    // There a mark has to win against the depth of the pool of blood it lies on; from above the order decides. What
+    // lies on a sprite (the legs) is laid the same way, in that sprite's light and depth plane.
+    const GroundMark mark = {pTexture,
+                             pVerts[4].z + (sTopDown3D ? 0.0f : 0.002f),
+                             static_cast<float>(pVerts[0].diff >> 24) / 255.0f,
+                             false,
+                             onSprite ? sCardLift : 0.0f,
+                             onSprite ? sCardDepthZ : (sTopDown3D ? static_cast<float>(layer) + 1.0f + 0.02f : 0.0f)};
+    AddGroundMark(mark, corners);
 }
 
 // The top-down audit walk: the waypoint file the 3D self test takes, walked in the game's own view. It only
@@ -11037,6 +11222,14 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     Player* pPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
     Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
     Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
+    if (strcmp(pCommand, "shaders") == 0)
+    {
+        // Turn 1055: "ok opengl 23 built 0 failed; vulkan 14 built 0 failed", "bad ..." with the failed names.
+        char line[2048];
+        PortShader::TallyLine(line, sizeof(line));
+        snprintf(pReply, static_cast<size_t>(replySize), "%s %s", PortShader::TallyFailed() ? "bad" : "ok", line);
+        return;
+    }
     if (strcmp(pCommand, "state") == 0)
     {
         const float px = pSprite ? ToF(pSprite->mXy.x) : 0.0f;
@@ -11210,6 +11403,14 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         snprintf(pReply, static_cast<size_t>(replySize), "ok hour %s", pCommand + 5);
         return;
     }
+    // rebake: the world is baked again on the next frame, as after a script's change of a block (a building blown up
+    // in a mission); the log's [stream] and [render3d] build lines say what that frame cost.
+    if (strcmp(pCommand, "rebake") == 0)
+    {
+        sBakedEdits = ~sBakedEdits;
+        snprintf(pReply, static_cast<size_t>(replySize), "ok rebake");
+        return;
+    }
     if (sscanf(pCommand, "yaw %f", &a) == 1 || sscanf(pCommand, "pitch %f", &a) == 1 ||
         sscanf(pCommand, "dist %f", &a) == 1)
     {
@@ -11258,6 +11459,38 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         {
             port_PushKey(static_cast<unsigned>(scanCode), down != 0);
             snprintf(pReply, static_cast<size_t>(replySize), "ok key %d %d", scanCode, down);
+            return;
+        }
+    }
+    {
+        // A virtual gamepad's button or axis (test_input.cpp): `pad a 1`, `pad righttrigger 0.5`, `pad lefty -1`
+        char name[32] = "";
+        if (sscanf(pCommand, "pad %31s %f", name, &a) == 2)
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "%s pad %s %.2f", port_TestPad(name, a) ? "ok" : "err", name, a);
+            return;
+        }
+    }
+    {
+        // The weapon of the car he drives: `carweapon 18 99` gives it one (weapon_type: 16 oil, 17 mines, 18 machine
+        // guns), `carweapon` alone says which one ATTACK fires and its ammo
+        int kind = 0, ammo = 0;
+        const int n = sscanf(pCommand, "carweapon %i %i", &kind, &ammo);
+        if (n == 2 || strcmp(pCommand, "carweapon") == 0)
+        {
+            Car* pCar = pPed ? pPed->get_car() : nullptr;
+            if (!pCar || (n == 2 && (kind < weapon_type::car_bomb || kind > weapon_type::army_gun_jeep)))
+            {
+                snprintf(pReply, static_cast<size_t>(replySize), "err carweapon: not in a car, or not a car's weapon");
+                return;
+            }
+            if (n == 2)
+            {
+                gWeapon_8->add_car_weapon(kind, static_cast<u8>(ammo), pCar);
+            }
+            const Weapon* pWeapon = pPlayer->mCurrWeaponIdx >= 0 ? pPlayer->mWeapons[pPlayer->mCurrWeaponIdx] : nullptr;
+            snprintf(pReply, static_cast<size_t>(replySize), "ok carweapon %d ammo %d", pPlayer->mCurrWeaponIdx,
+                     pWeapon ? pWeapon->mAmmo : 0);
             return;
         }
     }
@@ -11709,7 +11942,8 @@ static void UpdateAdaptiveRenderScale()
     // next, ordinary window read as "the smaller target helped".
     static int sWarmUp = 3;
     // Turn 1013: the top-down 3D frame is the same target, so it adapts as well.
-    if ((!sTppOn && !sTopDown3D) || !PortPass3D::AdaptiveRenderScale())
+    // A paused game is held at a lower frame rate (frame_loop.cpp): its frames say nothing about the device.
+    if ((!sTppOn && !sTopDown3D) || !PortPass3D::AdaptiveRenderScale() || gGame_0x40->IsPaused())
     {
         sLastNs = 0;
         sWindowStart = 0;
@@ -11753,6 +11987,11 @@ static void UpdateAdaptiveRenderScale()
                                     PortPass3D::MaxRenderScale(), 0.6f, PortPass3D::RenderScale());
     const float scale = sQuality.mScale;
     const float reach = sQuality.mReach;
+    // FRAME LIMIT 30 makes every frame 33 ms, which the low mark reads as busy: a quality once lowered would never come
+    // back. Under that limit a frame on time counts as calm until the quality is where it started, not above it.
+    const bool held = PortFrameLoop::FrameLimit() == 30 && (scale < PortPass3D::BaseRenderScale() - 0.01f || reach < 0.99f);
+    sQuality.mHiMs = held && sHiMs < 38.0 ? 38.0f : static_cast<float>(sHiMs);
+    sQuality.mLoMs = held && sLoMs < 34.5 ? 34.5f : static_cast<float>(sLoMs);
     if (sQuality.Step(static_cast<float>(avg)))
     {
         PortPass3D::SetRenderScale(sQuality.mScale);
@@ -12076,19 +12315,29 @@ void PresentTpp()
         }
         if (const char* pGore = getenv("REG2_3D_TESTGORE"))
         {
-            // REG2_3D_TESTGORE=<frame>:kill | <frame>:pool - kills the nearest pedestrian / drops a pool of blood by
+            // REG2_3D_TESTGORE=<frame>:kill | <frame>:pool | <frame>:me - kills the nearest pedestrian / drops a pool of blood by
             // the player at that frame, so GORE's kept bodies and pools can be checked in a hidden run (port/src/gore.cpp).
             int on = 0;
             char what[16] = "";
-            if (sscanf(pGore, "%d:%15s", &on, what) >= 1 && sTestFrame == on)
+            // <frame> below zero acts at once and clears the variable (the test API's `env` sets it mid-run); `me` kills
+            // the player himself where he stands (a body on a ramp: the lying body's slope).
+            if (sscanf(pGore, "%d:%15s", &on, what) >= 1 && (sTestFrame == on || on < 0))
             {
                 if (strcmp(what, "kill") == 0)
                 {
                     PortGore::TestKillNearest();
                 }
+                else if (strcmp(what, "me") == 0)
+                {
+                    PortGore::TestKillPlayer();
+                }
                 else
                 {
                     PortGore::TestSpawnPool();
+                }
+                if (on < 0)
+                {
+                    ApiSetEnv("REG2_3D_TESTGORE", nullptr);
                 }
             }
         }
@@ -12219,6 +12468,12 @@ void PresentTpp()
     // RequestPrepare). On the frame the level bakes this runs while the bake still has ~700 ms of work ahead of it.
     PrepareCarSprites();
     PortShader::CountCacheFrame();
+    // Turn 1055: what the renderers built, said once the level has drawn a second's worth of frames and again whenever
+    // it changed (an effect switched on later, a renderer change).
+    if (sFrameCounter % 60 == 59)
+    {
+        PortShader::TallyLog();
+    }
     BakeWorld();
     PortWorldBake::RefreshWaterTextures();
     if (!PortWorld3D::HasGeometry())

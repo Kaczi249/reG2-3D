@@ -45,6 +45,9 @@ void port_SetGameFlip(bool gameFlip);
 void port_PresentContent(unsigned long long gameNs);
 unsigned long long port_SwapRefreshNs();
 void port_PresentAgain();
+// reG2-3D (GitHub #63): video_port.cpp
+bool port_WindowOutOfSight();
+void port_SleepNs(unsigned long long ns);
 // reG2-3D (GitHub #214): the in-game zoom keys read the keyboard and stay out of the frontend.
 bool port_DikHeld(DWORD dik);
 bool port_FrontendActive();
@@ -90,6 +93,16 @@ unsigned long long port_SwapRefreshNs()
 void port_PresentAgain()
 {
 }
+
+bool port_WindowOutOfSight()
+{
+    return false;
+}
+
+void port_SleepNs(unsigned long long ns)
+{
+    port_DelayNs(ns);
+}
 } // namespace
 #endif
 
@@ -127,6 +140,8 @@ f32 sAlpha;
 bool sInDraw;
 u32 sDrawSteps;
 u32 sMaxFps = 30;
+// reG2-3D (GitHub #63): the limit in force: FRAME LIMIT, or less in a paused game and out of sight (UpdateLimit)
+u32 sLimit = 30;
 
 // GTA2_LOOP_TRACE=<file>: the player's position after each step, the drawn camera and player each frame.
 // GTA2_LOOP_STATS=1: steps and frames per second on stderr.
@@ -167,14 +182,64 @@ u32 sFps;
 
 bool Original()
 {
-    return sMaxFps == 30;
+    return sLimit == 30;
+}
+
+// reG2-3D (GitHub #63): nothing moves in a paused game but the menu, which steps 30 times a second: 60 frames a second
+// are enough for it on a desktop, a frame for each step on a phone. The same 30 where nobody sees the window (a network
+// game runs on there; a game of one's own stops altogether when minimised, winmain.cpp).
+void UpdateLimit()
+{
+    u32 cap = 0;
+    if (gGame_0x40 && gGame_0x40->IsPaused())
+    {
+        cap = PortSettings::PhoneRules() ? 30 : 60;
+    }
+    if (port_WindowOutOfSight())
+    {
+        cap = 30;
+    }
+    sLimit = cap && (!sMaxFps || sMaxFps > cap) ? cap : sMaxFps;
+}
+
+// reG2-3D: the refresh period the swap waits for. REG2_3D_REFRESHHZ=<hz> pretends another screen for a hidden test run,
+// whose swaps wait for none.
+unsigned long long RefreshNs()
+{
+    static const f64 sTestHz = []
+    {
+        const char* pHz = getenv("REG2_3D_REFRESHHZ");
+        return pHz ? atof(pHz) : 0.0;
+    }();
+    const unsigned long long refreshNs = port_SwapRefreshNs();
+    return refreshNs && sTestHz > 0.0 ? static_cast<unsigned long long>(1e9 / sTestHz + 0.5) : refreshNs;
 }
 
 // The frame limit as a whole number of refreshes: the nearest one, at least 1.
 u32 RefreshesPerFrame(unsigned long long refreshNs)
 {
-    const u32 n = sMaxFps ? static_cast<u32>(1e9 / sMaxFps / refreshNs + 0.5) : 1;
+    const u32 n = sLimit ? static_cast<u32>(1e9 / sLimit / refreshNs + 0.5) : 1;
     return n ? n : 1;
+}
+
+// reG2-3D (GitHub #63): a phone does not present the last frame again on the refreshes in between: its screen goes on
+// showing it, and each of those presents is a full-screen copy and a swap at the screen's 120 Hz.
+bool SkipsRepeats(u32 refreshesPerFrame)
+{
+    return refreshesPerFrame > 1 && PortSettings::PhoneRules();
+}
+
+// When the next present is due with vsync.
+unsigned long long PresentDue(unsigned long long refreshNs)
+{
+    const u32 n = RefreshesPerFrame(refreshNs);
+    if (SkipsRepeats(n))
+    {
+        return sLastPresent + n * refreshNs;
+    }
+    // A waiting swap paces the frames itself; the headroom is only there for the frame to still reach the next
+    // vblank. Without that wait the loop paces on its own: one drawn frame per refresh period.
+    return sLastPresent + (sSwapWaits ? refreshNs / 2 : refreshNs);
 }
 
 Sprite* PlayerSprite(const Player* pPlayer)
@@ -292,13 +357,13 @@ bool DrawDue(unsigned long long now)
     {
         return false;
     }
-    const unsigned long long refreshNs = port_SwapRefreshNs();
+    const unsigned long long refreshNs = RefreshNs();
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (!refreshNs)
     {
         return now >= sNextDraw;
     }
-    return !sRepeatsLeft && now >= sLastPresent + (sSwapWaits ? refreshNs / 2 : refreshNs);
+    return !sRepeatsLeft && now >= PresentDue(refreshNs);
 }
 
 // Where a draw now sits between the last two steps. One that came due while steps ran shows the moment it came due:
@@ -329,7 +394,7 @@ void Stats(unsigned long long now)
         u32 snapped;
         PortInterp::TakeCounts(&moved, &jumped, &snapped);
         fprintf(stderr, "loop: %.2f steps/s, %.1f frames/s (frame limit %u, %u refreshes per frame), sprites per frame: %.1f in between, %.2f jumped, %.2f snapped round\n",
-                sStatsSteps / seconds, sStatsDraws / seconds, sMaxFps, sRefreshesPerFrame, moved / (f64)(sStatsDraws ? sStatsDraws : 1),
+                sStatsSteps / seconds, sStatsDraws / seconds, sLimit, sRefreshesPerFrame, moved / (f64)(sStatsDraws ? sStatsDraws : 1),
                 jumped / (f64)(sStatsDraws ? sStatsDraws : 1), snapped / (f64)(sStatsDraws ? sStatsDraws : 1));
         sStatsStart = now;
         sStatsSteps = 0;
@@ -360,6 +425,7 @@ void ApplySettings()
         // Otherwise only the frontend's options menu hands them to the renderer, and skip_frontend never builds it.
         PortSettings::ApplyRenderOptions();
     }
+    UpdateLimit(); // reG2-3D
 }
 
 void Reset()
@@ -393,6 +459,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     // quarter of the speed (port/src/weapon_wheel.cpp, port/src/radio_dial.cpp)
     sStepNs = static_cast<unsigned long long>(PortRadioDial::StepUs(PortWeaponWheel::StepUs(stepUs))) * 1000;
     Stats(now);
+    UpdateLimit(); // reG2-3D
 
     if (forceStep || noDraw)
     {
@@ -414,7 +481,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     }
 
     unsigned long long wake = now + (sStepNs - sAccumulated);
-    const unsigned long long refreshNs = Original() ? 0 : port_SwapRefreshNs();
+    const unsigned long long refreshNs = Original() ? 0 : RefreshNs();
     sRefreshesPerFrame = refreshNs ? RefreshesPerFrame(refreshNs) : 0;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sDrawReturnNs && refreshNs)
@@ -438,19 +505,23 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
         // Vsync: present on every refresh, since the swap waits for it, so frames follow the screen's clock.
         // A new frame every sRefreshesPerFrame, the last one again in between.
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-        // A waiting swap paces the frames itself; the headroom is only there for the frame to still reach the next
-        // vblank. Without that wait the loop paces on its own: one drawn frame per refresh period.
-        const unsigned long long due = sLastPresent + (sSwapWaits ? refreshNs / 2 : refreshNs);
+        const bool skips = SkipsRepeats(sRefreshesPerFrame);
+        const unsigned long long due = PresentDue(refreshNs);
         if (now >= due)
         {
-            sLastPresent = now;
+            // The loop paces itself where the repeats are skipped: from when the frame was due, so that the rate holds.
+            sLastPresent = skips && now - due < refreshNs ? due : now;
+            if (skips)
+            {
+                sRepeatsLeft = 0;
+            }
             if (sRepeatsLeft)
             {
                 sRepeatsLeft--;
                 port_PresentAgain();
                 return kIdle;
             }
-            sRepeatsLeft = sRefreshesPerFrame - 1;
+            sRepeatsLeft = skips ? 0 : sRefreshesPerFrame - 1;
             sAlpha = AlphaNow(now);
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             sDrawReturnNs = now;
@@ -483,7 +554,15 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
         const unsigned long long delay = wake - now - kMinDelayNs / 2;
         // reG2-3D (turn 910): the loop's own pacing sleep, timed for the per-frame spike line in ProfFrame below.
         const unsigned long long waitStart = sProfOn ? port_NowNs() : 0;
-        port_DelayNs(gPortIdleHook && delay > kMaxIdleDelayNs ? kMaxIdleDelayNs : delay);
+        const unsigned long long sleepNs = gPortIdleHook && delay > kMaxIdleDelayNs ? kMaxIdleDelayNs : delay;
+        if (PortSettings::PhoneRules()) // reG2-3D (GitHub #63)
+        {
+            port_SleepNs(sleepNs);
+        }
+        else
+        {
+            port_DelayNs(sleepNs);
+        }
         if (sProfOn)
         {
             sProfCurWaitNs += port_NowNs() - waitStart;
@@ -799,6 +878,11 @@ u32 StepCount()
 u32 Fps()
 {
     return sFps;
+}
+
+u32 FrameLimit()
+{
+    return sLimit;
 }
 
 f32 DrawAlpha()

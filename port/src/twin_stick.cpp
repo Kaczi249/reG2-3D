@@ -17,6 +17,7 @@
 #include "rng.hpp"
 #include "view.hpp"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "winmain.hpp"
@@ -45,6 +46,7 @@ void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha);
 // reG2-3D (turn 779): the GTA III-style crosshair, one of the RETICLE setting's two looks.
 void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha);
 bool port_LookFurther();
+float port_WalkPush(bool back); // reG2-3D: ANALOGUE WALK with CLASSIC controls
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
 unsigned long long port_MouseMovedFrame();
 unsigned long long port_FrameCount();
@@ -75,6 +77,9 @@ const f32 kPadFollow = 0.5f;
 // or R3 is held it looks this times the aim's offset on screen from the centre, at most this many half heights
 // and with the player this many inside the screen's edges. It follows by this part per step.
 const f32 kLead = 0.16f;
+// reG2-3D (upstream issue #279): with the mouse the lead grows from nothing at the player to all of it at this many half
+// heights from the screen's centre.
+const f32 kLeadFrom = 0.5f;
 const f32 kLookFurther = 2.5f;
 const f32 kMaxLookFurther = 1.2f;
 const f32 kLookEdge = 0.1f;
@@ -790,6 +795,12 @@ void PedControls(Player* pPlayer, Ped* pPed)
     {
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM with CLASSIC controls (P1.1)
         ClassicMouseAim(pPlayer, pPed);
+        // reG2-3D: ANALOGUE WALK with the CLASSIC controls: the game's FORWARD and BACKWARD are keys, their travel is
+        // the stick's
+        if (pPed && pPed == ControlledPed() && !pPed->get_car() && (pPlayer->mNowForwardPressed || pPlayer->mNowDownPressed))
+        {
+            sMoveAmount = port_WalkPush(!pPlayer->mNowForwardPressed);
+        }
         return;
     }
     Char* pChar = pPed->mGameObject;
@@ -927,6 +938,33 @@ Fix16_Point ShotLead(const Char* pChar)
         lead.SetXY(along * sin, along * cos);
     }
     return lead;
+}
+
+bool AimedShots(const Ped* pPed)
+{
+    return pPed && PortSettings::AimedShots() && (pPed == OnFootPed() || pPed == ClassicPed());
+}
+
+Fix16_Point ShotSpeed(const Ped* pPed, const Fix16_Point& speed, Ang16 angle)
+{
+    Fix16_Point along(speed.x, speed.y);
+    if (AimedShots(pPed))
+    {
+        const Fix16 sin = Ang16::sine(angle);
+        const Fix16 cos = Ang16::cosine(angle);
+        Fix16 part = along.x * sin + along.y * cos;
+        part = part.mValue > 0 ? part : Fix16(0);
+        along.SetXY(part * sin, part * cos);
+    }
+    // The part of the speed across the shot, which carries it off the aim: 0 with AIMED SHOTS
+    static const bool sDbg = getenv("REG2_3D_SHOTDBG") != NULL;
+    if (sDbg && pPed && (pPed == OnFootPed() || pPed == ClassicPed()))
+    {
+        const f32 across = ToF(along.x * Ang16::cosine(angle) - along.y * Ang16::sine(angle));
+        fprintf(stderr, "[shotdbg] shot at %d of 1440: walk %.3f %.3f, taken %.3f %.3f, across the shot %.4f\n", angle.rValue,
+                ToF(speed.x), ToF(speed.y), ToF(along.x), ToF(along.y), across);
+    }
+    return along;
 }
 
 bool DrawLegs(const Sprite* pSprite, STexture* pTexture, u32 flags, const Vert* pVerts, s32 count) // reG2-3D: pTexture
@@ -1379,6 +1417,22 @@ void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
         {
             wantX = sAimDirX * kLead * half;
             wantY = sAimDirY * kLead * half;
+            // reG2-3D (upstream issue #279): the lead went all the way whatever the crosshair's distance, so near the
+            // player a small move of it swung the camera from side to side, and with it the player away from under it.
+            // Measured on the screen, from its centre, which the lead does not move.
+            if (sMouse && !sKeyAim)
+            {
+                f32 sx, sy, x1, y1;
+                port_MousePos(&sx, &sy);
+                PortView::ScreenToGround(sx, sy, z, &x1, &y1);
+                x1 -= x0;
+                y1 -= y0;
+                const f32 away = sqrtf(x1 * x1 + y1 * y1);
+                const f32 t = fminf(1.0f, away / fmaxf(half * kLeadFrom, 1e-6f));
+                const f32 lead = kLead * half * t * t * (3.0f - 2.0f * t);
+                wantX = away > 1e-6f ? x1 / away * lead : 0.0f;
+                wantY = away > 1e-6f ? y1 / away * lead : 0.0f;
+            }
         }
     }
     sLookX += (wantX - sLookX) * kLookFollow;
@@ -1386,6 +1440,11 @@ void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
     if (!wantX && !wantY && sLookX * sLookX + sLookY * sLookY < 1e-4f)
     {
         sLookX = sLookY = 0.0f;
+    }
+    static const bool sDbg = getenv("REG2_3D_AIMDBG") != NULL;
+    if (sDbg)
+    {
+        fprintf(stderr, "[aimdbg] AIM CAMERA lead %.3f %.3f, wanted %.3f %.3f\n", sLookX, sLookY, wantX, wantY);
     }
     if (sLookX || sLookY)
     {
@@ -1423,6 +1482,20 @@ bool port_EnteringCar()
 {
     Ped* pPed = PortTwinStick::ControlledPed();
     return pPed && PortTwinStick::GoingToEnterCar(pPed);
+}
+
+// reG2-3D: the player's own car weapons are his mWeapons from car_bomb on (Player::LoadCarWeapons as he gets in,
+// WeaponManager::add_car_weapon in a shop), the one ATTACK fires is mCurrWeaponIdx as on foot (Ped::GetWeaponFromPed).
+bool port_CarWeapon()
+{
+    const Player* pPlayer = gGame_0x40 && !gFrontend ? gGame_0x40->mLocalPlayer : NULL;
+    const Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : NULL;
+    if (!pPed || !pPed->get_car() || pPlayer->mCurrWeaponIdx < weapon_type::car_bomb)
+    {
+        return false;
+    }
+    const Weapon* pWeapon = pPlayer->mWeapons[pPlayer->mCurrWeaponIdx];
+    return pWeapon && pWeapon->HasAmmo();
 }
 
 bool port_TwinStickAims()

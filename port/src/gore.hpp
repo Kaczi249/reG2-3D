@@ -36,5 +36,6 @@ void Reset();
 // REG2_3D_TESTGORE (port/3D/frame3d.cpp): the nearest living pedestrian is killed, / a pool of blood is spawned by
 // the player, so a hidden run exercises a kept body and a pool without having to fight the street first.
 void TestKillNearest();
+void TestKillPlayer();
 void TestSpawnPool();
 } // namespace PortGore

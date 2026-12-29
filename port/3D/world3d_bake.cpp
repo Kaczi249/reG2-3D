@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include "block_face.hpp"
+#include "asset_pack.hpp"
 #include "../compat/src/port_platform.hpp" // port_ApkAsset
 
 // Turn 295: the game's per-face tile shade (MapRenderer::set_shading_lev) — the top-down view's own face colours,
@@ -1560,6 +1561,11 @@ bool Bake()
     // view (the game's own picture) never shows it. No file, no faces — nothing is added.
     {
         char editPath[512] = "";
+        // A file of the asset pack: the pack's stream, and where the file starts and ends in it.
+        FILE* pPacked = NULL;
+        long packStart = 0;
+        long packEnd = -1;
+        std::string packName;
         const char* pEditsEnv = getenv("REG2_3D_EDITS");
         const bool editsOff = pEditsEnv != NULL && strcmp(pEditsEnv, "0") == 0;
         if (!editsOff)
@@ -1589,6 +1595,7 @@ bool Bake()
                     char probes[4][512];
                     int probeCount = 0;
                     snprintf(probes[probeCount++], sizeof(probes[0]), "data/facefills_%s.csv", base.c_str());
+                    packName = "facefills/" + base + ".csv";
                     if (const char* pBasePath = SDL_GetBasePath())
                     {
                         snprintf(probes[probeCount++], sizeof(probes[0]), "%sassets/facefills/%s.csv", pBasePath,
@@ -1598,6 +1605,13 @@ bool Bake()
                     snprintf(probes[probeCount++], sizeof(probes[0]), "data/edits3d_%s.csv", base.c_str());
                     for (int c = 0; c < probeCount && editPath[0] == '\0'; c++)
                     {
+                        // After the data folder's own file: the asset pack beside the binary (asset_pack.hpp).
+                        long packSize = 0;
+                        if (c == 1 && (pPacked = PortAssetPack::OpenStdio(packName.c_str(), &packStart, &packSize)) != NULL)
+                        {
+                            packEnd = packStart + packSize;
+                            break;
+                        }
                         FILE* pProbe = fopen(probes[c], "rb");
                         if (pProbe)
                         {
@@ -1606,7 +1620,7 @@ bool Bake()
                         }
                     }
                     // Turn 1031: in the APK the file is no file; it is copied out first.
-                    if (editPath[0] == '\0' && !port_ApkAsset(("facefills/" + base + ".csv").c_str(), editPath,
+                    if (!pPacked && editPath[0] == '\0' && !port_ApkAsset(("facefills/" + base + ".csv").c_str(), editPath,
                                                                sizeof(editPath)))
                     {
                         snprintf(editPath, sizeof(editPath), "%s", probes[0]);
@@ -1614,7 +1628,24 @@ bool Bake()
                 }
             }
         }
-        FILE* pEdits = editPath[0] ? fopen(editPath, "rb") : NULL;
+        FILE* pEdits = pPacked ? pPacked : (editPath[0] ? fopen(editPath, "rb") : NULL);
+        if (pPacked)
+        {
+            snprintf(editPath, sizeof(editPath), "%s/%s", PortAssetPack::kRoot, packName.c_str());
+        }
+        // A line of the file; in the pack the file ends before the stream does.
+        const auto readLine = [&](char* pLine, int size) -> bool {
+            if (packEnd < 0)
+            {
+                return fgets(pLine, size, pEdits) != NULL;
+            }
+            const long at = ftell(pEdits);
+            if (at < 0 || at >= packEnd || !fgets(pLine, static_cast<int>(SDL_min(static_cast<long>(size), packEnd - at + 1)), pEdits))
+            {
+                return false;
+            }
+            return true;
+        };
         if (pEdits)
         {
             PortWorld3D::ContinueCapture();
@@ -1628,7 +1659,7 @@ bool Bake()
             int colRotation = -1, colFlip = -1, colSlope = -1, colKind = -1, colShade = -1;
             bool newFormat = false;
             char line[512];
-            if (fgets(line, sizeof(line), pEdits))
+            if (readLine(line, sizeof(line)))
             {
                 char headerBuf[512];
                 snprintf(headerBuf, sizeof(headerBuf), "%s", line);
@@ -1655,10 +1686,10 @@ bool Bake()
                 }
                 if (!newFormat)
                 {
-                    fseek(pEdits, 0, SEEK_SET);
+                    fseek(pEdits, packStart, SEEK_SET);
                 }
             }
-            while (fgets(line, sizeof(line), pEdits))
+            while (readLine(line, sizeof(line)))
             {
                 char rowBuf[512];
                 snprintf(rowBuf, sizeof(rowBuf), "%s", line);

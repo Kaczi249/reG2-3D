@@ -9,6 +9,7 @@
 #include "minimap.hpp" // reG2-3D (turn 843): the brief's band, which the stamina bar stands above
 #include "settings.hpp"
 #include "twin_stick.hpp"
+#include "../3D/frame3d.hpp" // reG2-3D (turn 1050): is the player a 3D body or a sprite
 #include "saves.hpp"
 #include "winmain.hpp"
 #include <math.h>
@@ -168,9 +169,17 @@ void BeforeCharUpdate(Char* pChar)
         // the pace is part of the simulation. The game takes the walk's sprite frames at this pace by itself
         // (Char::CheckCollisionsAndUpdateAnim: a run is whatever is faster than a walk), the 3D body goes by the ground
         // it covers.
-        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0)
+        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0 && PortSettings::AnalogWalk())
         {
-            const f32 t = (PortTwinStick::MoveAmount() - kWalkStick) / (kRunStick - kWalkStick);
+            f32 t = (PortTwinStick::MoveAmount() - kWalkStick) / (kRunStick - kWalkStick);
+            // reG2-3D (turn 1050): in the top-down view the player is a sprite (also when the 3D pipeline draws it),
+            // with only the game's walk and run frames, and run frames at a slow run slide over the ground: the pace
+            // is one of the two there, changing at the middle of the band. The 3D view's body blends the two gaits,
+            // so it takes any pace.
+            if (!PortFrame3D::TppActive())
+            {
+                t = t < 0.5f ? 0.0f : 1.0f;
+            }
             const f32 walk = static_cast<f32>(sBaseWalk) / static_cast<f32>(sBaseRun);
             pace = walk + (1.0f - walk) * (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t));
         }

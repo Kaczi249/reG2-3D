@@ -11,6 +11,7 @@
 
 #include "car_livery.hpp"
 #include "effect_pixels.hpp"
+#include "asset_pack.hpp"
 #include "models3d.hpp"
 #include "pass3d.hpp"
 #include "tex_rgba.hpp"
@@ -106,7 +107,7 @@ struct GpuMesh
         unsigned char mBeacon;      // 0 none, 1 red, 2 blue, 3 other (the lens flashes about the clock)
         unsigned char mGlowKind;    // car lamps: 0 none, 1 roofsign (taxi), 2 rear lamp, 3 other lamp
         unsigned char mLampBroken;  // 0 none, 1 rear lamp, 2 front lamp (which damage bits smash it)
-        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow, 7 checks
+        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow, 7 checks, 8 cap, 9 tattoo
         signed char mCarSlot;       // the car colour slot of the name, -1 when not a car
         signed char mObjSlot;       // the authored object's colour slot, -1
         bool mLampGlass;            // a translucent or "lamp" material: the tight highlight, the broken-lens uniform
@@ -1339,8 +1340,9 @@ float PickupGlow(const char* pMat, const float colour[3], float* tint)
     }
     if (strstr(pMat, "coil") != nullptr)
     {
-        tint[0] = 0.62f;
-        tint[1] = 0.86f;
+        // The cyan of the ElectroGun's lamps in the concept render sheet (lit pixels 31, 170, 199), not blue-white.
+        tint[0] = 0.28f;
+        tint[1] = 0.84f;
         tint[2] = 1.00f;
         return 0.48f + 0.22f * sinf(sClock * 5.0f);
     }
@@ -1401,6 +1403,14 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         // The order the draw loop's branches take: the lip first, the stubble before the plain beard/iris shades,
         // the rest by `beard ? 0.92 : (iris ? 0.85 : 0.45)`. A material with none of them has no shade of its own.
         look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : (has("ped_brow") ? 6 : (has("ped_plaid") ? 7 : 0))))));
+        if (has("ped_cap") && !has("ped_cap_peak"))
+        {
+            look.mPedDetail = 8;
+        }
+        else if (has("ped_tattoo"))
+        {
+            look.mPedDetail = 9;
+        }
         // The mannequin (the NEKKID cheat's look) is a smooth plastic/plaster surface: a mild, tight highlight instead
         // of the matte default. Its material has no colour slot (PedSlot -1), so it keeps the GLB's own neutral tone.
         if (has("ped_mannequin"))
@@ -1607,7 +1617,7 @@ static PedPart PedPartOf(const char* pName)
     }
     part.mHead = strncmp(pName, "ped_hair", 8) == 0 || strncmp(pName, "ped_beard", 9) == 0 || has("ped_brow") || has("ped_eye") ||
                  has("ped_iris") || has("ped_pupil") || has("ped_lip") || has("ped_helmet") || strncmp(pName, "ped_skin_f", 10) == 0 || has("ped_mask") ||
-                 has("ped_balaclava") || has("ped_glasses") || has("ped_loony_head") || has("ped_krishna_mark");
+                 has("ped_balaclava") || has("ped_glasses") || has("ped_loony_head") || has("ped_krishna_mark") || has("ped_cap");
     // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
     // Turn 977: every outer garment is a "top" the way the jacket is — it hides the shirt's placket and collar and
     // shows the crew neck (the tee's own or the garment's own neck band).
@@ -1625,7 +1635,8 @@ static PedPart PedPartOf(const char* pName)
         {"ped_tie", formal},              {"ped_collar_formal", formal},  {"ped_glasses", kPedGlasses},
         {"ped_mask", kPedLab},            {"ped_lab", kPedLab},           {"ped_balaclava", kPedBalaclava},
         {"ped_loony", kPedLoony},         {"ped_krishna", kPedKrishna},   {"ped_zaibatsu", kPedZaibatsu},
-        {"ped_plaid", kPedPlaid},
+        {"ped_plaid", kPedPlaid},         {"ped_cap", kPedPlaid},         {"ped_braces", kPedPlaid},
+        {"ped_tattoo", kPedSuit},
     };
     for (const Wear& wear : kWears)
     {
@@ -1633,6 +1644,14 @@ static PedPart PedPartOf(const char* pName)
         {
             part.mNeeds = wear.mNeeds;
             part.mHides |= kPedMannequin;
+            if (has("ped_cap"))
+            {
+                part.mHair = 1;  // the redneck's cap is cut to the long hair; the others show theirs
+            }
+            else if (has("ped_tattoo"))
+            {
+                part.mHides |= kPedZaibatsu;  // the Yakuza's, not the Z-Men's
+            }
             return part;
         }
     }
@@ -6740,21 +6759,16 @@ static const std::vector<CarLiveryFixedEntry>& CarLiveryFixedTable()
         {
             snprintf(path, sizeof(path), "./addons/atlases/car_livery_fixed.bin");
         }
+        // Through SDL: the file is in the asset pack ("pak:", asset_pack.hpp) or, on Android, in the APK.
         std::vector<unsigned char> bytes;
-        if (FILE* pFile = fopen(path, "rb"))
+        if (SDL_IOStream* pIo = PortAssetPack::OpenIO(path))
         {
-            fseek(pFile, 0, SEEK_END);
-            const long size = ftell(pFile);
-            fseek(pFile, 0, SEEK_SET);
-            if (size > 0)
+            size_t size = 0;
+            if (void* pData = SDL_LoadFile_IO(pIo, &size, true))
             {
-                bytes.resize(static_cast<size_t>(size));
-                if (fread(&bytes[0], 1, bytes.size(), pFile) != bytes.size())
-                {
-                    bytes.clear();
-                }
+                bytes.assign(static_cast<unsigned char*>(pData), static_cast<unsigned char*>(pData) + size);
+                SDL_free(pData);
             }
-            fclose(pFile);
         }
         if (bytes.size() < 8 || memcmp(&bytes[0], "LVCM", 4) != 0)
         {
@@ -9134,7 +9148,7 @@ static const float kWeaponMotion[11][4] = {
 // tip of the cigarette in the hand (the white tube and its ember are part of the ped model, weighted to Hand.R —
 // tools/models/blender/build_ped.py) sits on the mouth to a tenth of a millimetre, the elbow out and clear of the
 // chest. The old pose was a guess that stopped the hand 8 cm short of the face.
-static const float kSmoke[6] = {-1.074f, 0.038f, 0.746f, 2.393f, -0.213f, -0.090f};
+static const float kSmoke[6] = {-1.130f, 0.182f, 0.865f, 2.364f, -0.213f, -0.066f};
 
 // A shoulder: the limb's own twist first — the arm hangs along -Y, so a twist is a turn about Y and it is what
 // rolls the palm, and the gun in it — then the swing: `lean` forward and `roll` out to the side.
@@ -10146,18 +10160,20 @@ static void VaultAnim(const char* pName, float out[16])
     if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little") ||
         strstr(pName, "Thumb"))
     {
-        // In the air the hands are relaxed, half open.
-        FingerPose(pName, 0.5f, left, out);
+        // The hand that goes down on the car is open, the other relaxed, half open.
+        FingerPose(pName, left ? 0.9f : 0.5f, left, out);
         return;
     }
     if (strstr(pName, "ForeArm"))
     {
-        MatRotationX((left ? 0.15f : 0.85f), out);
+        MatRotationX((left ? 0.25f : 0.85f), out);
         return;
     }
     if (strstr(pName, "Hand"))
     {
-        MatRotationX((left ? 0.55f : -0.20f), out);
+        // The wrist of the hand on the car is bent back, palm down: bent the other way (0.55) the hand curled up in
+        // front of the body like a claw.
+        MatRotationX((left ? -0.75f : -0.10f), out);
         return;
     }
     if (strstr(pName, "Pelvis"))
@@ -10350,6 +10366,13 @@ static bool IsLegJoint(const char* pName)
 {
     return strstr(pName, "Pelvis") || strstr(pName, "Hip") || strstr(pName, "Thigh") || strstr(pName, "Calf") ||
            strstr(pName, "Foot") || strstr(pName, "Toe");
+}
+
+// The arms, which a jump with a gun leaves to the hold: the clip's arms are thrown for balance, and with them a gun
+// held in two hands hung from one and swung round the body.
+static bool IsArmJoint(const char* pName)
+{
+    return strstr(pName, "Shoulder") || strstr(pName, "UpperArm") || strstr(pName, "ForeArm") || strstr(pName, "Hand");
 }
 
 // The current of Electrocuted_17: every limb of the lying body quivers on one fast clock.
@@ -10602,7 +10625,8 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             }
             float pose[16];
             float mixed[16];
-            const float share = clipWeight * (IsLegJoint(pName) ? clip.mLegs : 1.0f);
+            const bool heldArm = clip.mClip == PedClips::kJump && weapon > 0.0f && IsArmJoint(pName);
+            const float share = heldArm ? 0.0f : clipWeight * (IsLegJoint(pName) ? clip.mLegs : 1.0f);
             if (share > 0.0f && clipNow.Joint(pName, pose))
             {
                 float from[16];
@@ -10634,7 +10658,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                 MatMultiply(anim, pose, mixed);
                 memcpy(anim, mixed, sizeof(anim));
             }
-            if (vaultWeight > 0.0f)
+            // A gun stays in its hold over the car too: arms and fingers.
+            const bool heldHand = weapon > 0.0f &&
+                                  (IsArmJoint(pName) || strstr(pName, "Index") || strstr(pName, "Middle") ||
+                                   strstr(pName, "Ring") || strstr(pName, "Little") || strstr(pName, "Thumb"));
+            if (vaultWeight > 0.0f && !heldHand)
             {
                 VaultAnim(pName, pose);
                 MatBlend(anim, pose, vaultWeight, mixed);
@@ -12167,6 +12195,24 @@ void Draw(const GLFuncs& gl)
                             for (int c = 0; c < 3; c++)
                             {
                                 colour[c] = 0.68f * instance.mColours[6][c] + 0.32f * thread[c];
+                            }
+                        }
+                        if (instance.mHasColours && look.mPedDetail == 8)
+                        {
+                            // The redneck's cap: grey in the art, but seen from above it stands where the sprite draws
+                            // his red or blond hair, so it is a worn cloth of that colour.
+                            const float grey[3] = {0.105f, 0.110f, 0.120f};
+                            for (int c = 0; c < 3; c++)
+                            {
+                                colour[c] = 0.55f * instance.mColours[3][c] + 0.45f * grey[c];
+                            }
+                        }
+                        if (instance.mHasColours && look.mPedDetail == 9)
+                        {
+                            // Ink under the skin: the skin shows through it.
+                            for (int c = 0; c < 3; c++)
+                            {
+                                colour[c] = 0.70f * colour[c] + 0.30f * instance.mColours[2][c];
                             }
                         }
                         if (instance.mHasColours && (lip || iris || sole || beard || brow))

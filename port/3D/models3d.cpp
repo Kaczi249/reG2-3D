@@ -2,6 +2,7 @@
 // library, a .glb is the one shape we need, and forty lines of scanner is cheaper to keep working than a
 // new third party source that has to be rebuilt on six targets.
 #include "models3d.hpp"
+#include "asset_pack.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -553,7 +554,8 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel);
 // SDL_IOFromFile) can open; on the desktop the same call reads a plain file.
 bool ReadFileBytes(const char* path, std::vector<unsigned char>* pOut, const char** ppError, size_t minSize)
 {
-    SDL_IOStream* pIo = SDL_IOFromFile(path, "rb");
+    // A "pak:" path is a file of the asset pack (asset_pack.hpp).
+    SDL_IOStream* pIo = PortAssetPack::OpenIO(path);
     if (!pIo)
     {
         *ppError = "cannot open";
@@ -1242,6 +1244,22 @@ static int ListGlb(const char* modelsDir, std::vector<std::string>* pOut, int ma
     // REG2_3D_MODELINDEX=1 exercises the package path (the index instead of a folder walk) on the desktop, which is
     // how the Android asset layout is tested without a device.
     static const bool sForceIndex = getenv("REG2_3D_MODELINDEX") != nullptr;
+    if (PortAssetPack::IsPackPath(modelsDir))
+    {
+        // The pack's table is the listing.
+        std::vector<std::string> inPack;
+        PortAssetPack::List(modelsDir, &inPack);
+        int count = 0;
+        for (const std::string& name : inPack)
+        {
+            if (count < maxNames && name.size() > 4 && name.compare(name.size() - 4, 4, ".glb") == 0)
+            {
+                pOut->push_back(name);
+                count++;
+            }
+        }
+        return count;
+    }
     const fs::path root(modelsDir);
     if (sForceIndex || !fs::is_directory(root, ec))
     {
@@ -1373,6 +1391,27 @@ void LoadAtStartup(const char* dataFolder)
 
     long long tris = Triangles();
     fprintf(stderr, "[models3d] %d models, %lld triangles, %d failed\n", loaded, tris, failed);
+}
+
+int LoadFromPack()
+{
+    sModels.clear();
+    if (!PortAssetPack::Available())
+    {
+        return 0;
+    }
+    char models[64];
+    snprintf(models, sizeof(models), "%s/models", PortAssetPack::kRoot);
+    int failed = 0;
+    const int loaded = LoadAll(models, &sModels, &failed);
+    if (loaded)
+    {
+        // The sheets are read from "<addons>/atlases": "pak:/atlases".
+        snprintf(sAddonsDir, sizeof(sAddonsDir), "%s", PortAssetPack::kRoot);
+        fprintf(stderr, "[models3d] %d models, %lld triangles, %d failed, from %s\n", loaded, Triangles(), failed,
+                PortAssetPack::Path());
+    }
+    return loaded;
 }
 
 int SearchAndLoad(const char* root, int maxDepth)
