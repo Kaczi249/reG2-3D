@@ -1672,3 +1672,6 @@ ANALOG YÜRÜYÜŞ
 
 [r2_602]
 SOL ÇUBUK YAYA HIZINI BELİRLER: AZ İTİNCE YÜRÜR, SONUNA KADAR İTİNCE KOŞAR
+
+[r2_620]
+Bulunan Wang Arabaları: %d/%d
