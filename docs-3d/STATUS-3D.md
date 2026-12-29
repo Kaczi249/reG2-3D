@@ -2572,3 +2572,24 @@ the guesses the fill bar is lower (MEDIUM from 70 screens/s, was 150) and the dr
 without it the version code is 100 and the phone refuses it as a downgrade of 104. 3. On this phone `data/` was
 copied from the old app's folder (`io.github.reG2_project.reG2`); other phones go through the setup again.
 
+
+## Turn 1049 — the owner's settings as the defaults: day, camera, bloom, weather, minimap, pools
+
+- **Date:** 2026-12-29
+- **Area:** settings
+- **Files:** `port/src/settings.cpp`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** Linux release build, hidden start on a folder with no saved settings (`skip_frontend`, bil): the
+  registry gets `day_length` 12, `day_start` 14, `gl_bloom` 2, `port_big_pools` 1, `port_cam_distance` 90,
+  `port_minimap` 1, `port_minimap_only` 1, `port_minimap_skin` 1, `port_weather` 1, `gl_preset` 1 (RE-G2); the
+  picture shows 14:10 and the round RADAR. **Not checked:** the first-start style screen, CLASSIC and MODERN, a
+  profile saved by an older build, Android (no APK built this turn: another session was building one).
+
+**Problem.** The owner asked for the settings of their own profile as the defaults in the code.
+
+**Fix.** The profile was compared with the registry a start without settings writes. Taken over: in the MODE table's
+RE-G2 column BLOOM 2 (desktop only, `kReG2Bloom`; 0 on phones and the web, as with anti-aliasing), WEATHER on,
+MINIMAP on, BIG POOLS 1; in `ScreenDefault` DAY LENGTH 12 (was 15), START TIME 14 (was 18), CAMERA DISTANCE 90 (was
+100), the minimap's skin RADAR and ARROWS HIDDEN on. Left as they were: SEUKO MOD and its cheats (off since turn
+1013 on purpose), PAD PICTURE (PLAYSTATION is the owner's pad; AUTO stays), MOUSE AIM (only CLASSIC controls read
+it), the language, the resolution, the key bindings, the frame limit (RE-G2's first start already sets it to 0).
+A profile saved by an older build keeps its values; where they are the old RE-G2 ones the MODE row reads CUSTOM.

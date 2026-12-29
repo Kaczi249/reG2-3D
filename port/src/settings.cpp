@@ -1595,13 +1595,19 @@ s32 ScreenDefault(Id id)
     {
         return 60;
     }
+    // reG2-3D (turn 1049): a day of 12 minutes that starts at 14:00 (15 and 18:00 before)
     if (id == kDayLength)
     {
-        return 15;
+        return 12;
     }
     if (id == kStartTime)
     {
-        return 18;
+        return 14;
+    }
+    // reG2-3D (turn 1049): the minimap as the RADAR, drawn in place of the game's own arrows
+    if (id == kMinimapOnly || id == kMinimapSkin)
+    {
+        return 1;
     }
     if (id == kVibration)
     {
@@ -1612,10 +1618,10 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE at the view's own boom (100 %)
+    // reG2-3D (turn 1049): the 3D view's CAMERA DISTANCE at 90 % of the view's own boom (100 % before)
     if (id == kCamDistance)
     {
-        return 100;
+        return 90;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: not saved yet, the first start's check picks VULKAN or OPENGL
     if (id == kRenderer3D)
@@ -1888,8 +1894,10 @@ struct PresetValue
 // reG2-3D (turn 830): phones and the web: RE-G2 without anti-aliasing, 4x cost 2 ms a frame on an Adreno 630.
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 const s32 kReG2Msaa = 0; // reG2-3D
+const s32 kReG2Bloom = 0; // reG2-3D (turn 1049): no BLOOM on a phone or the web either
 #else
 const s32 kReG2Msaa = 4; // reG2-3D
+const s32 kReG2Bloom = 2; // reG2-3D (turn 1049): RE-G2 has BLOOM at 2 on a desktop
 #endif
 // reG2-3D (turn 828): the MODE table. RE-G2 is the port's own set and the default of every row it holds
 // (ScreenDefault); MODERN is everything the port adds, at its most. A preference (language, volumes, HUD scale,
@@ -1897,18 +1905,18 @@ const s32 kReG2Msaa = 4; // reG2-3D
 // lighting, the gore, the explosions) is stored as the menu counts it, not as a switch.
 const PresetValue kModeValues[] = {
     // reG2-3D: MODERN LIGHTING (with PIXEL LIGHTING merged into it), BLOOD merged to a level and MOTION BLUR
-    {kTrueColour, {0, 1, 1}},          {kBloom, {0, 0, kMaxBloom}} /* reG2-3D: RE-G2 (the default) has BLOOM off */,  {kShaders3D, {0, 1, 1}},
+    {kTrueColour, {0, 1, 1}},          {kBloom, {0, kReG2Bloom, kMaxBloom}} /* reG2-3D (turn 1049): RE-G2 (the default) has BLOOM at 2 on a desktop */,  {kShaders3D, {0, 1, 1}},
     {kTextureFilter, {0, 2, 4}},       {kAntiAliasing, {0, kReG2Msaa, 8}}, {kShadows, {0, 1, 1}},
     {kHeadlights, {0, 1, 1}},          {kLightEffects, {0, 1, 1}},   {kAmbientOcclusion, {0, 1, 1}},
     {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
     {kMotionBlur, {0, 1, 1}},
     // reG2-3D: the world and its time of day
-    {kLighting, {1, 2, 2}},            {kClock, {0, 1, 1}},          {kWeather, {0, 0, 1}},
+    {kLighting, {1, 2, 2}},            {kClock, {0, 1, 1}},          {kWeather, {0, 1, 1}}, // reG2-3D (turn 1049): RE-G2 has the WEATHER too
     // reG2-3D: the 3D view and its camera extras
     {kView3D, {0, 1, 1}},              {kFollowCamera, {0, 1, 1}},   {kSpeedDistance, {0, 1, 1}},
     {kLookAhead, {0, 1, 1}},
     // reG2-3D: the HUD, the reticle and the aiming camera
-    {kHudStyle, {0, 1, 1}},            {kFontStyle, {0, 1, 1}},      {kMinimap, {0, 0, 1}},
+    {kHudStyle, {0, 1, 1}},            {kFontStyle, {0, 1, 1}},      {kMinimap, {0, 1, 1}}, // reG2-3D (turn 1049): RE-G2 has the MINIMAP too
     {kMenuStyle, {0, 1, 1}}, // reG2-3D (turn 1011): the menus' own layout is CLASSIC's too
     {kSpeedometer, {0, 1, 1}},         {kDamageFeedback, {0, 1, 1}}, {kCrosshair, {0, 1, 1}},
     {kReticle, {0, 1, 1}},             {kAimCamera, {0, 1, 1}},      {kStrafeAnimation, {0, 1, 1}},
@@ -1922,7 +1930,7 @@ const PresetValue kModeValues[] = {
     {kHandling, {0, 0, 1}}, // reG2-3D: VEHICLE HANDLING: the original's but in MODERN
     {kWeaponWheel, {0, 1, 1}},         {kWheelSlow, {0, 1, 1}},      {kSaveAnywhere, {0, 1, 1}},
     {kAutosave, {0, 1, 1}},            {kRetry, {0, 1, 1}},          {kKfRespawn, {0, 1, 1}},
-    {kKeepBodies, {0, 0, 1}},          {kBigPools, {0, 0, 100}},     {kLongBlood, {0, 0, 1}},
+    {kKeepBodies, {0, 0, 1}},          {kBigPools, {0, 1, 100}}, /* reG2-3D (turn 1049): RE-G2 at 1 */     {kLongBlood, {0, 0, 1}},
     {kFootprints, {0, 3, 3}},          {kScorchMarks, {0, 1, 1}},    {kDebris, {0, 1, 2}},
     {kBlastCloud, {0, 2, 4}},
     // reG2-3D: the RADIO DIAL
