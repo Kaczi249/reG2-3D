@@ -353,17 +353,13 @@ namespace
 {
 // The shadow kernel's radius (2 -> 5x5 taps, 1 -> 3x3) and whether the clouds throw their shadow on the ground: the
 // device's defaults live here so both views compile the same core (the same shadow must have the same edge in the
-// top-down view and the 3D view). Phones take the 3x3 kernel and no cloud shadow (turn 277); REG2_3D_PCF and
-// REG2_3D_CLOUDSHADOW override either.
+// top-down view and the 3D view). A phone's tier sets its own through REG2_3D_PCF and REG2_3D_CLOUDSHADOW.
 int PcfRadius()
 {
     static const int sRadius = [] {
         // Turn 359: the default is the constant the Vulkan SPIR-V is compiled with (REG2_SHADER_PCF_RADIUS), so the
-        // same shadow has the same kernel in both backends; a phone keeps its 3x3 kernel.
+        // same shadow has the same kernel in both backends; a tier may set a smaller one.
         int radius = REG2_SHADER_PCF_RADIUS;
-#if defined(__ANDROID__)
-        radius = 1;
-#endif
         const char* pSwitch = getenv("REG2_3D_PCF");
         if (pSwitch && *pSwitch)
         {
@@ -380,9 +376,6 @@ int FogSteps()
 {
     static const int sSteps = [] {
         int steps = 4;
-#if defined(__ANDROID__)
-        steps = 1;
-#endif
         const char* pSwitch = getenv("REG2_3D_FOGSTEPS");
         if (pSwitch && *pSwitch)
         {
@@ -398,9 +391,6 @@ int CloudShadowOn()
     static const int sOn = [] {
         // Turn 359: the same constant the Vulkan SPIR-V is compiled with (REG2_SHADER_CLOUD_SHADOW).
         int on = REG2_SHADER_CLOUD_SHADOW;
-#if defined(__ANDROID__)
-        on = 0;
-#endif
         const char* pSwitch = getenv("REG2_3D_CLOUDSHADOW");
         if (pSwitch && *pSwitch)
         {

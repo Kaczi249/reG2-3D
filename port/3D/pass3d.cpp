@@ -2,6 +2,7 @@
 #include "xr_session.hpp"
 
 #include "cull3d.hpp"
+#include "device_tier.hpp"
 #include "reg2_shaders_text.hpp"
 // Turn 831: the world's environment cube map (PortScene::EnvCubeMap) and the shared water map.
 #include "scene_shader.hpp"
@@ -84,8 +85,8 @@ bool sEs;
 //
 // The map sizes are the frame's largest fill costs on a phone (turn 277): every depth texel is rasterised by the
 // whole world, the far map is 67 MB at 4096 and is redrawn whenever the character crosses the box's 4-cell snap.
-// Phones therefore take 2048 for the far box and 1024 for the near cascade; REG2_3D_SHADOWSIZE and
-// REG2_3D_NEARSHADOWSIZE override either.
+// A phone's tier therefore sets smaller ones (device_tier.cpp), through REG2_3D_SHADOWSIZE and
+// REG2_3D_NEARSHADOWSIZE. Turn 1087: this file has no numbers of a phone's own any more, the defaults are the PC's.
 // The box the caller last asked for (SetShadowExtent): 0 means the default from the switch. Declared here because
 // ShadowSize reads it (a smaller box gets a smaller map, turn 343).
 float sExtentOverride = 0.0f;
@@ -94,9 +95,6 @@ int ShadowSize()
 {
     static const int sSize = [] {
         int size = 8192;
-#if defined(__ANDROID__)
-        size = 1024;
-#endif
         const char* pSwitch = getenv("REG2_3D_SHADOWSIZE");
         if (pSwitch && *pSwitch)
         {
@@ -133,16 +131,13 @@ int ShadowSize()
 
 // The 3D target's size as a fraction of the game frame (turn 277). The world and model fragments are the pass's own
 // fill cost (sun shadow taps, the light loop, the lamps' shadow taps) and a phone's GPU is weaker than a desktop's:
-// a phone starts at 0.4 of the game frame and adapts between 0.2 and 0.5 from the measured frame time (turn 694).
+// there the tier says where it starts and how far it adapts to the measured frame time (device_tier.cpp).
 // REG2_3D_RENDERSCALE overrides the scale (0.25..1) and turns the adaptation off; 1 keeps the desktop rendering
 // pixel for pixel.
 float BaseRenderScale()
 {
     static const float sScale = [] {
         float scale = 1.0f;
-#if defined(__ANDROID__)
-        scale = 0.4f;
-#endif
         // Turn 1047: REG2_3D_RENDERSCALE_START is where the adaptation starts from (the device's tier sets it,
         // device_tier.cpp); unlike REG2_3D_RENDERSCALE it leaves the adaptation on.
         const char* pStart = getenv("REG2_3D_RENDERSCALE_START");
@@ -216,11 +211,7 @@ bool AdaptiveRenderScale()
         {
             return atoi(pAdapt) != 0;
         }
-#if defined(__ANDROID__)
-        return true;
-#else
         return false;
-#endif
     }();
     return sOn;
 }
@@ -246,11 +237,8 @@ float MinRenderScale()
 float MaxRenderScale()
 {
     static const float sMax = [] {
-        float value = 0.5f;
-#if !defined(__ANDROID__)
-        value = 1.0f;
-#endif
-        // Turn 1047: the device's tier raises a phone's limit (device_tier.cpp).
+        float value = 1.0f;
+        // Turn 1047: the device's tier sets a phone's limit (device_tier.cpp).
         if (const char* pSwitch = getenv("REG2_3D_RENDERSCALE_MAX"))
         {
             if (*pSwitch && atof(pSwitch) > 0.0)
@@ -282,11 +270,7 @@ bool PostEnabled()
         {
             return atoi(pSwitch) != 0;
         }
-#if defined(__ANDROID__)
-        return false;
-#else
         return true;
-#endif
     }();
     return sOn;
 }
@@ -315,9 +299,6 @@ int SkySteps()
 {
     static const int sSteps = [] {
         int steps = 16;
-#if defined(__ANDROID__)
-        steps = 2;
-#endif
         const char* pSwitch = getenv("REG2_3D_SKYSTEPS");
         if (pSwitch && *pSwitch)
         {
@@ -332,9 +313,6 @@ int SkyOctaves()
 {
     static const int sOctaves = [] {
         int octaves = 5;
-#if defined(__ANDROID__)
-        octaves = 2;
-#endif
         const char* pSwitch = getenv("REG2_3D_SKYOCT");
         if (pSwitch && *pSwitch)
         {
@@ -352,9 +330,6 @@ int ShadowSnapCells()
 {
     static const int sSnap = [] {
         int snap = 4;
-#if defined(__ANDROID__)
-        snap = 16;
-#endif
         const char* pSwitch = getenv("REG2_3D_SHADOWSNAP");
         if (pSwitch && *pSwitch)
         {
@@ -382,9 +357,6 @@ int NearShadowSize()
 {
     static const int sSize = [] {
         int size = 4096;
-#if defined(__ANDROID__)
-        size = 512;
-#endif
         const char* pSwitch = getenv("REG2_3D_NEARSHADOWSIZE");
         if (pSwitch && *pSwitch)
         {
@@ -456,9 +428,6 @@ int LampShadowSize()
 {
     static const int sSize = [] {
         int size = 1024;
-#if defined(__ANDROID__)
-        size = 256;
-#endif
         const char* pSwitch = getenv("REG2_3D_LAMPSHADOWSIZE");
         if (pSwitch && *pSwitch)
         {
@@ -883,13 +852,7 @@ void ProbeLightBudget(const GLFuncs& gl)
     {
         byBlock -= kDynLightGroup;
     }
-#if defined(__ANDROID__)
-    // A phone's frame is fill-rate bound: the per-pixel loop over the lights is the night's own cost there. The
-    // low profile keeps one group of 16 (the strongest around the character); REG2_3D_DYNLIGHTS raises it.
-    int wanted = 16;
-#else
     int wanted = kMaxDynLights;
-#endif
     wanted = EnvCount("REG2_3D_DYNLIGHTS", wanted);
     wanted -= wanted % kDynLightGroup;
     if (wanted < kDynLightGroup)
@@ -897,12 +860,7 @@ void ProbeLightBudget(const GLFuncs& gl)
         wanted = kDynLightGroup;
     }
     sDynLightCount = wanted < byBlock ? wanted : byBlock;
-#if defined(__ANDROID__)
-    // Every active lamp slot is a depth pass over the world and the models; the low profile fills two.
-    int slotsWanted = 2;
-#else
     int slotsWanted = kLampShadowSlots;
-#endif
     slotsWanted = EnvCount("REG2_3D_LAMPSLOTS", slotsWanted);
     sLampSlotCount = slotsWanted < 1 ? 1 : (slotsWanted > kLampShadowSlots ? kLampShadowSlots : slotsWanted);
     fprintf(stderr,
@@ -1487,11 +1445,7 @@ int ShadowSnap()
 float WorldFarCut()
 {
     static const float sDefault = [] {
-#if defined(__ANDROID__)
-        return 120.0f;
-#else
         return 0.0f;
-#endif
     }();
     // Read per frame: the `env` command of the test API can move the cut while the game runs, which is the only way
     // to see what the far batches cost without a restart.
@@ -2985,15 +2939,7 @@ float SoftFxDistance()
         const float d = static_cast<float>(atof(pSwitch));
         return d > 0.0f ? d : 0.0f;
     }
-#if defined(__ANDROID__)
-    // Turn 883: the phone's low profile runs without soft particles. The fade is a depth-buffer copy of the 3D target
-    // every frame (CaptureSoftFxDepth) plus a depth sample and two view-depth linearisations for every effect
-    // fragment — the phone's effect quads are small and additive, where the hard edge reads anyway. SOFTFX=0.35
-    // brings the desktop look back.
-    return 0.0f;
-#else
     return 0.35f;
-#endif
 }
 
 GLuint CaptureSoftFxDepth(const GLFuncs& gl)
@@ -3557,11 +3503,7 @@ void SetViewVeil(GLint veil, GLint blur, GLint aspect)
 
 bool HdrOn()
 {
-#if defined(__ANDROID__)
-    const float fallback = 0.0f;
-#else
     const float fallback = 1.0f;
-#endif
     return !sHdrRefused && EnvStrength("REG2_3D_HDR", fallback) > 0.0f && PortLighting::Modern() && PostEnabled() &&
            !PortShader::LowProfile();
 }
@@ -3570,11 +3512,7 @@ bool HdrOn()
 bool GatherValues(float pRows[kGatherRows][4])
 {
     memset(pRows, 0, sizeof(float) * kGatherRows * 4);
-#if defined(__ANDROID__)
-    const float fallback = 0.0f;
-#else
     const float fallback = 1.0f;
-#endif
     if (EnvStrength("REG2_3D_GATHER", fallback) <= 0.0f || !PortLighting::Modern() || !PostEnabled() ||
         PortShader::LowProfile())
     {
@@ -3922,7 +3860,8 @@ void Compose(GLRenderer* pRenderer)
     {
         // Turn 773: a target smaller than the frame is stretched 2-5x and reads soft (the phone's "everything is
         // blurry"). An unsharp mask in this one blit puts the edge back for four extra taps; the strength follows
-        // how far the target is below the frame, REG2_3D_SHARPEN=<0..1> sets it (0 off; on by default on a phone).
+        // how far the target is below the frame, REG2_3D_SHARPEN=<0..1> sets it (0 off; on by default where a device's
+        // tier is set).
         const float scale = RenderScale();
         float sharpen = 0.0f;
         if (scale < 0.999f)
@@ -3933,12 +3872,10 @@ void Compose(GLRenderer* pRenderer)
             {
                 sharpen = static_cast<float>(atof(pSwitch));
             }
-#if !defined(__ANDROID__)
-            else
+            else if (PortDeviceTier::Current() < 0)
             {
                 sharpen = 0.0f;
             }
-#endif
         }
         sharpen = sharpen < 0.0f ? 0.0f : (sharpen > 1.0f ? 1.0f : sharpen);
         gl.glUniform2f(pTexel, sWidth > 0 ? 1.0f / static_cast<float>(sWidth) : 0.0f,

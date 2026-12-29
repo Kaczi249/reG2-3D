@@ -11647,9 +11647,8 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     // The directional map runs at night too, but under the moon it is rendered with a much wider PCF kernel
     // (uShadowSoft through SetNight) and the soft uShadeLo: a weak light gives a diffuse shadow instead of the hard
     // sunset-like box that made it read wrong before. The lamps' own perspective maps still do the sharp work.
-    // Turn 694: the sun's shadow maps and their PCF sampling are the heaviest passes of the 3D view on a phone, so
-    // the Android default profile runs without them (REG2_3D_3DSHADOWS=1 asks for them; REG2_3D_NOSHADOWS forces
-    // them off anywhere).
+    // Turn 1087: on everywhere, a phone included, where the tier sets the maps' sizes (device_tier.cpp).
+    // REG2_3D_3DSHADOWS=0 or REG2_3D_NOSHADOWS turns them off.
     static const bool sSunShadows = [] {
         if (getenv("REG2_3D_NOSHADOWS") != nullptr)
         {
@@ -11662,11 +11661,7 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
                 return atoi(pSwitch) != 0;
             }
         }
-#if defined(__ANDROID__)
-        return false;
-#else
         return true;
-#endif
     }();
     // Turn 1015: no shadow maps at all, the sun's or the lamps', in the classic lighting mode.
     PortPass3D::SetSunShadowsEnabled(sSunShadows && PortLighting::Modern());
@@ -12564,9 +12559,6 @@ static void UpdateAdaptiveRenderScale()
 {
     static const double sHiMs = [] {
         double value = 22.0;
-#if defined(__ANDROID__)
-        value = 35.0;
-#endif
         if (const char* pSwitch = getenv("REG2_3D_ADAPT_HI"))
         {
             if (*pSwitch && atof(pSwitch) > 0.0)
@@ -12578,9 +12570,6 @@ static void UpdateAdaptiveRenderScale()
     }();
     static const double sLoMs = [] {
         double value = 16.0;
-#if defined(__ANDROID__)
-        value = 24.0;
-#endif
         if (const char* pSwitch = getenv("REG2_3D_ADAPT_LO"))
         {
             if (*pSwitch && atof(pSwitch) > 0.0)
@@ -14693,22 +14682,15 @@ void PresentTpp()
                 mirrorZ = streetZ;
             }
         }
-        // The mirror is a whole second scene. A phone skips it unless REG2_3D_WATERREFLECT asks for it (turn 277);
+        // The mirror is a whole second scene. A phone's tier may leave it out (REG2_3D_WATERREFLECT=0);
         // REG2_3D_NOWATERREFLECT turns it off anywhere; the water then falls back to its analytic sky reflection.
         static const bool sReflectAllowed = [] {
             if (getenv("REG2_3D_NOWATERREFLECT"))
             {
                 return false;
             }
-            if (getenv("REG2_3D_WATERREFLECT"))
-            {
-                return true;
-            }
-#if defined(__ANDROID__)
-            return false;
-#else
-            return true;
-#endif
+            const char* pSwitch = getenv("REG2_3D_WATERREFLECT");
+            return !(pSwitch && *pSwitch) || atoi(pSwitch) != 0;
         }();
         if (getenv("REG2_3D_WATERDBG") && (sFrameCounter % 60) == 0)
         {

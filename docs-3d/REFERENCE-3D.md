@@ -2528,11 +2528,11 @@ per program, and the same content went to every pass before. The block index is 
 
 The count of dynamic lights is therefore a **device** number, not a constant: `PortPass3D::DynLightCount()` computes
 it in `ProbeLightBudget` from `GL_MAX_UNIFORM_BLOCK_SIZE` ((block − 16) / 65 lights, rounded down to a group of 16,
-capped at 256), the platform default (256 desktop, **16** Android since turn 694) and `REG2_3D_DYNLIGHTS`. The count is baked into the
+capped at 256), the default of 256 and `REG2_3D_DYNLIGHTS` (a phone's tier sets it: 16 / 32 / 64 / 128). The count is baked into the
 shader source (`REG2_DYN_LIGHT_COUNT` marker, `PortPass3D::LightingGlsl()`), so CPU and GLSL cannot disagree, and
-`SetDynamicLights` only keeps that many lights. `LampSlotCount()` does the same for the lamp slots (16 desktop, 2
-Android since turn 694, `REG2_3D_LAMPSLOTS`): every active slot is a depth pass over the world and the models, so a
-phone fills two. `[render3d] light budget: N dynamic lights (block B bytes, V fragment uniform vectors), M lamp slots` is
+`SetDynamicLights` only keeps that many lights. `LampSlotCount()` does the same for the lamp slots (16, a
+phone's tier 2 / 2 / 4 / 8, `REG2_3D_LAMPSLOTS`): every active slot is a depth pass over the world and the models, so a
+weak phone fills two. `[render3d] light budget: N dynamic lights (block B bytes, V fragment uniform vectors), M lamp slots` is
 printed once at startup — the first line to read from a phone's `adb logcat` when the 3D view misbehaves.
 
 Also fixed there: the GLES header now declares `precision highp int`. The fragment stage's default int precision is
@@ -2558,30 +2558,33 @@ its own shadow; white lamps keep the turn-387 0.78 (the Vulkan programs still us
 depth/penumbra of the new sampler can be inspected with the existing `REG2_3D_SHADOWVIEW=1` and
 `REG2_3D_LAMPSHADOWVIEW=1` debug views.
 
-### Android quality profile (turn 277)
+### Android quality profile (turn 277, one core since turn 1087)
 
-The phone frame was fill-rate bound long before its shaders were even linking (turn 276). The 3D pass now has a set
-of device-sized knobs, all with the desktop value unchanged and every one overridable by a switch (table above):
+A phone draws with the PC's code, shaders and lighting: the sun's and the lamps' shadows, the ambient occlusion, the sky
+visibility, the glints and the fog. `port/3D` has no Android numbers of its own. What a weak device needs less of is one
+table, `kKnobs` in `port/3D/device_tier.cpp`: a tier (LOW, MEDIUM, HIGH, ULTRA, measured at the first start) sets the
+`REG2_3D_*` switches below, and a switch set by hand wins. `REG2_3D_TIER=low` on a desktop is the phone's picture.
 
-| knob | desktop | Android | why |
-|---|---|---|---|
-| 3D target scale | 1.0 | 0.5 | 1440x1080 -> 720x540: a quarter of the world/model/post fragments |
-| sun far shadow map | 8192 | 2048 | 16.7M depth texels a redraw -> 4.2M; 67 MB -> 17 MB |
-| far box snap | 4 cells | 8 cells | half the redraws while running or driving |
-| near cascade map | 4096 | 1024 | drawn every frame (8192 before turn 913) |
-| lamp shadow tile | 1024 | 512 | 8 active slots: 8.4M depth texels -> 2.1M, atlas 67 MB -> 17 MB |
-| lamp slots | 16 | 8 | each active slot is a depth pass over the world and the models (turn 276) |
-| dynamic lights | 256 | 96 | the per-pixel light loop (turn 276) |
-| sun PCF kernel | 5x5 | 3x3 | twice per pixel (far + near cascade) |
-| cloud shadow | on | off | 3 octaves of noise (12 hashes) per sunlit pixel |
-| sky cloud march | 16 steps x 5 octaves | 4 x 3 | ~6 noise a step (5 field + 1 detail) and two 3-octave sun probes on dense samples (turn 748: was 10 steps) |
-| post pass | on | off | a second full-frame pass, ~35 texture taps a pixel |
-| water reflection | on | off | the whole scene a second time from the mirrored camera |
+| switch | desktop | LOW | MEDIUM | HIGH | ULTRA |
+|---|---|---|---|---|---|
+| 3D target scale: start (limits) | 1 | 0.4 (0.25-0.5) | 0.6 (0.4-0.75) | 0.75 (0.5-1) | 1 (0.6-1) |
+| `REG2_3D_SHADOWSIZE` (far sun map) | 8192 | 1024 | 1024 | 2048 | 4096 |
+| `REG2_3D_NEARSHADOWSIZE` | 4096 | 512 | 512 | 1024 | 2048 |
+| `REG2_3D_NEARSHADOWHZ` | 160 | 20 | 30 | 60 | 160 |
+| `REG2_3D_LAMPSHADOWSIZE` | 1024 | 256 | 256 | 512 | 512 |
+| `REG2_3D_LAMPSLOTS` | 16 | 2 | 2 | 4 | 8 |
+| `REG2_3D_DYNLIGHTS` | 256 | 16 | 32 | 64 | 128 |
+| `REG2_3D_PCF` | 2 | 1 | 1 | 1 | 2 |
+| `REG2_3D_SKYSTEPS` / `REG2_3D_SKYOCT` | 16 / 5 | 2 / 2 | 4 / 3 | 6 / 3 | 10 / 4 |
+| `REG2_3D_FOGSTEPS` | 4 | 1 | 1 | 2 | 4 |
+| `REG2_3D_BUMP` | on | off | off | on | on |
+| `REG2_3D_CLOUDSHADOW`, `REG2_3D_POST`, `REG2_3D_HDR`, `REG2_3D_GATHER`, `REG2_3D_WATERREFLECT` | on | off | off | off | on |
 
-Measured on this machine (Linux, GLES 3.2 through Mesa, same code path, night TPP at 100,240 with 10 lamp shadow
-tiles, vsync off, 2560x1440): desktop defaults **270 fps**, the Android profile with the same switches set by hand
-**1085 fps** — 4x less GPU time. The desktop defaults were verified pixel-identical before and after (night and day
-TPP shots, 0 pixels differing by more than 8/255).
+The table in the source has the rest (reaches, effect budgets, clear glass). Where `REG2_3D_MESHLOD` is set, a car's small
+parts are left out of the OpenGL shadow maps too. "Android" with a single value in the switch table below means LOW.
+
+The cut-down shaders (`REG2_LOW`) are no tier's any more. They are the last resort for a driver that does not build the full
+programs (`ForceLowProfile`), or `REG2_3D_LOW=1` for a comparison.
 
 ### Shared GLSL files and the Vulkan world pass (turn 280)
 
@@ -3812,11 +3815,11 @@ and the slanted quad).
 | `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
 | `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
 | `REG2_3D_SUNCLOUDDBG=1` | turn 901 (was `REG2_3D_FLAREDBG`, turn 896): twice a second `[sunclouddbg] sun uv u v front f | cover c sunCloud s | rays r` — how much of the sun/moon disc the cloud deck leaves visible (`uSunCloud`, the god rays' gate) |
-| `REG2_3D_GATHER=0` | turn 1004: switches the light gather off (`shader/gather.glsl`, `blur.glsl`): the bloom and the Vulkan bounce fall back to the post pass's own. Off by default on Android |
+| `REG2_3D_GATHER=0` | turn 1004: switches the light gather off (`shader/gather.glsl`, `blur.glsl`): the bloom and the Vulkan bounce fall back to the post pass's own. Off in the tiers below ULTRA |
 | `REG2_3D_SSAO`, `REG2_3D_GI`, `REG2_3D_SHAFTS`, `REG2_3D_LAMPAIR`, `REG2_3D_TDFOG`, `REG2_3D_BLOOM` | turn 1004: the gather's strengths: contact occlusion (0.75), bounced light (0.85), sun shafts (2.2), the lamps' glow in the air (7.0), the fog from above (1.0), bloom (from the BLOOM option). Read every frame, so the test API's `env` compares them live |
 | `REG2_3D_RAYS=0` | turn 1004: no hardware ray queries in the Vulkan gather (set before the start: the device is created without the extensions; `env` at run time only switches the pass) |
 | `REG2_3D_GATHERVIEW=<n>` | turn 1004: draws one part of the gather: 1 the bounce, 2 the occlusion, 3 the air's light, 4 what the fog from above leaves |
-| `REG2_3D_HDR=0` | turn 1005: the scene target back to 8 bits a channel, with the old highlight curve. Off by itself on Android, in the low profile, in classic lighting and without the post pass |
+| `REG2_3D_HDR=0` | turn 1005: the scene target back to 8 bits a channel, with the old highlight curve. Off in the tiers below ULTRA, in the low profile, in classic lighting and without the post pass |
 | `REG2_3D_FOGSTEPS=<n>` | turn 896: how many layers `SceneFog` walks the ray in (1..8; default 4, 1 on the low profile; `REG2_FOG_STEPS` in `core.glsl`, substituted by `PortScene::WithCore`) — the A/B of the fog's bank detail against the frame time |
 | `REG2_3D_FRAMELOG=<file>` | one line per 3D frame with that frame's own pass timings |
 | `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55; read every frame since turn 896): a 20-tap (10 on the low profile) radial march from the pixel toward the sun through the bright sky only (the depth mask is the far plane, so a roof, wall or car between sun and pixel leaves its own shaft), interleaved-gradient jitter per pixel, a weight falling toward the pixel end, the knee at Luma 0.74, gain 1.35; scaled by `uSunCloud` so the rays go behind a cloud with the sun's disc. Since turn 1029 the light gather marches them instead when it runs: 10 taps at half resolution (`GatherSunRays` in `gather.glsl`), and the post pass's march is off |
@@ -5459,18 +5462,18 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **512**) |
 | `REG2_3D_LAMPSHADOWSIZE=<128..2048>` | one cell of the 4x4 lamp shadow atlas (default **1024**, Android **256**) |
 | `REG2_3D_SHADOWSNAP=<cells>` | how far the character moves before the far shadow box is redrawn (default **4**, Android **16**) |
-| `REG2_3D_3DSHADOWS=<0\|1>` | turn 694: the sun and lamp shadow passes and their shader taps; default **1** on a desktop, **0** on Android (the low profile runs without shadows). `REG2_3D_NOSHADOWS=1` still forces them off, `REG2_3D_NOLAMPSHADOW=1` only the lamps |
+| `REG2_3D_3DSHADOWS=<0\|1>` | turn 694: the sun and lamp shadow passes and their shader taps; default **1** everywhere since turn 1087 (Android had 0). `REG2_3D_NOSHADOWS=1` still forces them off, `REG2_3D_NOLAMPSHADOW=1` only the lamps |
 | `REG2_3D_PCF=<1..3>` | the sun shadow's kernel radius: 2 = 5x5 taps (default desktop), 1 = 3x3 (Android); both views use the same kernel (`PortScene::WithCore`) |
 | `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1, Android 0 — it is three octaves of noise for every sunlit pixel) |
 | `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **16 / 5** since turn 748, was 10 / 5; Android **2 / 2** since turn 694) — the most expensive shader in the 3D view |
-| `REG2_3D_LOW=<0\|1>` | turn 694: the Android low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **1** on Android, 0 on a desktop (`1` there for an A/B). Set `REG2_3D_LOW=0` on Android to compile the full shaders |
+| `REG2_3D_LOW=<0\|1>` | turn 694: the low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **0** everywhere since turn 1087 (Android had 1); `1` is for an A/B, and the game takes this profile by itself when a driver does not build the full shaders |
 | `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
 | `REG2_3D_CLUSTER=<cells>` | turn 773: the world batch clustering in cells per side (one batch per tile texture per cluster). Default **32**, Android **64** (fewer draw calls: 9 866 -> 5 178 batches; 1 895 -> 884 drawn at TPP) |
 | `REG2_3D_WORLDFAR=<cells>` | turn 773: the reach of the visible world passes in cells (0 = the whole 220-cell view). Default 0, Android **120**: a batch whose box's nearest point is past it is dropped, and `SceneFog` fades into the sky colour between 0.8x and 1.0x the reach (`uFogFar`) so nothing pops |
 | `REG2_3D_MODELREACH=<cells>` | turn 773: every model (not only foliage) drawn only within this many cells in the colour pass; Android **100**, desktop 0 (no limit). Sits just past the fog cut 0.8 x 120 = 96 |
 | `REG2_3D_ADAPT_HI=<ms>`, `REG2_3D_ADAPT_LO=<ms>` | turn 773: the adaptive render scale's water marks — above HI the target shrinks, below LO it grows after two calm windows, aiming between them. Desktop 22/16, Android **32/24** (aim 26 ms, a 30 fps window; was 22/16) |
-| `REG2_3D_SHARPEN=<0..1>` | turn 773: the unsharp mask of the upscale in `present.frag.glsl` (4 neighbour taps); default `(1 - render scale) * 1.5` capped at 1 on Android when the target is smaller than the frame, 0 on a desktop (0 = plain bilinear blit, also on the Vulkan capture path) |
-| `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
+| `REG2_3D_SHARPEN=<0..1>` | turn 773: the unsharp mask of the upscale in `present.frag.glsl` (4 neighbour taps); default `(1 - render scale) * 1.5` capped at 1 where a device tier is set and the target is smaller than the frame, otherwise 0 (0 = plain bilinear blit, also on the Vulkan capture path) |
+| `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays): on by default, off in the tiers below ULTRA; `REG2_3D_NOPOST=1` still turns it off anywhere |
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_TONEMAP=<0\|1>` | turn 760: the highlight roll-off over the finished picture of both renderers (`PostHighlightRolloff` in `post.frag.glsl`: a hue-preserving shoulder above 0.86, 1.0 → 0.95). Default **1**, `0` leaves the old per-channel clamp. Read every frame, so the API `env` flips it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
@@ -5484,7 +5487,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_HAZE3D=<0\|1>` | turn 921: the 3D views' heat shimmer over fires, the post pass's `PostHeatOffset` (read from `PortHeatHaze::Sources3D` into the post program / the Vulkan PostFrame rows 16..23) — the 2D renderer's own haze (`port/renderer/haze.cpp`) is untouched. Default on; `0` = off (A/B). Read every frame; nothing when FIRE EFFECTS is off or under `REG2_LOW`. `GTA2_HAZE3D_DEBUG=1` draws the heat field as a colour ramp instead of the shimmer; `REG2_3D_HAZEDBG=1` logs the sources |
 | `REG2_3D_TESTPART=1` | turn 619: a row of one quad of every shared effect texture in front of the camera, in whichever view is on — the view-pair check of `PortParticles`; `REG2_3D_PARTDBG=1` prints the classic 2D side's quad counts every 30 layer calls and the 3D side's quads of the previous frame once a second |
 | `REG2_3D_VIEWBOX=<cells>` | turn 615: how many cells ahead the game's own 2D view box (`Camera::mViewBounds`) is stretched over the picture in the behind-the-back view, so traffic and pedestrians spawn and despawn at the edge of the 3D view instead of ~7 cells from the camera (each of those despawns left a fading 3D ghost copy — on a ramp a car doubling and rising). Default **18**, `0` = the game's own box (A/B) and its own number of people and cars; the 2D and top-down views and demos are unchanged. Read every frame. `REG2_3D_VIEWDBG=1` prints the box and the model count every 240 frames |
-| `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
+| `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view, off in the tiers below ULTRA; `0` turns it off (before turn 1087 any value turned it on) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **16** since turn 694; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **2** since turn 694). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_VULKAN` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): measurement override of the **RENDERER** option (Turn 353: the GRAPHICS menu option, registry `port_3d_renderer`; OPENGL by default since turn 366 — at startup a desktop still retains the CPU copy of the world's batches and tile pixels (26 MB) the Vulkan world pass draws from for a live switch). `REG2_3D_VULKAN=0` turns the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake); `REG2_3D_VULKAN=1` forces it on |
@@ -5517,7 +5520,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NIGHTAMBIENT=<0..1>` | turn 851: our own ambient's night level under MODERN lighting (default **0.20** since turn 973, was 0.30; 0.02..1 clamp). The day is always 1.0 and the dusk mix is the curve — only the night brightness moves; the map's own ambient is not read while the shader is on (`REG2_3D_OWNLIGHT=0` returns it). Read once at startup |
 | `REG2_3D_NIGHTSKY=<0\|1>` | turn 968: the clock's night sky hue — the concept art's city glow (violet: `0.050 0.031 0.046` at the old luminance, the night clouds follow it through `uHorizon`'s hue; turn 973 darkens it to `0.036 0.0225 0.033`, same hue) instead of the cold navy `0.030 0.038 0.060`. Default **1**; `0` returns the navy for an A/B. Read once at startup |
 | `REG2_3D_TILESPEC=<0\|1>` | turn 859: the per-tile specular map (`uTileSpec`, unit 13, `PortTileRelief::Result::mSpec`) in the GL world program (`world3d.cpp` kFS defines `REG2_GL_TILE_SPEC`, split out of `REG2_GL_ENV` in `core.glsl`). Turn 859 also adds specular anti-aliasing to it: `bumpDev` — how far the tile's relief normal turns from the face (`1 - dot(pn, geoN)`, 0 on a flat tile) — scales the gloss down before the shininess is taken (`mix(10, 96, g * (1 - clamp(bumpDev * 6, 0, 0.88)))`), so a bumpy tile's shininess-96 glints read as a broad sheen instead of sub-pixel sparkle that flickers while the camera moves; flat glossy tiles stay sharp, and the env-cube reflection's mip follows through `gloss` in `Shade`. Default **1**; `0` drops the map (the luminance fallback, fixed shininess 24) for an A/B. Read once, when the world program is built |
-| `REG2_3D_TILESPEC=<0\|1>` (bake side, turn 884) | the same switch now also gates the *build*: the specular map is not generated or uploaded when the low-profile shaders are compiled (`REG2_LOW`: Android, `REG2_3D_LOW=1`) — those shaders drop every specular term; `1` forces it on the low profile, `0` skips it anywhere |
+| `REG2_3D_TILESPEC=<0\|1>` (bake side, turn 884) | the same switch now also gates the *build*: the specular map is not generated or uploaded when the low-profile shaders are compiled (`REG2_LOW`) — those shaders drop every specular term; `1` forces it on the low profile, `0` skips it anywhere |
 | `REG2_3D_SHADERCACHE=<0\|1>`, `REG2_3D_SHADERCACHE_DIR=<dir>` | turn 884: the compiled-shader binary cache (`glGetProgramBinary`/`glProgramBinary`, keyed on the sources + header + attribute bindings + driver strings); on by default, the folder is `SDL_GetPrefPath("reG2-3D","shadercache")`. `0` disables, the dir override moves it |
 | `REG2_3D_SHADERDBG=1` | turn 884: a `[shader] <tag>: compiled in X ms` / `binary cache hit, loaded in X ms` line per program, and the `[stream] prewarm` line |
 | `REG2_3D_PREWARM=<0\|1>` | turn 884: the shader prewarm (`PortStream3D::Prewarm` from `GLRenderer::BeginScene`: the 3D programs and the target are built on the game's first frame instead of the first 3D frame); default on, `0` disables |
@@ -6272,7 +6275,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   standing in front of the fire) keeps its own colour. In the top-down 3D frame the post pass runs only when a fire
   is in the picture, with every other effect zeroed, so the picture stays the one Compose would blit. Switches:
   `REG2_3D_HAZE3D=0` (A/B, read every frame), `GTA2_HAZE3D_DEBUG=1` shows the heat field as a colour ramp (the 2D
-  view's `GTA2_HAZE_DEBUG` twin); the low profile (`REG2_LOW`, Android) skips the shimmer. `REG2_3D_HAZEDBG=1` logs
+  view's `GTA2_HAZE_DEBUG` twin); the low profile (`REG2_LOW`) skips the shimmer. `REG2_3D_HAZEDBG=1` logs
   the sources (`[hazedbg] 3D heat sources: n of m`).
 - **Oil slicks and mines lie flat on the road (turn 646).** The 3D view's ground decals (`IsGroundDecal`,
   `port/3D/frame3d.cpp`, drawn through `AddFlatSprite` — a quad in the map plane, lifted 0.02 cells) now include
@@ -6376,7 +6379,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   longer get tile relief or specular maps built (`BumpEnabled` follows `PortShader::LowProfile()`, `Config::mSpec`):
   measured Android-profile level load 780 -> 445 ms, picture unchanged. `[stream] level:` and `[render3d] build ...`
   log the load's phases.
-- **Android low profile (turn 694).** The phone's 3D view on the low profile: adaptive render scale (0.4 start, 0.2..0.5
+- **Android low profile (turn 694; since turn 1087 a phone has the full shaders and shadows, see "Android quality profile").** The phone's 3D view on the low profile: adaptive render scale (0.4 start, 0.2..0.5
   from the frame period, `UpdateAdaptiveRenderScale` in `frame3d.cpp`; `Ensure` recreates the target without
   recompiling shaders), sun/lamp shadows off by default (`REG2_3D_3DSHADOWS=1` asks for them), 16 dynamic lights and 2
   lamp shadow slots, 1024/512/256 shadow maps with a 16-cell far snap, 2/2 sky march, tile bump/parallax off, foliage

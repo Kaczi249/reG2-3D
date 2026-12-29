@@ -202,12 +202,7 @@ const int kEffectSlots = PortParticles::kNumSlots;
 const int kEffectSizeMax = 128;
 int EffectSize(int slot)
 {
-#if defined(__ANDROID__)
-    (void)slot;
-    return 64;
-#else
     return slot >= PortParticles::kFireball ? kEffectSizeMax : 64;
-#endif
 }
 GLuint sEffectTex[kEffectSlots];
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
@@ -11795,11 +11790,7 @@ void Draw(const GLFuncs& gl)
     // profile: 25 cells skips 20 meshes of ~1 700 draws (nothing), 20 cells skips 290 (17 %), 15 cells 1 704 (half);
     // the 20-cell A/B picture is inside the frame-to-frame noise.
     static const float sMeshLodDefault = [] {
-#if defined(__ANDROID__)
-        return 20.0f;
-#else
         return 0.0f;
-#endif
     }();
     const float meshLod = colorPass ? [&] {
         const char* pMeshLod = getenv("REG2_3D_MESHLOD");
@@ -11814,11 +11805,7 @@ void Draw(const GLFuncs& gl)
     // the old dark one and the interior is left out; it clears over the last third of the way.
     static const float sGlassReach = [] {
         const char* pReach = getenv("REG2_3D_CLEARGLASS");
-#if defined(__ANDROID__)
-        return pReach && *pReach ? static_cast<float>(atof(pReach)) : 0.0f;
-#else
         return pReach && *pReach ? static_cast<float>(atof(pReach)) : 15.0f;
-#endif
     }();
     std::vector<std::pair<float, size_t>> panes;
     size_t panesFrom = static_cast<size_t>(-1);
@@ -11920,11 +11907,7 @@ void Draw(const GLFuncs& gl)
                     return static_cast<float>(atof(pSwitch));
                 }
             }
-#if defined(__ANDROID__)
-            return 90.0f;
-#else
             return 0.0f;
-#endif
         }();
         if (colorPass && sTreeReach > 0.0f && pModel && (pModel->mKind == 4 || pModel->mKind == 5) &&
             viewDist > sTreeReach * PortPass3D::ReachScale() + gpu.mRadius * instance.mScale)
@@ -11943,11 +11926,7 @@ void Draw(const GLFuncs& gl)
                     return static_cast<float>(atof(pSwitch));
                 }
             }
-#if defined(__ANDROID__)
-            return 100.0f;
-#else
             return 0.0f;
-#endif
         }();
         if (colorPass && sModelReach > 0.0f && !instance.mAlwaysDrawn &&
             viewDist > sModelReach * PortPass3D::ReachScale() + gpu.mRadius * instance.mScale)
@@ -12295,6 +12274,13 @@ void Draw(const GLFuncs& gl)
         static const float sPedLod = PedLodReach();
         const bool farLists = sPedLod > 0.0f && viewDist > sPedLod;
         const int meshLodMin = gpu.mMaxIndexCount >> 3;
+        // Turn 1087: a car's small parts (trim, lamps, handles) are most of its draw calls and throw no shadow of their
+        // own past the body's. Where the tier leaves them out of the far picture they stay out of the shadow maps too.
+        static const bool sShadowTrim = [] {
+            const char* pMeshLod = getenv("REG2_3D_MESHLOD");
+            return pMeshLod && *pMeshLod && atof(pMeshLod) > 0.0;
+        }();
+        const bool shadowTrim = sShadowTrim && !colorPass && !PortPass3D::VulkanOnly() && pModel && pModel->mKind == 0;
         for (size_t m = 0; m < gpu.mMeshes.size(); m++)
         {
             const GpuMesh& range = gpu.mMeshes[m];
@@ -12327,7 +12313,7 @@ void Draw(const GLFuncs& gl)
                     continue;
                 }
             }
-            if (!emblem && meshLodSkip && range.mIndexCount < meshLodMin)
+            if (!emblem && (meshLodSkip || shadowTrim) && range.mIndexCount < meshLodMin)
             {
                 sStatLodSkipped++;
                 continue;
@@ -13230,18 +13216,10 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
         // quads further than REG2_3D_FXREACH cells from the eye (60) are skipped and at most REG2_3D_FXCOUNT (900)
         // are drawn a frame; a desktop draws them all (reach 0, count 4096 = the buffer's own limit).
         static const float sFxReachDefault = [] {
-#if defined(__ANDROID__)
-            return 60.0f;
-#else
             return 0.0f;
-#endif
         }();
         static const int sFxCountDefault = [] {
-#if defined(__ANDROID__)
-            return 900;
-#else
             return 4096;
-#endif
         }();
         const char* pFxReach = getenv("REG2_3D_FXREACH");
         const float sFxReach = pFxReach && *pFxReach ? static_cast<float>(atof(pFxReach)) : sFxReachDefault;

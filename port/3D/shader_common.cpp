@@ -23,10 +23,11 @@ bool sLowForced;
 // What failed last, for the notice on the screen (NoteFailure).
 char sFailure[64];
 
-// Turn 694: the Android low profile's shaders (REG2_LOW in shader/*.glsl) drop the sun shadow taps, the tile
+// Turn 1087: every device compiles the full shaders, a phone too. The low profile is the last resort of a driver that
+// does not build them (ForceLowProfile), or REG2_3D_LOW=1 for an A/B measurement.
+// Turn 694: the low profile's shaders (REG2_LOW in shader/*.glsl) drop the sun shadow taps, the tile
 // relief/parallax, the ambient occlusion lookups, the water wave layers, the lamp specular and the model shader's
-// procedural detail — the fragment work that keeps a phone at a frame a second. A desktop compiles the full shaders
-// unless REG2_3D_LOW=1 asks for the same cut, for an A/B measurement.
+// procedural detail — the fragment work a weak driver may refuse.
 bool LowProfileOn()
 {
     if (sLowForced)
@@ -41,11 +42,7 @@ bool LowProfileOn()
                 return atoi(pSwitch) != 0;
             }
         }
-#if defined(__ANDROID__)
-        return true;
-#else
         return false;
-#endif
     }();
     return sLow;
 }
@@ -55,12 +52,9 @@ bool LowProfileOn()
 // (16 bits), and the lighting indexes its arrays and bit-tests its group counters with ints. Desktop drivers default
 // to highp, phones do not, and a 16-bit index into a 256-light table is how a light loop reads the wrong light.
 // Turn 1083: the smooth shadow taps (ShadowTap in core.glsl) need textureGather: an extension of GLSL 3.30, part of GLSL ES
-// from 3.10 on. A phone's kernel does without, so its programs stay at 3.00.
+// from 3.10 on.
 bool GlesTakes310()
 {
-#if defined(__ANDROID__)
-    return false;
-#else
     static const bool sTakes = [] {
         typedef const GLubyte*(APIENTRY * GetStringFn)(GLenum);
         const GetStringFn getString = reinterpret_cast<GetStringFn>(SDL_GL_GetProcAddress("glGetString"));
@@ -69,7 +63,6 @@ bool GlesTakes310()
         return pVersion && sscanf(pVersion, "OpenGL ES %d.%d", &major, &minor) == 2 && major * 10 + minor >= 31;
     }();
     return sTakes;
-#endif
 }
 
 std::string VersionHeader(bool es)

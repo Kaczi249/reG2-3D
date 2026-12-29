@@ -3318,3 +3318,26 @@ Flatpak.
 The smooth shadow taps of turn 1083 use `textureGather` where the driver knows `GL_ARB_texture_gather`; a driver defines that
 name also when the program has not enabled the extension, and `gl_renderer.cpp` had not. The program failed, and the log said
 `no enhanced scene program`. Found with the Windows package under Wine.
+
+## Turn 1087 — Android has the PC's lighting: one set of shaders, one table of tiers
+
+- **Date:** 2026-12-29
+- **Area:** renderer, build
+- **Files:** `port/3D/device_tier.cpp`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`,
+  `port/3D/scene_shader.cpp`, `port/3D/shader_common.cpp`, `port/3D/world3d.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** Android 16 emulator (OpenGL ES 3.1 on the PC's RX 9070 XT), level bil, all four tiers: every shader program
+  built, 154 models, no errors, pictures looked at. Android 8 emulator, LOW: the same, 58 to 116 fps. `REG2_3D_TIER=low` on Linux gives the phone's LOW picture. `check_shaders.py`: all
+  sound in the four configurations. Linux built. **Not verified:** a real phone, Windows.
+
+**Problem.** A phone had lighting of its own: tiers LOW and MEDIUM compiled cut-down shaders (`REG2_LOW`: no sun or lamp
+shadows, ambient occlusion, sky visibility or glints), and `port/3D` had some 30 Android defaults beside the tiers' table.
+**Fix.** Every tier compiles the full shaders. The Android defaults are gone from the lighting and drawing code; `kKnobs` in
+`device_tier.cpp` alone says how much of it a tier takes. `REG2_LOW` stays for a driver that does not build the full programs.
+New in the table: the near shadow map's rate (`REG2_3D_NEARSHADOWHZ`) and `REG2_3D_WATERREFLECT`, which now reads its value. On
+OpenGL, tiers with a mesh LOD leave a car's small parts out of the shadow maps.
+**Measured.** Shading of the LOW picture, old -> new, day / night: 1.3 / 1.1 -> 2.1 / 2.1 ms (4800x2160 at scale 1, RX 9070 XT);
+69-73 / 39-41 -> 168-170 / 90-91 ms (software GPU, scale 0.4, twice). Near shadow pass on LOW, CPU: up to 2.1 -> 0.04-0.22 ms.
+The emulator, uncapped, LOW / MEDIUM / HIGH / ULTRA: day 135 / 413 / 413 / 251 fps, night 345 / 375 / 397 / 439 fps (single
+runs; the PC's GPU, so not a phone's speed).
+**Open.** A phone whose GPU is the limit pays 1.6 to 2.4 times more for a pixel. The frame-time controller answers with a smaller
+picture (LOW: 0.4 down to 0.25 of the frame), so it gets softer. How this comes out needs a real phone.

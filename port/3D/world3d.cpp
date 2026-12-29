@@ -205,9 +205,6 @@ int ClusterShiftOf()
 {
     static const int sShift = [] {
         int cells = 32;
-#if defined(__ANDROID__)
-        cells = 64;
-#endif
         const char* pSwitch = getenv("REG2_3D_CLUSTER");
         if (pSwitch && *pSwitch)
         {
@@ -5180,14 +5177,10 @@ void Draw(const GLFuncs& gl)
     gl.glUniform1i(uTileNrm, 12);
     {
         // Turn 543: read per visible pass so a test run can flip the switch through the API without a reload.
-        // Turn 694: the tile relief and its parallax slide are two extra texture fetches per world pixel, so the
-        // Android low profile leaves them off (REG2_3D_BUMP=1 asks for them).
+        // Turn 694: the tile relief and its parallax slide are two extra texture fetches per world pixel, so a phone's
+        // lower tiers leave them off (REG2_3D_BUMP=0, device_tier.cpp).
         const char* pBump = getenv("REG2_3D_BUMP");
-#if defined(__ANDROID__)
-        const bool bumpOn = pBump && pBump[0] && pBump[0] != '0';
-#else
         const bool bumpOn = !(pBump && pBump[0] == '0');
-#endif
         const char* pStrength = getenv("REG2_3D_BUMPSTRENGTH");
         const float strength = bumpOn ? (pStrength && pStrength[0] ? static_cast<float>(atof(pStrength)) : 1.0f)
                                       : 0.0f;

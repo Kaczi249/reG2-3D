@@ -44,14 +44,16 @@ struct Knob
     const char* mValue[kTierCount];
 };
 
-// Each switch a tier sets. LOW is the phone profile's own values (the #if defined(__ANDROID__) defaults), spelled out
-// so that REG2_3D_TIER=low on a desktop is the phone's picture. A reach of 0 is "no cut".
+// Each switch a tier sets, on a phone as on a desktop (REG2_3D_TIER=low there is the phone's picture). A reach of 0 is
+// "no cut". Turn 1087: every tier has the PC's own shaders and its lighting, the sun's and the lamps' shadows, the
+// occlusion and the glints with it; a tier says only how much of it: how large the maps, how many lights, taps and
+// steps. The cut-down shaders (REG2_LOW) are left for a driver that does not build the full ones (ForceLowProfile).
 const Knob kKnobs[] = {
-    {"REG2_3D_LOW", {"1", "1", "0", "0"}},
-    {"REG2_3D_3DSHADOWS", {"0", "0", "1", "1"}},
     {"REG2_3D_SHADOWSIZE", {"1024", "1024", "2048", "4096"}},
     {"REG2_3D_NEARSHADOWSIZE", {"512", "512", "1024", "2048"}},
     {"REG2_3D_LAMPSHADOWSIZE", {"256", "256", "512", "512"}},
+    // How often a second the near map is drawn again for what moves in it: a second walk over every car and body.
+    {"REG2_3D_NEARSHADOWHZ", {"20", "30", "60", "160"}},
     {"REG2_3D_SHADOWSNAP", {"16", "16", "8", "4"}},
     {"REG2_3D_DYNLIGHTS", {"16", "32", "64", "128"}},
     {"REG2_3D_LAMPSLOTS", {"2", "2", "4", "8"}},
@@ -61,6 +63,7 @@ const Knob kKnobs[] = {
     {"REG2_3D_FOGSTEPS", {"1", "1", "2", "4"}},
     {"REG2_3D_CLOUDSHADOW", {"0", "0", "0", "1"}},
     {"REG2_3D_BUMP", {"0", "0", "1", "1"}},
+    {"REG2_3D_WATERREFLECT", {"0", "0", "0", "1"}},
     {"REG2_3D_POST", {"0", "0", "0", "1"}},
     {"REG2_3D_HDR", {"0", "0", "0", "1"}},
     {"REG2_3D_GATHER", {"0", "0", "0", "1"}},
