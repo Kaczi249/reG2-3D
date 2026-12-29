@@ -46,12 +46,12 @@ log). The numbering is the original one: other entries refer to these numbers.
     frame rate in play (fork issue #63), and one look at the log of a 60/90 Hz phone: it should say
     `frame limit 60, rates [60.0, 90.0] -> 60.0 Hz`.
 
-40. **OPEN — upstream GitHub triage: only the owner's calls are left.** Triaged on 2026-12-29: `reG2-project/reG2` had 66 open PRs
+40. **OPEN — upstream GitHub triage: only `#147` is left to decide.** Triaged on 2026-12-29: `reG2-project/reG2` had 66 open PRs
     and 45 open issues. In our tree: the jochenparm series `#232`–`#262` complete, `#266`, `#267`, `#268`, `#263`, `#180`, `#181`,
     fork PRs `#45`–`#59`, and by hand in turn 1080 `#274`, `#276`, `#282`, `#183`, `#251`, `#196`. **Done by hand in turn 1061:** issues
     `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of `#179` (issue `#170`). `#219` was looked at and left: less
-    waiting than after `#243` could change replays. **The owner's call:** `#147` (macOS), `#188` (chain explosions count for car
-    frenzies; it changes a rule of the game, so if at all as a switch that is off by default). The netcode PRs (`#195`,
+    waiting than after `#243` could change replays. **The owner's call:** `#147` (macOS). **Dropped by the owner on
+    2026-12-29:** `#188` (chain explosions count for car frenzies): it changes a rule of the original game. The netcode PRs (`#195`,
     `#123`, `#197`, `#208`) wait for upstream: they change what a client and a server exchange. `#172` is fixed here (t655).
     `upstream_report.py --check` needs the local refs `refs/remotes/upstream/pr/<N>` of the merged PRs.
 
