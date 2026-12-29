@@ -9338,7 +9338,8 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), VEHICLE HANDLING (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
   AUTOSAVE, RETRY, FRENZY RESPAWN, KEEP BODIES (0/0/1), BIG POOLS (0/0/100), LONGER BLOOD (0/0/1), FOOTPRINTS (0/3/3),
   SCORCH MARKS, DEBRIS (0/1/2), BLAST CLOUD (0/2/4 RANDOM), RADIO DIAL. **RE-G2 is the port's own set** — what a fresh
-  profile and the welcome page get (on Android without MODERN LIGHTING, `kReG2Lighting`, turn 1092) — and **MODERN everything at its most** (BLOOM `kMaxBloom` 5, AA 8, SHARP BILINEAR,
+  profile and the welcome page get (on Android without MODERN LIGHTING: `kReG2Lighting`, turn 1092; an older RE-G2 profile loses it once,
+  `port_phone_light`, turn 1093) — and **MODERN everything at its most** (BLOOM `kMaxBloom` 5, AA 8, SHARP BILINEAR,
   FAR, weather, minimap, punch, jump assist, gore at 100 %, RANDOM); **CLASSIC** is the original game (every switch 0,
   BLOOD ORIGINAL, DUSK, CLASSIC controls and HUD, ORIGINAL fonts, the classic reticle). `SetMode()` writes the whole column
   and re-reads the lighting; `Change(kPreset)` cycles the three (from CUSTOM left is CLASSIC, right MODERN);

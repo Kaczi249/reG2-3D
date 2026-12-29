@@ -3438,6 +3438,20 @@ keyboard's keys.
 **Known.** A phone that already has a saved mode keeps the lighting it has: MODE then shows CUSTOM instead of RE-G2 until RE-G2
 is chosen again.
 
+## Turn 1093 — a phone's old profile loses MODERN LIGHTING once, as a fresh one starts without it
+
+- **Date:** 2026-12-30
+- **Area:** settings
+- **Files:** `port/src/settings.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** Android 16 emulator, tier LOW, `port_3d_shaders` in the registry after the start: no settings file at all 0; a RE-G2
+  profile with it on 0; the same with it turned on again afterwards 1; a MODERN profile 1. Pictures by day and night looked
+  at. **Not verified:** a real phone.
+
+**Problem.** Turn 1092 changed the default alone. A phone that is updated kept the lighting on, and since turn 1087 it is the PC's.
+**Fix.** `MigrateDefaults` turns it off once in a RE-G2 profile (`port_phone_light`), as it did with FRAME LIMIT (GitHub #63).
+**Measured.** A frame with the lighting on / off, tier LOW, 1200x540 at scale 0.4, software GPU on 8 CPU cores, two runs each:
+day 137-150 / 67-81 ms, night 347-363 / 114-115 ms.
+
 ## Turn 1094 — The driver's arm stays out of the door (Schmidt)
 
 - **Date:** 2026-12-30

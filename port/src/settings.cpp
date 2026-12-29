@@ -3703,6 +3703,16 @@ void MigrateDefaults()
             PortFrameLoop::ApplySettings();
         }
     }
+    // reG2-3D (turn 1093): RE-G2 has no MODERN LIGHTING on a phone since turn 1092. A profile that got it from the old
+    // RE-G2 loses it once; MODERN keeps it, and a later pick of ON stays. -1 for the mode: see AIM LEAD below.
+    if (kReG2Lighting == 0 && gRegistry.Get_Screen_Setting("port_phone_light", 0) == 0)
+    {
+        gRegistry.Set_Screen_Setting("port_phone_light", 1);
+        if (gRegistry.Get_Screen_Setting("gl_preset", -1) == kReG2 && Screen(kShaders3D) != 0)
+        {
+            gRegistry.Set_Screen_Setting(ScreenName(kShaders3D), 0);
+        }
+    }
     // reG2-3D (turn 838): AIM LEAD is MODERN's alone now (the original game has no lead), so an old RE-G2 profile
     // still carrying the old ON default loses it once; MODERN keeps it, and a later pick of ON stays.
     if (gRegistry.Get_Screen_Setting("port_aimlead_838", 0) == 0)
