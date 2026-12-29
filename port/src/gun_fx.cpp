@@ -13,6 +13,7 @@
 #include "settings.hpp"
 #include "twin_stick.hpp"
 // reG2-3D (turn 632): view.hpp is gone - the particles are PortParticles quads, placed by the renderer.
+#include "view.hpp"
 #include <math.h>
 #include <string.h>
 
@@ -63,6 +64,7 @@ struct Puff
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     f32 mHeight; // the muzzle's height above the ground: where the 3D view starts the smoke
     Ang16 mAngle; // the gun's when it came out
+    s32 mLayer; // the shooter's (PortView::LayerOf)
     f64 mBorn;
     u32 mSeed;
 };
@@ -71,6 +73,7 @@ struct Casing
 {
     f32 mX, mY, mZ, mVx, mVy, mVz; // mZ: its height above the ground
     f32 mGround;
+    s32 mLayer; // the shooter's (PortView::LayerOf)
     f64 mBorn;
     u32 mSeed;
     s32 mBounces;
@@ -282,6 +285,7 @@ void EmitPuffs(Gun& g, f64 now, f32 dt)
         // a car's guns sit in its front corners at 0.30, a ped's gun in his hands wherever he holds it.
         p.mHeight = m[i].mHeight;
         p.mAngle = g.mpSprite->mRotation;
+        p.mLayer = PortView::LayerOf(g.mpSprite);
         p.mBorn = now - g.mPuffs / due * dt;
         p.mSeed = g.mSeed ^ k * 0x27D4EB2Du;
     }
@@ -368,7 +372,7 @@ void Update()
     sNumCasings = kept;
 }
 
-// reG2-3D (turn 632): LayerOf is gone - a particle's layer is its quad's height (PortParticles::Draw2DLayer).
+// reG2-3D (turn 632): LayerOf is gone - a particle's layer is its quad's height, but none under the shooter's (Quad::mLayer).
 // One tick of a puff's drift, as state 10 moves it in a shorter life: 3/1024 of a block along the gun, then turned by
 // up to about 115 degrees (Fix16_To_Ang16 of -2 to 1), then 1/1024 a tick the way its own sprite faces (angle 0, the
 // same for all: the wind), rising slightly.
@@ -419,6 +423,7 @@ void EmitPuff(const Puff& p, f64 now)
     q.mColour[1] = 0.80f;
     q.mColour[2] = 0.84f;
     q.mColour[3] = 0.40f * (1.0f - 0.72f * age);
+    q.mLayer = p.mLayer;
     q.mTexture = 0;
     q.mAdditive = false;
     q.mFlat = false;
@@ -451,6 +456,7 @@ void EmitCasing(const Casing& c, u32 a)
     q.mColour[1] = c.mShell ? 0.20f : 0.70f;
     q.mColour[2] = c.mShell ? 0.14f : 0.36f;
     q.mColour[3] = a * (1.0f / 255.0f);
+    q.mLayer = c.mLayer;
     q.mTexture = 5;
     q.mAdditive = false;
     q.mFlat = !inAir;
@@ -549,6 +555,10 @@ void Shot(const Sprite* pShooter)
         c.mY = m[i].mPortY;
         c.mZ = m[i].mHeight; // reG2-3D
         c.mGround = ground;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): from the map alone. Upstream's PR 251 asks PortView::LayerOf here, in the middle
+        // of a game step, where it writes the shooter's cached box and the game's block search: an option of the picture
+        // must not touch what a replay plays again.
+        c.mLayer = PortView::LayerAt(pShooter->mXy.x.ToFloat(), pShooter->mXy.y.ToFloat(), ground, 0.3f);
         c.mVx = m[i].mSideX * speed - m[i].mAheadX * back;
         c.mVy = m[i].mSideY * speed - m[i].mAheadY * back;
         c.mVz = 0.8f + 0.3f * Hash(0xCA5Eu, k * 4 + 2);

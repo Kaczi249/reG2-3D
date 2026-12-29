@@ -27,9 +27,10 @@ Quad sQuads[kMaxQuads];
 s32 sNumQuads;
 s32 sEmitted3D;
 
-s32 LayerOf(f32 z)
+s32 LayerOf(const Quad& q)
 {
-    const s32 layer = static_cast<s32>(floorf(z));
+    s32 layer = static_cast<s32>(floorf(q.mZ));
+    layer = layer < q.mLayer ? q.mLayer : layer;
     return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
 }
 
@@ -195,7 +196,7 @@ void DrawQueued(s32 layer, bool all)
             for (s32 i = 0; i < sNumQuads; i++)
             {
                 const Quad& q = sQuads[i];
-                if (q.mTexture != slot || (q.mAdditive || q.mGlow) != additive || (!all && LayerOf(q.mZ) != layer))
+                if (q.mTexture != slot || (q.mAdditive || q.mGlow) != additive || (!all && LayerOf(q) != layer))
                 {
                     continue;
                 }
@@ -225,7 +226,7 @@ void DrawQueued(s32 layer, bool all)
         s32 keep = 0;
         for (s32 i = 0; i < sNumQuads; i++)
         {
-            if (LayerOf(sQuads[i].mZ) != layer)
+            if (LayerOf(sQuads[i]) != layer)
             {
                 sQuads[keep++] = sQuads[i];
             }

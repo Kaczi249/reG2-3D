@@ -130,15 +130,16 @@ void Fireball(f32 x, f32 y, f32 z, f32 size, f32 t, u32 seed)
     }
 }
 
-void Tongue(f32 x, f32 y, f32 z, f32 height, f32 t, f32 alpha, u32 seed)
+void Tongue(f32 x, f32 y, f32 z, f32 height, f32 t, f32 alpha, u32 seed, s32 layer)
 {
     const f32 h = height * (0.65f + 0.45f * Smooth(0.0f, 0.5f, t));
     const f32 lean = (Rnd(seed, 1) - 0.5f) * 0.5f;
-    const Quad q = Make(Frame(PortParticles::kFlame, PortParticles::kFlameFrames, t), x, y, z + h * 0.47f, h * 0.66f, h, lean);
+    Quad q = Make(Frame(PortParticles::kFlame, PortParticles::kFlameFrames, t), x, y, z + h * 0.47f, h * 0.66f, h, lean);
+    q.mLayer = layer;
     SendFire(q, 1.75f - 0.65f * t, alpha * Smooth(0.0f, 0.10f, t) * (1.0f - Smooth(0.72f, 1.0f, t)));
 }
 
-void Flames(f32 x, f32 y, f32 z, f32 spread, f32 level, f64 seconds, u32 seed)
+void Flames(f32 x, f32 y, f32 z, f32 spread, f32 level, f64 seconds, u32 seed, s32 layer)
 {
     const f32 size = 0.20f + 1.55f * spread;
     const s32 count = static_cast<s32>((kFine ? 6.0f : 4.0f) + (kFine ? 24.0f : 14.0f) * spread);
@@ -154,7 +155,7 @@ void Flames(f32 x, f32 y, f32 z, f32 spread, f32 level, f64 seconds, u32 seed)
         const f32 a = Rnd(r, 3) * kTwoPi, far = sqrtf(Rnd(r, 4));
         // The middle burns highest.
         const f32 h = size * (0.55f + 0.65f * Rnd(r, 5)) * (1.15f - 0.55f * far) * (0.45f + 0.55f * level);
-        Tongue(x + cosf(a) * far * spread, y + sinf(a) * far * spread, z + 0.10f * h * t, h, t, 0.82f * Smooth(0.0f, 0.4f, level), r);
+        Tongue(x + cosf(a) * far * spread, y + sinf(a) * far * spread, z + 0.10f * h * t, h, t, 0.82f * Smooth(0.0f, 0.4f, level), r, layer);
     }
 }
 

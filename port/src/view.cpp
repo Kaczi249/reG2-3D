@@ -5,6 +5,8 @@
 // reG2-3D (turn 619): the shared effect particle layer's test row.
 #include "particles.hpp"
 #include <stdlib.h>
+#include "sprite.hpp"
+#include "map_0x370.hpp"
 
 namespace PortView
 {
@@ -52,5 +54,31 @@ void ScreenToGround(f32 x, f32 y, f32 z, f32* pX, f32* pY)
     const f32 d = sProj.mZ - z + 8.0f;
     *pX = sProj.mX + (x - sProj.mCx) * d / sProj.mScale;
     *pY = sProj.mY + (y - sProj.mCy) * d / sProj.mScale;
+}
+
+s32 LayerOf(const Sprite* pSprite)
+{
+    const s32 layer = const_cast<Sprite*>(pSprite)->ComputeZLayer() + 1;
+    return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): as LayerOf without a sprite, and without writing anything of the game's
+s32 LayerAt(f32 x, f32 y, f32 z, f32 reach)
+{
+    const s32 height = static_cast<s32>(z);
+    bool slope = false;
+    for (s32 by = static_cast<s32>(y - reach); by <= static_cast<s32>(y + reach) && !slope; by++)
+    {
+        for (s32 bx = static_cast<s32>(x - reach); bx <= static_cast<s32>(x + reach) && !slope; bx++)
+        {
+            if (gMap_0x370 && bx >= 0 && bx <= 255 && by >= 0 && by <= 255 && height >= 0 && height <= 7)
+            {
+                const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(static_cast<u8>(bx), static_cast<u8>(by), static_cast<u8>(height));
+                slope = pBlock && !IS_AIR_TYPE(pBlock->mSlopeType) && IS_GRADIENT_SLOPE(pBlock->mSlopeType);
+            }
+        }
+    }
+    const s32 layer = height + (slope ? 1 : 0);
+    return layer < 1 ? 1 : (layer > 7 ? 7 : layer);
 }
 } // namespace PortView

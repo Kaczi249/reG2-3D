@@ -14,10 +14,10 @@ u32 SeedOf(const void* pWhat); // for a particle known by its address
 
 // A blast's ball of fire, `size` cells across, t from 0 (the flash) to 1 (rags of soot).
 void Fireball(f32 x, f32 y, f32 z, f32 size, f32 t, u32 seed);
-// One tongue of flame with its foot at z, t its age 0..1.
-void Tongue(f32 x, f32 y, f32 z, f32 height, f32 t, f32 alpha, u32 seed);
+// One tongue of flame with its foot at z, t its age 0..1. layer: Quad::mLayer.
+void Tongue(f32 x, f32 y, f32 z, f32 height, f32 t, f32 alpha, u32 seed, s32 layer = 0);
 // A standing fire: tongues over a patch of radius `spread`, level 0..1 its strength, seconds a running clock.
-void Flames(f32 x, f32 y, f32 z, f32 spread, f32 level, f64 seconds, u32 seed);
+void Flames(f32 x, f32 y, f32 z, f32 spread, f32 level, f64 seconds, u32 seed, s32 layer = 0);
 // One length of a flamethrower's stream, flying along dir (a unit vector), t its age 0..1.
 void FlameJet(f32 x, f32 y, f32 z, const f32 dir[3], f32 t, u32 seed);
 // One length of a water cannon's jet, and where it comes down (ground, the road's height).
