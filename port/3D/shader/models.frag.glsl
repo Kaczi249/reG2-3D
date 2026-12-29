@@ -679,7 +679,9 @@ void main()
     // (the ground reads the same in both views): the cars were a tenth to a fifth darker than their street and the vivid
     // paints a quarter greyer, so every car was the same dull brown beside tiles that kept their colour. The paint keeps
     // its sprite's colour now, and the lift is what the measurement asks for.
-    vec2 lift = uModern > 0.5 ? vec2(mix(1.00, 0.90, smoothstep(0.45, 0.90, vivid)), 1.14) : vec2(1.02, 1.06);
+    // By night less: the moon is weak and shapes a body little, so the scene takes next to nothing for a lift to give
+    // back, and the cars were a sixth brighter than their street after dark in all three levels (measured unlit, parked).
+    vec2 lift = uModern > 0.5 ? vec2(mix(1.00, 0.90, smoothstep(0.45, 0.90, vivid)), mix(1.14, 1.02, uNight)) : vec2(1.02, 1.06);
 #if defined(REG2_LOW)
     // The phone's flat light takes less from a body than the sun's shape does.
     if (uModern > 0.5) { lift.y = 0.92; }

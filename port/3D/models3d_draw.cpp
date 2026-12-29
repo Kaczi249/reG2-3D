@@ -419,6 +419,8 @@ struct UniformValue
     unsigned int mDraw = 0; // the Draw() that set it: another one may find the program changed behind its back
 };
 std::vector<UniformValue> sUniformValues;
+// The first number in sUniformValues that is no location of the GL program: see KeepForVulkan.
+GLint sFirstKeptOnly = 0x7fffffff;
 unsigned int sUniformDraw = 1;
 // Turn 773: what a model frame costs the CPU in driver calls — the uniforms the cache let through, the draws, and
 // the instances walked. Printed every 60 frames under REG2_3D_STATS: a phone's model pass was 8.7 ms a frame and
@@ -472,8 +474,42 @@ bool KeepUniform(GLint loc, const float* pValues)
     }
     memcpy(kept.mValues, pValues, sizeof(float) * Count);
     kept.mDraw = sUniformDraw;
-    return true;
+    return loc < sFirstKeptOnly;
 }
+
+#if defined(REG2_VK3D)
+// The Vulkan capture (CaptureModelDraw) copies a draw's uniforms by their GL locations, and a uniform the GL program does
+// not use has none. The low profile's program (REG2_LOW: the LOW and MEDIUM tiers) drops a car's seed, its surroundings,
+// its measures and the material kinds, while Vulkan has the one full shader for every tier: it read zeros, and the
+// cars had no dirt and were a tenth brighter than on the HIGH tier. Such a uniform gets a number past
+// the program's own: its value is kept for the capture and never sent to GL.
+void KeepForVulkan()
+{
+    GLint* pAll[] = {&uOffset, &uScale, &uAngle, &uProne, &uTilt, &uSkylineA, &uSkylineB, &uSkyOpen, &uSelfLit, &uFade,
+                     &uMetal, &uGlow, &uGlowColour, &uDoorAngle, &uDoorHinge, &uDoorLift, &uDoorSlide, &uTurretAngle,
+                     &uTurretPivot, &uPlanTex, &uPlanRect, &uPlanSize, &uPlanPaint, &uPaint, &uGrime, &uCloth, &uPlanTexel,
+                     &uRimOn, &uRimBand, &uBumper, &uColour, &uHasTexture, &uSpecStrength, &uShininess, &uDamage, &uSeed,
+                     &uMatKind, &uWreck, &uCrack, &uGlass, &uDent, &uLampBroken, &uShadowPass, &uShadowPush, &uSkinned,
+                     &uAttach, &uAttachMatrix};
+    GLint last = uReflectionClipOn > uReflectionClipZ ? uReflectionClipOn : uReflectionClipZ;
+    for (GLint* pLoc : pAll)
+    {
+        last = *pLoc > last ? *pLoc : last;
+    }
+    for (int i = 0; i < PortVkModels::kMaxBones; i++)
+    {
+        last = uBoneLocs[i] > last ? uBoneLocs[i] : last;
+    }
+    sFirstKeptOnly = last + 1;
+    for (GLint* pLoc : pAll)
+    {
+        if (*pLoc < 0)
+        {
+            *pLoc = ++last;
+        }
+    }
+}
+#endif
 
 // Turn 531: in Vulkan-only mode the model and sprite draw loops issue no GL draw at all (every glDraw is guarded by
 // VulkanOnly) — they only walk this frame's instances so the Vulkan capture has the draws. The per-draw GL uniform
@@ -3659,6 +3695,9 @@ bool Ensure(const GLFuncs& gl)
     uAttachMatrix = PortShader::Uniform(gl, sProgram, "uAttachMatrix");
     uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
     uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
+#if defined(REG2_VK3D)
+    KeepForVulkan();
+#endif
     PortPass3D::LookUpLight(gl, sProgram, &sLight);
     char sheetPaths[3][1024];
     SheetPaths(sheetPaths);
