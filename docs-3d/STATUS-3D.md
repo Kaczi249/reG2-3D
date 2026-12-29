@@ -35,76 +35,31 @@ log). The numbering is the original one: other entries refer to these numbers.
 
 21. **PARTLY DONE — the 3D view to Vulkan.** Design and the stage log: [VULKAN-3D.md](VULKAN-3D.md). Vulkan draws the 3D view on
     the desktop and its picture reaches OpenGL without a read-back (turn 538, on by default). OpenGL stays: it is the
-    fallback of the start guard (turns 1028, 1030) and the renderer of the phones. **Left:** the GL capture loop.
+    fallback of the start guard (turns 1028, 1030) and the renderer of the phones. **Left, after 0.2.0:** one walk
+    over the models per frame instead of one per pass (0.8-2.0 ms a frame today, 0.2-0.5 of it the capture itself);
+    measured on 2026-12-29, the plan is in VULKAN-3D.md, "What "the GL capture loop" still is".
 
-22. **OPEN — Android device checks.** Turn 1048: the `light budget` line is there (16 lights, 2 lamp slots) and
-    there is no `link error` at the menu; the frame rate in play is not measured. `REG2_3D_PROF=1` per-pass timings if the Mi 9 Lite frame rate is still low (try `REG2_3D_DYNLIGHTS=48`,
-    `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`); next lever if still too slow: render the 3D target at a
-    fraction of the frame size (`TargetWidth/TargetHeight` in `pass3d.cpp`, the post pass reads `sWidth`/`sHeight`)
-    — trades sharpness.
+22. **OPEN — Android device checks, on a real phone.** The code is there (turn 1061): FRAME LIMIT 30 / 60 / SCREEN with 60
+    as a phone's default, RENDER SCALE, 30 frames a second in the pause menu. Checked on a desktop with a simulated
+    refresh rate only. **Left:** the heat, the battery and the frame rate in play on a phone (fork issue #63); a 90 Hz
+    phone draws 45 at "60", because the limit is a whole number of refreshes: `preferFastestRefresh()` in
+    `GameActivity.java` could ask for a 60 Hz mode instead.
 
-35. **OPEN — port candidates from Grand-Theft-Auto-2-Recompiled.** Plan and status table §0:
-    [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md). Done: P1.1 (t422), P1.3 sprint/jump (t425), P1.2 (t433),
-    P1.4 (t436), P1.5 (t442), P1.6 (t449, 453, 461, 465), P2.1 (t472), P2.2 (t480, 487), P2.3 analogue feel (t488),
-    PUNCH (t492); P2.5 mods skipped (t488). Open: the rest of P2.3 (mapping by function, CAMERA PAN, TURRET AIM,
-    device button symbols + pad picture, on-screen keyboard), P2.4 minimap extras, P2.6 librashader, P3.1 CJK,
-    P3.2 ped/traffic density, the P1.3 cheat switches, the P1.6 neon mask.
-
-36. **OPEN — port candidates from gta2-frontend-fix.** Plan: [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md).
-    Done: P2.1 menu style details (t430), P1.3 loading screen (t443), P1.1 MOUSE AIM (t450), P1.2 weapon-reach
-    reticle (t558), `rat_watch.py` watch table. Open: the rest of the PS1 skin.
-
-38. **PARTLY DONE — complete rebuild of the particle effects (user, t610).** One 3D system, the same picture in
-    the top-down view and in 3D. Done: the shared layer `PortParticles` (t619; one quad per particle, the shared
-    effect textures exported to the 2D renderer, `Flush2D`), the game's own particle sprites on it (t626 —
-    `ParticleQuadForSprite` / `CigaretteQuadForSprite` in `frame3d.cpp`), `fire_smoke` (t631), `gun_fx` (t632),
-    `blastextras` (t634), `weather`'s rain (t637) and fog wisps (t643), the 3D ground-decal path for the oil slick,
-    the mines and the blood pools (`IsGroundDecal` + `AddFlatSprite`, t646), `blood_effects`' tyre tracks, footprints
-    and stains in the 3D view (upstream `fefb7054b`: `AddTopDownQuad` → `AddFlatQuad`), the tracer in both views
-    (`EmitTracer` / `EmitTracer2D`, t908) and the 3D views' heat haze (turn 921 —
-    `PortHeatHaze::Sources3D` into the post pass, `PostHeatOffset` in `shader/post.frag.glsl`, behind the back and
-    in the top-down 3D frame, GL and Vulkan).
-    Turn 1037: the marks on the ground compared in the 3D view (Vulkan, OpenGL), the top-down view and the classic
-    2D frame, and brought together (alpha, soft edge).
-    **Still open:** they still come by two roads, the game's sprites (`IsGroundDecal`) and `blood_effects`' quads
-    (`AddTopDownQuad`); the picture is the same, so this is only tidying.
-
-40. **OPEN — upstream GitHub triage.** `reG2-project/reG2` has (2026-12-25) 39 open issues and 62 open PRs. Merged
-    in our `main`: the 26 clean jochenparm crash/regression PRs `#232`–`#262` (t652) plus the conflict resolutions
-    `#242` (`city_map.cpp`), `#251` (particle files), `#261` (`menu.cpp`/`saves.cpp`), `#255`/`#256`
-    (`PedGroup.cpp`); fork PRs `#45`–`#59` (t705–t759). Still to do: the rest of the upstream PR series (test-merge
-    each with `git merge-tree --write-tree HEAD <ref>` first), the issues with no PR (`#200`, `#178`, `#171`, `#172`,
-    `#140`, `#168`, `#228` on the 3D layer), then the feature PRs (take/defer/decline). The triage notebook
-    `PLAN-NAPRAWCZY.md` was dropped in turn 889.
-
-42. **OPEN (t875) — occlusion culling is cost neutral at the current batch granularity.** The screen-space grid
-    (`port/3D/cull3d.cpp`) and the cluster gate drop 84 of 5 787 batches (1.5 %) in a wide street view, against
-    0.045 ms of grid rebuild a frame while the camera moves; in Vulkan the drops break the contiguous-tile merges
-    (1 917 -> 1 945 draws). A batch is a tile's faces over a 32-cell cluster, so its box rarely fits inside a hidden
-    region. To make occlusion pay: split the batches finer (per tile, or per face group inside a tile) — a bake change
-    that has to be weighed against the GL draw call count (a draw is ~1 us) — or occlude in the vertex/index range
-    of a batch (the Vulkan path merges draws anyway). The mass cells are computed in `world3d_bake.cpp` (6 203 of
-    72 743 solid cells, 1 086 boxes); a level whose roofs are closed differently may want that revisited
-    (`REG2_3D_CULLDBG=1` prints the per-level counts).
+40. **OPEN — upstream GitHub triage.** Triaged on 2026-12-29 (read only; "clean" is `git merge-tree`'s word, nothing
+    was built): `reG2-project/reG2` has 66 open PRs and 45 open issues. In our `main`: 30 of the jochenparm series
+    `#232`–`#262` (t652), all but `#251`, which was deferred there and still conflicts in five particle files; fork
+    PRs `#45`–`#59` (t705–t759). **To merge next, clean in this order:** `#266` (over 1000 sprites in view), `#267`
+    (the 51st patrol guard), `#268` (the start menu after a long minimise), `#263` (issue `#200`), `#180` (church
+    saves), `#181` (the tutorial phone after a load) — local refs `refs/triage/pr-<N>`, once the working tree is
+    committed. **Done by hand in turn 1061:** issues `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of
+    `#179` (issue `#170`). `#219` (the phone after a replay) was looked at and left: `#243` has shortened the wait, and
+    less would run the level's set-up commands faster and could change replays.
+    **Later** (conflicts, or files open in other work): `#251`, `#274`, `#276`, `#282`, `#183`, `#196`. **The owner's
+    call:** `#147` (macOS), `#188` (chain explosions count for car frenzies). The netcode PRs (`#195`, `#123`, `#197`,
+    `#208`) wait for upstream: they change what a client and a server exchange. `#172` is fixed here (t655).
 
 44. **DONE — the peds' clothing layers.** The three `ped_*.glb` come from `build_ped.py` again and carry every layer
     (checked in turn 1039: hair, beards, faces, garments, mannequin), not the scan's 9 materials.
-
-45. **OPEN (t966) — hero (render) car models: 2 of 83 started, the reference and the plan written down.** The user
-    wants the per-car hand-authored Blender models rendered like the Gemini `TaxiXpress.py` reference
-    (`/mnt/Storage/Games/GTA 2/tmp/atlas-pojazdy/referencje/gemini/`, 44 068 tri, 4.8 m, subsurf, inset windows with
-    a recessed seal, separate fender solids with Boolean arches). Plan, technique map, materials, the diff against
-    `build_car.py` and the per-car checklist: [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md).
-    State: 051 Taxi Xpress — the Gemini script now in the repo (`tools/models/hero/taxi_xpress.py`) and exported to
-    the viewer (`assets/models/hero/car_051_hero.glb`, Hero group, 43 748 tris, t969, via `export_hero.py`);
-    070 Z-Type — the second Gemini reference is in the repo too (`tools/models/hero/z_type.py`) and exported
-    (`assets/models/hero/car_070_hero.glb`, 184 604 tri, Hero group, t972); the port's own `narzedzia/build_ztype.py`
-    in progress; the other 81 to do — first one template per body type
-    (001 Wellard saloon, 035 Benson coupe, 068 Van, 007 Box Truck, then a bus/train/tank), then the variants.
-    These are **hero/render** assets only (metres, `TX_*` materials) — the in-game models stay `build_car.py` +
-    `car_NNN.glb`. The in-game rebuild towards that geometry started t972 (1940s pontoon family, 18 cars: PCHIP wing,
-    8/12-chord arcs, deeper roof crown); the portable techniques and the spec→hero-station mapping are
-    [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md) §7–8.
 
 46. **OPEN (t971) — what is still unused in the 56 concept-art files** (`/mnt/Storage/Games/GTA 2/tmp/gta2-artwork/`,
     38 concepts + 18 renders, `manifest.csv`). Used so far: the police and SWAT palettes, the helmet's goggle band and
@@ -112,30 +67,17 @@ log). The numbering is the original one: other entries refer to these numbers.
     service palettes (t964), the night city glow (t968) and the Race render's magenta dusk with the darker nights
     (t973). Left, in order of value:
     a., b. **the characters**: done in turn 1039 (special agent, Z-Men, Yakuza, scientist, SWAT, Loonies, Krishnas,
-       rednecks). Left: the agent's two pistols, the Yakuza's tattoos, the redneck's cap and braces;
-    c. **the weapons' art** (`ConceptArts-GTA2-Pistol / SUziMachineGun / Electrogun / RocketLauncher`, the Weapons
-       render sheet, `Sketch-Weapons`): the shapes follow the game's HUD icons already; left are the art's teal/cyan
-       receivers and the ElectroGun's blue muzzle glow (emission on `wpn_coil` / a muzzle light);
-    d. **atmosphere**, what is left of it: the Anywhere City green-lit doorway (a green map light) and the cyan/blue
-       neon accents (the traffic lights' blue lens already reads blue) — the dusk magenta went in t973;
+       rednecks); the Yakuza's tattoos, the redneck's cap and braces in turn 1061. Left: the agent's two pistols;
+    c. **the weapons' art**: done on 2026-12-29 (the ElectroGun's cyan lamps, coil and tip, the baton's tip;
+       [models-kb/07-weapons-and-pickups.md](models-kb/07-weapons-and-pickups.md)). The art's teal is those lamps' light
+       on dark steel, so no receiver was repainted;
+    d. **atmosphere**: closed on 2026-12-29, nothing to add: the levels' own lights already hold the green, cyan and
+       blue ones (REFERENCE-3D.md, NEON SIGNS);
     e. **the car renders and wireframes** (Z-Type, Wellard, CopCar, Benson, The Chase, WantedLevel, PoliceChase,
-       `TAXI-GTA2-RENDERWIREFRAME.png`, `COPCAR-GTA2-RENDERWIREFRAME.png`) are hero-model references — item 45's
-       workstream decides.
+       `TAXI-GTA2-RENDERWIREFRAME.png`, `COPCAR-GTA2-RENDERWIREFRAME.png`) are hero-model references (item 45, closed on
+       2026-12-29: no more hero models are planned).
     The "Unknown 1..9" / Shooter / HareKrishna2 sheets have no canonical game look; the promo logo and the magazine
     covers have no in-game use.
-
-47. **OPEN (t986) — the seuko-mod port: what is still left of the original** (the native MOD MENU in
-    `port/src/modmenu.cpp`; see the turn 986 section). Done: player stats (money, health, armor power-up, wanted
-    level and its freeze, invulnerability, invisibility, lives, multiplier, gang respect, power-ups), teleport to
-    the MAP waypoint, vehicle spawn (model, remap) and the current vehicle (fix, explode, engine off, invulnerable,
-    remap), weapons (give, all, ammo, infinite ammo, instant reload), the game's native cheat flags with a master
-    **CHEATS ON/OFF** switch and a quick save (SAVE ANYWHERE's slot) — since t993 the switch and the menu itself are
-    the **SEUKO MOD** group of OPTIONS → GAME (MOD MENU, CHEATS; registry `port_seuko_mod`, `port_seuko_cheats`);
-    the plugin loader (`port/src/plugins.cpp`, `port/include/reg2_plugin.h`). Left: the
-    WORLD page (spawn object / spawn character), player appearance (model/remap), saved vehicles, entering a car as
-    passenger, the configurable menu keys and quick actions, the per-flag native cheat keeper (force on/off vs the
-    untouched game), and the menu's own camera/smooth-camera pieces (reG2-3D's CHASE CAMERA and options already
-    cover them).
 
 48. **PARTLY DONE (t1045, t1050) — ANALOGUE WALK: the left stick sets the pace on foot.** Done: up to 45 % of the
     stick's travel the player walks at a pedestrian's pace (1/32 of a block a step), from 90 % he runs (1/16); in
@@ -143,46 +85,53 @@ log). The numbering is the original one: other entries refer to these numbers.
     in the top-down view, where the player is a sprite with only walk and run frames, the pace is one of the two and
     changes at the middle of the band (t1050). SPRINT and jumps are as they were. OPTIONS → GAME → PLAYER has the
     switch ANALOGUE WALK (`port_analog_walk`, on by default, t1050). A single player's game only (the pace is part
-    of the simulation, as SPRINT's). **Left:** CLASSIC controls in the top-down view (the game's own forward key has
-    no travel), the network game and replays (the travel would have to go into the input word), and a look on a
+    of the simulation, as SPRINT's). CLASSIC controls in the top-down view take the
+    pace too, forward and back (turn 1061). **Left:** the network game and replays (the travel would have to go into the input word), and a look on a
     phone: the touch stick is the virtual pad's left stick, so it should walk when dragged part of its ring.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
 1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
 
+Closed on 2026-12-29: **42** (occlusion culling) — off by default now, `REG2_3D_OCCLUSION=1` brings it back. Since turn
+1000 there are 180 occluder boxes on bil, not 1 086; four street views lost 0-6 % of their batches, up to 14 draws
+more or 34 fewer on Vulkan, and paid 0.01-0.05 ms a frame. Measured on bil only.
+
+**38** (the particle effects) — one 3D system in every view; its last loose end, the two roads of the marks on the
+ground, meet in `AddGroundMark` (`frame3d.cpp`; REFERENCE-3D.md, "One door for the marks on the ground"). The pool,
+footprints, tyre tracks and skids were compared before and after; stains, the oil slick and a mine were not.
+
+**47** (the seuko-mod port) — the MOD MENU got its WORLD and KEYS pages, the player's remap and body, ENTER AS PASSENGER,
+eight saved vehicles, KEEP ON / KEEP OFF per native cheat and quick keys (REFERENCE-3D.md, MOD MENU). The
+passenger's keys and RESET ALL CHEATS were put right in turn 1061. The new texts are in English in every language.
+
+**49** (no body at the end of a respawn countdown) — the game removes a dead ped after 200 steps off the screen, and
+after a teleport the camera lags behind, so it removed the player's own. Fixed in turn 1061.
+
+Closed by the owner on 2026-12-29, the rest not to be done: **35** (port candidates from
+Grand-Theft-Auto-2-Recompiled — what was taken is in [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md) §0),
+**36** (gta2-frontend-fix — [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md)), **45** (hero car models — six
+references kept in `tools/models/hero`, [models-kb/13-hero-car-pipeline.md](models-kb/13-hero-car-pipeline.md) §9).
+
 ### Notes carried over (turn 259 and later)
 
-- **Top-down water still needs a real verification**: the water flag now comes from the tile number
-  (`PortWorld3D::IsWaterLidTile` → `kGbhFlagWater` → `RS_WATER`, `MapRenderer.cpp` + `port/renderer/gbh_api.cpp`)
-  and `SceneWater` lifts its Fresnel floor when `uReflectionOn` is 0. `REG2_3D_WATERDBG=1` printed `0 water` for the
-  pond at Ukita (its tiles are 600..660, none in the water list 608..619) — find a spot where the 2D view really
-  shows the sea and confirm the counter.
-- **Mirrored texture**: the gantry-mounted box near cell 147,18 level 3 — TPP shows the art from the other side,
-  top-down is right. Look for an object sprite drawn as a flipped quad (or a model with mirrored UVs).
-- **Colour parity 2D ↔ TPP**: `tools/audit/audit_colour.py` still cannot match the two views (match < 0.45); 3D is
-  about 1.2 × brighter and bluer. Fix the matcher first, then the colour.
+Gone through one by one on 2026-12-29. Dropped: the top-down water (it is there: 9 569 water prims at the docks' quay,
+150.5,17.5 on bil, in the classic frame), the build and the hidden-run recipes (out of date).
+
+- **Mirrored texture** near cell 147,18: not reproduced. Nothing stands at level 3 there; the box on the gantry, 147,23
+  level 4, has its art the same way round in both top-down frames. If it is seen again, note what `pick` answers.
+- **Colour parity of the two top-down frames** (`tools/audit/compare_topdown.py`, six cells of bil by day): the 3D
+  pipeline's frame is 0.94-0.99 of the classic one on open sunlit ground and 0.43-0.9 elsewhere; in the pair looked at
+  the difference is the cast shadows, which the classic frame has not. No blue cast is left. The sea is paler in the
+  classic frame. `tools/audit/audit_colour.py` no longer works (its 2D run needs `REG2_3D_TD2D=1`, and its teleport
+  finds the spawn at every stop); `audit_textures.py` uses the same start and was not run.
 - **Bridge/overpass clearance is exactly one cell**: the bake puts the deck's underside at the road top of the level
-  below. Trucks were lowered in turn 259 (Truck Cab 0.68, Bus 0.78 of a cell). If a truck still clips, thin the deck
-  slab, do not lower the truck further.
+  below. The tallest car model is 0.80 of a cell (car 27). If a truck clips, thin the deck slab, not the truck.
 - **Ledger check reads committed state** (`git diff <merge-base> HEAD`) — run
-  `python3 tools/repo/upstream_report.py --check` **after** committing.
-- **Build**: `sh tools/build3d.sh` (binary `release/release-linux/reg2`, assets copied by `reg2_assets` into
-  `release/release-linux/assets/`); `tools/models/blender/build_crane_mast.py` builds `obj_137.glb`; car models are
-  rebuilt with `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb`
-  (loop over all 83; `reg2_assets` stages them next time).
-- **Hidden runs only**: the user does not want a game window on his desktop — `REG2_3D_HIDDEN=1` with
-  `RECOMPLAUNCHER_DATA=/tmp/adump` (its own registry, `skip_frontend`), driven by `tools/audit/gameapi.py`.
+  `python3 tools/repo/upstream_report.py --check` **after** committing. It is red on `95079e813`: unmarked hunks in
+  `port.yml`, three READMEs, `miles.cpp` and `twin_stick.cpp`.
 
 ### Recent turns (the newest; older turns: [status/INDEX.md](status/INDEX.md))
-
-49. **OPEN (t1046) — why the player had no body at the end of a respawn countdown.** One segmentation fault in
-    `Ped::ResetForPlayerRespawn` (`mGameObject` NULL, no car), in a hidden run driven through the test API: a car
-    spawned into a courtyard, Enter, six `tp`, a death right after the last one. Not reproduced in two replays. The
-    game now respawns such a player again (patches, turn 1046), so it no longer crashes, but what took the body is
-    not known. Suspect: the old `tp` moved the sprite inside the collision grid (fixed in the same turn). If it comes
-    back without `tp` in the run, it is the game's own: `coredumpctl` has the stack.
-
 
 ## Turn 955 — the hero's boots are ankle boots, not rubber wellingtons
 
@@ -2657,3 +2606,292 @@ tier, the light budget, errors and the frame rate, with a screenshot by day and 
   `glTexImage2D: got err pre 0x502` lines in that mode (3 to 5 with the host GPU): some GL call of ours before a
   texture upload raises `GL_INVALID_OPERATION` there.
 
+## Turn 1052 — the cars sit in the map: as bright and as vivid as their sprites in every lighting mode, also under wires
+
+- **Date:** 2026-12-29
+- **Area:** renderer, cars
+- **Files:** `port/3D/shader/models.frag.glsl`, `port/3D/frame3d.cpp` (`ColumnTop`, `ReadCarSurround`),
+  `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** hidden runs, weather off, each car photographed from straight above as its sprite (classic 2D view)
+  and as its model at the same spot; the number is the car's 3D/2D brightness divided by the paving's (1.0 = the car
+  sits in the map as its sprite does; run-to-run noise about 0.05). Cars 1, 10, 14, 24, medians, on the final build.
+  **ste, an open sunlit yard (113.5, 127.5):** MODERN LIGHTING Vulkan noon 1.03-1.07, dusk (18.7) 1.12, night (23)
+  1.05; OpenGL noon 1.06; the phone profile (`REG2_3D_TIER=low`, OpenGL) 1.06 (was 1.19 before its own lift); PATH
+  TRACING 0.99; classic lighting (`REG2_3D_LIGHTING=classic`) 0.95. **ste, in the church's shadow:** the car 0.86 of
+  its sprite, the paving 0.89. **bil, sunlit lawn (48, 131.7):** the car 1.03 of its sprite at noon, 0.97 at night.
+  **bil, in the lattice shadow of the elevated railway (48, 130):** 1.21 - the cars are a fifth too bright there.
+  Saturation of the paint against the sprite's: 0.60 -> 0.57 at noon, 0.70 -> 0.69 at dusk, 0.35 -> 0.29 at night
+  (before the turn 0.39 -> 0.27 at night). Under the tram wires of ste (113.5, 126.6): the car's roof 33,31,10 before
+  and 164,163,38 after on paving that reads 79,106,104 in both. **Not checked:** Windows, a phone, the third level,
+  all 83 cars one by one after the last step (63 of them were looked at as one sheet with the classic lighting
+  before it, by eye only), a car under a real deck after the change of the sky share.
+
+**Problem.** The cars stood out of the map (the owner, after the video of v0.1.0). Measured: 1. With the classic
+lighting every car was 1.7 times as bright as the paving (a lift of 1.75) and more vivid than its sprite. 2. With PATH
+TRACING 1.4 times as bright: the traced light takes nothing that the plain view's lift gives back. 3. With MODERN
+LIGHTING the vivid paints were pulled a third of the way to grey and covered in brown dirt that no tile carries, and
+at night the flanks mirrored a sky and a street brighter than the real ones (1.5-2 times the paving). 4. A car
+under overhead wires, a fence's top or leaves "stood under a deck": `ColumnTop` took a flat lid for a roof, the car
+lost seven tenths of its sky and was a third as bright as the sunlit paving under it. The tiles' own bake
+(`ambient_occlusion.cpp`, `HasFace`) has always skipped flat faces. 5. The skyline round a car took more of the sky
+than the baked sky visibility takes from the tiles beside it. 6. The lift of the last turns was measured at
+(48, 130) on bil, which lies in the shadow of the elevated railway: in the open the cars were a fifth brighter than
+that spot said.
+
+**Fix.** 1. `ColumnTop` skips flat lids (bit 12), as the bake does. 2. `ReadCarSurround`: the sky share is
+`0.25 + 0.75 * open`. 3. The lacquer lift in `models.frag.glsl`, measured in the open: saturation 1.00-0.90 (was
+0.90-0.68); brightness 1.10 with MODERN LIGHTING (was 1.34), 0.92 in the phone profile, 1.05 with PATH TRACING,
+1.00 / saturation 1.02 with the classic lighting (was 1.75 / 1.28). 4. Dirt: 0.45 of the old amount, capped at 0.36
+(was 0.80), the patchy wear 0.12 / 0.05 (was 0.26 / 0.10). 5. `StreetMirror`: the road and the houses stand in
+`uAmbientLight * uSunColour` (the hour's tint, as the tiles), the sky's constant 0.06 goes with the daylight. 6. The
+street fill on the flanks 0.25 (was 0.45), the body's occlusion 0.38 (was 0.50), the clear coat's mirror at the
+grazing edge at most 0.30 (was 0.45).
+
+**Found on the way.**
+- In the lattice shadow of bil's railway and at dusk the cars are still 12-21 % brighter than their sprites: a
+  car takes the sun's shadow as a tile does, but none of the tiles' baked occlusion beside a wall or a pillar.
+- The 2D view darkens a sprite less than the ground under it in a building's shadow (0.78 against 0.59 on ste).
+- A measuring spot has to be looked at from above first: (48, 130) on bil looked like open paving in the 3D view.
+
+## Turn 1053 — the runtime's assets in one file with checksums: `assets.pak`
+
+- **Date:** 2026-12-29
+- **Area:** build
+- **Files:** `port/3D/asset_pack.cpp`, `port/3D/asset_pack.hpp`, `tools/repo/pack_assets.py`, `port/cmake3d.cmake`,
+  `port/stage_assets.cmake`, `port/3D/models3d.cpp`, `port/3D/models3d.hpp`, `port/3D/models3d_draw.cpp`,
+  `port/3D/tex_rgba.cpp`, `port/3D/frame3d.cpp`, `port/3D/world3d_bake.cpp`, `port/src/glyphs.cpp`,
+  `port/compat/src/miles.cpp`, `tools/build3d.sh`, `tools/build-release.sh`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs on bil, OpenGL (the release build once on Vulkan too), a separate build tree
+  (`build/build-pack`). The pack: 229 files,
+  174.7 MB, checked in 67-76 ms at start-up; 153 models, the fonts, 23 sheets, the four rain loops and
+  `facefills/bil.csv` (4 398 of 4 398 faces, as from the loose file) all read from `pak:`; the picture looked at.
+  Three files with one flipped bit each (a car, a font, a sheet): each is named and left out, 152 models, car 1
+  without a model, the warning text in the log. Half a pack: refused, the game runs with its sprites. No pack and a
+  loose `assets/`: as before. The reader built for Windows and run under Wine from a folder with Polish letters
+  (open, list, find, stdio), compiled for Android. **Not checked:** the whole game on Windows, the warning box itself
+  (hidden runs do not show it), a hard disk's cold start.
+
+**Problem.** The runtime carried 229 loose files in `assets/`; one lost or cut in a download or by a disk shows as
+a missing model or font and looks like a bug of the game (the owner, 2026-12-29).
+
+**Fix.** `reg2_assets` stages the files into the build tree and `tools/repo/pack_assets.py` packs them into
+`<runtime>/assets.pak` at every build (the same files give the same pack; the loose `<runtime>/assets` of older
+builds is removed). `PortAssetPack` (`asset_pack.cpp`) maps the pack at its first use, checks the table's CRC-32
+and every file's, and serves `pak:` paths: `PortModels3D::LoadFromPack` before any folder (`frame3d.cpp` `Load`;
+`REG2_3D_ADDONS` still wins), `ReadFileBytes`, `PortMipTexture::Load` and the fixed livery table through
+`OpenIO`, the fonts through `Find`, the weather's WAV streams and the fill files through `OpenStdio` (the pack's
+own stream, `ReadWavHead` in `miles.cpp`). A damaged file reads as missing and `Load` shows one warning box.
+Without Python, with `-DREG2_ASSET_PACK=OFF` and on Android the assets are copied loose as before, and the game
+reads a loose folder whenever there is no pack. `REG2_3D_PACK`, `REG2_3D_LOOSE`: REFERENCE-3D.md.
+
+## Turn 1054 — no `shaders` folder beside the binary: the Vulkan modules come from the binary
+
+- **Date:** 2026-12-29
+- **Area:** build
+- **Files:** `port/cmake3d.cmake`, `port/3D/vk3d.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** a release build from a clean copy leaves `reG23D` and `assets.pak` only (a `shaders` folder put
+  there beforehand was removed); hidden runs on bil, Vulkan and OpenGL, start and draw as before, no
+  `[vk3d] shaders loaded from` line, the picture looked at. **Not checked:** Windows; PATH TRACING and the
+  ray-query modules (not switched on in the run).
+
+**Problem.** The runtime still had 19 loose `shaders/*.spv` next to `assets.pak` (the owner, 2026-12-29: no such
+folder). They were copies: every module is embedded in the binary and the folder was only an override.
+
+**Fix.** The build no longer copies the modules to `<runtime>/shaders` (`REG2_VK_RUNTIME_SHADERS`, off) and
+`reg2_assets` removes the folder an older build left. `LoadShaderFile` is unchanged: a `shaders` folder put beside
+the binary by hand, or `REG2_3D_VKSHADERS`, still replaces a module without a rebuild. A runtime is now the binary
+and `assets.pak`.
+
+## Turn 1055 — the shaders are checked: validated in the build, tallied at start, compiled a second time by a script
+
+- **Date:** 2026-12-29
+- **Area:** build, renderer
+- **Files:** `port/cmake3d.cmake`, `port/3D/shader_common.cpp`, `port/3D/shader_common.hpp`, `port/3D/vk3d.cpp`,
+  `port/3D/vk3d_gather.inl`, `port/3D/vk3d_trace.inl`, `port/3D/frame3d.cpp`, `tools/audit/check_shaders.py`,
+  `docs-3d/REFERENCE-3D.md`
+- **Verified:** the build: 19 of 19 modules pass `spirv-val` (a module cut short is refused, exit 1).
+  `check_shaders.py` on bil, hidden runs: OpenGL 9 programs built, 0 failed, 36 sources and 0 refused by
+  `glslangValidator`; the phones' profile 7 built, 28 sources, 0 refused; Vulkan 21 modules and pipelines, 0 failed;
+  Vulkan with PATH TRACING 27, 0 failed. With `REG2_3D_FAILSHADER=world REG2_3D_FAILSHADER_LOW=1` the tally answers
+  `bad opengl 5 built 1 failed: opengl render3d/world`. **Not checked:** Windows, a phone (the tally is in the log
+  there too), the 2D renderer's programs (not in the tally), levels other than bil, effects the walk does not switch
+  on.
+
+**Problem.** The owner wanted the game to compile its shaders itself, to be sure the effects are right (2026-12-29).
+The Vulkan modules are compiled by `glslc` at every build and embedded, the OpenGL programs by the player's driver; a
+compiler inside the game would give the same modules and one more thing to fail. What was missing is knowing: a
+module nobody validated, a program a driver refused with one line in a log, a shader only Mesa accepts.
+
+**Fix.** 1. `cmake3d.cmake` runs `spirv-val` on each module before `spv-to-header` embeds it. 2. `PortShader`
+keeps a tally (`TallyNote`, `TallyLine`, `TallyLog`): `BuildWithAttributes` notes every program, `ShaderModule` and
+the nine pipeline builders of `vk3d.cpp` and its `.inl` files note theirs; `frame3d.cpp` prints `[shaders] ...` when
+it changed and the test API has `shaders`. 3. `REG2_3D_SHADERDUMP=<folder>` writes each program's sources with both
+headers, and `tools/audit/check_shaders.py` runs the four renderer set-ups, reads the tally and compiles the sources
+with the reference compiler.
+
+## Turn 1056 — a per-user folder of its own: `reG2-3D`, no longer upstream's `reG2`
+
+- **Date:** 2026-12-29
+- **Area:** frontend, docs
+- **Files:** `port/setup/setup.hpp`, `port/setup/setup.cpp`, `port/compat/src/log.cpp`, `tools/_gamedata.py`,
+  `tools/editor3d/autofill.py`, `tools/editor3d/mapeditor3d.py`, `port/packaging/smoke_test.sh`, `README.md`, the docs
+  that name the folder
+- **Verified:** hidden runs with an isolated `XDG_DATA_HOME` (the data without the music): an old `reG2` folder is
+  copied (data, settings, saves) and its 342 files keep their checksums; the second start copies nothing; without an
+  old folder, with a `gta2_registry.ini` already in the new one, or with `GTA2_SETUP_PATH`, the setup asks as before.
+  **Not checked:** Windows, macOS, the progress window.
+
+**Problem.** The fork and upstream reG2 kept settings, saves and the fallback log in the same per-user folder, so one
+changed the other's files.
+**Fix.** `PORT_USER_FOLDER` (`reG2-3D`) for the game folder and the log. `CopyOldUserFolder` fills an empty one once from
+the `reG2` folder beside it, which is only read. The tools look in `reG2-3D` first, then `reG2`.
+
+## Turn 1057 — the touch controls for a phone's screen: four buttons in the corner, small ones under the HUD and along the top; the tap menu scrolls under a finger
+
+- **Date:** 2026-12-29
+- **Area:** android, input, frontend
+- **Files:** `port/src/touch_controls.cpp`, `port/src/touch_controls.hpp`, `port/src/menu_modern.inl`,
+  `tools/android/emu_touch.py`, `port/android/README.md`
+- **Verified:** x86_64 APK (the last commit plus these files, from a frozen copy) on the emulators of turn 1051, no
+  window. Android 16 at 1080x2400 / 420 dpi, 720x1280 / 320 dpi and 480x854 / 240 dpi (411, 360 and 320 dp high) and
+  Android 8.0 at its own size and at 480x854: the screenshots of `emu_touch.py` looked at for every layout (on foot
+  and in a car, 3D and top-down, TWIN STICK, the pause menu's MAP, OPTIONS, GAME and LOAD) — no button over another
+  or over the HUD's corner. Its presses, both systems: GAS drives the car, CAM steps through the views and back, a
+  drag on the right half turns the camera, EXIT leaves the car, the left stick walks, PAUSE opens the menu, a tap on a
+  tab or a category opens it, a drag up OPTIONS > GAME scrolls it and changes no setting. `emu_tiers.py` again on
+  both: the four tiers and `auto` start, 0 models failed, no shader or link error (the frame rates of that run are
+  no measurement: the host's load was 27 to 33 from other work). **Not checked:** a real phone and real fingers
+  (reach, slips); the classic HUD and the classic menu with the new layout; a network game's SCORES and CHAT; the
+  frontend's pages under the deferred click (the runs skip the frontend); a slider dragged sideways; the web page's
+  layout (`port/web/site/touch.js`), which is still the old one.
+
+**Problem.** The owner: too much on the screen, fix the layout for small screens (2026-12-29). On a 360 dp screen the
+3D view had ten controls: six buttons on two arcs 220 dp wide and 215 dp high, PAUSE and CAMERA on the right edge at
+mid height, the left stick and a camera stick in the middle of the picture, over the player. Two more things showed
+up in the menus: the options' rows are 15 canvas units, 13 dp on a phone; and a tap on a setting's row changes it,
+so a page longer than its panel could not be scrolled by touch without changing settings on the way.
+
+**Fix.** 1. The buttons have three places (`Button::mBottom`: the corner, `kRow`, `kStrip`). The corner holds four at
+most, the same places on foot and in a car: ATTACK / GAS (84, 88 dp), JUMP / BRAKE left of it, AIM / HANDBRAKE on the
+diagonal, ENTER / FIRE above. The weapons' arrows on foot and HORN and EXIT in a car are a row of two 46 dp buttons
+under the HUD's corner group; PAUSE and the camera (`CAM`), SCORES and CHAT are a strip of 40 dp buttons along the
+top, left of that group. Both are placed from the HUD's own layout (`UI_X(624)`, `mUiScale`), not from a share of the
+height: the old 0.21 x HUD SCALE was half a button too low on a 20:9 screen. 2. The 3D view's camera stick is gone
+(turn 1013 added it): a drag anywhere on the right half turns the camera, as before. 3. Screens under 420 dp high get
+the controls smaller in proportion, down to 0.75. 4. A finger in the tap menu clicks as it lifts; dragged up or down
+it scrolls (the wheel, a notch a row), dragged sideways it holds the button for a slider. With the touch controls
+shown the wheel moves the options' page itself and the selection only to stay on it. 5. The options' rows are 22
+units with the touch controls shown and a list's 30.
+
+**Left.** The mission text at the bottom is as wide as the 640x480 layout at HUD SCALE: on a 16:9 screen at the
+phone's default 140 its long lines still run under JUMP and ATTACK. The menus' canvas is 480 units high whatever the
+screen: text of 11 dp and the MAP's `+` / `-` of 13 dp on a phone. `emu_touch.py` presses fixed places: another
+screen's go in `PLACES`.
+
+## Turn 1058 — the hero's head: between the official render and the film's actor
+
+- **Date:** 2026-12-29
+- **Area:** models (peds)
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb`,
+  `docs-3d/models-kb/06-peds.md`
+
+The owner sent a still of the game's film and asked for the character, the face above all, to be something between
+the official render (what face 8 was sculpted after) and the still. All of it is in `tools/models/blender/build_ped.py`.
+1. The jaw (`JAWS[3]`): 0.285 / 0.450 / 0.572 / 0.612 / 0.645 / 0.680 wide from under the chin to the cheek, where the
+render's slab was 0.41 / 0.60 / 0.70 / 0.712 / 0.716 / 0.708, wider than the cheekbones. 2. `FACE_TRAITS[8]`: the eyes
+open (`lids` 0.66 to 0.84), the mouth narrower and level (`mouth` 0.270 to 0.245, `droop` 1.0 to 0.25), fuller lips,
+the fold from the nose 2.6 to 0.6, a lighter frown and brow ridge, thinner brows less tilted, a narrower nose, less
+cheekbone and chin. 3. Hair 9: a full, level hairline instead of the receding one, the top grows up and forward in
+uneven tufts (360 roots, the longest over the forehead), the fringe at the temples is half as long. 4. The stubble
+(beard 4, every face) no longer dips under the skin outside its outline: its edge was a ragged line across the cheek.
+The three models are rebuilt and thinned (`pedslim.py --peds`): 291 426 / 297 174 / 299 601 triangles.
+
+**Checked.** Close-ups of the head in Blender before and after (front, three quarters, side), with and without the
+stubble. A hidden, silent run of the Linux release on bil with the checkout's models (`REG2_3D_ADDONS`): 153 models,
+0 failed; the hero seen from four sides at 0.45 cells, standing and smoking, the cigarette meets the mouth.
+
+**Left.** Not looked at: the other nine hair cuts and the street's faces with beard 4 up close in the game, Vulkan, a
+phone. The neck is the body's and as wide as before, so from the front the jaw's outline is carried by shading only.
+The skin's and the hair's colours come from the game's remaps and are untouched.
+
+## Turn 1059 — a car takes the tiles' own sky light; a block changed by a script costs 0.4 s of one frame, not 1.9 s
+
+- **Date:** 2026-12-29
+- **Area:** renderer, cars, world
+- **Files:** `port/src/ambient_occlusion.cpp`, `port/src/ambient_occlusion.hpp`, `port/3D/frame3d.cpp`
+  (`ReadCarSurround`, the test API's `rebake`), `port/3D/shader/models.frag.glsl`, `port/3D/world3d.cpp`
+  (`BuildTileRelief`), `port/3D/vk3d.cpp` (`ReleaseAfterShotWait`), `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** hidden runs, weather off. **Cars** (the method of turn 1052, the ground now read right beside the
+  car; the car's 3D/2D brightness over the ground's, medians of cars 1, 10, 14, 24): ste open yard, Vulkan noon
+  0.97, dusk 1.05, night 1.00; OpenGL 0.97; the phone profile 0.95; PATH TRACING 0.99; classic 0.92 before its lift
+  went from 1.00 to 1.06 (not measured after). Before the last lift step (1.10): ste yard 0.96, ste at the church's
+  foot in its shadow 1.02-1.14, bil lawn 0.99, bil in the railway's lattice shadow 1.09 (1.21 in turn 1052). A sweep
+  of all cars on the ste yard at noon: 52 of 83 were photographed (the others did not get driven to the spot: the
+  script's fault), none stands out of the others on the sheet. **Rebake** (`rebake` in the test API, bil, Ryzen +
+  RX 9070 XT): Vulkan, two frames of 953 + 941 ms before, one of 384-404 ms after, no `world tile pixels are gone`;
+  OpenGL one frame of 443 ms after (not measured before); the picture before and after a rebake compared in both.
+  The level's own load bakes once instead of twice with Vulkan. **Not checked:** a real mission's explosion (only the
+  `rebake` command, which changes no block: the seams of changed blocks are untested), Windows, a phone, a car under a
+  real deck, the third level.
+
+**Problem.** 1. Turn 1052 left the cars a fifth too bright in the lattice shadow of bil's railway and uneven from
+place to place: a car's sky light came from a skyline of eight directions, the tiles' from the baked sky
+visibility. 2. The video of v0.1.0 freezes for 2-4 s when a mission blows up a building. A script that changes
+blocks has the whole world baked again, and (a) the tiles' relief maps were worked out again, 0.6 s of 0.93 s, though
+no tile's picture changes; (b) with Vulkan the level was then baked a second time on the next frame: a shot is
+waited for a frame late, and that wait dropped the new bake's CPU copies as "uploaded" before any shot had read them.
+
+**Fix.** 1. `PortAmbientOcclusion::SkyOpenAt` / `UpOcclusionAt`: the bake shader's `SkyOpen` and its occlusion for
+the facing up, worked out on the CPU from the same occupancy cells. `ReadCarSurround` takes the sky visibility 0.75
+of a block over the ground (where the ground's lookup reads it) times the occlusion at the ground; the skyline stays
+for the mirror. With AMBIENT OCCLUSION off both are 1 and 0, as for the tiles. `gModelSky` is that value whole (was
+0.95 of the estimate). The lift, measured again: 1.14 with MODERN LIGHTING, 1.06 classic. 2. `BuildTileRelief`
+keeps the maps of the last build and takes them when the tile set is the same (the same textures, pixels and
+kinds; which tile lies beside which is left out on purpose). Not in the phone's profile, which builds no relief.
+3. `ReleaseAfterShotWait` marks the world uploaded only when the GPU's cache is of this bake (both generations).
+4. Test API: `rebake`.
+
+**Found on the way.**
+- A rebake is still 0.4 s in one frame: the capture walk over the whole map 0.2 s, the batches 0.12 s. The next
+  step is a bake of the changed columns alone.
+- The measuring script loses a car when the one before it stays on the spawn point (trailers, long vehicles).
+
+## Turn 1060 — a lower jump, lying bodies on ramps, the camera behind the hero, the MOD MENU's WORLD and KEYS pages
+
+- **Date:** 2026-12-29
+- **Area:** peds, renderer, frontend
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`, `port/3D/ped_clips.hpp`, `port/3D/cull3d.cpp`,
+  `port/src/modmenu.cpp`, `port/src/gore.cpp`, `port/cmake3d.cmake`, `tools/models/pedclips.py`
+- **Verified:** hidden runs. The plain jump lifts 0.110 of a block, about 0.19 beside a car. The hero's head is at 49 %
+  and his feet at 98 % of the picture's height. A lying body was looked at on two ramps (the player's only). **Not
+  checked:** a jump across a whole car, aiming with the new camera, pedestrians lying on ramps.
+
+**Jump.** `kPlainJump` 0.44; the full lift only with a car within a stride (`CarWithinStride`).
+**Ramps.** A lying body takes the slope of the ground under it, as a car does (`CarSlopeTilt`, `AddCarTilt`).
+**Camera.** On foot it stands lower and closer, after a GTA III picture of the owner's: `kFootPitchRaise`, `kFootBoomScale`,
+`kFootFocusDrop` in `BuildCamera`.
+**MOD MENU.** WORLD and KEYS pages, the player's remap and body, saved vehicles, quick keys.
+**Marks on the ground** go through one door, `AddGroundMark`. **Occlusion culling** is off by default and **VR** is not built
+(`REG2_VR_BUILD`, off): it is not part of v0.2.0.
+
+## Turn 1061 — gamepad, phone, screen and game reports: fork #62 and #63, upstream #170, #178, #277, #278, #279, #284, #285
+
+- **Date:** 2026-12-29
+- **Area:** input, renderer, frontend, game code
+- **Files:** `port/compat/src/pad.cpp`, `port/compat/src/video_port.cpp`, `port/compat/src/window.cpp`,
+  `port/src/twin_stick.cpp`, `port/src/frame_loop.cpp`, `port/src/settings.cpp`, `port/src/modmenu.cpp`,
+  `port/3D/frame3d.cpp`, `port/3D/pass3d.cpp`, `port/patches/*.patch`
+- **Verified:** hidden runs of the Linux build with a virtual pad and a simulated refresh rate. **Not checked:** a real
+  pad, a real phone, an Android build, a real change of the screen's mode, two monitors.
+
+**Gamepad.** INVERT Y for the right stick (off by default). RB fires a car's weapon while it has ammunition. PEDALS puts the
+gas and the brake on A and X. CLASSIC controls walk and run with the stick in the top-down view.
+**Phone.** See open item 22. LOW tier at a simulated 120 Hz: 39 % of a core at 120 frames, 21 % at 60.
+**Screen.** The list of modes is the window's own display's; a new mode comes back after 12 s unless it is kept. The classic 2D frame
+draws every block on screens narrower than 4:3. The AIM CAMERA's lead grows from zero at the centre (a 115 px jump is 9 px).
+**AIMED SHOTS** (off by default): a shot does not take the shooter's sideways walk, a flame keeps the direction it left in.
+**Game code.** The crane's area test comes true before the car sinks (5.5 s; it was 7.9 s). The player's body is no longer
+removed off the screen: 75 deaths with the mod menu's teleport, none without a body; the old build lost it in 2 of 7.
+**Peds.** The long-haired rednecks wear a cap and braces, the Yakuza tattoos on the neck and the hands (test stand only).
+**MOD MENU.** RESET ALL CHEATS leaves BLOOD and EXPLODING SCORES at their options: with CHEATS off, BLOOD was cleared on every
+step. ENTER AS PASSENGER no longer makes him the driver.

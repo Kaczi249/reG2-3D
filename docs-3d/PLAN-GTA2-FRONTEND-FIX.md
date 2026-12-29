@@ -1,5 +1,10 @@
 # Port candidates from gta2-frontend-fix — separate plan (turn 429)
 
+> **Closed on 2026-12-29 (the owner's decision).** Taken: P1.1 MOUSE AIM (t450), P1.2 the weapon-reach reticle
+> (t558), P1.3 the loading screen (t443), P1.4 the `m.wav` line in `port/README.md` (2026-12-29) and P2.1's style
+> details (t430). Not to be done: the rest of the PS1 skin (icons, the PSX pause window, the settings layout) and
+> P2.2. Nothing of them was started in the code.
+
 Source reviewed: https://github.com/gennariarmando/gta2-frontend-fix, default branch `main`, commit `aad146a`
 (2023-03-21; 7 commits in all, last push 2023-12-27, 52 stars). It is a **Windows ASI plugin** for GTA2 9.6.0.0
 (`FrontendFixII.asi`, 32-bit, MSVC 2019 / premake5, the Plugin SDK "II" + `injector`): ~4.9k lines of its own code

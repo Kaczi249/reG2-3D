@@ -1,5 +1,9 @@
 # PLAN-VR: pełna wersja PCVR reG2-3D
 
+> **2026-12-29: VR jest poza zakresem v0.2.0 i wyłączony w kodzie** (decyzja właściciela). Sesja OpenXR
+> (`port/vr/xr_session.cpp`) nie jest kompilowana: opcja `REG2_VR_BUILD` w `port/cmake3d.cmake` jest domyślnie
+> wyłączona (`-DREG2_VR_BUILD=ON` włącza ją z powrotem). Widok z pierwszej osoby na zwykłym ekranie (etap 1) zostaje.
+
 Stan na 2026-12-28. Zrobione są tekstury materiałów broni (§6.1) i bazowe modele dłoni (§3.4), reszta to plan. Liczby pochodzą z kodu, dokumentacji i plików
 `.glb` w drzewie roboczym z tego dnia. Czego nie udało się potwierdzić, zebrane jest w §10.
 

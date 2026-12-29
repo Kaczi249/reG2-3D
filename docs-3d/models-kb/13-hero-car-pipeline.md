@@ -6,6 +6,9 @@
 > assets at real-world scale, built for studio renders, taken as the **quality and style reference** for the
 > game's cars, and the **plan (H83)** to bring the 83 in-game models up to that class.
 
+> **Closed on 2026-12-29 (the owner's decision): no more hero models and no H83 rework.** The six references of §9
+> stay in `tools/models/hero` for looking at; the game's cars are carsmith's. §5 is kept as a record of the plan.
+
 ## 1. The five references — measured (turn 974)
 
 All five are standalone Blender scripts (bpy + bmesh + mathutils, no data files): they build a complete scene
@@ -393,9 +396,11 @@ existing loft's calibrated arcs directly (they are the gate baseline).
 | 063 Truck Cab | `tools/models/hero/truck_cab.py` | `car_063_hero.glb` 0.646 × 0.721 × 0.984 | 109 210 | in repo + viewer, t974 |
 | 068 Van | `tools/models/hero/van.py` (line-107 fix) | `car_068_hero.glb` 0.616 × 0.526 × 1.125 | 37 692 | in repo + viewer, t974 |
 | 070 Z-Type | `tools/models/hero/z_type.py` | `car_070_hero.glb` 0.425 × 0.344 × 1.000 | 184 604 | in repo + viewer, t974 (was footprint-stretched) |
-| the other 78 | — | — | — | to do (plan H83 §5) |
+| 013 Minx | `tools/models/hero/minx.py` (collection `GTA2_Classic_GT`) | `car_013_hero.glb` 0.356 × 0.272 × 0.906 | 128 972 | script in the repo since t1008, exported 2026-12-29 (`--length 0.906`: 114 art px × 0.00795); not measured as the five of §1 were |
+| the other 77 | — | — | — | not to be done (closed 2026-12-29) |
 
-Also in the repo: the port's own `narzedzia/` hero builds (a second session's working copy:
+Not in the repo (the folder never landed; the status list named `narzedzia/build_ztype.py` as in progress): the
+port's own `narzedzia/` hero builds (a second session's working copy:
 `build_taxi.py` + `taxi_geo.py` + `taxi_util.py` for 051, `build_ztype.py` + `ztype_geo.py` for 070, shared
 `auto_utils.py`; renders in `…/atlas-pojazdy/tmp_ref/`). Concept art / promo renders:
 `…/atlas-pojazdy/referencje/`: `ConceptArt-GTA2-Render-Benson.webp` (035), `…-Race.webp` (019 GT-A1),

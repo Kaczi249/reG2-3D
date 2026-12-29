@@ -800,7 +800,7 @@ frame ~20–22 ms — GL capture passes 3.2–3.7 ms (`[prof] passes`; capture i
 (build 2.5–3.0, gpu 2.5–3.8, readback 3.4) + reflection shot 7–10 ms (build 2.2–2.7, gpu 4.8–6.9; 11 401 shadow
 batches in 18 passes) + composite; reported fps 47–50 with the frame path, 99–120 on the GL path. Do not regress:
 `vkworld`/`glworld` 1.2/255, `vkmodels`/`glmodels` ~1.5/255. Temp test profile recipe: `%TEMP%\reg2-test-win` with
-junctions `data`/`player` to `%APPDATA%\reG2` and its own `gta2_registry.ini` (`[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]`
+junctions `data`/`player` to `%APPDATA%\reG2-3D` and its own `gta2_registry.ini` (`[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]`
 = `skip_frontend`, `mapname sz:bil.gmp`, `scriptname sz:bil.scr`, `stylename sz:bil.sty`), launched hidden with
 `REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 GTA2_DIR=<profile>
 REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`; the release exe is locked while the game runs — `gameapi.py quit` before
@@ -992,6 +992,49 @@ entry point); with `EGL_NO_CONTEXT` EGL_BAD_MATCH (0x3009). The exported fd is a
 /dmabuf:`). The readback stays the OpenGL renderer's path and the Vulkan fallback: `post` 0.87–0.90 ms and picture
 59.0 vs 59.1 measured with the fallback active. Next probe if the driver ever takes it: a linear image in host-visible
 memory, or the DRM modifier via `VK_EXT_image_drm_format_modifier` plus libdrm (two AMD GPUs on this machine).
+
+## What "the GL capture loop" still is, and why it stays for 0.2.0
+
+Measured for 0.2.0 (Linux, RX 9070 XT, 1706×960 hidden run, `REG2_3D_VULKAN=1 REG2_3D_PROF=1 REG2_3D_VKCAPDBG=1`).
+
+In a Vulkan frame OpenGL draws nothing of the 3D view any more: no world pass (`world 0.00`), no far shadow pass, no
+model or sprite rasterisation, no uniform or vertex-attribute calls (turn 531). What is left is that
+`PortModels3DDraw::Draw` (`models3d_draw.cpp`, about 2 500 lines) is still called once per pass by `frame3d.cpp`
+`PresentTpp` — near sun shadow, each lamp shadow tile, the water mirror, the colour pass — and walks the frame's
+instances each time: which are in the pass, the level of detail, the pose and the bones, the paint and the material
+values. The values go into `sUniformValues` through the `ModelUniform*` wrappers, and `CaptureModelDraw` /
+`CaptureSpriteDraw` copy them into the `PortVkModels` lists the Vulkan shot replays. The only driver calls left in
+the walk are the texture binds (a sprite's upscaled texture is uploaded there).
+
+| place (about 840 model instances) | captured draws | near shadow | lamp shadows | mirror | colour | walks together | of it the copies | whole 3D frame (`present`) |
+|---|---|---|---|---|---|---|---|---|
+| start street 44.5,102, day | 5 042 | 1.06 | 0 | 0.02 | 0.58 | **1.66 ms** | 0.33 ms | 2.9 ms |
+| street 90,96, day | 2 887 | 0.50 | 0 | 0.02 | 0.27 | **0.79 ms** | 0.19 ms | 1.7 ms |
+| under the bridge 126.9,174.5, day | 3 016 | 0.90 | 0 | 0.02 | 0.16 | **1.08 ms** | 0.19 ms | 2.0 ms |
+| the same, night | 7 500 | 1.06 | 0.64 | 0.02 | 0.29 | **2.01 ms** | 0.47 ms | 3.6 ms |
+
+The same passes of the OpenGL renderer, which really draw, take 3.0 ms at the start street (near shadow 1.48, models
+1.53). So the walk is half of the Vulkan renderer's processor time for the 3D view, but only 0.2–0.5 ms of it is the
+capture itself (the copies). The rest is work a Vulkan-only model path would still have to do: deciding what is in a
+pass and working out poses and materials. Deleting the capture alone would win at most that 0.2–0.5 ms.
+
+**Not done for 0.2.0, on purpose.** The walk and the OpenGL draw are one function with over thirty
+`if (!sModelSkipGl)` branches, OpenGL (the default renderer, the phones' only one and the start guard's fallback)
+runs the same code, and the car and character work edits that file every day. A change there cannot be shown to
+leave both renderers' pictures alone inside this release.
+
+**The plan for after it**, each step measurable by the table above:
+
+1. One walk a frame in Vulkan mode instead of one per pass: the pose, the bones and the material of an instance are
+   the same in the near shadow, lamp, mirror and colour passes; only the pass test and the level of detail differ.
+   Record a draw once with a mask of the passes it is in (`PortVkModels::Draw::mPass` becomes a mask). Expected: the
+   near shadow and lamp columns go, about 1.0–1.7 ms of the 1.7–2.0.
+2. Keep the records of instances that did not move (trees, props, parked cars: most of the 840) between frames,
+   keyed like `ShadowCasterHash` keys the lamp tiles, and rebuild only the animated ones.
+3. Split `Draw` into a renderer-neutral gather (instance → draw record) and two consumers (the OpenGL submit, the
+   `PortVkModels` lists). Only then can `sUniformValues` and the capture copies go, and with them `sModelSkipGl`.
+4. Check after each step: `vkmodels`/`glmodels` ≤ 1.6/255 and `vkpost`/`glpost` ≤ 3/255 (the limits above), day and
+   night, a car and a pedestrian in view, and the OpenGL picture unchanged.
 
 ## The light gather (turn 1004)
 

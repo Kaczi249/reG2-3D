@@ -648,7 +648,18 @@ second pass over the artwork — the two go together:
 billboards from the game's sprites instead of models (nothing disappears, no 2D shadow leaks out). Sprites in
 the 3D pipeline can also be forced even with models present: `REG2_3D_SPRITES=1` (or `REG2_3D_TOPDOWN3D=1`).
 
-`addons` and the runtime `assets` directory are **searched recursively** (up to 3 levels) from: `REG2_3D_ADDONS`, `.`,
+**The asset pack comes first.** On Linux and Windows every build packs the files of `assets/` the game loads
+(`port/stage_assets.cmake`) into one file beside the binary, `assets.pak` (`tools/repo/pack_assets.py`; layout in
+`port/3D/asset_pack.hpp`). The game opens it at start-up and compares the checksum of the table and of every file
+in it (`[pack] <file>: N files, M MB, 0 damaged, checked in T ms`); models, sheets, fonts, weather sounds and the
+maps' fill files are then read from it (`pak:/models/...` in the log). A file that fails its checksum reads as
+missing and the player gets one warning box; a pack that is cut short is not used at all. `REG2_3D_PACK=<file>`
+names another pack, `REG2_3D_LOOSE=1` ignores the pack, and `REG2_3D_ADDONS` (a folder) wins over it. To change one
+file without a build: `pack_assets.py --unpack assets.pak <runtime>/assets`, delete the pack (or set
+`REG2_3D_LOOSE=1`) and edit the folder. `pack_assets.py --check <pack>` is the game's check from the command line.
+The APK is the archive on Android, there is no pack inside it.
+
+Without a pack, `addons` and the runtime `assets` directory are **searched recursively** (up to 3 levels) from: `REG2_3D_ADDONS`, `.`,
 the game directory, the `.exe` directory, `..` and `../..`, in that order: the directories above may hold another copy
 of the game with older models. The first hit wins and is logged: `addons found from <root>`,
 `models: N from <directory>; sprite stand-ins no/yes`, plus `reG2-3D build <date> <time>` — the last tells you,
@@ -1618,15 +1629,15 @@ the project must be configured from scratch.
   `build/tools/glslc/bin` and is put on `PATH` by the build script and the `windows` preset (turn 331), so the
   backend builds on both hosts.
 - **Hidden test run on Windows**: the game `chdir`s into the game folder, so the test profile is the folder passed
-  as `GTA2_DIR` (or `RECOMPLAUNCHER_DATA`): junctions `data` and `player` to `%APPDATA%\reG2`, its own
+  as `GTA2_DIR` (or `RECOMPLAUNCHER_DATA`): junctions `data` and `player` to `%APPDATA%\reG2-3D`, its own
   `gta2_registry.ini` with `[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]` = `skip_frontend = dword:00000001`,
   `mapname = sz:bil.gmp`, `scriptname = sz:bil.scr`, `stylename = sz:bil.sty` (the data has no `style.sty`).
 - After cloning run `sh tools/repo/setup_checkout.sh`: it sets `core.hooksPath tools/repo/git-hooks` (the auto-push
   hook is not copied by git), adds the `upstream`/`gta2re` remotes and fetches them. It also prints a reminder when
   `user.name`/`user.email` still have to be set locally (GitHub auth is per machine too).
 - **Game data** is not in git and a `GTA2 DATA` folder next to the checkout is not assumed. On first start reG2
-  asks for the game folder or installer and copies the data into its own per-user folder (`~/.local/share/reG2/data`
-  on Linux, `%APPDATA%\reG2\data` on Windows, `~/Library/Application Support/reG2/data` on macOS). `--data <folder>`,
+  asks for the game folder or installer and copies the data into its own per-user folder (`~/.local/share/reG2-3D/data`
+  on Linux, `%APPDATA%\reG2-3D\data` on Windows, `~/Library/Application Support/reG2-3D/data` on macOS). `--data <folder>`,
   `$GTA2_DIR` and `$RECOMPLAUNCHER_DATA` override that; the audit tools and the model viewer read the same variables
   (`tools/_gamedata.py`).
 - VS Code: `.vscode/settings.json`, `.vscode/mcp.json` (CodeGraph server), `.vscode/extensions.json` and
@@ -1643,10 +1654,15 @@ per-user folder, which differs per system:
 
 | system | game folder (contains `data/`) | data folder |
 | --- | --- | --- |
-| Linux | `~/.local/share/reG2/` (or `$XDG_DATA_HOME/reG2/`) | `~/.local/share/reG2/data/` |
-| Windows | `%APPDATA%\reG2\` | `%APPDATA%\reG2\data\` |
-| macOS | `~/Library/Application Support/reG2/` | `~/Library/Application Support/reG2/data/` |
+| Linux | `~/.local/share/reG2-3D/` (or `$XDG_DATA_HOME/reG2-3D/`) | `~/.local/share/reG2-3D/data/` |
+| Windows | `%APPDATA%\reG2-3D\` | `%APPDATA%\reG2-3D\data\` |
+| macOS | `~/Library/Application Support/reG2-3D/` | `~/Library/Application Support/reG2-3D/data/` |
 | Android | the app's own storage (`.../files/game/`) | `.../files/game/data/` |
+
+reG2-3D (turn 1056): the folder is `reG2-3D`, not upstream's `reG2`, so the two games share no settings, saves or logs
+(`PORT_USER_FOLDER` in `port/setup/setup.hpp`). When it has neither game data nor `gta2_registry.ini`, and a `reG2` folder
+beside it holds complete data, the start copies `data/`, `gta2_registry.ini`, `gta2gl.ini` and `player/` from there once
+(`CopyOldUserFolder`). `GTA2_SETUP_PATH` turns that off. A server does not copy: give it `--data` or `GTA2_DIR`.
 
 The port resolves the game folder in this order (`port/setup/setup.cpp`, `GameFolder`): `--data <folder>`, `$GTA2_DIR`,
 `$RECOMPLAUNCHER_DATA`, the current or executable folder when it holds `data/fstyle.sty`, else the per-user folder
@@ -1667,16 +1683,38 @@ above. The tools (`tools/audit/`, `tools/models/modelviewer.py`) read the same v
 | **`\`** or **Enter** | choose a page / toggle / run the action |
 | **Left / Right** | change a value (or toggle) |
 | **Escape / Backspace** | go back, or close the menu on the main page |
+| **Insert** | on a row: the next key pressed becomes that row's quick key (Escape cancels) |
+
+F11, `[`, `]`, `\` and Backspace are the defaults: the **KEYS** page sets each of the five (Enter on its row, then
+the key). The arrow keys, Enter and Escape always work in the open menu, whatever the five are set to.
 
 While the menu is open the player's input word is empty — the game does not move and Escape does not pause it.
 
 | page | what it has |
 | --- | --- |
-| **PLAYER** | money (±$1000, +$10000), health (0–100), armour power-up, wanted level 0–6 stars (cleared with Enter) and its freeze (a locked level), invulnerability, invisibility, lives, multiplier, max/reset gang respect, power-up picker and give, teleport to the MAP's waypoint |
-| **VEHICLES** | model picker (all 87 `car_model_enum` entries by name), spawn remap, spawn vehicle (on foot, 1.5 blocks ahead of the player), fix, explode, engine off, vehicle invulnerable, current vehicle's remap |
+| **PLAYER** | money (±$1000, +$10000), health (0–100), armour power-up, wanted level 0–6 stars (cleared with Enter) and its freeze (a locked level), invulnerability, invisibility, lives, multiplier, max/reset gang respect, power-up picker and give, teleport to the MAP's waypoint, **PLAYER REMAP** (the 53 ped remaps of the style file, the first 27 by name) and **PLAYER BODY** (CIVILIAN / CHARACTER / COP: which of the three sets of ped sprites) — the remap is the one a save keeps |
+| **VEHICLES** | model picker (all 87 `car_model_enum` entries by name), spawn remap, spawn vehicle (on foot, 1.5 blocks ahead of the player), fix, explode, engine off, vehicle invulnerable, current vehicle's remap, **ENTER AS PASSENGER** (on foot: the nearest car in front, by its second door; the menu closes and he walks to it; seated he only rides, his keys do not drive, and the enter key lets him out. The key that chose the row is held back from the game until it is let go: Enter is the game's enter key too and made him the driver), **SAVED VEHICLE** 1–8 with **SAVE THIS VEHICLE** (the model and paint of the car he sits in) and **SPAWN SAVED VEHICLE** |
+| **WORLD** | **OBJECT** picker (19 pieces of street furniture, the 11 weapon pick-ups with 99 rounds, the 13 power-up pick-ups) and **SPAWN OBJECT** (a block ahead of the player on foot; a pick-up only on a free spot, as the scripts' objects); **CHARACTER REMAP**, **CHARACTER BODY**, **CHARACTER** (STANDS: waits where he is; ATTACKS: has a pistol and goes for the player) and **SPAWN CHARACTER** (a block ahead, facing the player, made the way a script makes its characters) |
 | **WEAPONS** | weapon picker (pistol … dual pistol), give weapon, give all weapons, ammo clips of the current weapon, infinite ammo, instant reload |
-| **NATIVE CHEATS** | the 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`) |
+| **NATIVE CHEATS** | the 25 of the game's own cheat flags (99 lives, money, 10x multiplier, unlimited electrogun/flamethrower/jail card, gang respect, double damage, invisibility, mini cars, the unlock-levels cheats, GOREFEST, EATSOUP, GODOFGTA, RSJABBER, ARSESTAR, COCKTART) and **RESET ALL CHEATS**; a toggle applies at once (`Player::ApplyCheats`). Enter turns a flag on or off; Left / Right make the menu its keeper: **KEEP ON** / **KEEP OFF** put the flag back every logic step whatever a cheat code or a level's start does to it, the plain ON / OFF leaves it to the game. RESET ALL CHEATS lets every flag go as well; BLOOD and EXPLODING SCORES go back to what their options say |
 | **MISC** | quick save (SAVE ANYWHERE's selected slot, when not blocked), unlock all levels |
+| **KEYS** | the five keys of the menu (open, up, down, choose, back), the eight **QUICK KEY** rows (Enter lets one go) and **RESET THE KEYS** |
+
+**Quick keys** run a row of the menu while the menu is closed: Insert on the row, then the key (the first free of
+the eight; a key has one row). Any row that does something by itself can have one — an action, a toggle, a value
+(its action if it has one, else a step up); a chooser's row runs with what the chooser shows (SPAWN VEHICLE spawns
+the model picked on the page, the STYPE after a restart). They do nothing while a network game's chat line is typed
+or with MOD MENU off.
+
+| registry (`Screen`) | holds |
+| --- | --- |
+| `port_seuko_key_open` / `_up` / `_down` / `_choose` / `_back` | the menu's keys, DirectInput scancodes (defaults 0x57, 0x1A, 0x1B, 0x2B, 0x0E) |
+| `port_seuko_quick1_key` … `port_seuko_quick8_key`, `…_row` | a quick key's scancode (0: free) and its row (a hash of the page's title and the row's label, so it stays the row when a page gets new rows) |
+| `port_seuko_keep_on`, `port_seuko_keep_off` | the kept cheat flags, a bit per row of NATIVE CHEATS |
+| `port_seuko_car1` … `port_seuko_car8` | a saved vehicle: model, paint << 8, 0x10000 set, 0x20000 when it has a paint (0: empty) |
+
+`REG2_3D_MODMENU_LOG=1` writes a `modmenu:` line on stderr for what the WORLD page, the saved vehicles, the keeper,
+the keys and the quick keys did (for the tests).
 
 The toggles that need it (invulnerability, invisibility, frozen wanted level, infinite ammo, instant reload,
 vehicle invulnerable, engine off) are re-applied each logic step; a level's end (`PortEffects::EndGame`) closes the
@@ -1684,12 +1722,12 @@ menu and clears them. They are not stored in the registry — a new level starts
 
 **The menu's own switches live in the game's options** (turn 993), not in the cheat page: OPTIONS → GAME has a
 **SEUKO MOD** group at the bottom (under DIFFICULTY) with two rows — **MOD MENU** (registry `port_seuko_mod`,
-default ON) and **CHEATS** (registry `port_seuko_cheats`, default ON; `PortSettings::SeukoMod()` / `SeukoCheats()`):
+default OFF) and **CHEATS** (registry `port_seuko_cheats`, default OFF; `PortSettings::SeukoMod()` / `SeukoCheats()`):
 
 | row | OFF does |
 | --- | --- |
 | **MOD MENU** | on the next logic step the panel closes, the toggles it keeps are reverted (invulnerable, invisible, frozen wanted level, infinite ammo, instant reload, vehicle invulnerable, engine off) and F11 does nothing |
-| **CHEATS** | every cheat flag is cleared and kept clear each logic step, and the NATIVE CHEATS page ignores its toggles (the game's own cheats and the rest of the menu keep working) |
+| **CHEATS** | every cheat flag is cleared and kept clear each logic step (BLOOD and EXPLODING SCORES: kept at what their options say), and the NATIVE CHEATS page ignores its toggles (the game's own cheats and the rest of the menu keep working) |
 
 The panel is laid out from the real glyph widths of the HUD's style font (`MeasureRaw`, the same sprite lookup
 `DrawString` uses — `Frontend::GetMaxTextWidth` returns a fixed 16 px per glyph for the style fonts, an upper bound
@@ -1697,6 +1735,12 @@ only): values are right-aligned in their column, the panel is 200+ design units 
 the footer hint is centred and shrunk to fit, and a page taller than the screen (NATIVE CHEATS' 27 rows) squeezes its
 row height and text scale together so every row stays inside the panel and its highlight. The look: navy panel with a
 blue header, gold accent bar and outline on the selected row, and a subtle alternating row shade.
+
+**A death right after a teleport** (TELEPORT TO WAYPOINT, the test API's `tp`): during the respawn countdown the
+player's ped lies dead at the restart zone, and `Ped::PoolUpdate` takes a dead ped away after 200 steps off the screen.
+The camera needs a while to catch up with a teleport, so the count (`mOffscreenCounter`) was high before he died, and
+the game freed the player's own ped: no body at the countdown's end, a crash. `port/patches/Ped.cpp.patch` leaves the
+player's ped and his corpse out of that rule; `Player.cpp.patch` asks for a new body again should one be missing.
 
 **Plugins** (`port/src/plugins.cpp`, API in `port/include/reg2_plugin.h`) — the job of
 [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) done by the game on every platform: there is
@@ -2423,7 +2467,7 @@ tris (was 1876), same footprint.
 ## Running and testing without a window
 
 ```sh
-GAME="${GTA2_DIR:-$HOME/.local/share/reG2}"   # or --data <game folder>; first start fills the per-user folder
+GAME="${GTA2_DIR:-$HOME/.local/share/reG2-3D}"   # or --data <game folder>; first start fills the per-user folder
 
 # normally, in a window
 ./release/release-linux/reG23D
@@ -2607,7 +2651,21 @@ from the vector — the GL driver reads host memory much slower than `memcpy` do
 reusing the shot build's scratch vectors between shots (the `buffers` step 0.24–0.28 ms either way).
 `REG2_3D_VULKANFRAMEDBG=1` now also prints the build steps `ubos`, `cull`, `modelblocks`, `spriteblocks`.
 
-**The Vulkan shaders as files, next to the binary (turn 364).** Every compiled module is copied to
+**Whether the shaders are sound (turn 1055).** Three checks. 1. The build runs `spirv-val` over every Vulkan
+module before it is embedded; a refused module stops the build. 2. The game keeps a tally of what the renderers
+built (`PortShader::TallyNote`: every OpenGL program by its tag, every Vulkan shader module and pipeline) and prints
+it once the level draws and whenever it changes: `[shaders] opengl 9 built 0 failed; vulkan 21 built 0 failed`,
+with the names of what failed; the test API's `shaders` answers the same line with `ok` or `bad`. 3.
+`python3 tools/audit/check_shaders.py --game <test game folder> [--runtime <folder>]` starts the build hidden four
+times (OpenGL, OpenGL with the phones' profile, Vulkan, Vulkan with PATH TRACING), walks the views and the hours,
+reads the tally, and compiles every OpenGL program's sources (`REG2_3D_SHADERDUMP=<folder>` writes them, with the
+desktop header and with the GLSL ES one) with `glslangValidator`, so a lenient driver here does not hide a shader
+another refuses. Run it on a release build. The 2D renderer's own programs (`port/renderer/gl_renderer.cpp`) are
+not in the tally.
+
+**The Vulkan shaders as files, next to the binary (turn 364; not shipped since turn 1054).** The game runs on the
+modules embedded in the binary and a release has no `shaders` folder; a build made with
+`-DREG2_VK_RUNTIME_SHADERS=ON` copies every compiled module to
 `<runtime>/shaders/<stage>.spv` (`world.frag.spv`, `model.frag.spv`, `sprite.frag.spv`, `sky.*`, `post.*`), and
 `vk3d.cpp` (`LoadShaderFile`, `ShaderModule`) loads the file when it exists instead of the copy embedded in the
 binary — so a recompiled shader drops into a build without relinking, and a missing or truncated file falls back to
@@ -3152,7 +3210,7 @@ and the same share in the time of day (`gLightScale`, `port_SetAmbient`).
 From the level clock (`PortDayNight::Lighting()` → `LevelLighting`) comes only what top-down does not have: the sun,
 the moon and shadows — direction, colour and the sky/ground ambient (`SunForState` in frame3d.cpp). The hour is
 `PortDayNight::Hour()`; with fixed NOON/DUSK the clock stands still (12:00 / 18:50), and `REG2_3D_HOUR` overrides it for tests.
-Note: the real port registry is `~/.local/share/reG2/gta2_registry.ini` (or the per-user folder on Windows/macOS; the
+Note: the real port registry is `~/.local/share/reG2-3D/gta2_registry.ini` (or the per-user folder on Windows/macOS; the
 copy in the game folder if you run with `--data`); there sits
 `lighting` (0 NOON, 1 DUSK, 2 DAY-NIGHT CYCLE), `day_length` and `day_start`.
 
@@ -3610,7 +3668,7 @@ and the slanted quad).
 | `REG2_3D_RIDEDBG=1` | turn 858: once a second `[ridedbg] objective/status/state/car/ride/topdown` of the camera-mode ped, for the ride camera's tests |
 | `REG2_3D_NOFOLLOWPAD=1` | turn 859: the pad's movement stick no longer trails the camera round behind the character on foot (the old pad strafe); A/B switch |
 | `REG2_3D_WARP=1` | instead of meshes: perspective projection of the finished game frame (**does not work** — the frame copy comes out black) |
-| `REG2_3D_WATERDBG=1` | `[waterdbg]` log in the bake: first water cells, bbox, water cell count per 32×32 block (≥48) |
+| `REG2_3D_WATERDBG=1` | `[waterdbg]` log in the bake: first water cells, bbox, water cell count per 32×32 block (≥48); its `2D prims` line counts only with `REG2_3D_TD2D=1` (the default 2D view is drawn by the 3D pipeline and reads `0 water`) |
 | `REG2_3D_LIGHTING=classic|modern` | lighting mode of **both** views (default `modern`: sun, shadows, highlight, water; `classic` = original flat lighting) |
 | `REG2_3D_TDSHADOWVIEW=<1\|2\|3>` | the top-down view shows its numbers instead of the image (without multiplying by the tile artwork): `1` R = sun shape, G = shadow, B = N·L; `2` R = depth stored in the shadow map, G = receiver depth, B = map `v`; `3` world position in the pixel (`x/256, y/256, z/16`, for `tools/audit/suncheck.py`) |
 | `REG2_3D_VKLOG=1` | the Vulkan backend's per-shot log lines (`[vk3d] world shadows: ...`, `[vk3d] world: N draws ...`) — off by default since turn 344 (a log line per shot costs ~7 ms on Windows with stderr redirected); `REG2_3D_VKSHADOWLOG=1` brings back the shadow read-back line |
@@ -3658,9 +3716,9 @@ and the slanted quad).
 | `REG2_3D_SPRITES=1` | **test build**: game sprites are drawn instead of models, flat at 3D level |
 | `REG2_3D_TOPDOWN3D=1` | **test build**: camera **locked** above the character (pitch −1.42, 7.5 cells, mouse does not work) + sprites instead of models; `V` toggles between this and the game image |
 | `REG2_3D_NOCULL=1` | without batch rejection (frustum + line of sight) — for performance comparison |
-| `REG2_3D_OCCLUSION=0` | turn 875: the screen-space occlusion grid off (the frustum tests and the cluster gates stay) — for A/B; default on |
+| `REG2_3D_OCCLUSION=1` | turn 875: the screen-space occlusion grid on (the frustum tests and the cluster gates always run). **Off by default** since the 0.2.0 measurement: with the mass rule of turn 1000 (386 mass cells, 180 boxes) it hides 0–91 of ~4 100 batches in four street views (OpenGL and Vulkan) and 0 lights, the draw count moves by −34…+14, and it costs 0.01 ms of grid plus 0.02–0.05 ms of box tests a frame. `=0` or unset is off; the API `env` flips it live (move the camera once: the grid is built per view) |
 | `REG2_3D_NOMERGE=1` | turn 1000: OpenGL draws every world batch by itself instead of joining neighbours in the buffer; read every pass, so the API `env REG2_3D_NOMERGE 1` flips it live |
-| `REG2_3D_CULLAUDIT=1` | turn 1000: keeps the level's vertices on the CPU for the API's `cullaudit` |
+| `REG2_3D_CULLAUDIT=1` | turn 1000: keeps the level's vertices on the CPU for the API's `cullaudit` (its occlusion column is 0 unless the run also has `REG2_3D_OCCLUSION=1`) |
 | `REG2_3D_LIGHTCULL=0` | turn 877: the dynamic light list's frustum + occlusion cull off (every gathered light is ranked, as before) — for A/B at night; read every frame |
 | `REG2_3D_LIGHTCULLDBG=1` | turn 877: once a second `[lightcull] gathered N: K out of view, J behind mass, B beams, M kept`; `[lampdbg]` now also prints the count the frame sent (`PortPass3D::ActiveDynLightCount()`) |
 | `REG2_3D_NOCLUSTER=1` | turn 875: the 32-cell cluster gates off (the per-batch frustum tests alone) — for A/B |
@@ -3683,7 +3741,9 @@ and the slanted quad).
 | `REG2_3D_CARDBG=<file.json>` | writes the game's `car_info` table (sprite, w/h, wheel and window glass offsets, doors, flags) — input for `tools/cars/cars.py` |
 | `REG2_3D_DUMPATLAS=<folder>` | **sprite extractor**: saves one atlas per type (car, ped, object, code_obj1/2, map_obj, user, font) + a JSON manifest |
 | `REG2_3D_FAILSHADER=<part of a tag>` | that 3D program (`render3d/world`, `render3d/post`...) fails to build, as on a driver that refuses it: the 3D layer is built once more with the low profile's shaders; with `REG2_3D_FAILSHADER_LOW=1` those fail too, and the game stays in the top-down view with the notice "3D view does not work on this graphics card" (what failed, the card's name), shown once and at every press of V |
-| `REG2_3D_HIDDEN=1` | the game window **does not show** (the GL context and frame buffer are real) — background tests without a window |
+| `REG2_3D_HIDDEN=1` | the game window **does not show** (the GL context and frame buffer are real) — background tests without a window; full screen is a dry run (`Full screen (dry run): on 1920x1080` in the log), the monitor's mode is never touched |
+| `REG2_3D_MODELOG=1` | logs the full screen modes DISPLAY MODE offers, for the display the window is on |
+| `REG2_3D_MODEFAIL=1` | every chosen full screen mode fails, to try the way back to the last one (works with `REG2_3D_HIDDEN`) |
 | `REG2_3D_FULLSHOT=<file.png or .rgba>` | screenshot of **the game's own frame** (full image: 3D lighting + HUD) after `REG2_3D_FULLSHOT_FRAME` frames |
 | `REG2_3D_FULLSHOT_EVERY=n` | instead of a single screenshot: a series every `n` frames, numbered (`shot_0000.png`, `shot_0001.png`, …) |
 | `REG2_3D_MAXFRAMES=n` | ends the run after `n` frames (tests that must close by themselves) |
@@ -5375,8 +5435,11 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_BEAMSHADOW=<0\|1>` | turn 864: a car's beam light (headlight, brake light) gets a lamp shadow tile again — the perspective cone from the lamp along the beam (`BeginLampShadows` in `pass3d.cpp`; turn 186 had taken the beams out of the atlas as the suspected source of the amdgpu ring timeout, whose real cause was the non-uniform derivative fixed in turn 185). Capped at **2** nearest beams within **14** cells of the character (`kBeamShadowSlots`, `kBeamShadowReach`), `tan` 1.8 instead of 2.4, seats behind the point lamps (the 16-slot atlas holds 14 street lamps beside the beams). `0` = beams never take a slot, for an A/B. Measured at the night traffic street (bil, 50,95): lamp shadows 0.70 → 0.95–1.02 ms of CPU command time (+0.27 ms a frame), fps 144 with and without |
 | `REG2_3D_HEADLAMPDBG=1` | turn 864: every 60th beam light asks `PortModels3DDraw::HeadlampNear` — logs `[headlampdbg] beam at X Y: matched/no lamp (nearest D cells, instances N, z Z)`, i.e. whether the beam's height was lifted to the car model's lamp lens and how far the nearest lit lamp is. Turn 869: `HeadlampNear(x, y, maxDist, &z, &lampX, &lampY, &bodyAhead)` also returns the lens's own ground position and how far the body reaches past it, and the line reads `light X Y -> X Y (lamp X Y, nose N ahead, pushed D, z Z)` — the light's source moved out in front of the nose by `kHeadlampClear` (0.10 cells) so the body cannot shadow its own beam |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
-| `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on) |
+| `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on). The menu's RENDER SCALE (50 / 75 / 100 %, `port_render_scale`) pins it the same way; this switch wins over the menu |
 | `REG2_3D_RENDERSCALE_START=<0.25..1>`, `REG2_3D_RENDERSCALE_MAX=<0.15..1>` | turn 1047: where the adaptation starts and its upper limit (0.5 on a phone before); unlike `REG2_3D_RENDERSCALE` they leave the adaptation on. Set by the device's tier |
+| `REG2_3D_PHONERULES=1` | a phone's frame rate rules on a desktop, for test runs (on Android always): the FRAME LIMIT row has 30 / 60 / SCREEN with 60 as the default, a paused game draws 30 frames a second, a limited frame is not presented again on the refreshes in between, waits are slept to the end, and RENDER SCALE has its AUTO. See "Frame limit and RENDER SCALE" |
+| `REG2_3D_AGENTPISTOLS=1` | the special agent holds two pistols instead of the silenced SMG's shape (`HeldShape`); off, not yet seen in play |
+| `REG2_3D_REFRESHHZ=<hz>` | the frame loop takes the screen for one of this refresh rate (with VSYNC on). For hidden test runs, whose swaps wait for no screen: `120` with `REG2_3D_PHONERULES=1` paces like a 120 Hz phone |
 | `REG2_3D_TIER=low\|medium\|high\|ultra\|auto\|off` | turn 1047 (`port/3D/device_tier.cpp`): the quality tier. A phone measures itself at the first start (`[tier] measured ...` in the log) and the tier sets every quality switch of this table that is not set already; `auto` measures again now (on a desktop too, which has no tier otherwise), `off` leaves the build's defaults. `REG2_3D_TIER_REF="<screens/s>,<k draws/s>"` replaces the reference scores the thresholds are multiples of |
 | `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **1024**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
 | `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **512**) |
@@ -5548,6 +5611,8 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
 | `cullaudit <x> <y> <z> <yaw> <pitch>` | turn 1000 (`REG2_3D_CULLAUDIT=1`): rasterises the level in software from that eye with and without the culling and answers how many pixels a culled batch would have shown, and which test (cluster, frustum, occlusion) dropped it |
 | `car <model>` | turn 1000: that car in front of the player on foot |
+| `carweapon [<kind> <clips>]` | in a car: gives it that weapon (`weapon_type`: 16 oil, 17 mines, 18 machine guns; a clip is 10 shots) and answers which weapon ATTACK fires and its ammo; without arguments it only answers |
+| `pad <button or axis> <value>` | a virtual gamepad (attached at the first use) by SDL's names: `pad a 1`, `pad rightshoulder 0`, `pad righttrigger 0.5`, `pad lefty -1`; it stays as set. With `REG2_3D_PADDBG=1` the log shows the controls it presses |
 | `wanted <points>` | turn 1039: the player's wanted points: 600, 1600, 3000, 5000, 8000, 12000 for one to six heads |
 | `touch <finger> down\|move\|up <x> <y>` | turn 1000: a finger on the screen (0..1 of the window); only in a build with `-DREG2_TOUCH_DESKTOP=ON`. A hidden window needs `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for the virtual pad |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
@@ -5601,6 +5666,14 @@ drift apart. Movement keys are in the camera frame: **W** = forward, **S** = bac
 The framing is as in GTA III: **0,63 cells** behind the back, pitch −0,06 rad, look-at point 0,37 cells above the feet
 (chest). The earlier 11 and 6 cells were a bird's-eye view, not TPP — at the map scale (1 cell ≈ 5 m)
 6 cells is ~33 m behind the character.
+
+**Since 2026-12-29 the on-foot view is the reference frame again** (the owner's screenshot of GTA III): the head's
+top at 49 % of the screen's height, the feet at 98 %, the horizon level with the head. `kFootBoomScale` 0.99 (the
+boom 0.66 cells at the CAMERA DISTANCE default of 90 %), `kFootPitchRaise` 0.037 (the view looks 0.023 rad down)
+and the new `kFootFocusDrop` 0.064 (the boom's pivot on foot is 0.396 cells over the feet; cars and the first
+person read `kFocusHeight` as before). Measured in a hidden run at (48, 131.7) on bil, 1706 x 960: head 467, feet
+938. No reticle is drawn at rest with a gun in hand, so the head at the centre covers nothing. The paragraph below
+is the state before that.
 
 **Since turn 869, and closer again in turn 899**, the on-foot boom is `kCameraDistance` (0.74) × `kFootBoomScale`
 (0.84) = **0.62 cells**, and the on-foot view pitch is `sPitch` + `kFootPitchRaise` (0.13), so the eye sits 0.417
@@ -5786,6 +5859,8 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
   takes a top-down screenshot in 3D (`REG2_3D_TOPDOWN3D`, `REG2_3D_TOPDOWNDIST`) and the same stop in the game
   (`REG2_2D_SELFTEST`, `REG2_2D_SHOT`, one process per stop), compares the crops and saves `report.csv`
   and `pair_NN_x_y.png` for the worst stops.
+* `GTA2_DIR=<copy> python3 tools/audit/compare_topdown.py <out> 13 x,y ...` — the colour of the 3D pipeline's top-down
+  frame against the classic one, cell by cell (2026-12-29; it replaces `audit_colour.py`, which no longer works).
 * `python3 tools/audit/audit_colour.py --step 48 --hour 18 --out /tmp/coloraudit [--cells x,y ...] [--set NAME=VALUE]` —
   **brightness and colour**: the same stops (3D from above + game frame) matched by the search from `audit_textures`
   (crop matching, `match`), giving the mean RGB of both views and the 3D/2D ratio per channel. Stops that
@@ -6191,6 +6266,21 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   camera-facing billboards (the user's turn-643 report: "plama oleju to billboard skierowany do kamery zamiast
   plama na jezdni"); the top-down views were unaffected either way. The classic top-down frame still draws the
   game's own sprites.
+- **One door for the marks on the ground (open item 38).** Every mark that lies on the ground of the 3D picture goes
+  through `AddGroundMark` (`port/3D/frame3d.cpp`), which takes a `GroundMark`: texture, floor height, alpha, soft
+  edge, shadow lift, depth plane. Two callers, each keeping its own data:
+  - `HideSprite`, for a sprite of the game that `IsGroundDecal` names (skid, oil, mine, pool of blood): the sprite's
+    rectangle, alpha from a drying pool, soft edge on. Behind the back only; from above the sprite stays the card.
+  - `AddTopDownQuad`, for the quads `blood_effects` draws beside the sprites (tyre tracks, footprints, stains, the
+    wide pool from above): four corners, alpha from the quad, soft edge off. TWIN STICK's legs come the same way.
+  Under it both were one thing already: a flat card of the sprite pass (`AddFlatSprite`; `AddFlatQuad` makes one and
+  gives it its own triangles), same shader, same blending. So the picture did not change.
+  A soft edge needs the rectangle: its width is measured in the art's pixels, from the card's size
+  (`models_sprite.frag.glsl`, `uSpriteSoft` 0.25). A run of quads is one card with no size of its own, and the
+  footprints and stains are quads of one texel, which have no outline to soften.
+  The classic 2D frame draws the same marks itself (`Sprite::Draw`, `pgbh_DrawQuad` in `DrawBlood`).
+  Not ground marks, and still direct `AddFlatSprite` calls: the crushed car's slab, a body lying without a model,
+  the test cards (`REG2_3D_TESTDECAL`, `REG2_3D_GRIDDBG`).
 - **The view box the 3D view hands the game (turn 615).** The game's own camera rect (`Camera::mViewBounds`,
   ~12 × 7 cells around the player, `Camera::UpdateBoundaries`) is what spawns and despawns traffic (five cells
   outside it, `TrafficSpawner`) and pedestrians, and what the sprite draw list walks
@@ -6249,6 +6339,19 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   right group may reach above 228 units: the PAUSE / CAMERA row starts there on a short screen. The HUD's speed, zone
   and car names stand left of the buttons (`PortTouch::GameButtonsLeft`). A desktop build with the controls:
   `-DREG2_TOUCH_DESKTOP=ON` (define `GTA2_TOUCH_CONTROLS`).
+- **Frame limit and RENDER SCALE (GitHub #63).** Before, the RE-G2 style set FRAME LIMIT to UNLIMITED on a phone too,
+  and with VSYNC on that is a frame for every refresh: 90 or 120 a second on such a screen. Now a phone's FRAME LIMIT
+  (OPTIONS -> DISPLAY) is 30 / 60 / SCREEN with 60 as the default; a profile that carries UNLIMITED goes to 60 once
+  (`port_phone_fps` remembers it) and SCREEN can be picked again. With VSYNC on the limit is a whole number of
+  refreshes, as on a desktop: 60 is 60 on a 60 or 120 Hz screen, 45 on a 90 Hz one, 72 on a 144 Hz one. A phone does
+  not present the last frame again on the refreshes in between (`SkipsRepeats` in `frame_loop.cpp`) and sleeps the
+  whole wait (`port_SleepNs`; SDL's precise delay ends in a busy loop). A paused game draws at most 60 frames a second
+  on a desktop and 30 on a phone, a minimised or fully covered window at most 30 (`UpdateLimit`; a game of one's own
+  stops altogether when minimised). The frontend's menus always drew 30.
+  RENDER SCALE (OPTIONS -> GRAPHICS, `port_render_scale`) is the 3D picture's size: 50 / 75 / 100 % of the frame, at
+  once, in both renderers; the HUD and the menus keep the full resolution. A phone also has AUTO, its default: the
+  tier's start and the frame-time controller below. A fixed size stops the controller, the reach goes back to the
+  tier's own. The default on a desktop is 100 %. `REG2_3D_PHONERULES=1` tries a phone's rules on a desktop.
 - **Adaptive quality (turn 1000, `port/3D/adaptive3d.hpp`).** When a smaller render scale does not make the frame
   faster (the processor is the limit), the picture gets its sharpness back and the draw reach shrinks instead, down to
   0.6 (`PortPass3D::ReachScale`: far cut, trees, models); a failed step up is held off for longer each time.
@@ -6992,7 +7095,7 @@ python3 tools/models/modelviewer.py --atlases "<reG2>/data/addons/atlases"
   subfolder with `.glb` files becomes a group (cars, peds, vegetation, objects, weapons), labelled for the known ones.
 - `--atlases` is the atlas packed from the game's own sprite dump (`car_body.json` + `car_body*.png`). Auto-found
   first in the folder reG2 installs into its own folder as `data`: the per-user reG2 folder
-  (`~/.local/share/reG2` on Linux, `%APPDATA%\reG2` on Windows, `~/Library/Application Support/reG2` on macOS),
+  (`~/.local/share/reG2-3D` on Linux, `%APPDATA%\reG2-3D` on Windows, `~/Library/Application Support/reG2-3D` on macOS),
   `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` / `$REG2_3D_ADDONS` and the release trees; it checks
   `<root>/addons/atlases`, `<root>/atlases`, `<root>/data/addons/atlases`, `<root>/assets/atlases`, then
   `assets/atlases` and `/tmp/atlases`. Each car whose spec `sprite` index is in it gets a sprite card in the info
@@ -7308,10 +7411,22 @@ of its schemes.
   no default control.
 - **IN A CAR**: RT GAS, LT BRAKE, LB WEAPON WHEEL, the left stick STEER — **only** steering since turn 923 (its up /
   down used to be a spare pedal as the movement controls; a d-pad direction the player rebinds to forward / back
-  still drives, and the analog driving follows the triggers alone), A HANDBRAKE, B HORN, Y EXIT, the d-pad down
+  still drives, and the analog driving follows the triggers alone), X HANDBRAKE, B HORN, Y EXIT, the d-pad down
   CAMERA VIEW / left PREVIOUS STATION / right RADIO DIAL (NEXT STATION with the dial option off), the right stick
-  CAMERA, RB roof-gun fire while aiming, BACK SCORES, START MENU, R3 LOOK FURTHER; SPRINT, PUNCH, the weapons and
-  LOOK AROUND are not in a car.
+  CAMERA, **RB ATTACK / LOOK**, BACK SCORES, START MENU, R3 LOOK FURTHER; SPRINT, PUNCH and the weapon switching are
+  not in a car.
+- **RB fires the car's weapon** (upstream #178): in any vehicle whose current weapon has ammo (`port_CarWeapon` in
+  `port/src/twin_stick.cpp`: the player's `mWeapons` from `car_bomb` on — machine guns, mines, oil, a bomb, the roof
+  guns), with either CONTROLS style. RT is the gas there, so ATTACK had no button. In a car without one, or with an
+  empty one, RB keeps its own control (LOOK AROUND). What RB does is settled as it is pressed: the last round does not
+  turn a held RB into LOOK AROUND, and getting out with it held does not shoot on foot.
+- **PEDALS** (OPTIONS > CONTROLS > PAD, registry `port_pedals`: 0 TRIGGERS, the default; 1 FACE BUTTONS; upstream #285).
+  With FACE BUTTONS A is the gas and X the brake and reverse, pressed all the way, and they swap with the triggers: what
+  X did in a car (HANDBRAKE) is on LT, what A did is on RT, and with nothing on A (the default) RT is ATTACK
+  (`port_FacePedalCode`). On foot nothing changes; A or X still held after getting out does nothing until it is pressed
+  again. The touch controls keep the triggers (their GAS and BRAKE press them), the DualSense triggers have no pedal
+  resistance, and FORWARD or BACKWARD bound to a button of the player's own leaves this option without effect, as it
+  does the triggers. This page's IN A CAR view follows the option.
 - **A shared button** shows the two functions' short names (e.g. the d-pad's left and right carry the weapons on foot
   and the radio stations in a car, so the view shows only the set that applies); a rebound control moves its label
   with it, and a d-pad direction the player gives back to movement shows MOVE / STEER.
@@ -7553,9 +7668,19 @@ tab's root):
   GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays. Its **MINIMAP** group is the subpage **MINIMAP** (turn 993:
   MINIMAP, MINIMAP SIZE, MINIMAP ZOOM, MINIMAP STYLE, MINIMAP ONLY; SDL builds only).
 - **SOUND** unchanged; **CONTROLS** is the category list (turn 997): **GENERAL** (`kGeneralSettings`: CONTROLS,
-  VEHICLE HANDLING (turn 1003), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, ANALOGUE FEEL, STEER DEAD
+  VEHICLE HANDLING (turn 1003), MOUSE AIM, STRAFE ANIMATION, PUNCH), **PAD** (`kPadSettings`: VIBRATION, DUALSENSE, INVERT Y,
+  PEDALS, ANALOGUE FEEL, STEER DEAD
   ZONE, STEER CURVE, PEDAL CURVE), **AIMING** (turn 993), **GAMEPAD LAYOUT** and **KEYBINDINGS** (turn 456), then
   BACK set apart.
+
+**INVERT Y** (`kInvertY`, registry `port_invert_y`, off by default) turns round the pitch of the pad's right stick in the
+3D view, behind the back and in first person (`PollMouse` in `port/3D/frame3d.cpp`). The mouse has no such option and
+keeps its direction, as does a finger's drag on a touch screen, which moves the picture with it (`AddLook`, its own
+path); TWIN STICK's aim in the top-down view is not a pitch and stays as it is.
+
+**ANALOGUE WALK** (`port_analog_walk`, GAME > PLAYER) also works with the CLASSIC controls in the top-down view: the
+stick still presses the game's FORWARD or BACKWARD key, and `port_WalkPush` (`compat/src/pad.cpp`) gives how far it is
+pushed; under two thirds he walks, past that he runs, and a key always runs. Single player only, as before.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
 LIGHTING option turned on (`ApplyRenderOptions` gives its value to `port_SetRenderOptions` too); the PIXEL LIGHTING row
@@ -7685,6 +7810,11 @@ and puts a coloured light at the sign:
 - **Measured** (hidden run in `/tmp/reg2_sa`): 2D at 84.5, 110.5 — `16 tile signs ... 16 signs`; 3D after the bake
   (333 816 triangles, 890 tiles) — `24 tile signs (baked 24)` city-wide.
 - **Not covered yet**: an emissive glow on the sign texture itself (`gbh.frag`'s `neon_mask`).
+- **The concept art's green doorway and cyan accents (item 46d) are the levels' own lights**: the `LGHT` chunks
+  already hold them (16-byte records, counted by hue: `wil.gmp` 673 green, 24 cyan, 103 blue of 1 982; `ste.gmp` 148,
+  19, 312 of 1 743; `bil.gmp` 131, 129, 208 of 1 646), and `GatherFrameLights` draws them in their own colour. Seen
+  at hour 23 in `bil` at 227.5, 15.5: a green yard beside blue, teal and red pools. No light was added: the art
+  shows no place of the game, so one more would be invented level data.
 
 ## Watching the upstream repos (`tools/repo/rat_watch.py`)
 
@@ -10212,3 +10342,42 @@ sprites above the radar, the test car its own, and the noted types are 2 (car) a
   per step steepened), and `Flight` returns z, the slope (climb per cell) and a lift: **0** for a free-aimed shot
   (card and tracer lie on the line to the crosshair), the locked body's chest height on an aim-assist shot, the old
   0.30 gun height on flat shots. Top-down views keep the 0.06 lift.
+
+## Four upstream reports: display modes, narrow screens, the aim camera, straight shots
+
+**DISPLAY MODE goes back by itself (upstream #284).** The list held the modes of the primary display, whichever display
+the window was on, and each step through it in full screen switched the monitor at once, with no way back from a mode
+it cannot show. Now (`port/compat/src/video_port.cpp`, `window.cpp`):
+
+- The modes are those SDL reports for the display the window is on (`WindowDisplay`), one per size and whole hertz.
+- A newly chosen mode is on trial: it is stored with `port_fullscreen_untested` = 1, and 12 seconds after it went on in
+  full screen the last tested mode comes back (`port_PollFullscreenTrial`, from the window's message pump) unless Enter
+  or the pad's A on the DISPLAY MODE row keeps it (`PortSettings::ConfirmDisplayMode`). The row's help counts down.
+  A mode chosen in a window has its trial when full screen is switched on. DESKTOP needs no trial.
+- A mode SDL refuses goes to the desktop's at once and then to the last tested one; a tested mode that fails later
+  falls back to the desktop's.
+- A run that ended while a mode was on trial leaves it untested: the next start drops it for the desktop's.
+
+**The classic top-down frame on a screen narrower than 4:3 (upstream #277).** `MapRenderer::Draw` made each layer's
+block range three quarters of its width high, so on a nearly square screen or a phone held upright the blocks at the top
+and bottom were never drawn. `PortViewHeightFactor` (`game_hooks.cpp`, `port/patches/MapRenderer.cpp.patch`) makes the
+range as high as the view. Only the game's own 2D frame had it (`REG2_3D_TD2D=1`, and phones); the 3D pipeline's
+top-down frame and the 3D view take their height from the camera. A hidden run's size is `port_window_width` and
+`port_window_height` in its `gta2_registry.ini`.
+
+**AIM CAMERA is steady near the player (upstream #279).** With TWIN STICK the view leads towards the aim; the lead had
+its full length (0.16 of half the screen's height) however near the crosshair was, so moving the crosshair from one side
+of the player to the other swung the view by twice that. With the mouse the lead now grows smoothly from nothing at the
+screen's centre to its full length half a half-height away (`kLeadFrom`, `twin_stick.cpp`), measured on the screen, so
+the lead does not feed back into itself. The stick's aim and SHIFT / LT (look further) are as before, and AIM CAMERA OFF
+keeps the player centred. `REG2_3D_AIMDBG=1` logs the lead.
+
+**AIMED SHOTS (upstream #278)**, in OPTIONS, AIMING, registry `port_aimed_shots`, off by default and in no MODE. In the
+original a shot takes on all of the shooter's own movement: 0.062 cells a step sideways against a bullet's 0.2, about
+17 degrees off the aim, which only shows once the port lets the player walk one way and aim another. With the option on,
+the player's own shots keep only the part of his walk along the shot (`PortTwinStick::ShotSpeed`,
+`port/patches/Weapon.cpp.patch`). The flamethrower's flames turned in the air with the body, so a turn of the mouse
+curled the stream round the player; now each flame keeps the way it left (`Particle_4C.cpp.patch`,
+`ParticleManager.cpp.patch`), and still moves along with his walk, which holds the stream on the crosshair. It works for
+the player on foot with TWIN STICK, MOUSE AIM and in the 3D view, in single player only; everybody else's shots, network
+games and replays stay the original's. `REG2_3D_SHOTDBG=1` logs what each shot takes on and how much of it is across the shot.

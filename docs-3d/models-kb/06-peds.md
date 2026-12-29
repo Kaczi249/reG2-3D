@@ -12,7 +12,7 @@ Files:
 | `tools/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
-| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (about 170 000 triangles each, 142 materials; 20 000–29 000 drawn per body) |
+| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (302 000–310 000 triangles each, 192 materials, one look draws a part of them; 20 000–29 000 drawn per body) |
 | `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.cpp` | palette slots, outfit bits, `PedWears`, `PedSlot`, `JointPose`, `JointAnim`, `VaultAnim`, `ClipKeys`, … |
 | `tools/models/pedclips.py` → `port/3D/ped_clips.hpp` | the action clips solved from the sprite frames (see §2b) |
 | `assets/atlases/ped_*.rgba` | the tiling detail textures (`tools/atlas/detail_textures.py`: skin, cloth, hair, leather) |
@@ -56,14 +56,19 @@ everything else is keyed on the name:
   eye is open), `tilt`, `droop` (the corners of the mouth), `fold` (nose to mouth), `frown`, `ridge` and `brow` (inner end
   lower, outer end higher, thickness). Materials per face: `ped_skin_f*`, `ped_lip_f*`, `ped_seam_f*`, `ped_brow_f*` (brows
   and lashes, the hair's colour darkened) and the beards `ped_beard_1..4_f*`.
-- **Face 8 is the hero's**, after the official GTA2 render: heavy square jaw, low brows drawn together, narrow eyes, a
-  mouth with hanging corners. `PedHeadLook` gives it to the player only (the street's hash is `% 8`), with hair 9 and beard
+- **Face 8 is the hero's**, since turn 1058 halfway between the official GTA2 render and the actor of the game's film:
+  a strong square jaw that stays inside the cheekbones (`JAWS[3]`), low brows drawn together, open eyes, a closed
+  straight mouth, a light fold from the nose (the render's slab jaw, slit eyes and hanging mouth read as a caricature
+  up close). `PedHeadLook` gives it to the player only (the street's hash is `% 8`), with hair 9 and beard
   4. `DressHero` (`frame3d.cpp`) makes his T-shirt white, the one colour that is not the sprite's: the sprite has no pixel
   for what is under the jacket.
 - **Hair 0..9** (`ped_hair_0..9`): 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap
-  (beanie), 8 mop, 9 receding (the hero's cut; the player's default: hair 9, beard 4, face 8).
+  (beanie), 8 mop, 9 the hero's short tousled crop (a full level hairline, short sides, the top standing in uneven tufts that
+  are highest over the forehead; until turn 1058 the render's receding hairline, hence `HAIR_RECEDE`; the player's
+  default: hair 9, beard 4, face 8).
 - **Beards 0..4**: 0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble (the skin's colour under a shade baked
-  into `COLOR_0` that fades out at the edge, so it has no outline).
+  into `COLOR_0` that fades out at the edge, so it has no outline; its shell never dips under the skin, turn 1058: where
+  it did, the edge cut the cheek in a ragged line from the ear to the mouth).
 - **Outfit layers** (each its own material; the renderer draws the layer the look's outfit bit names, see the table
   in [REFERENCE-3D.md](../REFERENCE-3D.md) "Ped clothing: layers and looks"): `ped_sleeve_long`, `ped_sleeve_short`,
   `ped_skin_arm`, `ped_sleeve_jacket`, `ped_sleeve_rolled`, `ped_jacket`, `ped_zip`, `ped_vest`, `ped_vest_strap`,
@@ -73,6 +78,14 @@ everything else is keyed on the name:
   `ped_shoes_tall` (`ped_pants` itself is only the hips). Turn 1039, "the wear of the concept art": `ped_longcoat`,
   `ped_suit`, `ped_tie`, `ped_glasses`, `ped_mask`, `ped_lab`, `ped_balaclava`, `ped_loony_*`, `ped_krishna_*`,
   `ped_zaibatsu*`, `ped_plaid`. On a letter or a sign, +x is on the right seen from the front.
+  Added on 2026-12-29, without outfit bits of their own: `ped_cap`, `ped_cap_peak` (come with `kPedPlaid`, but only over
+  hair 1, which the cap is cut to; the crown is the sprite's hair colour mixed with grey, as from above it stands where
+  the sprite draws the red or blond hair), `ped_braces`, `ped_braces_clip` (`kPedPlaid`; laid on the overshirt by rays,
+  with the cloth's own weights) and `ped_tattoo_ink/_blue/_red` (`kPedSuit` without `kPedZaibatsu`, so the Yakuza only:
+  scales on the neck and the backs of the hands, 30 % of the skin's colour in the ink).
+- **The special agent's two pistols** (only with `REG2_3D_AGENTPISTOLS=1`, not yet seen in play) are not in the model: `HeldShape` (`frame3d.cpp`) draws the paired pistols
+  (`wpn_10`) for the silenced machine pistol the game gives him. The weapon itself, its sound and its pace stay the
+  game's; an agent whose weapon is the shotgun is drawn with the shotgun.
 - The player's default look (block 158, look 25) is the leather-jacket look: `kPedJacket | kPedRolledSleeves |
   kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` with `kPlayerColours`.
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
@@ -215,6 +228,28 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
   hold back to the two-hand carry as the walk turns into a run and the shoulders lower it across the chest
   (`-0.40 * port`); the same lowering takes a pedestrian's carried gun down from his face. `pedpose.py runrest1` /
   `runrest2` show the player's run with the gun down.
+- **The jump** (2026-12-29): the eight keys of `Jump` are written as poses (`P(...)` in `pedclips.py`: the fields a key
+  names, the rest 0; `low` stands the lower foot that high over the road), not solved from the sprite. The solved ones
+  were a crouch with the back bent double and the hips turned up to 66 degrees, and from behind the head was hidden by
+  the shoulders. Now: off the left foot with the right knee up, both knees tucked at the top, the landing on bent
+  knees, the hips facing ahead all along. `--check` skips written keys.
+  A body with a weapon keeps its arms in the hold through the jump and the vault (`heldArm` / `heldHand` in
+  `BuildBones`): the clip's arms let a two-handed gun hang from one hand. The vault's hand on the car is open with the
+  wrist bent back, palm down (`VaultAnim` Hand.L -0.75; at +0.55 it curled up in front of the body).
+- **The jump's height** (2026-12-29): the game's lift of 0.25 cells is a car bonnet's height; on the open road it read
+  as a bounce off a trampoline. A plain jump is `kPlainJump` (0.44) of it, a peak of 0.11 cells; the whole lift is kept
+  while the body is over a car (`overCar`) or `CarWithinStride` finds the nearest car's footprint under the body, up
+  to 0.6 cells ahead of it or 0.3 behind (`frame3d.cpp`). Check with `REG2_3D_JUMPDBG=1` (`lift`, `target`).
+- **A lying body on a ramp** (2026-12-29): a body off its feet used to lie level, so on a ramp or on stairs one end
+  went into the surface and the other hung in the air. The `down` branch now calls `CarSlopeTilt` (half length 0.2,
+  half width 0.08 cells times the body's scale, keyed by the sprite) and `AddCarTilt`, as a car does: the body takes the
+  plane of the ground under it, about the point the game keeps on the height field. Test: `env REG2_3D_TESTGORE -1:me`
+  over the test API kills the player where he stands (a frame below zero acts at once and clears the variable).
+- **The head's size** (2026-12-29): `HEAD_SCALE` 0.86 in `build_ped.py` draws every vertex in by its Head weight about
+  the crown, after the whole model is built. The head was 64 mm on a 404 mm body (1 : 6.3) with its chin level with
+  the shoulders and under every collar's top, so no neck showed; it is 55 mm now (1 : 7.3), the chin 9 mm higher.
+  The body's height and the rig are as they were. The mouth moved, so the smoking arm was solved again
+  (`kSmoke` / `SMOKE_POSE`).
 - **Faces** (2026-12-28): a straighter nose bridge and rounder tip (`nose_ridge`), wider wings, the middle of the face
   standing forward of the cheeks, calmer lids (`lid_open`), ears closer to the head, and painted relief in `skin_shade`
   (sides of the nose, under its tip, the inner corner of the orbit, under the cheekbone): from the game's distance the

@@ -32,9 +32,8 @@ Próby w grze z tego etapu są zamknięte: śmierć celu w „Zleceniu na osobę
 skrypt, nie gracz), a aresztowanie przerywa misję i można ją zacząć od nowa. Policja działa na generowanych poziomach
 bez żadnej deklaracji w skrypcie.
 
-Znany błąd gry, nie SDK: gracz, który zginie zaraz po dalekiej teleportacji, wywraca grę przy odrodzeniu. Kamera
-nie zdążyła go dogonić, więc gra uznaje jego ciało za porzucone poza ekranem i je usuwa (`Ped::StateMachineTick`, licznik
-`mOffscreenCounter` powyżej 200). Dotyczy testów z komendą `tp` i teleportacji z menu modów.
+Naprawiony błąd gry, nie SDK (tura 1061): gracz, który zginął zaraz po dalekiej teleportacji, wywracał grę przy
+odrodzeniu, bo gra usuwała jego ciało jako porzucone poza ekranem.
 
 ## 3. Lepsze GUI
 

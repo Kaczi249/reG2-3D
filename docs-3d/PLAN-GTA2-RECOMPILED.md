@@ -12,6 +12,11 @@ reG2-3D, in what order, and where it would land in our tree. It does not change 
 
 ## 0. Status and the next session (turn 493)
 
+> **Closed on 2026-12-29 (the owner's decision): nothing more of this plan is to be ported.** The table below is the
+> final state. Checked that day: no item is half-made in the code — there is no `osk.cpp`, no `shader_packs.cpp`, no
+> CAMERA PAN or TURRET AIM setting, no function mapping; what the table calls done is in the game. The "next
+> session" list under the table is kept as a record only.
+
 The plan is worked through in the order of §7; the table is the state after turn 492. Every item's detail (numbers,
 files, verification) is in its own "Status" line below.
 
@@ -19,21 +24,22 @@ files, verification) is in its own "Status" line below.
 | --- | --- | --- | --- |
 | P1.1 save anywhere + slots + autosave + air rescue | done | 422 | `port/src/saveany.{hpp,cpp}` |
 | P1.2 gore: keep bodies, bigger pools, longer blood, footprints | done | 433 | `port/src/gore.{hpp,cpp}` |
-| P1.3 sprint + jump assist | done; **open:** the `gCheat*` cheat switches as menu options, the second stamina preset | 425 | `port/src/playextras.{hpp,cpp}` |
+| P1.3 sprint + jump assist | done; the `gCheat*` cheat switches are the MOD MENU's CHEATS page (t986, `port/src/modmenu.cpp`); not taken: the second stamina preset | 425 | `port/src/playextras.{hpp,cpp}` |
 | P1.4 camera distance, distance at speed, look ahead (3D view) | done | 436 | `port/src/cameraextras.{hpp,cpp}` |
-| P1.5 weather + volumetric fog in both views | done; **open:** per-phase RANDOM toggles | 442 | `port/src/weather.{hpp,cpp}` |
-| P1.6 blasts, scorch marks, debris, fog push, neon signs (objects and tiles) | done; **open:** the `neon_mask` glow on the sign texture, the 32-lights-per-polygon note | 449, 453, 461, 465 | `port/src/blastextras.{hpp,cpp}`, `port/src/lights.cpp` |
+| P1.5 weather + volumetric fog in both views | done; not taken: per-phase RANDOM toggles | 442 | `port/src/weather.{hpp,cpp}` |
+| P1.6 blasts, scorch marks, debris, fog push, neon signs (objects and tiles) | done; not taken: the `neon_mask` glow on the sign texture, the 32-lights-per-polygon note | 449, 453, 461, 465 | `port/src/blastextras.{hpp,cpp}`, `port/src/lights.cpp` |
 | P2.1 weapon wheel | done | 472 | `port/src/weapon_wheel.{hpp,cpp}` |
 | P2.2 MIXTAPE (own music as a station) | done | 480 | `port/src/mixtape.{hpp,cpp}` |
 | P2.2 RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the radio bindings | done | 487 | `port/src/radio_dial.{hpp,cpp}` |
 | P2.3 ANALOGUE FEEL (dead zone, steering and pedal curves, presets) | done | 488 | `Curved()` in `port/compat/src/pad.cpp` |
 | P2.3 PUNCH | done | 492 | `port/src/punch.{hpp,cpp}` |
-| P2.3 mapping by function, CAMERA PAN, TURRET AIM, device button symbols + pad picture, on-screen keyboard | **in progress — the next session** | — | `port/compat/src/pad.cpp`, `port/src/menu.cpp`, `port/src/prompts.cpp`, new `port/src/osk.cpp` |
-| P2.4 minimap and map extras | not started | — | `port/src/minimap*.cpp` |
+| P2.3 device button symbols + pad picture (GAMEPAD LAYOUT, PAD PICTURE) | done | 527, 530, 911, 917, 997 | `port/src/pad_layout.cpp`, `port/src/prompts.cpp`, `port_PadKind` in `port/compat/src/pad.cpp` |
+| P2.3 mapping by function, CAMERA PAN, TURRET AIM as an option, on-screen keyboard | not started, dropped (the twin stick already points the roof gun) | — | — |
+| P2.4 minimap and map extras | not started, dropped | — | `port/src/minimap*.cpp` |
 | P2.5 mods | **skipped** (decision, turn 488) | — | — |
-| P2.6 RetroArch slang shaders via librashader | not started | — | new `port/src/shader_packs.cpp` |
-| P3.1 CJK languages + full translation packs | not started | — | `port/src/languages.cpp`, `glyphs.cpp`, stb_truetype |
-| P3.2 ped / traffic density 1×–4× | not started | — | `Source/Char_Pool.hpp` |
+| P2.6 RetroArch slang shaders via librashader | not started, dropped | — | new `port/src/shader_packs.cpp` |
+| P3.1 CJK languages + full translation packs | not started, dropped | — | `port/src/languages.cpp`, `glyphs.cpp`, stb_truetype |
+| P3.2 ped / traffic density 1×–4× | not started, dropped | — | `Source/Char_Pool.hpp` |
 
 **The next session starts with the P2.3 remainder, in this order** (the "Open" list of the P2.3 status below):
 

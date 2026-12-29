@@ -154,6 +154,28 @@ blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/
 - **Dual pistol** (`wpn_10`): the left copy is the same model mirrored by the renderer (`pairedAttach`) — watch the
   winding when a pass culls backfaces.
 
+### The lit parts and the concept art (item 46c)
+
+The shipped `wpn_*.glb` and `obj_200..210` are built by `tools/models/propsmith/weapons.py` ([15-propsmith.md](15-propsmith.md)),
+not by `build_weapon.py`. Build to a scratch folder and look before installing:
+`python3 tools/models/propsmith/build.py --only wpn,obj_202,obj_203,obj_207 --out <dir>`, then
+`weapon_sheet.py --models <dir>/weapons --weapons 3,7,2`.
+
+- In the concept render sheet (`02-renders/ConceptArt-GTA2-Weapons.png`) only the ElectroGun is teal, and the teal is
+  its own lamps' light on dark steel: lit pixels average (31, 170, 199). The pistol and the machine guns are dark
+  olive steel with walnut grips and no cyan. So no receiver was repainted.
+- `wpn_coil` is that cyan now, (48, 196, 240), was lavender (176, 196, 255); `PickupGlow()` tints the coil's glow
+  (0.28, 0.84, 1.00), was blue-white (0.62, 0.86, 1.00). This shows on the shocker, the baton, the launcher's scope
+  lens and their street pickups.
+- The shocker (`wpn_3`, `obj_203`) has the art's lamps: a row of four on the round rear end and a strip along the
+  lower frame, both `wpn_coil`. The art's lightning-bolt panel is not there: the icon has the open coil cage in
+  that place and the icon's shape is kept.
+- `Gun.spark()` ends in a small lit tip (`wpn_coil`), on the shocker and the baton. The muzzle point moves 0.1 icon
+  pixel. The blue light of a shot was there already: `PortLights` gives every electric arc a light (`kElectric`).
+- `tools/atlas/weapon_textures.py` still paints the coil tile from the old lavender; the tile is laid on as a
+  difference from its own mean, so the colour in the game is the material's. `wpn_3` 5 736 -> 6 524 triangles,
+  `wpn_7` 3 804 -> 3 864.
+
 ## 5. Checks and sheets
 
 ```sh
