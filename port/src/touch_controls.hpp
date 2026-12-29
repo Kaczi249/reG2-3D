@@ -10,6 +10,7 @@
 // - a row of two small buttons under the HUD's weapon: the previous and the next weapon on foot, HORN and EXIT in a
 //   vehicle; a strip of small ones along the top, left of the HUD: PAUSE and the camera;
 // - in the menus, taps reach the game as the mouse; a d-pad, OK (A) and BACK (B); a tap skips the intro;
+// reG2-3D: these two are in the strip now
 // - in a network game's round, SCORES (Back) and CHAT (F10) in the strip; its results take the menus' d-pad and OK;
 // - typing text brings up the system's on-screen keyboard.
 #pragma once

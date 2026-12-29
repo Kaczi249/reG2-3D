@@ -1,4 +1,5 @@
 #include "touch_controls.hpp"
+// reG2-3D: the HUD's scale (gViewCamera), whose corner group the buttons keep clear of
 #include "Camera.hpp"
 #include "Frontend.hpp"
 #include "gtx_0x106C.hpp"
@@ -176,6 +177,7 @@ void LabelText(Label label, s32 lang, wchar_t* pOut, size_t size)
     pOut[n] = 0;
 }
 
+// reG2-3D: the layout with the 3D view's buttons.
 // Places and sizes in density-independent pixels at SIZE 100. A button is in one of three places:
 // - the corner: mRight and mBottom from the safe area's right and bottom edges, the thumb's block;
 // - the row under the HUD's corner group (mBottom kRow): mRight from the right edge, at the group's bottom edge;
@@ -188,6 +190,7 @@ struct Button
     s32 mAxis; // -1 none
     u32 mModes;
     f32 mRight;
+    // reG2-3D: the row and the strip took the place of upstream's mTop
     f32 mBottom; // kRow, kStrip: not in the corner
     f32 mSize;
     bool mNet; // only in a network game's round
@@ -324,6 +327,7 @@ struct Layout
     f32 mWindowScale; // window units per frame pixel
     f32 mWindowX, mWindowY; // the frame's corner in the window
     s32 mWindowW, mWindowH;
+    // reG2-3D: where the row and the strip start
     f32 mHudLeft, mHudBottom; // the HUD's corner group: its left and bottom edges
 };
 Layout sLayout;
@@ -346,6 +350,7 @@ void MakeLayout()
     l.mWindowX = (l.mWindowW - frameW * l.mWindowScale) / 2;
     l.mWindowY = (l.mWindowH - frameH * l.mWindowScale) / 2;
     const f32 density = pWindow ? SDL_GetWindowDisplayScale(pWindow) / SDL_GetWindowPixelDensity(pWindow) : 1.0f;
+    // reG2-3D: a pixel's size without SIZE apart, for what must not grow with it
     const f32 dp = (density > 0 ? density : 1.0f) / l.mWindowScale;
     l.mUnit = dp * PortSettings::TouchSize();
     SDL_Rect safe = {0, 0, l.mWindowW, l.mWindowH};
@@ -451,6 +456,7 @@ void StickHome(s32 stick, f32* pX, f32* pY)
     const Layout& l = sLayout;
     const f32 r = kStickRadius * l.mUnit;
     // The aiming stick's left of TWIN STICK's buttons.
+    // reG2-3D: 100, not 170: the buttons beside it moved to the row and the strip
     *pX = stick == 0 ? l.mLeft + 48 * l.mUnit + r : l.mRight - 100 * l.mUnit - r;
     *pY = l.mBottom - 48 * l.mUnit - r;
 }
@@ -740,6 +746,7 @@ void ReleaseAll()
 {
     for (Finger& f : sFingers)
     {
+        // reG2-3D: only when the finger holds something: a menu's tap is sent when it lifts
         if (f.mKind == kMouseFinger && sMenuGesture == kMenuHeld)
         {
             Mouse(SDL_EVENT_MOUSE_BUTTON_UP, 0, 0);
@@ -837,6 +844,7 @@ void EndFinger(Finger& f)
             DpadSet(0);
             break;
         case kMouseFinger:
+            // reG2-3D: a tap, the end of a scroll or of a held slider
             MenuUp(f);
             break;
         case kMapFinger:
@@ -963,6 +971,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
     if (sMode == kMenu)
     {
         f.mKind = kMouseFinger;
+        // reG2-3D: where it went down, to tell a tap from a scroll
         f.mX = x, f.mY = y, f.mNx = t.x, f.mNy = t.y;
         Mouse(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
         // reG2-3D (turn 1057): the tap menu's finger clicks as it lifts (MenuMove)
@@ -1013,6 +1022,7 @@ void MoveFinger(const SDL_TouchFingerEvent& t)
             DpadAim(x, y);
             break;
         case kMouseFinger:
+            // reG2-3D: scrolls a page or drags a slider
             MenuMove(*pF, t, x, y);
             break;
         case kMapFinger:

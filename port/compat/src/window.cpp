@@ -18,6 +18,7 @@
 #endif
 
 void __stdcall ApplyChangedScreenSettings(); // Source/winmain.cpp
+// reG2-3D: for a full-screen mode whose trial ran out: the last one that worked is set again
 void __stdcall SetVideoModeFromSettings();
 void OnVideoModeChanged();
 
@@ -206,11 +207,12 @@ void port_SetFullscreen(HWND h, bool fullscreen)
         const SDL_DisplayMode* pMode = fullscreen ? port_FullscreenMode() : NULL;
         const bool dry = getenv("REG2_3D_HIDDEN") != NULL;
         bool worked = !(pMode && getenv("REG2_3D_MODEFAIL"));
+        // reG2-3D: a hidden test run
         if (dry)
         {
             SDL_Log("Full screen (dry run): %s %dx%d", fullscreen ? "on" : "off", pMode ? pMode->w : 0, pMode ? pMode->h : 0);
         }
-        else
+        else // reG2-3D: the mode first, full screen only when SDL took it
         {
             if (fullscreen)
             {

@@ -4,6 +4,7 @@
 #include "gbh_graphics.hpp"
 #include "map_0x370.hpp"
 #include "settings.hpp"
+// reG2-3D: for the sky's share at a point, below
 #include <math.h>
 #include <string.h>
 
@@ -103,6 +104,8 @@ void ClassifyRow(s32 y, u8 (*pRows)[kSize])
 }
 } // namespace
 
+// reG2-3D: the tiles' baked sky and ambient occlusion worked out for one point, so that a car in
+// the 3D view stands in the light the ground under it has (turn 1059, port/3D/frame3d.cpp).
 namespace
 {
 // How solid the map is at a point, trilinear between block centres: the bake shader's Solid (kAoBakeFS in

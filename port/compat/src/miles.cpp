@@ -13,6 +13,7 @@
 #include <string.h>
 #include <limits.h>
 #include <algorithm>
+// reG2-3D: for the sounds read from the app's own files and from the asset pack (their names, and which are copied out)
 #include <map>
 #include <string>
 #include <mutex>
@@ -228,6 +229,7 @@ bool OpenWav(Stream* s, const char* path)
     {
         return false;
     }
+    // reG2-3D: the head apart from the opening, for a WAV that is a part of a larger file (end: where it ends, -1: at the file's end)
     return ReadWavHead(s, -1);
 }
 

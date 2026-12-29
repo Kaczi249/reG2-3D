@@ -632,10 +632,12 @@ fs::path GameFolder(const char* dataDir, bool* pPerUser, const char** pWhy)
         *pWhy = "executable's folder, has data";
         return PathFromUtf8(base);
     }
+    // reG2-3D: a folder of its own (reG2-3D), so that upstream's reG2 can be installed beside it
     char* pref = SDL_GetPrefPath("", PORT_USER_FOLDER);
     const fs::path dir = PathFromUtf8(pref ? pref : "");
     SDL_free(pref);
     *pPerUser = true;
+    // reG2-3D: named once, as the setup compares it
     *pWhy = kPerUserFolder;
     return dir;
 }

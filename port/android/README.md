@@ -89,7 +89,7 @@ cannot update it.
 
 ## How it runs
 
-- **Game folder**: `Android/data/io.github.kaczi249.reg23d/files/game` (app-specific storage, removed with the app),
+- **Game folder**: `Android/data/io.github.kaczi249.reg23d/files/game` <!-- reG2-3D: the fork's application id --> (app-specific storage, removed with the app),
   the setup's per-user folder there. It holds the copied game data, `gta2_registry.ini` (the settings) and the saves.
 - **Setup**: the first start, or the app icon's *Import GTA2 files* shortcut (`--setup`), runs the setup of
   `setup/setup.cpp` as on a computer, with SDL's message boxes and file dialog: a file (the free installer
@@ -106,6 +106,7 @@ cannot update it.
   Escape. DISPLAY's TOUCH SCREEN group sets the controls (AUTO, ON, OFF), their SIZE and OPACITY.
 - **Display**: full screen in landscape, at the display's resolution and fastest refresh rate, under the camera
   cutout; the HUD keeps to a 16:9 area on wider screens. No 3D sound (no OpenAL Soft in the APK).
+<!-- reG2-3D: FRAME LIMIT, RENDER SCALE and QUALITY are the fork's -->
 - **Heat and battery**: the game draws 60 frames a second at most (DISPLAY's FRAME LIMIT: 30, 60 or SCREEN, the
   display's own rate) and 30 in the pause menu. If the phone still gets hot: FRAME LIMIT 30, then GRAPHICS' RENDER
   SCALE 50 % (the 3D picture only, at once; AUTO sizes it by the frame time) and a lower QUALITY (after a restart).
@@ -120,6 +121,7 @@ The game's stdout and stderr go to logcat too, under `reG2`. A debug APK takes t
 `env.` extras, for example frame statistics every 120 frames and a present log with GPU times:
 
 ```bash
+# reG2-3D: the fork's application id
 adb shell am start -n io.github.kaczi249.reg23d/org.reg2.GameActivity --es env.GTA2GL_STATS 120 \
     --es env.GTA2_PRESENT_LOG /sdcard/Android/data/io.github.kaczi249.reg23d/files/present.log
 ```

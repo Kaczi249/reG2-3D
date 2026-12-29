@@ -75,7 +75,7 @@ between window and full screen, and is no Enter for the game or the menus. Other
 Bind them in the game's control options (stick and d-pad are the two axes).
 In a vehicle, with FORWARD and BACKWARD on the pad's up and down (the default), RT accelerates, LT brakes
 or reverses, both as far as they are pressed (PEDALS on FACE BUTTONS: A and X, with the handbrake on LT and
-ATTACK on RT), RB fires the vehicle's weapon while it has ammo, the left stick only steers, more gently when pushed part
+ATTACK on RT), RB fires the vehicle's weapon while it has ammo, <!-- reG2-3D: PEDALS, and RB for the vehicle's weapon --> the left stick only steers, more gently when pushed part
 way, and the d-pad works as on foot; LOOK AROUND (the camera pan, LT
 by default) is then on L3, unless a control uses it.
 The menus, the pause menu too, move with the arrows or WASD by their position (ZQSD on AZERTY), whatever the
@@ -84,8 +84,10 @@ They also take the mouse: pointing selects, a click enters or changes a value, t
 button goes back, the wheel changes a value; the cursor shows while the mouse is in use over a menu.
 Each control has a key, a second key (ALTERNATE: a key, a mouse button or a wheel notch, by default
 WASD by their position (ZQSD on AZERTY) to move, F to enter or exit, E for the horn, the left button to attack
-and the wheel to change weapons; Delete clears it) and a gamepad input. F3 to F12 cannot be bound: they keep their
-own uses (F7 the brief, F9 the zone name, F10 the network chat).
+and the wheel to change weapons) and a gamepad input. Delete clears the selected second key or pad input, from
+the list or while the menu waits for the input, and the pad's X from the list; Escape or Start cancels that wait (B too in the keyboard
+columns, Back in the pad's), and the press stays the wait's: it doesn't also go back from the page. F3 to F12 cannot be
+bound: they keep their own uses (F7 the brief, F9 the zone name, F10 the network chat).
 The original's SPECIAL 1 is HORN OR TAUNT (C by default), SPECIAL 2 is LOOK AROUND, and SPECIAL 3,
 which the game never reads, is not listed but keeps its bindings. Saved bindings keep their keys.
 PREVIOUS STATION and NEXT STATION change the car radio's station as the original's F1 and F2 (their default keys; no
@@ -115,7 +117,7 @@ LOOK AROUND, while that keeps its default LT) or R3 (unless a control is bound t
 the reticle, as far as keeps the player on screen.
 In vehicles the controls stay classic, but the fire truck's, the tank's and the gun jeep's roof gun turns
 toward the mouse or the right stick's reticle at the original's turret speed; ATTACK fires it as before, RB
-too, and HORN OR TAUNT with left or right still turns it
+too, and HORN OR TAUNT with left or right still turns it <!-- reG2-3D: RB fires in every vehicle -->
 while held. The stick and mouse are not recorded in replays.
 VIBRATION (on by default) shakes the pad used last when the player is hit on foot, at an explosion within a few
 blocks (more the nearer it is) and when the car he drives crashes (more the harder the hit), never in the menus or the pause.
@@ -543,7 +545,7 @@ the AppImage in a clean Debian, Ubuntu or Arch Linux container with the librarie
 | `GTA2_HEADLESS=1` | no window content, sound or gamepads (a network server is headless without `--window`) |
 | `GTA2_SPEED=<k>` | the game's clock k times faster |
 | `GTA2_NO_OPENAL=1`, `GTA2_HRTF=1` | no 3D sound; binaural 3D sound |
-| `GTA2_LOG_FILE=<file>` | the log written to that file as the game runs, instead of `reG23D.log` |
+| `GTA2_LOG_FILE=<file>` | the log written to that file as the game runs, instead of `reG23D.log` <!-- reG2-3D: named after the executable --> |
 | `GTA2_NO_MESSAGEBOX=1` | message boxes only logged, never shown |
 | `GTA2_TEST_CRASH=1`, `GTA2_TEST_CRASH=abort` | a null pointer write or `abort()` once the window exists, to try the crash report |
 | `GTA2_TEST_CONTEXT_LOST=<frame>[,<frame>...]` | reG2-3D (turn 1024): the OpenGL context lost at those frames and made again, as Android does in the background (a desktop build keeps no copies of the textures for that: `-DGTA2GL_KEEP_TEXTURES=1`) |

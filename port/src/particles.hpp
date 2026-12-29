@@ -46,6 +46,9 @@ struct Quad
     // adds it): a ball of fire. Any number of them over one another stay the fire's own colour and hide what is
     // behind, where added they summed to a flat white-pink wall in the half-float picture.
     bool mGlow = false;
+    // The classic top-down view: the lowest layer it may be drawn in, its owner's (PortView::LayerOf); 0: its height's. On a
+    // slope the owner is drawn one layer up, after the slope's own blocks, which would cover what stays below.
+    s32 mLayer = 0;
 };
 
 // The quad angle that lays its x along a direction in the map (z up), in the view being drawn. pShare: how much of the

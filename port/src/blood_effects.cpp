@@ -17,6 +17,7 @@
 #include "net_hooks.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
+#include "view.hpp"
 #include <math.h>
 #include <string.h>
 
@@ -216,6 +217,7 @@ struct BloodPool
     f32 mX, mY;
     s32 mX16, mY16; // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): raw Fix16, the key of BIGGER POOLS
     f32 mZ;
+    s32 mLayer; // the one it is drawn in (PortView::LayerAt)
     f64 mBorn;
 };
 
@@ -223,6 +225,7 @@ struct Mark
 {
     f32 mX, mY, mZ, mAngle; // its middle, and its length's angle on the ground
     s32 mFrame; // 1 fresh to 3 drops
+    s32 mLayer; // the car's (PortView::LayerOf)
     f64 mBorn;
 };
 
@@ -243,12 +246,6 @@ Mark sMarks[kMaxMarks];
 s32 sNextMark;
 // The layers with marks, prints or stains still to draw, a bit each.
 u32 sLayersUsed;
-
-// The map's layer whose sprites a point at z is drawn with (a sprite at z is in the pass of z's whole part).
-s32 Layer(f32 z)
-{
-    return static_cast<s32>(z) < 7 ? static_cast<s32>(z) : 7;
-}
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's LONGER BLOOD: how long a pool is still there (the particle's own
 // life, plus the stain at its end), and how solid its last stretch is drawn in the top-down view (1 fresh, 0.4 at the end).
@@ -335,11 +332,11 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
     f32 wx[4], wy[4];
     if (!pT && nearPool)
     {
-        // A free one, or one whose tracks are dry
+        // A free one, or one whose tracks are dry or whose car is gone
         for (s32 k = 0; k < kMaxTyres && !pT; k++)
         {
             const Tyres& t = sTyres[k];
-            if (!t.mpCar || t.mLeft[0] + t.mLeft[1] + t.mLeft[2] + t.mLeft[3] <= 0.0f)
+            if (!t.mpCar || t.mLeft[0] + t.mLeft[1] + t.mLeft[2] + t.mLeft[3] <= 0.0f || now - t.mSeen > 1.0)
             {
                 pT = &sTyres[k];
             }
@@ -406,6 +403,7 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
         pT->mWasY[w] = wy[w];
     }
     const f32 z = pSprite->mZpos.ToFloat();
+    const s32 layer = PortView::LayerOf(pSprite);
     for (s32 w = 0; w < 4; w++)
     {
         const f32 dx = wx[w] - pT->mX[w], dy = wy[w] - pT->mY[w];
@@ -427,7 +425,8 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
             m.mX = x + dx / len * kMark * 0.5f;
             m.mY = y + dy / len * kMark * 0.5f;
             m.mZ = z;
-            sLayersUsed |= 1u << Layer(z);
+            m.mLayer = layer;
+            sLayersUsed |= 1u << layer;
             m.mAngle = atan2f(dy, dx);
             // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the mark's drying frame against the track's own length (mLen)
             const s32 frame = 1 + static_cast<s32>((pT->mLen[w] - pT->mLeft[w]) * 3 / pT->mLen[w]);
@@ -469,6 +468,7 @@ struct Print
     f32 mX, mY, mZ, mAngle; // its middle, and the foot's angle on the ground
     s32 mSide; // 1 the left foot, -1 the right
     s32 mStep; // 0 the first out of the pool
+    s32 mLayer; // the ped's (PortView::LayerOf)
     f64 mBorn;
 };
 
@@ -490,6 +490,7 @@ const s16 kDropSprite = 16;
 struct Stain
 {
     f32 mX, mY, mZ, mAngle; // where the drop landed, and the angle it flew at
+    s32 mLayer; // the one drawn after the block it lies on
     u32 mId;
     f64 mBorn;
 };
@@ -711,11 +712,12 @@ void Pool(Fix16 x, Fix16 y, Fix16 z)
     p.mX16 = x.mValue;
     p.mY16 = y.mValue;
     p.mZ = z.ToFloat();
+    p.mLayer = PortView::LayerAt(p.mX, p.mY, p.mZ, 0.2f);
     p.mBorn = PortFrameLoop::WorldSeconds();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS draws the chosen ones with the layer's marks
     if (PortGore::IsBigPool(p.mX16, p.mY16))
     {
-        sLayersUsed |= 1u << Layer(p.mZ);
+        sLayersUsed |= 1u << p.mLayer;
     }
 }
 
@@ -798,7 +800,8 @@ void Feet(Sprite* pSprite)
         pr.mX = x + side * fx;
         pr.mY = y + side * fy;
         pr.mZ = pSprite->mZpos.ToFloat();
-        sLayersUsed |= 1u << Layer(pr.mZ);
+        pr.mLayer = PortView::LayerOf(pSprite);
+        sLayersUsed |= 1u << pr.mLayer;
         pr.mAngle = atan2f(ahead.y.ToFloat(), ahead.x.ToFloat());
         pr.mSide = side;
         pr.mStep = kPrintSteps - pW->mLeft;
@@ -833,12 +836,21 @@ void Spatter(const Sprite* pDrop, s32 id, Fix16 slowX, Fix16 slowY)
     {
         return;
     }
+    // A network client's resimulated tick brings it again.
+    for (s32 i = 0; i < kMaxStains; i++)
+    {
+        if (sStains[i].mId == static_cast<u32>(id) && fabsf(sStains[i].mX - x) < 0.05f && fabsf(sStains[i].mY - y) < 0.05f)
+        {
+            return;
+        }
+    }
     Stain& st = sStains[sNextStain];
     sNextStain = (sNextStain + 1) % kMaxStains;
     st.mX = x;
     st.mY = y;
     st.mZ = z;
-    sLayersUsed |= 1u << Layer(z);
+    st.mLayer = ramp && bz < 7 ? bz + 1 : bz;
+    sLayersUsed |= 1u << st.mLayer;
     // Its slowing down is against its way.
     st.mAngle = atan2f(-slowY.ToFloat(), -slowX.ToFloat());
     st.mId = static_cast<u32>(id);
@@ -881,8 +893,8 @@ void DrawGround()
     for (s32 n = 0; n < 3 * kMaxMarks; n++)
     {
         const Mark& m = sMarks[n % kMaxMarks];
-        // Drawn with the sprites of its height.
-        if (m.mBorn <= 0.0 || Layer(m.mZ) != layer)
+        // Drawn with the sprites of its layer.
+        if (m.mBorn <= 0.0 || m.mLayer != layer)
         {
             continue;
         }
@@ -945,7 +957,7 @@ void DrawGround()
     for (s32 n = 0; n < kMaxPrints; n++)
     {
         const Print& pr = sPrints[n];
-        if (pr.mBorn <= 0.0 || Layer(pr.mZ) != layer)
+        if (pr.mBorn <= 0.0 || pr.mLayer != layer)
         {
             continue;
         }
@@ -999,7 +1011,7 @@ void DrawGround()
     for (s32 n = 0; n < kMaxStains; n++)
     {
         const Stain& st = sStains[n];
-        if (st.mBorn <= 0.0 || Layer(st.mZ) != layer)
+        if (st.mBorn <= 0.0 || st.mLayer != layer)
         {
             continue;
         }
@@ -1056,7 +1068,7 @@ void DrawGround()
     for (s32 n = 0; n < kMaxPools; n++)
     {
         const BloodPool& b = sPools[n];
-        if (b.mBorn <= 0.0 || Layer(b.mZ) != layer || !PortGore::IsBigPool(b.mX16, b.mY16))
+        if (b.mBorn <= 0.0 || b.mLayer != layer || !PortGore::IsBigPool(b.mX16, b.mY16))
         {
             continue;
         }

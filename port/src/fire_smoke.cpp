@@ -14,6 +14,7 @@
 #include "shot_flash.hpp"
 #include "sprite.hpp"
 // reG2-3D (turn 631): view.hpp is gone with the 2D smoke atlas - the particles go through PortParticles.
+#include "view.hpp"
 #include <math.h>
 #include <string.h>
 
@@ -71,6 +72,7 @@ struct Emitter
     f32 mTarget, mLevel;
     f32 mPuffs, mEmbers; // puffs and embers due, in parts of the next one's share
     f32 mMoved; // blocks the fire moved since the last emission
+    s32 mLayer; // the fire's (PortView::LayerOf)
     u32 mSeed, mCount;
     bool mSeen;
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a burning car's fire decides by chance, per stage (each fire level
@@ -85,6 +87,7 @@ struct Puff
     f32 mX, mY, mZ;
     f64 mBorn;
     f32 mLife, mScale, mAlpha, mRise, mGlow;
+    s32 mLayer; // the fire's
     u32 mSeed;
     bool mBig;
 };
@@ -94,6 +97,7 @@ struct Ember
     f32 mX, mY, mZ, mVx, mVy, mVz;
     f64 mBorn;
     f32 mLife;
+    s32 mLayer; // the fire's
     u32 mSeed;
 };
 
@@ -231,6 +235,7 @@ void Track(const Explosion& explosion)
     pEmitter->mX = x;
     pEmitter->mY = y;
     pEmitter->mZ = pSprite->mZpos.ToFloat();
+    pEmitter->mLayer = PortView::LayerOf(pSprite);
     pEmitter->mTarget = target;
     pEmitter->mSeen = true;
 }
@@ -274,23 +279,26 @@ void Emit(Emitter& e, f64 now, f32 dt)
     {
         e.mPuffs -= share;
         const u32 n = e.mCount++;
-        if (sNumPuffs < kMaxPuffs)
+        if (sNumPuffs == kMaxPuffs)
         {
-            Puff& p = sPuffs[sNumPuffs++];
-            const f32 a = Hash(e.mSeed, n * 8) * 6.2831853f;
-            const f32 r = k.mSpread * sqrtf(Hash(e.mSeed, n * 8 + 1));
-            p.mX = e.mX + cosf(a) * r;
-            p.mY = e.mY + sinf(a) * r - FlameTip(k);
-            p.mZ = e.mZ + k.mHeight * (0.5f + Hash(e.mSeed, n * 8 + 5));
-            p.mBorn = now - e.mPuffs / (rate * gust);
-            p.mLife = k.mLife * (0.6f + 0.8f * Hash(e.mSeed, n * 8 + 2));
-            p.mBig = Hash(e.mSeed, n * 8 + 6) < k.mBig;
-            p.mScale = k.mScale * (p.mBig ? 0.7f + 0.4f * Hash(e.mSeed, n * 8 + 3) : 0.8f + 0.8f * Hash(e.mSeed, n * 8 + 3));
-            p.mAlpha = k.mAlpha * (0.75f + 0.25f * Hash(e.mSeed, n * 8 + 7)) * (burning ? 1.0f : 0.5f + 0.5f * e.mLevel);
-            p.mRise = kRise * (0.6f + 0.8f * Hash(e.mSeed ^ 0x55u, n));
-            p.mGlow = burning ? e.mLevel : 0.0f;
-            p.mSeed = e.mSeed ^ n * 0x27D4EB2Du;
+            memmove(&sPuffs[0], &sPuffs[1], (kMaxPuffs - 1) * sizeof(Puff)); // the oldest goes
+            sNumPuffs--;
         }
+        Puff& p = sPuffs[sNumPuffs++];
+        const f32 a = Hash(e.mSeed, n * 8) * 6.2831853f;
+        const f32 r = k.mSpread * sqrtf(Hash(e.mSeed, n * 8 + 1));
+        p.mX = e.mX + cosf(a) * r;
+        p.mY = e.mY + sinf(a) * r - FlameTip(k);
+        p.mZ = e.mZ + k.mHeight * (0.5f + Hash(e.mSeed, n * 8 + 5));
+        p.mBorn = now - e.mPuffs / (rate * gust);
+        p.mLife = k.mLife * (0.6f + 0.8f * Hash(e.mSeed, n * 8 + 2));
+        p.mBig = Hash(e.mSeed, n * 8 + 6) < k.mBig;
+        p.mScale = k.mScale * (p.mBig ? 0.7f + 0.4f * Hash(e.mSeed, n * 8 + 3) : 0.8f + 0.8f * Hash(e.mSeed, n * 8 + 3));
+        p.mAlpha = k.mAlpha * (0.75f + 0.25f * Hash(e.mSeed, n * 8 + 7)) * (burning ? 1.0f : 0.5f + 0.5f * e.mLevel);
+        p.mRise = kRise * (0.6f + 0.8f * Hash(e.mSeed ^ 0x55u, n));
+        p.mGlow = burning ? e.mLevel : 0.0f;
+        p.mLayer = e.mLayer;
+        p.mSeed = e.mSeed ^ n * 0x27D4EB2Du;
     }
     const f32 emberRate = burning ? k.mEmbers * e.mLevel : 0.0f;
     e.mEmbers += emberRate * dt;
@@ -298,22 +306,25 @@ void Emit(Emitter& e, f64 now, f32 dt)
     {
         e.mEmbers -= share;
         const u32 n = e.mCount++;
-        if (sNumEmbers < kMaxEmbers)
+        if (sNumEmbers == kMaxEmbers)
         {
-            Ember& m = sEmbers[sNumEmbers++];
-            const f32 a = Hash(e.mSeed, n * 8 + 5) * 6.2831853f;
-            const f32 r = k.mSpread * 0.7f * sqrtf(Hash(e.mSeed, n * 8 + 6));
-            const f32 speed = 0.4f + 0.6f * Hash(e.mSeed, n * 8 + 7);
-            m.mX = e.mX + cosf(a) * r;
-            m.mY = e.mY + sinf(a) * r;
-            m.mZ = e.mZ + k.mHeight * 0.5f;
-            m.mVx = cosf(a) * speed;
-            m.mVy = sinf(a) * speed;
-            m.mVz = 0.9f + 0.8f * Hash(e.mSeed, n * 8 + 3);
-            m.mBorn = now - e.mEmbers / emberRate;
-            m.mLife = 0.8f + 0.8f * Hash(e.mSeed, n * 8 + 1);
-            m.mSeed = e.mSeed ^ n * 0x165667B1u;
+            memmove(&sEmbers[0], &sEmbers[1], (kMaxEmbers - 1) * sizeof(Ember)); // the oldest goes
+            sNumEmbers--;
         }
+        Ember& m = sEmbers[sNumEmbers++];
+        const f32 a = Hash(e.mSeed, n * 8 + 5) * 6.2831853f;
+        const f32 r = k.mSpread * 0.7f * sqrtf(Hash(e.mSeed, n * 8 + 6));
+        const f32 speed = 0.4f + 0.6f * Hash(e.mSeed, n * 8 + 7);
+        m.mX = e.mX + cosf(a) * r;
+        m.mY = e.mY + sinf(a) * r;
+        m.mZ = e.mZ + k.mHeight * 0.5f;
+        m.mVx = cosf(a) * speed;
+        m.mVy = sinf(a) * speed;
+        m.mVz = 0.9f + 0.8f * Hash(e.mSeed, n * 8 + 3);
+        m.mBorn = now - e.mEmbers / emberRate;
+        m.mLife = 0.8f + 0.8f * Hash(e.mSeed, n * 8 + 1);
+        m.mLayer = e.mLayer;
+        m.mSeed = e.mSeed ^ n * 0x165667B1u;
     }
 }
 
@@ -326,9 +337,11 @@ void BuildPuffs(f64 now)  // reG2-3D
     for (s32 i = 0; i < sNumPuffs; i++)
     {
         const Puff& p = sPuffs[i];
+        // reG2-3D: upstream works out each puff's layer here; ours goes with its quad.
         const f32 u = Clamp01(static_cast<f32>(now - p.mBorn) / p.mLife);
         sZ[i] = p.mZ + p.mRise * p.mLife / 1.7f * (1.0f - powf(1.0f - u, 1.7f));
         s32 j = n++;
+        // reG2-3D: by height alone; the shared particles sort by layer themselves (Quad::mLayer).
         while (j > 0 && sZ[sOrder[j - 1]] > sZ[i])
         {
             sOrder[j] = sOrder[j - 1];
@@ -392,6 +405,7 @@ void BuildPuffs(f64 now)  // reG2-3D
         q.mColour[1] = shade * (1.0f - 0.45f * warm);
         q.mColour[2] = shade * (1.0f - 0.75f * warm);
         q.mColour[3] = alpha;
+        q.mLayer = p.mLayer; // none under its fire's
         q.mTexture = static_cast<u8>(PortParticles::kBillow + (p.mSeed & 3u)); // reG2-3D (turn 1021)
         q.mAdditive = false;
         q.mFlat = false;
@@ -427,7 +441,7 @@ void BuildFlames(f64 now)
         }
         const bool onRoad = e.mpKind == &kFire || e.mpKind == &kMolotov; // reG2-3D
         PortEffectLooks::Flames(e.mX, e.mY, e.mZ + (onRoad ? 0.01f : 0.6f * e.mpKind->mHeight), e.mpKind->mSpread, e.mLevel, now,
-                                e.mSeed);
+                                e.mSeed, e.mLayer);
     } // reG2-3D
 } // reG2-3D
 
@@ -439,9 +453,11 @@ void BuildEmbers(f64 now)
     for (s32 i = 0; i < sNumEmbers; i++)
     {
         const Ember& m = sEmbers[i];
+        // reG2-3D: no layer here, as for the puffs above
         const f32 t = static_cast<f32>(now - m.mBorn);
         sZ[i] = m.mZ + m.mVz * t - 0.5f * kEmberLift * t * t;
         s32 j = n++;
+        // reG2-3D: by height alone, as the puffs above
         while (j > 0 && sZ[sOrder[j - 1]] > sZ[i])
         {
             sOrder[j] = sOrder[j - 1];
@@ -473,6 +489,7 @@ void BuildEmbers(f64 now)
         q.mColour[1] = ((rgb >> 8) & 255) * (1.0f / 255.0f);
         q.mColour[2] = (rgb & 255) * (1.0f / 255.0f);
         q.mColour[3] = 1.0f;
+        q.mLayer = m.mLayer; // none under its fire's
         q.mTexture = 2;
         q.mAdditive = true;
         q.mFlat = false;

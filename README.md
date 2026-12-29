@@ -4,13 +4,17 @@
 of GTA2. It adds a third-person 3D view, modern lighting and weather, and optional gameplay extras. Missions, physics
 and timing stay those of the original, and **V** switches between the classic top-down view and 3D at any time.
 
+<!-- reG2-3D: the README is the fork's own page, in the place of upstream's; the notes like this one say which part is what -->
 **[Download](#download)** · **[Features](#features)** · **[Controls](#controls)** · **[Building](#building)** ·
 **[Credits](#credits)** · **[Licences](#licences)**
 
+<!-- reG2-3D: the 3D view, not upstream's pictures -->
 ![The city from above in the 3D view](docs-3d/screenshots/screenshot-1.png)
 
+<!-- reG2-3D: the same -->
 ![Driving a police car at night in the 3D view](docs-3d/screenshots/screenshot-2.png)
 
+<!-- reG2-3D: upstream's own introduction and "Why reG2" are left to its page -->
 > [!IMPORTANT]
 > The game data is not included: you need your own copy of GTA2 for PC. The free 2004 release works.
 
@@ -25,14 +29,18 @@ Get the latest build from the **[releases page](https://github.com/Kaczi249/reG2
 | Linux (x86_64) | `linux-x86_64.tar.gz` | Unpack and run `./reG23D` |
 | Android 8.0 or later | `android.apk` | Install it, allowing installs from that source |
 
+<!-- reG2-3D: the systems the fork is built for -->
 On the first start the game asks for your GTA2 files. It can copy an existing install, or install from the free
 Rockstar Classics installer or the CD.
 
+<!-- reG2-3D: what only upstream has -->
 For macOS, the browser and other systems there is the original [reG2](https://github.com/reG2-project/reG2), without
 the 3D view.
 
+<!-- reG2-3D: upstream's list of community ports is left to its page -->
 ## Features
 
+<!-- reG2-3D: what the fork adds, and what comes from reG2 -->
 - **3D view:** a camera behind the character, on foot and in vehicles, with mouse look and a crosshair.
 - **3D models:** all 83 cars, animated pedestrians, weapons and props, in a city built from the game's own map.
 - **Light and weather:** day and night, soft shadows, street lamps, headlights, neon, rain and thunderstorms. Optional
@@ -43,16 +51,21 @@ the 3D view.
 - **From reG2:** high frame rates, widescreen, gamepad, twin stick and touch controls, autosave, job retry and
   online multiplayer.
 
+<!-- reG2-3D: CLASSIC and ENHANCED as the fork has them -->
 The extras are set in **OPTIONS**, so you choose how close to the 1999 game you stay.
 
+<!-- reG2-3D: the new menus -->
 | City map | Options |
 | --- | --- |
 | ![The city map with districts and gang territories](docs-3d/screenshots/menu-map.png) | ![The camera options](docs-3d/screenshots/menu-settings.png) |
 
+<!-- reG2-3D: instead of upstream's chapters on each extra -->
 ## Controls
 
+<!-- reG2-3D: the controls the 3D view adds -->
 These are the defaults in the 3D view. Keys can be changed in **OPTIONS > CONTROLS**.
 
+<!-- reG2-3D: the same -->
 | Action | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
 | Switch between 2D and 3D | **V** | |
@@ -63,10 +76,12 @@ These are the defaults in the 3D view. Keys can be changed in **OPTIONS > CONTRO
 | City map | **M** | |
 | Mod menu | **F11** | |
 
+<!-- reG2-3D: the rest are the game's -->
 Moving, shooting and getting into cars use your usual GTA2 keys.
 
 ## Where files go
 
+<!-- reG2-3D: the fork's own folders -->
 Settings (`gta2_registry.ini`) and saves (`player/`) are kept next to the game data, by default in:
 
 | System | Folder |
@@ -81,6 +96,7 @@ used. The `reG2` folder itself is not changed.
 
 ## Building
 
+<!-- reG2-3D: the fork's build scripts -->
 ```sh
 tools/build3d.sh                 # Linux, runs from release/release-linux
 tools/build-release.sh windows   # or: linux, linux-portable, android, all
@@ -91,6 +107,7 @@ More in [`docs-3d/README-3D.md`](docs-3d/README-3D.md) (the 3D layer), [`tools/R
 
 ## Credits
 
+<!-- reG2-3D: the fork's credits, with upstream's and gta2_re's -->
 **Thank you**
 
 - **[Jochen Parmentier (@jochenparm)](https://github.com/jochenparm)**, for more than 50 merged pull requests to
@@ -99,6 +116,7 @@ More in [`docs-3d/README-3D.md`](docs-3d/README-3D.md) (the 3D layer), [`tools/R
 - **[CriminalRETeam](https://github.com/CriminalRETeam/gta2_re)**, for gta2_re, the decompiled GTA2 source.
 - **DMA Design and Rockstar Games**, for the original game.
 
+<!-- reG2-3D: what each part is under; the port's own licence is in the last lines -->
 **Projects behind the features**
 
 | Project | Used for | Licence |

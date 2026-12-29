@@ -288,6 +288,7 @@ void InjectMouse(const KeyEvent& event)
 }
 } // namespace
 
+// reG2-3D (docs-3d/REFERENCE-3D.md, "Test API"): the `pad` command, on the virtual gamepad the scripts of GTA2_INPUT use
 bool port_TestPad(const char* pName, float value)
 {
     const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(pName);
