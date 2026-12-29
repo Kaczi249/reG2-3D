@@ -68,7 +68,7 @@ These are the defaults in the 3D view. Keys can be changed in **OPTIONS > CONTRO
 <!-- reG2-3D: the same -->
 | Action | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
-| Switch between 2D and 3D | **V** | |
+| Switch between 2D and 3D | **V** | D-PAD Down |
 | Look around and aim | Mouse | Right stick |
 | Sprint | **Left Shift** | **L3** |
 | Weapon wheel | **T** | **LB** |
