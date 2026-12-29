@@ -105,7 +105,6 @@ Each working turn ends with a section `## Turn <N> — <title>` appended to [STA
 | [models-kb/](models-kb/README.md) | the models knowledge base |
 | [CARS-PLAN.md](CARS-PLAN.md) | the car models' plan and journal (Polish; the journal describes the removed Blender builder) |
 | [PLAN-MENU.md](PLAN-MENU.md) | the new menus: done and to do |
-| [PLAN-SDK.md](PLAN-SDK.md) | the SDK (`tools/sdk`): what is in and the plan: a better window, visual scripting, a car model generator (Polish) |
 | [PLAN-VR.md](PLAN-VR.md) | the plan for VR (not started; Polish) |
 | [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md), [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) | what was and can be taken from two other projects |
 | [CARS-3D.md](CARS-3D.md), [DOORS-2D.md](DOORS-2D.md) | generated measurements of the car sprites |

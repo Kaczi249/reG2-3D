@@ -16,7 +16,7 @@ Edycje (malowane ściany) trzymane są w pliku `<data>/edits3d_<map>.csv` — ta
 3 dolna (+y), 4 wieko, 5 spód wieka (most płaski widziany z dołu), 6 ukośna ściana bloku diagonalnego; `word` to
 całe 16-bitowe słowo ściany (kafel 0..9, wall 0x400, bullet 0x800, flat 0x1000, lustro/obrót 0xE000).
 
-Edytor jest też modułem „Świat” wspólnego narzędzia tools/sdk/sdk.py (`embedded=True`): tam otwiera również poziomy z
+Edytor jest też modułem „Świat” wspólnego narzędzia sdk/sdk.py (poza repozytorium) (`embedded=True`): tam otwiera również poziomy z
 generatora (`open_level`). `Plik -> Model viewer` otwiera przeglądarkę modeli z tego samego SDK.
 
 Cała robota jest tam, gdzie kamera top-down (obraz 2D gry) nic nie widzi: ściany z kaflem 0, spody wiek i wszystko
@@ -3703,8 +3703,13 @@ class EditorWindow(QtWidgets.QMainWindow):
         if self.embedded:
             self.models_wanted.emit()
             return
-        sys.path.insert(0, os.path.join(ROOT, "tools", "sdk"))
-        from workspaces.models import ModelsPanel  # tools/sdk
+        if not os.path.isdir(os.path.join(ROOT, "sdk")):  # the SDK is not part of the repository
+            QtWidgets.QMessageBox.information(self, "Modele", (
+                "Podgląd modeli w oknie jest częścią SDK, którego tu nie ma.\n"
+                "Podgląd w przeglądarce: python3 tools/models/modelviewer.py"))
+            return
+        sys.path.insert(0, os.path.join(ROOT, "sdk"))
+        from workspaces.models import ModelsPanel  # sdk
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle("reG2-3D — model viewer")
         dlg.resize(1180, 740)
