@@ -2090,11 +2090,11 @@ void GLRenderer::BakeOcclusion(const s32 pBox[4])
     gl.glBindFramebuffer(GL_FRAMEBUFFER, mAoFbo);
     const GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
     gl.glDrawBuffers(2, two);
-    gl.glViewport(pBox[0], pBox[1], pBox[2] - pBox[0], pBox[3] - pBox[1]);
+    gl.glViewport(pBox[0], pBox[1], pBox[2] - pBox[0], pBox[3] - pBox[1]); // reG2-3D: only the box that changed (turn 1078)
     gl.glDisable(GL_BLEND);
     gl.glUseProgram(mAoBakeProgram);
     gl.glUniform3f(mUniBakeOccScale, 2.0f / (mAoGrid[0] - 1), 2.0f / (mAoGrid[1] - 1), 1.0f / (mAoGrid[2] - 1));
-    for (s32 z = 0; z < mAoGrid[2]; z++)
+    for (s32 z = 0; z < mAoGrid[2]; z++) // the box only
     {
         gl.glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, mAoTex[0], 0, z);
         gl.glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, mAoTex[1], 0, z);
