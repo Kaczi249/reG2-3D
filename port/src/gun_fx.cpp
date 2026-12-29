@@ -488,6 +488,7 @@ void Shot(const Sprite* pShooter)
     {
         return;
     }
+    // reG2-3D: upstream asks for the shooter's layer here; ours is read from the map where it is used, below.
     // A network client simulates some ticks again: a shot it already saw comes back with the same tick.
     const s32 tick = gpRng ? gpRng->get_cur_rng() : 0;
     for (s32 i = 0; i < kMaxSeen; i++)

@@ -17,6 +17,7 @@
 #include "rng.hpp"
 #include "view.hpp"
 #include <math.h>
+// reG2-3D: for REG2_3D_AIMDBG
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -788,6 +789,7 @@ void PedControls(Player* pPlayer, Ped* pPed)
 {
     spWalker = NULL;
     sMoving = false;
+    // reG2-3D: ANALOGUE WALK: how far the stick is pushed, all the way until one says otherwise
     sMoveAmount = 1.0f;
     TrackMove(pPed);
 #if defined(GTA2_PORT_SDL)
@@ -894,6 +896,7 @@ void PedControls(Player* pPlayer, Ped* pPed)
 #endif
 }
 
+// reG2-3D: ANALOGUE WALK reads it (playextras.cpp)
 f32 MoveAmount()
 {
     return sMoveAmount;
@@ -1441,6 +1444,7 @@ void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
     {
         sLookX = sLookY = 0.0f;
     }
+    // reG2-3D: REG2_3D_AIMDBG=1 prints the lead
     static const bool sDbg = getenv("REG2_3D_AIMDBG") != NULL;
     if (sDbg)
     {

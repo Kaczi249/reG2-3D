@@ -337,9 +337,11 @@ void BuildPuffs(f64 now)  // reG2-3D
     for (s32 i = 0; i < sNumPuffs; i++)
     {
         const Puff& p = sPuffs[i];
+        // reG2-3D: upstream works out each puff's layer here; ours goes with its quad.
         const f32 u = Clamp01(static_cast<f32>(now - p.mBorn) / p.mLife);
         sZ[i] = p.mZ + p.mRise * p.mLife / 1.7f * (1.0f - powf(1.0f - u, 1.7f));
         s32 j = n++;
+        // reG2-3D: by height alone; the shared particles sort by layer themselves (Quad::mLayer).
         while (j > 0 && sZ[sOrder[j - 1]] > sZ[i])
         {
             sOrder[j] = sOrder[j - 1];
@@ -451,9 +453,11 @@ void BuildEmbers(f64 now)
     for (s32 i = 0; i < sNumEmbers; i++)
     {
         const Ember& m = sEmbers[i];
+        // reG2-3D: no layer here, as for the puffs above
         const f32 t = static_cast<f32>(now - m.mBorn);
         sZ[i] = m.mZ + m.mVz * t - 0.5f * kEmberLift * t * t;
         s32 j = n++;
+        // reG2-3D: by height alone, as the puffs above
         while (j > 0 && sZ[sOrder[j - 1]] > sZ[i])
         {
             sOrder[j] = sOrder[j - 1];

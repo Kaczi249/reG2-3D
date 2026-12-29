@@ -84,6 +84,7 @@ void port_RecoverGLContext();
 // Scripted key presses and exit (GTA2_INPUT, GTA2_EXIT_AT), checked as the message loop pumps.
 void port_InitTestInput();
 void port_InjectTestInput(unsigned frame);
+// reG2-3D (docs-3d/REFERENCE-3D.md, "Test API"):
 // The test API's `pad` command: a virtual gamepad's button (0 or 1) or axis (-1 to 1, a trigger 0 to 1) by SDL's name.
 bool port_TestPad(const char* pName, float value);
 // SDL_OpenURL, but not with GTA2_INPUT: a run nobody watches opens no browser.

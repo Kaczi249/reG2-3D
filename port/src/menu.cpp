@@ -2329,10 +2329,12 @@ void DrawHints(f32 y)
     const s32 selected = sSelected[sPage];
     if (!touch && selected >= 0 && selected < numItems && Clears(items[selected]))
     {
+        // reG2-3D: the pad's button by its name too
         hints[count++] = {{pad ? PortPrompts::kPadWest : PortPrompts::kKeyDelete, kNoGlyph}, pad ? L"X" : L"DEL", L"CLEAR"};
     }
     else if (sPage == kSavesPage && !touch)
     {
+        // reG2-3D: CITY and DELETE
         count = 4;
     }
     DrawHintRow(hints, count, y);
@@ -3114,6 +3116,7 @@ Result HandleInput(Input input)
     {
         sSaveChoice = item.mArg;
     }
+    // reG2-3D: upstream's kClear is kDelete here, below
     switch (input)
     {
         case kUp:

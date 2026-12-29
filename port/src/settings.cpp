@@ -4074,10 +4074,12 @@ void Change(Id id, s32 delta)
             const s32* pValues = PhoneRules() ? kPhoneMaxFpsValues : kMaxFpsValues;
             const s32 count = PhoneRules() ? kNumPhoneMaxFpsValues : kNumMaxFpsValues;
             s32 i = 0;
+            // reG2-3D: from the list chosen above
             while (i < count - 1 && pValues[i] != MaxFps())
             {
                 i++;
             }
+            // reG2-3D: from the same list
             gRegistry.Set_Screen_Setting(ScreenName(id), pValues[Wrap(i + delta, count)]);
             PortFrameLoop::ApplySettings();
             break;

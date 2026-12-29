@@ -6,7 +6,7 @@
 #include "particles.hpp"
 #include <stdlib.h>
 #include "sprite.hpp"
-#include "map_0x370.hpp"
+#include "map_0x370.hpp" // reG2-3D: for LayerAt
 
 namespace PortView
 {
