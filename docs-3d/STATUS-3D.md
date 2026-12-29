@@ -137,14 +137,15 @@ log). The numbering is the original one: other entries refer to these numbers.
     untouched game), and the menu's own camera/smooth-camera pieces (reG2-3D's CHASE CAMERA and options already
     cover them).
 
-48. **PARTLY DONE (t1045) — ANALOGUE WALK: the left stick sets the pace on foot.** Done: up to 45 % of the stick's
-    travel the player walks at a pedestrian's pace (1/32 of a block a step), from 90 % he runs (1/16), between the
-    two the pace follows the stick; SPRINT and jumps are as they were; the 3D body blends walk and run by the ground
-    it covers, the sprite takes the game's walk frames at the walking pace and its run frames above it. A single
-    player's game only (the pace is part of the simulation, as SPRINT's). **Left:** a switch in the menu (it is always
-    on with a stick), CLASSIC controls in the top-down view (the game's own forward key has no travel), the network
-    game and replays (the travel would have to go into the input word), a look at the phone's touch stick, and the
-    sprite's frame rate between the two paces (run frames at a slow run slide a little).
+48. **PARTLY DONE (t1045, t1050) — ANALOGUE WALK: the left stick sets the pace on foot.** Done: up to 45 % of the
+    stick's travel the player walks at a pedestrian's pace (1/32 of a block a step), from 90 % he runs (1/16); in
+    the 3D view the pace follows the stick between the two and the body blends walk and run by the ground it covers;
+    in the top-down view, where the player is a sprite with only walk and run frames, the pace is one of the two and
+    changes at the middle of the band (t1050). SPRINT and jumps are as they were. OPTIONS → GAME → PLAYER has the
+    switch ANALOGUE WALK (`port_analog_walk`, on by default, t1050). A single player's game only (the pace is part
+    of the simulation, as SPRINT's). **Left:** CLASSIC controls in the top-down view (the game's own forward key has
+    no travel), the network game and replays (the travel would have to go into the input word), and a look on a
+    phone: the touch stick is the virtual pad's left stick, so it should walk when dragged part of its ring.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -2593,3 +2594,66 @@ MINIMAP on, BIG POOLS 1; in `ScreenDefault` DAY LENGTH 12 (was 15), START TIME 1
 1013 on purpose), PAD PICTURE (PLAYSTATION is the owner's pad; AUTO stays), MOUSE AIM (only CLASSIC controls read
 it), the language, the resolution, the key bindings, the frame limit (RE-G2's first start already sets it to 0).
 A profile saved by an older build keeps its values; where they are the old RE-G2 ones the MODE row reads CUSTOM.
+
+
+## Turn 1050 — ANALOGUE WALK: a switch in the menu, and two paces where the player is a sprite
+
+- **Date:** 2026-12-29
+- **Area:** input
+- **Files:** `port/src/playextras.cpp`, `port/src/settings.cpp`, `port/src/settings.hpp`,
+  `port/resources/translations/*_ui.txt`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** Linux release build, hidden runs on bil with a virtual pad (`GTA2_INPUT=300:pad.lefty=<v>:200`,
+  `GTA2_LOOP_TRACE`), the player's travel a step in 1/64 of a block. 3D view: stick 0.6 → 2.68 with ANALOGUE WALK
+  on, 4.0 with `port_analog_walk` 0. Top-down view (`port_view_3d` 0, RE-G2): stick 0.3 → 2.0, 0.6 → 2.0, 0.8 →
+  4.0. **Not checked:** the row in the menu and its texts on the screen, the picture (the sprite's frames, the
+  body's blend), a real pad, the touch stick on a phone. No APK built: another session had the car shader open in
+  the checkout.
+
+**Problem.** Open item 48 had no switch for ANALOGUE WALK, and the sprite has only walk and run frames: at a pace
+between the two the run frames slide over the ground.
+
+**Fix.** 1. `kAnalogWalk` (`port_analog_walk`, default 1), a row after SPRINT in OPTIONS → GAME → PLAYER, texts
+`r2_601` / `r2_602` in the table and the seven `*_ui.txt`. 2. `BeforeCharUpdate`: outside the 3D view
+(`!PortFrame3D::TppActive()`; the top-down view draws sprites also through the 3D pipeline) the stick's place in the
+band is rounded to walk or run at its middle (67.5 % of the stick's travel).
+
+## Turn 1049 — the game checked on Android emulators (Android 16 and 8, x86_64); `tools/android/emu_tiers.py`
+
+- **Date:** 2026-12-29
+- **Area:** build
+- **Files:** `tools/android/emu_tiers.py` (new), `port/android/README.md`, `docs-3d/STATUS-3D.md`
+- **Verified:** the emulator 37.3.10 without a window (`-no-window -gpu host`, Radeon RX 9070 XT through the GLES
+  translator, OpenGL ES 3.1), a Pixel 6 profile (1080x2400), the APK 0.1.4 built for x86_64 from `4a05688e0`, level
+  bil through `skip_frontend`, driven by the test API over `adb forward`. **Android 16** (6 GB): the first start
+  measures 1172 screens/s, 883 thousand draws/s -> ULTRA, the next start takes the stored result; LOW / MEDIUM / HIGH
+  / ULTRA forced by `env.txt` log 16/2, 32/2, 64/4, 128/8 lights/lamp slots, 60 frames a second each by day and by
+  night, `153 models, 0 failed`, no shader or link error; the 3D view and the top-down view, day and night, looked
+  at. **Android 8.0** (3 GB, the oldest system the APK takes): the same four tiers start and draw; LOW and MEDIUM 60
+  frames a second, HIGH 53 by day / 43 by night, ULTRA 43 / 36; the automatic pick is MEDIUM there, by the memory
+  class (3003 MB), with fill and draw calls both ULTRA. **Software GPU** (`-gpu swiftshader_indirect`, OpenGL ES
+  3.0, Android 16): measured 15-25 screens/s, 48-66 thousand draws/s -> LOW; `19 dynamic lights at most, the
+  driver's limit`; the picture by day is the host GPU's at a render scale of 0.25, 7-9 frames a second. **Not
+  checked:** touch input, the QUALITY row and the menus (the runs skip the frontend), sound, an ARM system image, a
+  real phone with the new reference numbers.
+
+**Problem.** The Mi 9 Lite locked itself and was unplugged before the last check of turn 1048, and one phone says
+nothing about other systems.
+
+**Fix.** Nothing in the game. The emulator, the system images `android-36/default/x86_64` and
+`android-26/default/x86_64` and the x86_64 libraries are in `build/tools` (`android-sdk/emulator`,
+`android-sdk/system-images`, `deps-android/x86_64`), the two virtual devices in `build/emu/avd` (`reg2_a36`,
+`reg2_a26`). `tools/android/emu_tiers.py <serial> <tag> [tier...]` starts the game once per tier and prints the
+tier, the light budget, errors and the frame rate, with a screenshot by day and by night. How to: `port/android/README.md`.
+
+**Found on the way.**
+- `port/android/deps.sh` fails in a folder with a space in its path (`GTA 2`): the prefix goes unquoted into the
+  compiler flags. The x86_64 libraries were built in a folder without one and copied in.
+- The system's "Viewing full screen" hint takes the focus at the first start, so the game is found paused on the MAP
+  tab behind it (Android 8 shows it at every start until confirmed). `adb shell settings put secure
+  immersive_mode_confirmations confirmed` for test runs.
+- Software GPU only: one start did not reach the level in 80 s and the next one showed the start guard's question
+  ("ended while it was starting its 3D graphics"), TRY 3D AGAIN then loaded in 3 s; a later run was stopped by the
+  emulator's own segmentation fault after 40 s of play. Not explained; the emulator's log has 301
+  `glTexImage2D: got err pre 0x502` lines in that mode (3 to 5 with the host GPU): some GL call of ours before a
+  texture upload raises `GL_INVALID_OPERATION` there.
+

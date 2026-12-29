@@ -126,3 +126,21 @@ adb shell am start -n io.github.kaczi249.reg23d/org.reg2.GameActivity --es env.G
 default GLES translator takes 76 dynamic lights of the renderer's 256 (the renderer fits the count to the driver); `-gpu swangle_indirect` (ANGLE)
 takes them all. Game data can be pushed straight into the game folder with `adb push`, or as a .zip into
 `/sdcard/Download` for the setup.
+
+reG2-3D, an emulator without a window (turn 1049; everything under `build/`, the SDK is `build/tools/android-sdk`):
+
+```sh
+SDK="$PWD/build/tools/android-sdk"; export ANDROID_AVD_HOME="$PWD/build/emu/avd" ANDROID_SDK_ROOT="$SDK"
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" emulator "system-images/android-36/default/x86_64"
+echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n reg2_a36 -k "system-images;android-36;default;x86_64" -d pixel_6
+"$SDK/emulator/emulator" -avd reg2_a36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu host -memory 6144 -port 5560 &
+REG2_VERSION=0.1.4 REG2_ANDROID_ABIS=x86_64 sh tools/build-release.sh android   # needs build/tools/deps-android/x86_64
+adb -s emulator-5560 install -r release/release-android/reG2-android-release.apk
+adb -s emulator-5560 push <game>/data /sdcard/Android/data/io.github.kaczi249.reg23d/files/game/
+python3 tools/android/emu_tiers.py emulator-5560 a36 auto low medium high ultra
+```
+
+`emu_tiers.py` needs `skip_frontend = dword:00000001` with `mapname` / `scriptname` / `stylename` in the `Debug`
+section of the device's `gta2_registry.ini`. `deps.sh` does not work from a path with a space in it: build the
+x86_64 libraries in a folder without one and copy `x86_64` into `build/tools/deps-android`. Without
+`REG2_VERSION` the APK's version code is 100 and a device with a release on it refuses it as a downgrade.
