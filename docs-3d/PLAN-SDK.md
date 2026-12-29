@@ -7,7 +7,11 @@ Stan na 2026-12-29. Etap „skrypty i misje” jest zamknięty, reszta to plan. 
 
 Życzenia użytkownika:
 
+- **SDK jest dla graczy**, nie tylko dla autora (2026-12-29). Osoba, która nigdy nie robiła map ani nie programowała, ma
+  zrobić grywalną misję bez czytania dokumentacji. Pełne możliwości zostają, ale nie na pierwszym planie.
 - SDK ma być prawdziwym SDK do gry: jedno narzędzie, kolejne funkcje dochodzą jako moduły w `workspaces/`.
+- **Okno na razie tylko po angielsku** (2026-12-29). Dotyczy wszystkiego, co widzi gracz: okna, opisów poleceń, błędów
+  kompilatora i szablonów misji. Dziś te teksty są po polsku i zmieniają się razem z budową nowego okna.
 - GUI ma być lepsze i bardziej intuicyjne.
 - Edytor i kompilator skryptów trzeba zaplanować dalej, najlepiej tak, żeby misje dało się robić wizualnie.
 - Użytkownik przygotowuje analizator sprite'ów aut. SDK ma dostać wbudowany generator modeli oparty o niego.
@@ -89,18 +93,29 @@ Generator potrzebuje więc suwaków albo wyboru rodziny nadwozia, sam analizator
 ## 6. Dalej
 
 - Gangi w generatorze poziomów: tereny, szacunek, telefony gangów. Bez nich misje startują tylko ze zwykłych telefonów.
-- Eksport poziomu jako paczki do oddania komuś innemu.
+
+### SDK dla graczy
+
+1. **Uruchamianie bez Pythona.** Gotowa paczka na Windows i Linux, dołączana do wydań gry albo osobna. Dziś SDK
+   wymaga Pythona i PySide6, a na Windows nie było sprawdzane.
+2. **Znalezienie gry.** SDK samo wykrywa pliki GTA2, a gdy ich nie ma, mówi prostym językiem, co wskazać.
+3. **Udostępnianie poziomu.** Jeden plik z mapą, misjami i tekstami, który gra umie otworzyć. Nie może zawierać plików
+   gry: teksty idą jako same dopisane wpisy, nie jako kopia `e.gxt`, a kafle jako odwołania do stylu odbiorcy.
+4. **Bezpieczne otwieranie cudzych poziomów.** Plik z internetu jest sprawdzany przed użyciem, nie wychodzi poza swój
+   folder i nie wywraca gry.
+5. **Prowadzenie**: pierwsze kroki, przykład do popsucia, język bez żargonu, zapis automatyczny i odzyskiwanie.
 
 ## 7. Kolejność
 
 1. Makiety GUI (§3.1), razem z układem edytora bloków i zakładki modeli, żeby nie projektować okna dwa razy.
-2. Wspólny układ, mapa jako element, ekran startowy (§3.2–3.6).
+2. Wspólny układ, pierwsze kroki, mapa jako element, ekran startowy (§3.2–3.6).
 3. Model dokumentu skryptu, bloki do odczytu, potem edycja (§4.1–4.3).
 4. Generator modeli (§5), gdy analizator jest gotowy. Nie zależy od punktu 3, więc może wejść wcześniej.
-5. Gangi, kreator misji, mapa zależności, śledzenie w grze.
+5. Paczka bez Pythona i udostępnianie poziomu (§6), zanim SDK trafi do graczy.
+6. Gangi, kreator misji, mapa zależności, śledzenie w grze.
 
 ## 8. Do decyzji użytkownika
 
-- Bloki (propozycja) czy graf z połączeniami?
-- Dla kogo jest GUI: dla autora, czy też dla graczy bez doświadczenia? Od tego zależy, ile prowadzi za rękę.
+- Układ okna z makiety: zatwierdzony czy do poprawy?
+- Bloki (przyjęte roboczo, tak jest w makiecie) czy graf z połączeniami?
 - Czy generator modeli ma obejmować tylko auta, czy później także postacie i obiekty?
