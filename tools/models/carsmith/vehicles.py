@@ -34,19 +34,6 @@ def taller(mesh):
 
 def make(spec):
     n = spec["car"]
-    if n == 26:          # the small dummy: the same sprite, drawn at two thirds
-        import json, os
-        here = os.path.dirname(os.path.abspath(__file__))
-        big = json.load(open(os.path.join(here, "..", "..", "..", "tools", "specs", "cars", "car_spec_023.json")))
-        k = spec["size_px"][1] / float(big["size_px"][1])
-        mesh = make(big)
-        wheel = interior.wheel_of(mesh)
-        mesh.map_points(lambda p: p * k)
-        w = spec["size_px"][0] / 128.0
-        g = w / max(abs(mesh.bounds()[0][0]), mesh.bounds()[1][0])
-        mesh.map_points(lambda p: p * [g, 1, 1])
-        interior.round_wheel(mesh, wheel, k)
-        return mesh
     if n in trucks.WHOLE:
         return taller(trucks.WHOLE[n](spec))
     st = styles.resolve(spec)

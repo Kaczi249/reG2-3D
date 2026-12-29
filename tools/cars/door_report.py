@@ -374,7 +374,7 @@ def main(argv=None):
         "applied mirrored (bits 24-27 and 28-31).")
     add("* **Shared sprites with a different table footprint:** cars 26 (30x58) and 85 (46x81) point at the Hot Dog "
         "Van's sprite 20 (44x86), so they measure the same door art as car 23 (rows 59..70) while their z spans scale "
-        "by their own table `h` (their models are 0.906 / 1.266 cells long).")
+        "by their own table `h` (their models are 1.34 / 1.266 cells long; 26 is drawn at the sprite's size).")
     add("")
 
     # ---- delta inventory ----

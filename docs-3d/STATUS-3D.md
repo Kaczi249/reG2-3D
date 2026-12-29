@@ -2937,6 +2937,30 @@ counting 90 Hz. A screen with 90 Hz only still draws 45.
 silenced machine gun, one bullet a shot, and he drops it. **Left.** Smoke and casings come from the right hand only, as they do
 for the player's two pistols.
 
+## Turn 1075 — cars: too bright at night, no dirt on low tiers, the small hot dog van, the grey EDSELFBI, a lone carriage
+
+- **Date:** 2026-12-29
+- **Area:** cars, renderer, game code
+- **Files:** `port/3D/shader/models.frag.glsl`, `port/3D/models3d_draw.cpp` (`KeepForVulkan`), `tools/models/carsmith/*`,
+  `assets/models/cars/car_026.glb`, `car_084.glb`, `port/patches/PublicTransport.cpp.patch`, `Car.cpp.patch`
+- **Verified:** every car put on the spot by a test command and compared with the same paving photographed empty: 79 models at noon on
+  ste, median 0.98, 54 of them within 0.90-1.12 (car 3D/2D over ground 3D/2D). Four cars on ste, bil and wil, by day, dusk and
+  night. Real trains boarded and ridden on bil and ste. **Not checked:** the night for all models, a phone, a carriage from a
+  real script.
+
+**Corrects turns 1052 and 1059.** Their sweep "52 of 83" was partly wrong: about 13 of its pictures showed another car or the player.
+Their night figure was wrong too.
+**Night.** Cars were a sixth too bright on ste and wil, a quarter on bil. The lift is 1.02 at full night, 1.14 by day: ste 1.17 to 1.05,
+wil 1.16 to 1.08, bil 1.27 to 1.15. Most of what is left on bil is the glow in the air, which is stronger in the higher 2D camera.
+**LOW and MEDIUM on Vulkan.** The capture copies uniforms by their GL locations, and the low GL program has none for those it does not
+use: Vulkan read zeros, so no dirt, and cars too bright (ste at noon 1.20 to 1.10).
+**Models.** HOTDOG D3 (26) was built to its collision box, two thirds of its sprite; it is as large as the sprite now, the collision is
+unchanged. EDSELFBI (84) had one colour for the whole body; it is near black with a lighter roof, as its sprite.
+**A lone carriage.** A script that puts a boxcar or carriage on a road crashed the game, which read the train it is not in. It leads
+itself now.
+**Left.** Darker than their sprites: the tank, the tanker, the flat trailer (0.61-0.79). Brighter: MONSTER 1.35, MERC 1.22. Path tracing
+at night on ste 0.84.
+
 ## Turn 1076 — ANALOGUE WALK in replays and network games, with the CLASSIC controls
 
 - **Date:** 2026-12-29

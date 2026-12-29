@@ -70,6 +70,7 @@ PAINT = {
     68: dict(body=[(6, 30, 30, 100)]),
     71: dict(body=[(0, 5, 18, 55), (0, 5, 76, 108)], stripe=[(8, 14, 20, 55)]),
     83: dict(body=[(9, 20, 20, 35), (9, 13, 62, 90)], stripe=[(0, 6, 62, 90)]),
+    84: dict(body=[(8, 27, 8, 32)], roof=[(0, 14, 50, 90)], hood=[(0, 27, 8, 32)], boot=[(0, 27, 100, 118)]),      # 14's sprite in one dark paint: her lit bonnet, taken towards the roof, made it grey
     86: dict(body=[(12, 28, 60, 170)], strip=[(0, 8, 80, 110)]),
 }
 _store = None
