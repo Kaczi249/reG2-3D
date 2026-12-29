@@ -6858,11 +6858,36 @@ float TppAimYaw()
     return CameraYaw();
 }
 
+// Whether the crosshair's ray runs `reach` cells from the eye without meeting the level's walls, roofs or ground.
+// Long steps with a wide probe while there is room, short ones with a thin probe beside a surface, so a ray that only
+// passes close to the street or a corner is not taken for a blocked one.
+static bool CrosshairReaches(const float* eye, const float* dir, float reach)
+{
+    const float kWide = 0.03f, kWideStep = 0.05f, kThin = 0.01f, kThinStep = 0.018f;
+    float d = kThinStep;
+    while (d < reach)
+    {
+        const PortPass3D::Vec3 p = {eye[0] + dir[0] * d, eye[1] + dir[1] * d, eye[2] + dir[2] * d};
+        if (!CameraBlocked(p, kWide, kWide))
+        {
+            d += kWideStep;
+            continue;
+        }
+        if (CameraBlocked(p, kThin, kThin))
+        {
+            return false;
+        }
+        d += kThinStep;
+    }
+    return true;
+}
+
 // Which model the middle of the screen is on, once the frame's models are all noted (the game's sprites are drawn
 // before PresentTpp, the props' models inside it, so the call comes after those).
 static void ResolveAimedSprite(const PortPass3D::Camera& camera)
 {
     sAimedSpriteValid = false;
+    int hidden = -1; // the sprite of a model that is behind a wall, for the debug line
     // The note list holds this frame's models; the next frame starts empty (the model passes fill it again).
     if (camera.mValid && sAimSpriteCount > 0)
     {
@@ -6879,11 +6904,23 @@ static void ResolveAimedSprite(const PortPass3D::Camera& camera)
                 sAimedSpriteValid = true;
             }
         }
+        // Turn 1043: not through a wall. The nearest model decides: whatever is behind it is farther along the same ray.
+        if (sAimedSpriteValid && !CrosshairReaches(eye, dir, best))
+        {
+            sAimedSpriteValid = false;
+            hidden = sAimedSprite.mSprite;
+        }
     }
     if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
     {
         static int sLast = -1;
         const int now = sAimedSpriteValid ? static_cast<int>(sAimedSprite.mSprite) : -1;
+        static int sLastHidden = -1;
+        if (hidden != sLastHidden)
+        {
+            sLastHidden = hidden;
+            LogLine("[aimdbg] behind a wall: sprite %d\n", hidden);
+        }
         if (now != sLast)
         {
             sLast = now;

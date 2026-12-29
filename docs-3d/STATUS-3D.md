@@ -2285,3 +2285,52 @@ top-down view without a word (turn 1028). He had no log to send.
 
 Not checked: Windows and ANGLE, a card on which the 3D really fails, the notice after the start guard. The shadow maps
 (8192 and 4096) are still not held to the card's largest texture; their failure costs the shadows, not the view.
+
+## Turn 1041 — the molotov and the grenade stand upright in the hand
+
+- **Date:** 2026-12-29
+- **Area:** models, renderer
+- **Files:** `tools/models/propsmith/weapons.py`, `assets/models/weapons/wpn_{4,5}.glb`, `port/3D/models3d_draw.cpp`,
+  `tools/models/pedpose.py`
+- **Verified:** in the game, from four sides, in the throw and in first person (one renderer)
+
+**Problem.** Both were built along the forearm (+y of the hand's frame is the wrist): the bottle lay with its base forward and its
+neck and flame inside the wrist. A gun's grip crosses the fist along z, thumb on -z.
+**Fix.** `in_hand` turns the thrown weapons so their neck goes out past the thumb (`THROWN_FIST`, `THROWN_LEAN`). The fingers open to
+0.75 round them (`kThrownGrip`; `THROWN_GRIP` in pedpose.py), as a bottle is thicker than a grip. The wrist cocks 0.35 rad to
+keep the carried bottle upright, and tips 0.40 the other way in first person.
+The pickups and the models in flight are separate files and did not change.
+
+## Turn 1042 — RENDERER: the first start checks the machine for Vulkan
+
+- **Date:** 2026-12-29
+- **Area:** renderer, frontend
+- **Files:** `port/3D/options3d.cpp`, `port/3D/options3d.hpp`, `port/src/settings.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** Linux (RX 9070 XT, RADV), an isolated game folder without `port_3d_renderer`: the first start logs
+  `first start: the 3D renderer is VULKAN` and saves `1`, the second start does not check again; with the Vulkan
+  drivers hidden (`VK_DRIVER_FILES` pointing nowhere) it saves `0`. Not checked: Windows, a machine whose Vulkan
+  starts and then fails its frames.
+
+**Problem.** VULKAN was the default of a fresh setup on a desktop (turn 1040's defaults). The user wants OPENGL, or
+a check of the machine on the first start that switches to VULKAN where it is supported.
+
+**Fix.** A setup that never saved a RENDERER stores `2` (not checked, `DefaultRenderer`). `Renderer()` then runs
+`PortVk3D::Init()` once (a loader, Vulkan 1.1, a GPU and not the processor's device, and the start's guard did not
+find Vulkan ending the last starts) and saves `1` VULKAN or `0` OPENGL. When the Vulkan chosen by that check fails
+five frames in a row in the same run (`VulkanFailed`), `0` is saved. A saved value is not checked again; the
+RENDERER row changes it as before. `REG2_3D_VULKAN` set leaves the check for a later start. A phone and the web
+build stay on OPENGL without a check.
+
+PATH TRACING: not on `main`; on the branch `relief3` it is off by default already (`port_3d_path_tracing`), so
+nothing changed.
+
+## Turn 1043 — the card above the radar no longer sees through walls
+
+- **Date:** 2026-12-29
+- **Area:** HUD
+- **Files:** `port/3D/frame3d.cpp`
+- **Verified:** 8 places in the game, the camera turned right round: 17 cards shown, 26 held back, 7 pictures of these looked at
+
+**Problem.** `ResolveAimedSprite` tested the crosshair's ray against the models' boxes only, so a car or a pickup behind a building had its card.
+**Fix.** `CrosshairReaches`: the ray has to get to the nearest model without meeting the level (`CameraBlocked`: walls, roofs, ground).
+An openwork fence does not stop it (`WallStopsCamera`). `REG2_3D_AIMDBG=1` logs "behind a wall: sprite N".
