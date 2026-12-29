@@ -89,7 +89,7 @@ cannot update it.
 
 ## How it runs
 
-- **Game folder**: `Android/data/io.github.reG2_project.reG2/files/game` (app-specific storage, removed with the app),
+- **Game folder**: `Android/data/io.github.kaczi249.reg23d/files/game` (app-specific storage, removed with the app),
   the setup's per-user folder there. It holds the copied game data, `gta2_registry.ini` (the settings) and the saves.
 - **Setup**: the first start, or the app icon's *Import GTA2 files* shortcut (`--setup`), runs the setup of
   `setup/setup.cpp` as on a computer, with SDL's message boxes and file dialog: a file (the free installer
@@ -117,8 +117,8 @@ The game's stdout and stderr go to logcat too, under `reG2`. A debug APK takes t
 `env.` extras, for example frame statistics every 120 frames and a present log with GPU times:
 
 ```bash
-adb shell am start -n io.github.reG2_project.reG2/org.reg2.GameActivity --es env.GTA2GL_STATS 120 \
-    --es env.GTA2_PRESENT_LOG /sdcard/Android/data/io.github.reG2_project.reG2/files/present.log
+adb shell am start -n io.github.kaczi249.reg23d/org.reg2.GameActivity --es env.GTA2GL_STATS 120 \
+    --es env.GTA2_PRESENT_LOG /sdcard/Android/data/io.github.kaczi249.reg23d/files/present.log
 ```
 
 `-Preg2.abis` picks the ABIs (comma separated, deps.sh's libraries built for each): an x86_64 emulator runs

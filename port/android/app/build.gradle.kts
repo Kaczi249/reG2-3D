@@ -82,7 +82,10 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "io.github.reG2_project.reG2"
+        // reG2-3D: its own id, not upstream reG2's io.github.reG2_project.reG2 — with the shared id a phone that had
+        // reG2 (versionCode 1001) refused reG2-3D (100..) as a downgrade ("package appears to be invalid"), and the two
+        // could not be installed side by side.
+        applicationId = "io.github.kaczi249.reg23d"
         minSdk = (property("reg2.minSdk") as String).toInt()
         targetSdk = 36
         versionName = reg2Version

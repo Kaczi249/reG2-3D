@@ -1,0 +1,23 @@
+Ped::ResetForPlayerRespawn() read the player's body (mGameObject->mSpritePtr) without checking that there is one. A
+player whose body was gone when the respawn countdown ended (seen once: a segmentation fault 70 steps after a death,
+mGameObject NULL, cause not found) took the game down. Player::Wasted makes the body again (Player.cpp.patch); this
+is the last guard: without a body the camera point stays where it was.
+
+--- a/Source/Ped.cpp
++++ b/Source/Ped.cpp
+@@ -1353,9 +1353,12 @@
+ 
+     this->mBf21C.bActive = true;
+ 
+-    this->mCam.x = pChar->mSpritePtr->mXy.x;
+-    this->mCam.y = pChar->mSpritePtr->mXy.y;
+-    this->mCam.z = pChar->mSpritePtr->mZpos;
++    if (pChar)
++    {
++        this->mCam.x = pChar->mSpritePtr->mXy.x;
++        this->mCam.y = pChar->mSpritePtr->mXy.y;
++        this->mCam.z = pChar->mSpritePtr->mZpos;
++    }
+ 
+     this->set_health(100);
+     this->SetPedType(ped_type::player_2);

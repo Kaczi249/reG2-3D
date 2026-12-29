@@ -8,6 +8,7 @@
 #include "enums.hpp"
 #include "minimap.hpp" // reG2-3D (turn 843): the brief's band, which the stamina bar stands above
 #include "settings.hpp"
+#include "twin_stick.hpp"
 #include "saves.hpp"
 #include "winmain.hpp"
 #include <math.h>
@@ -31,6 +32,10 @@ const f32 kRegenFullSeconds = 8.0f;
 const f32 kRegenMoving = 0.5f; // the refill while the ped keeps walking
 const f32 kBarHoldSeconds = 1.5f; // the bar stays after it is full and the sprint was let go
 const f32 kStepSeconds = 1.0f / 30.3f;
+// reG2-3D (turn 1045): ANALOGUE WALK. The left stick up to kWalkStick of its travel walks at a pedestrian's pace, from
+// kRunStick on he runs as the game has him, and between the two the pace follows the stick.
+const f32 kWalkStick = 0.45f;
+const f32 kRunStick = 0.90f;
 
 bool sCaptured;
 s32 sBaseRun; // raw Fix16: what the player's mRunOrJumpSpeed and mWalkSpeed are without SPRINT / JUMP ASSIST
@@ -100,6 +105,7 @@ void BeforeCharUpdate(Char* pChar)
         sBaseWalk = pPed->mWalkSpeed.mValue;
     }
     f32 scale = 1.0f;
+    f32 pace = 1.0f; // of the run alone: the walk speed is what the game's own errands go at
     const bool single = !IsNetworkGame() && !PortSaves::Replaying();
     const s32 state = pPed->mPedState1;
     const bool onFoot = state == ped_state_1::walking_0 || state == ped_state_1::standing_still_7 ||
@@ -158,12 +164,22 @@ void BeforeCharUpdate(Char* pChar)
         {
             scale = 1.0f;
         }
+        // reG2-3D (turn 1045): ANALOGUE WALK. Not in a sprint or a jump, and as SPRINT only in a single player's game:
+        // the pace is part of the simulation. The game takes the walk's sprite frames at this pace by itself
+        // (Char::CheckCollisionsAndUpdateAnim: a run is whatever is faster than a walk), the 3D body goes by the ground
+        // it covers.
+        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0)
+        {
+            const f32 t = (PortTwinStick::MoveAmount() - kWalkStick) / (kRunStick - kWalkStick);
+            const f32 walk = static_cast<f32>(sBaseWalk) / static_cast<f32>(sBaseRun);
+            pace = walk + (1.0f - walk) * (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t));
+        }
     }
     else
     {
         sSprinting = false;
     }
-    pChar->mRunOrJumpSpeed.mValue = static_cast<s32>((static_cast<long long>(sBaseRun) * static_cast<long long>(scale * 100.0f + 0.5f)) / 100);
+    pChar->mRunOrJumpSpeed.mValue = static_cast<s32>((static_cast<long long>(sBaseRun) * static_cast<long long>(scale * pace * 100.0f + 0.5f)) / 100);
     pPed->mWalkSpeed.mValue = static_cast<s32>((static_cast<long long>(sBaseWalk) * static_cast<long long>(scale * 100.0f + 0.5f)) / 100);
 }
 

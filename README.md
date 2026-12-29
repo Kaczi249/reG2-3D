@@ -321,7 +321,7 @@ goes in the game's `recompdata` folder instead.
 | Linux (AppImage, tar.gz) | `~/.local/share/reG2/` |
 | Linux (Flatpak) | `~/.var/app/io.github.reG2_project.reG2/data/reG2/` |
 | macOS | `~/Library/Application Support/reG2/` |
-| Android | `Android/data/io.github.reG2_project.reG2/files/game/` (removed with the app) |
+| Android | `Android/data/io.github.kaczi249.reg23d/files/game/` (removed with the app) |
 
 ## Building
 

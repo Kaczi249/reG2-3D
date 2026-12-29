@@ -15,6 +15,7 @@
 #include "languages.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's own menu options
 #include "../3D/options3d.hpp"
+#include "../3D/device_tier.hpp" // reG2-3D (turn 1047): QUALITY
 #include "../3D/frame3d.hpp" // reG2-3D: HUD STYLE HYBRID asks which view is on
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's source and order in the SOUND page (port/src/mixtape.cpp)
 #include "mixtape.hpp"
@@ -100,7 +101,9 @@ const s32 kNumPadSettings = sizeof(kPadSettings) / sizeof(kPadSettings[0]);
 // reG2-3D (turn 695): Android renders the 3D view with OPENGL only, so the page has no RENDERER row there.
 #if defined(__ANDROID__)
 // reG2-3D (turn 806): PRESET is MODE on the GAME page now
-const Id kGraphicsSettings[] = {kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
+// reG2-3D (turn 1047): QUALITY first, the phone's tier
+const Id kGraphicsSettings[] = {kDeviceQuality,
+                                kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #else
 // reG2-3D (turn 806): PRESET is MODE on the GAME page now
@@ -226,7 +229,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
                                        L"VEHICLE HANDLING",
                                        // reG2-3D (turn 1011): MENU STYLE (menu_shell.hpp)
-                                       L"MENU STYLE"};
+                                       L"MENU STYLE",
+                                       // reG2-3D (turn 1047): QUALITY (port/3D/device_tier.cpp)
+                                       L"QUALITY"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1207,6 +1212,22 @@ const Translation kTranslations[] = {
       L"REIFEN MIT ECHTER HAFTUNG, WEICHE LENKUNG UND DRIFTS MIT DER HANDBREMSE. DER VERKEHR FÄHRT WIE BISHER",
       L"GOMME CON VERA ADERENZA, STERZO FLUIDO E DERAPATE COL FRENO A MANO. IL TRAFFICO NON CAMBIA",
       L"NEUMÁTICOS CON AGARRE REAL, DIRECCIÓN SUAVE Y DERRAPES CON EL FRENO DE MANO. EL TRÁFICO NO CAMBIA"}},
+    // reG2-3D (turn 1047): QUALITY (port/3D/device_tier.cpp)
+    {L"QUALITY", NULL, "r2_594", {L"QUALITÉ", L"QUALITÄT", L"QUALITÀ", L"CALIDAD"}},
+    {L"LOW", NULL, "r2_595", {L"BASSE", L"NIEDRIG", L"BASSA", L"BAJA"}},
+    {L"MEDIUM", NULL, "r2_596", {L"MOYENNE", L"MITTEL", L"MEDIA", L"MEDIA"}},
+    {L"HIGH", NULL, "r2_597", {L"HAUTE", L"HOCH", L"ALTA", L"ALTA"}},
+    {L"ULTRA", NULL, "r2_598", {L"ULTRA", L"ULTRA", L"ULTRA", L"ULTRA"}},
+    {L"THE GAME MEASURES THIS DEVICE AND PICKS THE 3D VIEW'S QUALITY. A CHANGE APPLIES AFTER A RESTART", NULL, "r2_599",
+     {L"LE JEU MESURE CET APPAREIL ET CHOISIT LA QUALITÉ DE LA VUE 3D. LE CHANGEMENT S'APPLIQUE AU REDÉMARRAGE",
+      L"DAS SPIEL MISST DIESES GERÄT UND WÄHLT DIE QUALITÄT DER 3D-ANSICHT. EINE ÄNDERUNG GILT NACH DEM NEUSTART",
+      L"IL GIOCO MISURA QUESTO DISPOSITIVO E SCEGLIE LA QUALITÀ DELLA VISTA 3D. LA MODIFICA VALE DOPO IL RIAVVIO",
+      L"EL JUEGO MIDE ESTE DISPOSITIVO Y ELIGE LA CALIDAD DE LA VISTA 3D. EL CAMBIO SE APLICA AL REINICIAR"}},
+    {L"PICTURE SIZE, LIGHTS, SHADOWS AND DRAW DISTANCE OF THE 3D VIEW. A CHANGE APPLIES AFTER A RESTART", NULL, "r2_600",
+     {L"TAILLE DE L'IMAGE, LUMIÈRES, OMBRES ET DISTANCE D'AFFICHAGE DE LA VUE 3D. LE CHANGEMENT S'APPLIQUE AU REDÉMARRAGE",
+      L"BILDGRÖSSE, LICHTER, SCHATTEN UND SICHTWEITE DER 3D-ANSICHT. EINE ÄNDERUNG GILT NACH DEM NEUSTART",
+      L"DIMENSIONE DELL'IMMAGINE, LUCI, OMBRE E DISTANZA VISIVA DELLA VISTA 3D. LA MODIFICA VALE DOPO IL RIAVVIO",
+      L"TAMAÑO DE IMAGEN, LUCES, SOMBRAS Y DISTANCIA DE DIBUJADO DE LA VISTA 3D. EL CAMBIO SE APLICA AL REINICIAR"}},
     // reG2-3D (turn 1011): MENU STYLE (menu_shell.hpp)
     {L"MENU STYLE", NULL, "r2_587", {L"STYLE DES MENUS", L"MENÜSTIL", L"STILE MENU", L"ESTILO DE MENÚS"}},
     {L"ONE LAYOUT FOR EVERY MENU: TABS ON TOP, THE OPTIONS' CATEGORIES ON THE LEFT", NULL, "r2_588",
@@ -1520,6 +1541,9 @@ const char* ScreenName(Id id)
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:
             return "port_menu_style";
+        // reG2-3D (turn 1047): QUALITY (the name PortDeviceTier reads)
+        case kDeviceQuality:
+            return "port_tier";
         // reG2-3D: MOTION BLUR (port/3D/pass3d.cpp reads the switch too)
         case kMotionBlur:
             return "port_motion_blur";
@@ -1931,6 +1955,9 @@ s32 PresetSetting(Id id)
         // reG2-3D: HUD STYLE is a list (HYBRID is in no mode)
         case kHudStyle:
             return Clamp(Screen(id), 0, kNumHudStyles - 1);
+        // reG2-3D (turn 1047): QUALITY: 0 AUTO, 1..4 a tier
+        case kDeviceQuality:
+            return PortDeviceTier::Setting();
         case kBigPools:
             return BigPools();
         case kFootprints:
@@ -3055,6 +3082,11 @@ const wchar_t* Help(Id id)
             return L"THE SPEED OF YOUR VEHICLE IN KM/H, ABOVE THE NAMES AT THE BOTTOM RIGHT";
         case kDamageFeedback:
             return L"A RED PULSE AT THE SCREEN'S EDGES WHEN YOU ARE HIT";
+        // reG2-3D (turn 1047): QUALITY
+        case kDeviceQuality:
+            return PortDeviceTier::Setting() == 0
+                       ? L"THE GAME MEASURES THIS DEVICE AND PICKS THE 3D VIEW'S QUALITY. A CHANGE APPLIES AFTER A RESTART"
+                       : L"PICTURE SIZE, LIGHTS, SHADOWS AND DRAW DISTANCE OF THE 3D VIEW. A CHANGE APPLIES AFTER A RESTART";
         // reG2-3D: HUD STYLE
         case kHudStyle:
             return HudStyle() == 2   ? L"THE ORIGINAL GTA2 HUD IN THE TOP-DOWN VIEW, THE NEW HUD IN THE 3D VIEW"
@@ -3484,6 +3516,26 @@ void Value(Id id, wchar_t* pOut)
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(kHudStyles[HudStyle()]));
             break;
+        // reG2-3D (turn 1047): QUALITY: the tier by hand, or AUTO with the tier this run measured
+        case kDeviceQuality:
+        {
+            static const wchar_t* const kTiers[] = {L"LOW", L"MEDIUM", L"HIGH", L"ULTRA"};
+            const s32 setting = PortDeviceTier::Setting();
+            const s32 tier = PortDeviceTier::Current();
+            if (setting >= 1)
+            {
+                Format(pOut, kValueLength, L"%ls", Translate(kTiers[setting - 1]));
+            }
+            else if (PortDeviceTier::Automatic() && tier >= 0)
+            {
+                Format(pOut, kValueLength, Translate(L"%ls (%ls)"), Translate(L"AUTO"), Translate(kTiers[tier]));
+            }
+            else
+            {
+                Format(pOut, kValueLength, L"%ls", Translate(L"AUTO"));
+            }
+            break;
+        }
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:
             Format(pOut, kValueLength, L"%ls", Translate(MenuStyleNew() ? L"NEW" : L"CLASSIC"));
@@ -3974,6 +4026,10 @@ void Change(Id id, s32 delta)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(HudStyle() + delta, kNumHudStyles));
+            break;
+        // reG2-3D (turn 1047): QUALITY; AUTO chosen again measures the device at the next start
+        case kDeviceQuality:
+            PortDeviceTier::SetSetting(Wrap(PortDeviceTier::Setting() + delta, 5));
             break;
         // reG2-3D (turn 1011): MENU STYLE
         case kMenuStyle:

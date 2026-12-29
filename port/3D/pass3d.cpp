@@ -143,6 +143,13 @@ float BaseRenderScale()
 #if defined(__ANDROID__)
         scale = 0.4f;
 #endif
+        // Turn 1047: REG2_3D_RENDERSCALE_START is where the adaptation starts from (the device's tier sets it,
+        // device_tier.cpp); unlike REG2_3D_RENDERSCALE it leaves the adaptation on.
+        const char* pStart = getenv("REG2_3D_RENDERSCALE_START");
+        if (pStart && *pStart)
+        {
+            scale = static_cast<float>(atof(pStart));
+        }
         const char* pSwitch = getenv("REG2_3D_RENDERSCALE");
         if (pSwitch && *pSwitch)
         {
@@ -227,7 +234,15 @@ float MaxRenderScale()
 #if !defined(__ANDROID__)
         value = 1.0f;
 #endif
-        return value;
+        // Turn 1047: the device's tier raises a phone's limit (device_tier.cpp).
+        if (const char* pSwitch = getenv("REG2_3D_RENDERSCALE_MAX"))
+        {
+            if (*pSwitch && atof(pSwitch) > 0.0)
+            {
+                value = static_cast<float>(atof(pSwitch));
+            }
+        }
+        return value < 0.15f ? 0.15f : (value > 1.0f ? 1.0f : value);
     }();
     const float base = BaseRenderScale();
     return base > sMax ? base : sMax;
@@ -1746,13 +1761,20 @@ void SetWeather(const char* pName)
         return;
     }
     const Preset* pPreset = FindPreset(pName);
-    if (pPreset && pPreset != sTarget)
+    if (!pPreset)
+    {
+        return;
+    }
+    // The preset takes over from the simulation's state as well when it is already the target ("clear" is at the
+    // start): left to the simulation, its last state stayed for good, since it stops handing one over while
+    // REG2_3D_WEATHER is set (PushPass3D in port/src/weather.cpp) - a grey sky under "clear" set at the start.
+    if (pPreset != sTarget || sExternalState)
     {
         sTarget = pPreset;
-        sAutomatic = false;
-        sExternalState = false;
         sChangedAt = 0.0f;
     }
+    sAutomatic = false;
+    sExternalState = false;
 }
 
 void SetWeatherState(const WeatherState& state)

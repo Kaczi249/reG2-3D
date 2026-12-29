@@ -17,6 +17,7 @@ set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/day_night3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/lighting3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/options3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/device_tier.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tpphud.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/radar3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/testapi.cpp
@@ -29,6 +30,7 @@ set(RE_G2_3D_RENDER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/car_livery.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d_draw.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/device_bench.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/pass3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/scene_shader.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/shader_common.cpp

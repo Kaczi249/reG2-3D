@@ -124,7 +124,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/compat/src/window.cpp` | 7 | `REG2_3D_HIDDEN` — the window does not show up on the desktop (background tests). |
 | `port/renderer/gbh_api.cpp` | 99 | triangle capture in `RenderVerts` when `PortWorld3D::Capturing()` (level bake) + `port_FrameLights()` (per-frame light list for 3D) + the `lit` path with `mPerPixelLighting` (sun and shadows work also in full ambient) + `port_ResolveAlphaTexture()` (sprite alpha texture for top-down shadows) + `carLift` in `RenderVerts` (car shadow in top-down computed from the roof, not from the feet — turn 161). |
 | `port/renderer/gl_funcs.hpp` | 13 | 10 extra GL entry points appended **at the end** of the `GTA2GL_FUNCS` list (one hunk, with a comment). |
-| `port/renderer/gl_renderer.cpp` | 177 | `PortPass3D::SetRenderer(this)` in `BeginScene`, `PortPass3D::DumpFullFrame(...)` in `EndScene`; top-down scene shader with modern lighting/shadow (`SceneSunTerm`, `SCENE_CORE`), `TDSHADOWVIEW` views, `aCarLift` attribute (turn 161). |
+| `port/renderer/gl_renderer.cpp` | 177 | `PortPass3D::SetRenderer(this)` in `BeginScene`, `PortPass3D::DumpFullFrame(...)` in `EndScene`; top-down scene shader with modern lighting/shadow (`SceneSunTerm`, `SCENE_CORE`), `TDSHADOWVIEW` views, `aCarLift` attribute (turn 161). `PortDeviceBench::gStartHook` in `Init`, right after the GL functions load (turn 1047: a phone's quality tier). |
 | `port/renderer/gl_renderer.hpp` | 36 | 4 accessors (`Funcs()`, `BindSceneTarget()`, `InvalidateState()`, `FlushPending()`) needed by the 3D pass + top-down scene accessors. `BindSceneTarget()` also clears the shadow mask and the bloom source of the 2D frame the 3D picture covers. |
 | `port/compat/src/miles3d.cpp` | 39 | `Miles3D_SetListenerPose(...)` — the 3D OpenAL listener follows the TPP camera; sound computes volume from the character, but pan/position from the camera. |
 | `port/compat/src/miles3d.hpp` | 7 | declaration of `Miles3D_SetListenerPose`. |
@@ -150,7 +150,8 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `Source/TileAnimManager.hpp` | 3 | declaration of `gTileAnimPool` (the bake walks the tile animations). |
 | `Source/Weapon.cpp` | 20 | `PortTwinStick::ShotAngle` at the four fire sites, inside `GTA2_PORT` guards (the decompilation build keeps `GetRotation()`). |
 | `Source/gtx_0x106C.cpp` | 4 | `PortGlyphs::NoteStyleFile` in `LoadSty`: the style's file, for its rebuilt .ttf faces. |
-| `port/android/app/build.gradle.kts` | 39 | quoted prefix-map flags (a `GTA 2` path with a space) and the 3D `assets` staged into the APK. |
+| `port/android/app/build.gradle.kts` | 43 | quoted prefix-map flags (a `GTA 2` path with a space), the 3D `assets` staged into the APK, and the fork's own `applicationId` `io.github.kaczi249.reg23d` (with upstream's id a phone that had reG2 refused reG2-3D as a downgrade). |
+| `port/android/app/src/main/res/xml/shortcuts.xml` | 1 | the shortcut's `targetPackage` is the fork's `applicationId`. |
 | `port/packaging/appimage.sh` | 2 | copies the built `assets/` tree beside `usr/bin/reg2` in the AppImage. |
 | `port/packaging/ci.sh` | 15 | installs glslc and the Vulkan headers in the container, so the packages have the Vulkan renderer. |
 | `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | 2 | installs `build/assets` to `/app/bin/assets` beside the binary. |

@@ -1,0 +1,35 @@
+// A phone's quality from the phone itself (turn 1047). Until now every phone got the one low profile, written for a
+// Mi 9 Lite; a phone several times faster drew the same 0.4-size picture with 16 lights. Here the first start measures
+// the device (device_bench.hpp), picks one of four tiers and sets each quality switch that nobody set by hand
+// (REG2_3D_* in the environment still wins). The frame times of real play then correct the pick for the next start.
+#pragma once
+
+namespace PortDeviceTier
+{
+enum Tier
+{
+    kLow,    // the phone profile as it was (turns 277, 694, 883)
+    kMedium, // the same shaders, a larger picture, more lights, a longer reach
+    kHigh,   // the full shaders, sun shadows, the relief of the tiles
+    kUltra,  // the desktop's picture
+    kTierCount
+};
+
+// The tier in use, or -1 where none is (a desktop without REG2_3D_TIER).
+int Current();
+const char* Name(int tier);
+// True when the tier was picked from the measurement, not by the player or the environment.
+bool Automatic();
+
+// The QUALITY row: 0 AUTO, 1..4 a tier by hand. A change applies at the next start; AUTO measures again.
+int Setting();
+void SetSetting(int value);
+
+// One second of play, from the frame-time controller (frame3d.cpp's UpdateAdaptiveRenderScale): the window's average
+// frame, where the controller's levers stand and their limits. Slow frames with both levers at their floor lower the
+// next start's tier, fast ones with both at the top raise it.
+void NoteWindow(float avgMs, float hiMs, float loMs, float scale, float minScale, float maxScale, float reach,
+                float minReach);
+// The full shaders did not build on this driver (frame3d.cpp's retry with the low profile): no tier above MEDIUM here.
+void NoteFullShadersFailed();
+} // namespace PortDeviceTier

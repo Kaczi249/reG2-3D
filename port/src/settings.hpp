@@ -143,6 +143,8 @@ enum Id
     kHandling,
     // reG2-3D (turn 1011): MENU STYLE: NEW (the shared shell of menu_shell.hpp) or CLASSIC (the menus as before)
     kMenuStyle,
+    // reG2-3D (turn 1047): QUALITY — a phone's quality tier, AUTO from the device's measurement (port/3D/device_tier.cpp)
+    kDeviceQuality,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,

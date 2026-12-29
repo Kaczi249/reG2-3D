@@ -4,6 +4,7 @@
 #include "../3D/scene_shader.hpp"
 #include "../3D/frame3d.hpp"
 #include "../3D/stream3d.hpp"
+#include "../3D/device_bench.hpp"
 // reG2-3D (turn 962): the view change's veil and defocus GLSL, shared with the 3D pass's own picture shaders.
 #include "reg2_shaders_text.hpp"
 #include <algorithm>
@@ -860,6 +861,11 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     {
         *ppError = missing;
         return false;
+    }
+    // reG2-3D: a phone's quality tier is picked here (3D/device_tier.cpp), before any 3D switch is read.
+    if (PortDeviceBench::gStartHook)
+    {
+        PortDeviceBench::gStartHook(gl);
     }
 
     mScene[0].mId = CompileProgram(kFaithfulVS, kFaithfulFS, ppError);

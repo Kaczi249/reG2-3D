@@ -10,6 +10,7 @@
 #include "ped_looks.hpp"
 #include "../compat/src/port_platform.hpp"
 #include "debug3d.hpp"
+#include "device_tier.hpp"
 #include "settings.hpp"
 // reG2-3D (turn 806): 3D SHOTS — the shot's z and climb, for the tracer
 #include "../src/shot3d.hpp"
@@ -90,6 +91,7 @@ static bool TouchShown()
 // reG2-3D: the car door states the 3D doors open on
 #include "car_door_state.hpp"
 #include "CarPhysics.hpp"
+#include "SpriteGrid.hpp"
 #include "ped_graphic_type.hpp"
 #include "Char_Pool.hpp"
 #include "../src/modmenu.hpp"
@@ -311,6 +313,7 @@ float sYawFit;
 // environment, until it clears them. See ApiCommand.
 bool sApiCamera;
 float sApiYaw, sApiPitch, sApiDistance;
+float sApiWasPitch, sApiWasDistance; // the view before the script took the camera (`camera auto` puts it back)
 // In a vehicle the mouse orbits the camera around the car instead of turning it: this is that angle from the car's
 // own heading, and it drifts back to zero while driving (the camera settles behind the car as in San Andreas).
 float sOrbit;
@@ -11064,7 +11067,54 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         {
             z = c;
         }
-        pSprite->set_xyz_lazy(Fix16(a), Fix16(b), Fix16(z));
+        // Never the sprite alone while it is in the collision grid (turn 1046): the grid keeps a sprite in the rows of
+        // the rect it was added with, and a sprite moved in place stayed in the rows of every place it had been (the
+        // old `tp`), where cars went on hitting it; in a car the car's own physics put the sprite straight back.
+        if (Car* pCar = pPed->get_car())
+        {
+            // The car with him in it, as a network game moves one (net::engine::MoveCar): out of the grid, moved, its
+            // physics told, in again. Not one that is going away or carried: those are not in the grid.
+            const s32 status = pCar->mDespawnStatus;
+            if (status == car_despawn_status::despawning_5 || status == car_despawn_status::despawned_6 ||
+                status == car_despawn_status::deactivated_7 || !pCar->mCarSprite)
+            {
+                snprintf(pReply, static_cast<size_t>(replySize), "err tp: the car is going away or carried");
+                return;
+            }
+            Sprite* pCarSprite = pCar->mCarSprite;
+            gSpriteGrid_1->RemoveFromRegionBuckets(pCarSprite);
+            pCarSprite->set_xyz_lazy(Fix16(a), Fix16(b), Fix16(z));
+            if (CarPhysics* pPhysics = pCar->mPhysics)
+            {
+                const Fix16 steer = pPhysics->mPointingAngRad; // SetSprite zeroes the steering
+                pPhysics->SetSprite(pCarSprite);
+                pPhysics->mPointingAngRad = steer;
+            }
+            gSpriteGrid_1->AddToRegionBuckets(pCarSprite);
+        }
+        else if (!pPed->mGameObject)
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "err no player");
+            return;
+        }
+        else
+        {
+            // On foot the game's own teleport (the air rescue's, port/src/saveany.cpp): his next step takes the sprite
+            // out of the grid, moves it and puts it in again
+            pPed->mGameObject->Teleport(Fix16(a), Fix16(b), Fix16(z));
+            // And the game's camera with him, as after a respawn in a network game (SnapCamera): it follows the ped's
+            // own point (mCam, moved by his next step), and panned across the map to a far place for ten seconds or
+            // so, during which the new place had no traffic, no pedestrians and no body of his
+            if (pPlayer && pPed == pPlayer->mPlayerPed)
+            {
+                pPed->mCam.x = Fix16(a);
+                pPed->mCam.y = Fix16(b);
+                pPed->mCam.z = Fix16(z);
+                pPlayer->mGameCamera.UpdateFollowPedCamera(pPed);
+                pPlayer->mGameCamera.CommitPendingTarget();
+                pPlayer->mGameCamera.ResetCameraSmoothing();
+            }
+        }
         if (gViewCamera)
         {
             const Fix16 fx(a), fy(b);
@@ -11169,6 +11219,8 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             sApiYaw = sYaw;
             sApiPitch = sPitch;
             sApiDistance = sDistance;
+            sApiWasPitch = sPitch;
+            sApiWasDistance = sDistance;
         }
         if (pCommand[0] == 'y')
         {
@@ -11188,6 +11240,14 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     }
     if (strcmp(pCommand, "camera auto") == 0 || strcmp(pCommand, "camera off") == 0)
     {
+        if (sApiCamera)
+        {
+            // The player's own view again: the pitch and the boom the script took over, behind his back. They stayed
+            // at the script's last values (a boom of 35 cells after a panorama).
+            sPitch = sApiWasPitch;
+            sDistance = sApiWasDistance;
+            sSnapYaw = true;
+        }
         sApiCamera = false;
         snprintf(pReply, static_cast<size_t>(replySize), "ok camera auto");
         return;
@@ -11700,6 +11760,9 @@ static void UpdateAdaptiveRenderScale()
         fprintf(stderr, "[render3d] render scale %.2f -> %.2f, reach %.2f -> %.2f (frame %.1f ms)\n", scale,
                 sQuality.mScale, reach, sQuality.mReach, avg);
     }
+    // Turn 1047: what this second says about the device's tier (the next start's).
+    PortDeviceTier::NoteWindow(static_cast<float>(avg), sQuality.mHiMs, sQuality.mLoMs, sQuality.mScale,
+                               sQuality.mMinScale, sQuality.mMaxScale, sQuality.mReach, sQuality.mMinReach);
 }
 
 // Turn 910: the sprite prepare ahead of the draw — every car in the level's pool, with the sprite texture the draw
@@ -11796,6 +11859,7 @@ void PresentTpp()
         {
             LogLine("[render3d] \"%s\" failed: trying the simple shaders (the low profile)\n", PortShader::LastFailure());
             PortShader::NoteFailure("");
+            PortDeviceTier::NoteFullShadersFailed();
             ContextLost();
         }
     }

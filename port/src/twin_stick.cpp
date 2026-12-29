@@ -111,6 +111,8 @@ Char* spWalker; // the ped walking this step, along sMove
 s32 sMove;
 Char* spWalked; // the ped that walked along sMove this step
 bool sMoving;
+// reG2-3D (turn 1045): how far the move is pushed, 0..1: a stick part of its way, 1 with keys or buttons (MoveAmount)
+f32 sMoveAmount = 1.0f;
 s32 sJumpTurn;
 bool sBackward;
 bool sMouse;
@@ -781,6 +783,7 @@ void PedControls(Player* pPlayer, Ped* pPed)
 {
     spWalker = NULL;
     sMoving = false;
+    sMoveAmount = 1.0f;
     TrackMove(pPed);
 #if defined(GTA2_PORT_SDL)
     if (!pPed || pPed != OnFootPed())
@@ -819,6 +822,8 @@ void PedControls(Player* pPlayer, Ped* pPed)
     }
     const bool moving = mx * mx + my * my > 0.01f;
     const s32 move = moving ? Angle(mx, my) : 0;
+    // reG2-3D (turn 1045): the stick's own travel (the view's turn above keeps its length); a key adds a whole 1
+    sMoveAmount = moving ? fminf(1.0f, sqrtf(mx * mx + my * my)) : 1.0f;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     sAimHeld = pPlayer->mNowAttackPressed;
     Aim(pPed->GetSprite(), ax, ay);
@@ -876,6 +881,11 @@ void PedControls(Player* pPlayer, Ped* pPed)
         sMoving = !jumping;
     }
 #endif
+}
+
+f32 MoveAmount()
+{
+    return sMoveAmount;
 }
 
 bool Walk(Char* pChar, Ang16* pFacing)

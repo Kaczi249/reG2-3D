@@ -137,6 +137,15 @@ log). The numbering is the original one: other entries refer to these numbers.
     untouched game), and the menu's own camera/smooth-camera pieces (reG2-3D's CHASE CAMERA and options already
     cover them).
 
+48. **PARTLY DONE (t1045) — ANALOGUE WALK: the left stick sets the pace on foot.** Done: up to 45 % of the stick's
+    travel the player walks at a pedestrian's pace (1/32 of a block a step), from 90 % he runs (1/16), between the
+    two the pace follows the stick; SPRINT and jumps are as they were; the 3D body blends walk and run by the ground
+    it covers, the sprite takes the game's walk frames at the walking pace and its run frames above it. A single
+    player's game only (the pace is part of the simulation, as SPRINT's). **Left:** a switch in the menu (it is always
+    on with a stick), CLASSIC controls in the top-down view (the game's own forward key has no travel), the network
+    game and replays (the travel would have to go into the input word), a look at the phone's touch stick, and the
+    sprite's frame rate between the two paces (run frames at a slow run slide a little).
+
 ### Closed (dropped from this list in t889; details in the turn log)
 
 1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
@@ -165,6 +174,14 @@ log). The numbering is the original one: other entries refer to these numbers.
   `RECOMPLAUNCHER_DATA=/tmp/adump` (its own registry, `skip_frontend`), driven by `tools/audit/gameapi.py`.
 
 ### Recent turns (the newest; older turns: [status/INDEX.md](status/INDEX.md))
+
+49. **OPEN (t1046) — why the player had no body at the end of a respawn countdown.** One segmentation fault in
+    `Ped::ResetForPlayerRespawn` (`mGameObject` NULL, no car), in a hidden run driven through the test API: a car
+    spawned into a courtyard, Enter, six `tp`, a death right after the last one. Not reproduced in two replays. The
+    game now respawns such a player again (patches, turn 1046), so it no longer crashes, but what took the body is
+    not known. Suspect: the old `tp` moved the sprite inside the collision grid (fixed in the same turn). If it comes
+    back without `tp` in the run, it is the game's own: `coredumpctl` has the stack.
+
 
 ## Turn 955 — the hero's boots are ankle boots, not rubber wellingtons
 
@@ -2428,3 +2445,104 @@ merged already; the fills (`assets/facefills`) changed in 300 commits since and 
 
 A test run that is stopped while it starts leaves `start.txt` and `guard.txt` in the shader cache's folder, which the
 player's own game reads too (the 3D view off, the cache off): test runs take `REG2_3D_STARTGUARD=0`.
+
+## Turn 1045 — ANALOGUE WALK: the left stick sets the pace on foot
+
+- **Date:** 2026-12-29
+- **Area:** input
+- **Files:** `port/src/twin_stick.cpp`, `port/src/twin_stick.hpp`, `port/src/playextras.cpp`
+- **Verified:** Linux, a hidden run in the 3D view with the test pad (`GTA2_INPUT`, `GTA2_LOOP_TRACE`), blocks a step
+  x 64: the Up key 4.0, the stick fully forward 4.0, at 0.6 of its travel 2.68, at 0.3 2.0. Not checked: the picture
+  (the 3D body's blend, the sprite's frames), the top-down view, a real pad, a phone's touch stick.
+
+**Problem.** The stick only said "moves" or "stands": the player ran at one pace whatever its travel.
+
+**Fix.** `PortTwinStick::MoveAmount` is the move's length in `PedControls` (1 with a key or a button).
+`PortPlayExtras::BeforeCharUpdate` scales the player's `mRunOrJumpSpeed` by it: the walk's pace up to `kWalkStick`
+(0.45), the run's from `kRunStick` (0.90), straight between; not in a sprint or a jump, and only in a single player's
+game. Nothing else is needed for the pictures: `Char::CheckCollisionsAndUpdateAnim` takes the walk's frames when the
+velocity is no more than a walk's, and `PedGait` (frame3d.cpp) blends the 3D body's walk and run by its speed.
+Open item 48 has what is left.
+
+## Turn 1046 — a respawn without a body no longer takes the game down; test API: far `tp`, `camera auto`, `REG2_3D_WEATHER=clear`
+
+- **Date:** 2026-12-29
+- **Area:** build
+- **Files:** `port/patches/Player.cpp.patch`, `port/patches/Ped.cpp.patch`, `port/3D/frame3d.cpp`, `port/3D/pass3d.cpp`
+- **Verified:** Linux, hidden runs driven by `tools/audit/gameapi.py`. The respawn: under gdb the player's
+  `mGameObject` set to NULL at the countdown's end; before the fix this state was the crash below, now the body is
+  back at the restart zone, he walks, one life is taken. `tp 120.5 140.5` from the start of bil (76 cells away): the
+  body is in the picture after 1.5 s (before: not for 8 to 16 s). `camera auto` after `dist 50`: `state` says
+  `dist=0.74` again. `tp` in a car: the car is at the new place and drives on (7 cells in 3 s). `REG2_3D_WEATHER=clear` right after the start: the blue sky. Not checked: Windows, Android (the
+  APK is built), a network game.
+
+**Problem.** Four things found while taking screenshots through the test API.
+1. A segmentation fault in `Ped::ResetForPlayerRespawn` (from `Player::Wasted`), once: the player had no body
+   (`mGameObject` NULL) when the respawn countdown ended, and the function reads `mGameObject->mSpritePtr`. The run
+   had a car spawned into a courtyard, Enter, and six `tp` in a row; replaying it twice did not bring the crash back,
+   and a plain death and respawn is fine. **The cause is not found.**
+2. `tp` to a far place moved the sprite only. The game's camera (`Player::mGameCamera`, which follows the ped's
+   `mCam`) panned across the map, and until it arrived the new place had no traffic, no pedestrians and no body of
+   the player's: a screenshot showed the street from his eyes.
+3. `camera auto` left the pitch and the boom at the script's last values (a boom of 35 cells after a panorama).
+4. `REG2_3D_WEATHER=clear` did nothing when "clear" was already the preset (it is at the start): `SetWeather`
+   returned without dropping the simulation's state, and the simulation stops handing its state over while the
+   variable is set, so the sky stayed at whatever the simulation had last (grey, when set right after the start).
+
+**Fix.**
+1. `Player::Wasted` (patch): at the countdown's end, a player with no body and no car is respawned again at the
+   restart zone (`Ped::RespawnPed`, no life taken) and waits 30 steps more. `Ped::ResetForPlayerRespawn` (patch)
+   leaves `mCam` alone without a body, as the last guard.
+2. `tp` on foot is `Char::Teleport` alone (as the air rescue does: his next step takes the sprite out of the
+   collision grid, moves it and puts it in again), sets the ped's `mCam` and snaps `mGameCamera`
+   (`UpdateFollowPedCamera`, `CommitPendingTarget`, `ResetCameraSmoothing`, as `SnapCamera` does in a network game).
+   In a car it moves the car as `net::engine::MoveCar` does (out of the grid, moved, `CarPhysics::SetSprite`, in
+   again). The old `tp` set the sprite's place while it was in the grid: in a car the physics put it straight back
+   (the car never moved), and on foot the sprite could stay in the grid's rows of the places it had been (the hazard
+   `MoveCar`'s comment describes) - a possible cause of crash 1, whose run had six such `tp`; not shown.
+3. `camera auto` puts back the pitch and the distance the view had when the script took the camera, behind the
+   player's back.
+4. `PortPass3D::SetWeather` takes over from the simulation's state also when the preset is already the target.
+
+## Turn 1047 — a phone's quality comes from the phone: a start-up benchmark, four tiers, QUALITY row
+
+- **Date:** 2026-12-29
+- **Area:** build
+- **Files:** `port/3D/device_bench.{hpp,cpp}` (new), `port/3D/device_tier.{hpp,cpp}` (new), `port/3D/pass3d.cpp`,
+  `port/3D/frame3d.cpp`, `port/renderer/gl_renderer.cpp`, `port/src/settings.{hpp,cpp}`,
+  `port/resources/translations/pl_ui.txt`, `port/cmake3d.cmake`, `docs-3d/UPSTREAM-3D.md`
+- **Verified:** Linux only (GLES through Mesa, hidden runs): `REG2_3D_TIER=low|medium|high|ultra|auto` each start,
+  log the tier and the matching light budget (16/2, 32/2, 64/4, 128/8 lights/lamp slots), start the render scale at
+  0.4/0.6/0.75/1.0 and give visibly different pictures (day and night shots); a desktop start without the variable
+  is unchanged (256 lights, 16 slots); the measured result is written to the registry; `ui_translations.py check`
+  0 problems. **Not checked: any phone** (the attached Mi 9 Lite was locked), so the thresholds are estimates, and
+  the stored-result path, the QUALITY row and the next-start correction have not run on Android.
+
+**Problem.** Every phone got one profile, tuned on a Mi 9 Lite (Adreno 616): a 0.4-size picture, 16 lights, the
+simple shaders, no sun shadows. A phone several times faster drew the same picture.
+
+**Fix.**
+1. `PortDeviceBench::Run` (GL library): about a third of a second at the first start, into a 1024x1024 target of its
+   own. Fill: megapixels a second of a reference lighting shader (16 lights, three texture reads, additive so a tile
+   renderer shades every pixel). Draw calls: thousands a second of small draws with their own uniforms.
+   `GLRenderer::Init` calls `gStartHook` right after the GL functions load, before any 3D switch is read.
+2. `PortDeviceTier` (game side): the tier is `REG2_3D_TIER` (`low|medium|high|ultra`, `auto` measures now, `off`),
+   else the QUALITY row (`port_tier`), else the stored measurement (`port_tier_auto`, valid for this GPU and this
+   test version, `port_tier_id`), else a measurement. The fill is taken against the screen ("screens a second"), the
+   tier is the lowest of the fill, draw-call and memory classes. The tier sets each `REG2_3D_*` switch that is not
+   set already (`env.txt` still wins): the table `kKnobs` in `device_tier.cpp`. LOW is the old phone profile exactly.
+   Without `REG2_3D_TIER` a desktop has no tier.
+3. New switches `REG2_3D_RENDERSCALE_START` (where the adaptation starts; leaves it on) and
+   `REG2_3D_RENDERSCALE_MAX` (was 0.5 on a phone, fixed).
+4. Play corrects the pick for the next start (`NoteWindow`, once a second from `UpdateAdaptiveRenderScale`): 30
+   seconds over 1.15 x the high mark with the scale and reach at their floor lower it and set a ceiling; 120 seconds
+   under 0.75 x the low mark with both at the top raise it, not past a ceiling. Full shaders that do not build cap
+   the device at MEDIUM.
+5. QUALITY row, first on the Android GRAPHICS page: AUTO (shows the measured tier) / LOW / MEDIUM / HIGH / ULTRA;
+   applies after a restart; AUTO chosen again measures again. EN/FR/DE/IT/ES/PL texts.
+
+**Left.** `kRefScreens` / `kRefDraws` (the Mi 9 Lite's scores) are estimates: one start on that phone gives the real
+numbers in the `[tier] measured` log line (`REG2_3D_TIER_REF="<screens>,<draws>"` tries others without a build).
+ULTRA has no water mirror (`REG2_3D_WATERREFLECT` forces the mirror pass even with no water in view, so the tier
+does not set it). The test API's `glpost` never answers when the post pass is off (LOW, MEDIUM, HIGH): use `shot`.
+
