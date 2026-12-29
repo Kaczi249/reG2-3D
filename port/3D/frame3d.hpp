@@ -150,6 +150,10 @@ void PreloadLevel();
 // the shadow map, the glint and the water are on).
 bool TopDownLit();
 
+// The notice shown when the 3D view cannot run on this machine (after V, or once when it fails): line `row` of up to
+// four, or null when there is none to show. PortDebug3D::DrawOverlay draws them over the HUD.
+const char* NoticeLine(int row);
+
 // reG2-3D (turn 778): one game tile's RGBA pixels (the palette expanded, its own alpha kept), for the flat map. The
 // pointer stays good only until the next call.
 bool TilePixels(const void* pTexture, const unsigned int** ppPixels, int* pWidth, int* pHeight);

@@ -169,12 +169,22 @@ vec3 GatherLamps(vec3 dir, float tMax)
       {
         // A headlight: its beam where the ray passes it closest, over the width it has there.
         float t = clamp(dot(toLamp, dir), 0.0, tMax);
+        float thick = 1.1;
+        if (beam.w > 1.5)
+        {
+          // Car headlights reach far: the ray's nearest point to the line the beam runs along, and the more air the wider.
+          vec3 axis = vec3(beam.xy, 0.0);
+          float c = dot(axis, dir);
+          float s = clamp((c * dot(toLamp, dir) - dot(toLamp, axis)) / max(1.0 - c * c, 0.02), 0.0, posRange.w);
+          t = clamp(dot(toLamp + axis * s, dir), 0.0, tMax);
+          thick = 0.35 + 0.35 * s;
+        }
         vec3 p = uEye + dir * t;
         vec3 d = p - posRange.xyz;
         if (dot(d, d) > posRange.w * posRange.w) { continue; }
         float haze;
         SceneLightContribution(p, posRange.xyz, posRange.w, vec3(1.0), 1e6, beam, 0.0, haze);
-        sum += uDynColourCeil[i].rgb * (haze * 1.1);
+        sum += uDynColourCeil[i].rgb * (haze * thick);
         continue;
       }
       sum += uDynColourCeil[i].rgb * GatherLampAir(toLamp, dir, tMax, max(posRange.w, 1e-3));

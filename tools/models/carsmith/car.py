@@ -729,6 +729,8 @@ class Car(object):
         kind, r, y, xf = st["lamps"][:4]
         r *= st["lamp_size"] if kind != "stand" else 1
         x0 = h.We0 * xf
+        if st["lamp_x"] and kind != "stand":      # where the game lights it; a pair stands about that point
+            x0 = float(np.clip(st["lamp_x"] + (r * 1.25 if kind == "twin" else 0), r * 1.2, h.We0 - r * 1.05))
         for s in (1, -1):
             if kind == "stand":      # free-standing lamps between bonnet and wing: `y` = rows behind the nose, `xf` = columns
                 z = st["z"](y)
@@ -757,9 +759,13 @@ class Car(object):
     def lamps_rear(self):
         st, h, m = self.st, self.hull, self.m
         kind, r, y, xf = st["tails"][:4]
+        x0 = h.We1 * xf
+        if st["tail_x"] and kind != "fin":        # (a fin carries its lamp, wherever the fin stands)
+            reach = st["tails"][4] if kind == "bar" else r * 1.05
+            x0 = float(np.clip(st["tail_x"] + (r * 1.3 if kind == "twin" else 0), reach + .004, h.We1 - reach))
         for s in (1, -1):
             for k in range(2 if kind == "twin" else 1):
-                x = s * (h.We1 * xf - k * r * 2.6)
+                x = s * (x0 - k * r * 2.6)
                 hit = h.back(x, y * st["H"])
                 if hit is None:
                     continue

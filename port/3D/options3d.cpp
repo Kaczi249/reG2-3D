@@ -1,4 +1,5 @@
 #include "options3d.hpp"
+#include "shader_common.hpp"
 #include "xr_session.hpp"
 
 #include "frame3d.hpp"
@@ -98,6 +99,10 @@ bool View3DEnabled()
 void SetView3DEnabled(bool enabled)
 {
     gRegistry.Set_Screen_Setting(kViewKey, enabled ? 1 : 0);
+    if (enabled)
+    {
+        PortShader::StartRetry(); // turn 1032
+    }
 }
 
 bool FppEnabled()

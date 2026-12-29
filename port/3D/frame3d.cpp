@@ -236,7 +236,7 @@ const float kTankPitch = -0.20f;
 // difference between its lens and ours.
 const float kCarBoomGap = 0.55f;
 const float kCarBoomLens = 0.91f;
-const float kCarPitch = -0.10f;
+const float kCarPitch = -0.17f; // turn 1033: -0.10 stood it at the roof's height, and the car hid the road
 const float kCarRoofMax = 0.70f; // what stands higher is a sign or an aerial (the ice cream van's cone)
 const float kCarFocusOver = 0.03f; // the camera turns about a point this far over a low car's roof
 bool sInTank;
@@ -468,6 +468,57 @@ bool sFocusValid;
 bool sWorldBaked;
 bool sWorldFailed;
 
+// The notice over the frame when the 3D view cannot be shown: the player pressed V and nothing happened, with no word
+// of why (a report from a player with no log to send). Up to four lines in the HUD's layout (PortDebug3D draws them),
+// until sNoticeUntil. It names what failed and the graphics card, so a screenshot of it is a report.
+char sNotice[4][64];
+Uint64 sNoticeUntil;
+// A program or a target of the full profile failed: the next frame builds the 3D layer once more with the low
+// profile's shaders (the phones', far simpler), before the 3D view is given up.
+bool sRetryLow;
+bool sLowTried;
+
+void ShowNotice3D()
+{
+    for (char (&line)[64] : sNotice)
+    {
+        line[0] = '\0';
+    }
+    if (PortShader::StartSkips3D())
+    {
+        // The start guard left the 3D out (the game ended twice while starting it); V asks for another try.
+        snprintf(sNotice[0], sizeof(sNotice[0]), "3D view is off: the game ended while starting it");
+        snprintf(sNotice[1], sizeof(sNotice[1]), "It will be tried again at the next start");
+    }
+    else
+    {
+        const char* pWhat = PortShader::LastFailure();
+        const char* pCard = nullptr;
+        if (SDL_GL_GetCurrentContext())
+        {
+            typedef const unsigned char* (*GetStringFn)(unsigned int);
+            const GetStringFn getString = reinterpret_cast<GetStringFn>(SDL_GL_GetProcAddress("glGetString"));
+            pCard = getString ? reinterpret_cast<const char*>(getString(0x1F01)) : nullptr; // GL_RENDERER
+        }
+        // ANGLE's name is "ANGLE (Intel, Intel(R) HD Graphics 3000 Direct3D11 ...": the card after the vendor.
+        if (pCard && strncmp(pCard, "ANGLE (", 7) == 0)
+        {
+            const char* pComma = strchr(pCard, ',');
+            pCard = pComma ? pComma + 1 + (pComma[1] == ' ' ? 1 : 0) : pCard + 7;
+        }
+        snprintf(sNotice[0], sizeof(sNotice[0]), "3D view does not work on this graphics card");
+        snprintf(sNotice[1], sizeof(sNotice[1]), "Failed: %s", pWhat && *pWhat ? pWhat : "the level's 3D model");
+        snprintf(sNotice[2], sizeof(sNotice[2]), "%s", pCard ? pCard : "");
+        // Mesa's name goes on with the driver's details: "AMD Radeon RX 9070 XT (radeonsi, ...".
+        if (char* pDetails = strstr(sNotice[2], " ("))
+        {
+            *pDetails = '\0';
+        }
+        snprintf(sNotice[3], sizeof(sNotice[3]), "Details: reG23D.log");
+    }
+    sNoticeUntil = SDL_GetTicks() + 10000;
+}
+
 // Turn 1028: the 3D picture cannot be made on this machine (its target, a program or the level's geometry failed). The
 // game then runs in its own top-down view with its own controls, instead of the HUD over a black frame.
 bool Broken3D()
@@ -476,8 +527,21 @@ bool Broken3D()
     static bool sSaid;
     if (broken && !sSaid)
     {
-        fprintf(stderr, "[render3d] the 3D view failed (world %d, pass %d, sprites %d): the classic top-down view\n",
-                sWorldFailed ? 1 : 0, PortPass3D::Failed() ? 1 : 0, PortModels3DDraw::Failed() ? 1 : 0);
+        fprintf(stderr, "[render3d] the 3D view failed (world %d, pass %d, sprites %d, at \"%s\"): the classic top-down "
+                        "view\n",
+                sWorldFailed ? 1 : 0, PortPass3D::Failed() ? 1 : 0, PortModels3DDraw::Failed() ? 1 : 0,
+                PortShader::LastFailure());
+        if (!PortShader::StartSkips3D())
+        {
+            if (!sLowTried && !PortShader::LowProfile())
+            {
+                sRetryLow = true; // PresentTpp, at the start of the next frame
+            }
+            else
+            {
+                ShowNotice3D();
+            }
+        }
     }
     sSaid = broken;
     return broken;
@@ -1021,7 +1085,17 @@ bool PollToggle()
     // is locked to the top-down view (turn 858).
     if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping() && !sRide)
     {
-        if (sView3DOn && !sEyeView)
+        if (Broken3D())
+        {
+            // There is no 3D view to switch to: say so, instead of a key that does nothing. After the start guard the
+            // key is the player asking for the 3D view, as the menu's option is: the next start tries it again.
+            if (PortShader::StartSkips3D())
+            {
+                PortShader::StartRetry();
+            }
+            ShowNotice3D();
+        }
+        else if (sView3DOn && !sEyeView)
         {
             // From behind the back into first person, a cut.
             sEyeView = true;
@@ -3412,6 +3486,8 @@ struct PedLook
     float mScale;
     float mColours[11][3];  // shirt, pants, skin, hair, shoes, sleeve, vest, gear, helmet, goggles, trim
     unsigned int mOutfit;  // PortModels3DDraw::PedOutfitBits: the garment layers the model wears
+    const char* mHair;     // the haircuts and the beards of the look (PortPedLooks::Look), null for any
+    const char* mBeard;
     bool mValid;
 };
 
@@ -5127,7 +5203,8 @@ float HueApart(const float a[3], const float b[3])
 int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], unsigned int* pOutfit)
 {
     using namespace PortModels3DDraw;
-    const unsigned int kOuter = kPedJacket | kPedHoodie | kPedSweater | kPedBomber | kPedCoat | kPedOvershirt;
+    const unsigned int kOuter = kPedJacket | kPedHoodie | kPedSweater | kPedBomber | kPedCoat | kPedOvershirt |
+                                kPedSuit | kPedLongCoat;
     float part[kPedPartCount][3];
     bool have[kPedPartCount];
     ReadPedParts(pTexture, part, have);
@@ -5220,7 +5297,14 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
             *pOutfit |= kPedShorts | kPedTallBoots | kPedBoots;
         }
     }
-    if (bareArms)
+    // A look taken from the concept art wears what the picture shows.
+    const unsigned int kArtwork =
+        kPedLongCoat | kPedSuit | kPedLab | kPedLoony | kPedKrishna | kPedPlaid | kPedBalaclava;
+    if (bareArms && (*pOutfit & kArtwork) != 0u)
+    {
+        memcpy(out[5], out[6], sizeof(out[5]));
+    }
+    else if (bareArms)
     {
         if ((*pOutfit & kPedRolledSleeves) != 0u || ((*pOutfit & kOuter) != 0u && ownJacket))
         {
@@ -5240,6 +5324,8 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
 
 // The hero's T-shirt is white: the official render shows it, and the top-down sprite has no pixel for what is under
 // his jacket (its shirt run is the jacket's own shadow). Everything else he wears keeps the sprite's colours.
+// The special agent and the Z-Men (turn 1039) are the two pictures of the concept art the sprite has no colours for: the
+// first is drawn in the policeman's blue, the other all in black.
 void DressHero(int blockBase, int remap, float out[11][3])
 {
     if (blockBase == 158 && remap == 25)
@@ -5247,6 +5333,29 @@ void DressHero(int blockBase, int remap, float out[11][3])
         out[0][0] = 0.80f;
         out[0][1] = 0.78f;
         out[0][2] = 0.73f;
+        return;
+    }
+    const auto paint = [&](int slot, float r, float g, float b) {
+        out[slot][0] = r;
+        out[slot][1] = g;
+        out[slot][2] = b;
+    };
+    if (blockBase == 158 && remap == 0)
+    {
+        paint(0, 0.085f, 0.100f, 0.165f);
+        paint(1, 0.060f, 0.062f, 0.075f);
+        paint(3, 0.700f, 0.705f, 0.715f);
+        paint(4, 0.050f, 0.048f, 0.048f);
+        paint(5, 0.055f, 0.057f, 0.066f);
+        paint(6, 0.055f, 0.057f, 0.066f);
+        paint(7, 0.045f, 0.045f, 0.050f);
+    }
+    else if (blockBase != 316 && remap == 8)
+    {
+        paint(0, 0.780f, 0.780f, 0.770f);
+        paint(1, 0.060f, 0.062f, 0.075f);
+        paint(4, 0.050f, 0.048f, 0.048f);
+        paint(6, 0.060f, 0.062f, 0.075f);
     }
 }
 
@@ -5376,6 +5485,8 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     }
     pLook->mValid = false;
     pLook->mOutfit = 0u;
+    pLook->mHair = nullptr;
+    pLook->mBeard = nullptr;
     // The fallback is a pedestrian-sized body, not a doubled one: a missing visual shape must not make the character
     // tower over the street.
     pLook->mScale = 0.6f;
@@ -5466,6 +5577,8 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     // drawing.
     const PortPedLooks::Look look = PortPedLooks::Of(blockBase, static_cast<int>(remap));
     pLook->mOutfit = look.mOutfit;
+    pLook->mHair = look.mHair;
+    pLook->mBeard = look.mBeard;
     const STexture* pLookTexture = pTexture;
     if (const STexture* pBase = gTextureCache_15D8->GetSpriteTexture(spriteType,
                                                                    static_cast<u16>(blockBase), palette,
@@ -5497,6 +5610,17 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
             pLook->mColours[9][2], pLook->mColours[10][0], pLook->mColours[10][1], pLook->mColours[10][2]);
 }
 
+// The palette a person's look goes by. The game draws the special agents (Police.cpp: the crews and the roadblocks of the
+// fifth head) in the Zaibatsu's black; the look tells them apart, under the palette of the FBI crew the game never uses.
+int PedLookRemap(const Ped* pPed)
+{
+    const int remap = pPed->get_remap();
+    const bool agent = pPed->mGraphicType == ped_graphic_type::character_1 && remap == ped_remap_enum::ped_remap_zaibatsu &&
+                       (pPed->get_occupation() == ped_ocupation_enum::fbi ||
+                        pPed->get_occupation() == ped_ocupation_enum::roadblock_cop_37);
+    return agent ? static_cast<int>(ped_remap_enum::ped_remap_blue_police) : remap;
+}
+
 void ReadPedLook(Sprite* pSprite, PedLook* pLook)
 {
     // The electric shock's pictures of the skeleton are drawn in their own palette; the clothes stay the person's.
@@ -5505,7 +5629,9 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
                          pChar->mpPed->get_remap() > -1;
     ReadPedLook(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
                 shocked ? static_cast<int>(palette_types_enum::ped_remaps_4) : static_cast<int>(pSprite->mPaletteType),
-                pSprite->mRemap, pSprite->mpVisualShape, pLook);
+                pChar && pChar->mpPed && pSprite->mRemap == ped_remap_enum::ped_remap_zaibatsu ? PedLookRemap(pChar->mpPed)
+                                                                                              : pSprite->mRemap,
+                pSprite->mpVisualShape, pLook);
 }
 
 // The level's blocks, through MapRenderer itself: every block and every level goes through RenderBlockAt, whose
@@ -7020,7 +7146,16 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
             face = 8;
         }
     }
-    if (ShavenHead(look))
+    if (look.mHair && !isPlayer)
+    {
+        const char cut = look.mHair[(hash >> 17) % strlen(look.mHair)];
+        hair = cut == '-' ? kPedShaven : cut - '0';
+    }
+    if (look.mBeard && !isPlayer)
+    {
+        beard = look.mBeard[(hash >> 29) % strlen(look.mBeard)] - '0';
+    }
+    if (ShavenHead(look) && !(look.mOutfit & PortModels3DDraw::kPedLongCoat))
     {
         hair = kPedShaven;
         beard = 0;
@@ -8114,6 +8249,15 @@ void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
         *pWidth = static_cast<float>(pCarInfo->w) / 64.0f;
         *pLength = static_cast<float>(pCarInfo->h) / 64.0f;
     }
+    // The model is built to the sprite as drawn, which overhangs that box on 20 cars: it says its own plan.
+    if (const int model = PortModels3D::FindCar(pCar->mCarInfoIdx); model >= 0)
+    {
+        if (const PortModels3D::Model* pModel = PortModels3D::Get(model); pModel && pModel->mPlan[0] > 0.0f)
+        {
+            *pWidth = pModel->mPlan[0];
+            *pLength = pModel->mPlan[1];
+        }
+    }
 }
 
 // The car a vaulting body is crossing: the nearest car to the body, within a couple of cells. The game's own
@@ -8441,10 +8585,10 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         clip.mClip = PedClips::kRide;
     }
     const float idle = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
-    // The helmets go through the roof.
+    // The helmets go through the roof, and the Loonies' eyes on springs.
     PortModels3DDraw::AddPed(model, car.mX + lx * c + ly * s, car.mY - lx * s + ly * c, car.mZ + lz, kRiderScale, car.mAngle, look.mColours, 0.0f,
                              0.0f, 0.0f, 0.0f, 0.0f, 0.0f, hair, beard, face, -1.0f, 0.0f,
-                             look.mOutfit & ~static_cast<unsigned int>(PortModels3DDraw::kPedHelmet), 0.0f, 0.0f, -1, idle);
+                             look.mOutfit & ~static_cast<unsigned int>(PortModels3DDraw::kPedHelmet | PortModels3DDraw::kPedLoony), 0.0f, 0.0f, -1, idle);
     PortModels3DDraw::SetLastPedClip(clip);
     PortModels3DDraw::AddCarTilt(car.mTilt[0], car.mTilt[1]);
     PortModels3DDraw::SetLastFade(car.mFade);
@@ -8503,7 +8647,7 @@ void AddRiders(const Car* pCar, const RiderCar& car)
         }
         else
         {
-            AddRider(car, 0, pPed->mGraphicType, pPed->get_remap(), pPed, pPed == pPlayer);
+            AddRider(car, 0, pPed->mGraphicType, PedLookRemap(pPed), pPed, pPed == pPlayer);
         }
     }
     // A fare gets into the back.
@@ -8514,7 +8658,7 @@ void AddRiders(const Car* pCar, const RiderCar& car)
     {
         if (const Ped* pPed = pNode->mCharPed; inside(pPed))
         {
-            AddRider(car, seat++, pPed->mGraphicType, pPed->get_remap(), pPed, pPed == pPlayer);
+            AddRider(car, seat++, pPed->mGraphicType, PedLookRemap(pPed), pPed, pPed == pPlayer);
         }
     }
 }
@@ -9838,6 +9982,9 @@ bool HideSprite(void* pSprite)
                                         ToF(p->mpVisualShape->mWidth) * poolScale,
                                         ToF(p->mpVisualShape->mHeight) * poolScale,
                                         ToF(p->mRotation.rValue) * kAng16ToRadians);
+        // A drying pool (LONGER BLOOD) grows pale as in the game's own view.
+        PortModels3DDraw::SetLastFade(seeThrough);
+        PortModels3DDraw::SetLastMark();
         sInstances++;
         sSpritesHidden++;
         return true;
@@ -10098,7 +10245,64 @@ static PortDayNight::LevelLighting sLevelLight = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
 // (the port's lamp glows, the headlights and brake lights, fires and explosions). Both views call this, so the two
 // camera modes and their lamp shadow atlases see the same lights.
 bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& centre, float radius);
-static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count);
+
+// Turn 1033: a car's headlights light the street in the 3D view (SceneHeadlamps in core.glsl). The game's own lamps are
+// submitted as two glows of 1.2 cells at the bumper, as its top-down view shows them; here the two become one light
+// between them that reaches kHeadlampReach cells, or a wall. REG2_3D_HEADLAMPS=0 keeps the glows.
+const float kHeadlampReach = 8.0f;
+bool RealHeadlamps()
+{
+    const char* pSwitch = getenv("REG2_3D_HEADLAMPS");
+    return sTppOn && !sTopDownAudit && PortLighting::Modern() && !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
+}
+bool IsHeadlamp(const PortFrameLight& l) { return l.mBeam > 0.5f && l.mRadius > 1.0f; } // a brake light reaches 0.45
+
+// Puts the lamp at `index` into the car's light: into its other lamp's, if that came just before (then the list is one
+// shorter), or a light of its own.
+void AddHeadlamp(PortFrameLight* pLights, int* pCount, int* pLast)
+{
+    const int index = *pCount - 1;
+    PortFrameLight& lamp = pLights[index];
+    const float len = sqrtf(lamp.mDirX * lamp.mDirX + lamp.mDirY * lamp.mDirY);
+    lamp.mDirX /= fmaxf(len, 1e-4f), lamp.mDirY /= fmaxf(len, 1e-4f);
+    if (*pLast >= 0)
+    {
+        PortFrameLight& other = pLights[*pLast];
+        const float dx = lamp.mX - other.mX, dy = lamp.mY - other.mY;
+        const float along = dx * lamp.mDirX + dy * lamp.mDirY, across = dx * lamp.mDirY - dy * lamp.mDirX;
+        if (other.mWidth <= 0.0f && lamp.mDirX * other.mDirX + lamp.mDirY * other.mDirY > 0.999f && fabsf(along) < 0.12f &&
+            fabsf(across) < 0.60f && fabsf(lamp.mZ - other.mZ) < 0.2f)
+        {
+            other.mX += 0.5f * dx, other.mY += 0.5f * dy;
+            other.mWidth = 0.5f * fabsf(across);
+            other.mR *= 1.7f, other.mG *= 1.7f, other.mB *= 1.7f;
+            *pCount = index;
+            *pLast = -1;
+            return;
+        }
+    }
+    // The glow's 110 of 255 made a lamp's: one alone is about six tenths of the pair.
+    lamp.mR *= 1.2f, lamp.mG *= 1.2f, lamp.mB *= 1.2f;
+    lamp.mWidth = 0.0f;
+    lamp.mBeam = 2.0f;
+    lamp.mCeiling = 1e6f;
+    lamp.mRadius = kHeadlampReach;
+    *pLast = index;
+}
+
+// Where the light ends: at the farthest wall it meets, with a cell and a half behind it to fade in, so that a car in the
+// next street does not light this one.
+void StopHeadlampAtWalls(PortFrameLight& light)
+{
+    float reach = 0.0f;
+    for (float side : {0.0f, -0.25f, 0.25f, -0.6f, 0.6f})
+    {
+        const float dx = light.mDirX - light.mDirY * side, dy = light.mDirY + light.mDirX * side;
+        reach = fmaxf(reach, PortWorld3D::OpenAhead(light.mX, light.mY, light.mZ, dx, dy, kHeadlampReach));
+    }
+    light.mRadius = fminf(reach + 1.6f, kHeadlampReach);
+}
+
 static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight::LevelLighting& levelLight)
 {
         static const int kFrameLights = 256;
@@ -10191,10 +10395,18 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 // here, for the area around the character.
                 if (SkipsWorld2D())
                 {
+                    const bool ownHour = getenv("REG2_3D_HOUR") != nullptr;
+                    const float was = ownHour ? port_SetLightScale(share) : 0.0f;
                     PortLights::Submit3D(focus.mX, focus.mY);
+                    if (ownHour)
+                    {
+                        port_SetLightScale(was);
+                    }
                 }
                 static PortFrameLight submitted[256];
                 const int submittedCount = port_FrameLights(submitted, 256);
+                const bool realHeadlamps = RealHeadlamps();
+                int lastHeadlamp = -1;
                 for (int i = 0; i < submittedCount && frameCount < 4096; i++)
                 {
                     const PortFrameLight& s = submitted[i];
@@ -10275,11 +10487,27 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                                 added.mZ = lampZ;
                                 added.mCeiling = lampZ + 0.5f;
                             }
+                            else if (realHeadlamps)
+                            {
+                                added.mZ += 0.16f; // a car too far for a model: about where its lamps are
+                            }
+                            if (realHeadlamps && IsHeadlamp(added))
+                            {
+                                AddHeadlamp(frameLights, &frameCount, &lastHeadlamp);
+                                continue;
+                            }
                         }
                         if (s.mBeam <= 0.0f)
                         {
                             insert(cell(s.mX), cell(s.mY), cell(s.mZ), index);
                         }
+                    }
+                }
+                for (int i = mapLights; realHeadlamps && i < frameCount; i++)
+                {
+                    if (frameLights[i].mBeam > 1.5f)
+                    {
+                        StopHeadlampAtWalls(frameLights[i]);
                     }
                 }
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the map objects whose sprite texture is a
@@ -10361,6 +10589,14 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     if (l.mBeam > 0.5f)
                     {
                         beams++;
+                        // Turn 1033: headlights light what lies ahead of them: a ball about the middle of that.
+                        const float ahead = 0.62f * l.mRadius;
+                        const float middle[3] = {l.mX + l.mDirX * ahead, l.mY + l.mDirY * ahead, l.mZ};
+                        if (l.mBeam > 1.5f && !PortCull3D::SphereInView(lightView, middle, 0.80f * l.mRadius + 0.3f))
+                        {
+                            frameLights[i].mR = frameLights[i].mG = frameLights[i].mB = 0.0f;
+                            viewCulled++;
+                        }
                         continue;
                     }
                     const float pos[3] = {l.mX, l.mY, l.mZ};
@@ -10412,7 +10648,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 // weight it so the nearest few stay in the frame light set alongside the street lamps.
                 if (l.mBeam > 0.5f)
                 {
-                    value *= 6.0f;
+                    value *= l.mBeam > 1.5f ? 2.0f : 6.0f;
                 }
                 value *= 1.0f + l.mPriority;  // reG2-3D: NEON SIGNS ask for x3 so they survive the cut
                 for (int k = 0; k < sPrevCount; k++)
@@ -10512,145 +10748,6 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
             SmoothLights(sLights, &count, dt > 0.2f ? 0.2f : dt, kFrameLights);
         }
         PortPass3D::SetDynamicLights(sLights, count, focus);
-        if (sTppOn)
-        {
-            EmitLightShafts(sLights, count);
-        }
-}
-
-// Turn 605: light shafts — the lamps the world is already lit with (the frame lights kept above) also get a soft
-// additive quad each: a round glow at a lamp's head (slot 11) and a cone along a headlight's beam (slot 10), the
-// light the air carries at night. Only the light the shader already knows is drawn — the same colour, position
-// and beam the pool on the road comes from — so the shimmer and the night fade follow the world's own lighting,
-// and the quads are depth-tested so a wall in front of a lamp hides its glow. The air carries more of it in fog and
-// rain: the strength follows the weather's fog density and rain. REG2_3D_LIGHTSHAFT=<f>: 0 turns it off, a number
-// scales the strength (default 1); read every frame, so the API `env` command A/Bs it in one process. Third-person
-// view only: the top-down frame lays quads flat in the map plane, where the billboard angle has another meaning.
-// Turn 654: the halos are hidden by default (they read as round blobs hanging over every lamp) — REG2_3D_LIGHTHALO=1
-// brings them back. The cones stay and are sized to the pool the shader lights (reach 0.7·range, the gaussian half
-// width 0.06 + 0.58·ahead in SceneLightContribution) instead of the 2.6 × 0.85 range quad that hung in the air.
-static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count)
-{
-    if (!PortLighting::Modern() || count <= 0)
-    {
-        return;
-    }
-    bool haloOn = false;
-    if (const char* pSwitch = getenv("REG2_3D_LIGHTHALO"))
-    {
-        haloOn = atoi(pSwitch) != 0;
-    }
-    float strength = 1.0f;
-    if (const char* pSwitch = getenv("REG2_3D_LIGHTSHAFT"))
-    {
-        if (*pSwitch)
-        {
-            strength = static_cast<float>(atof(pSwitch));
-        }
-    }
-    if (strength <= 0.0f)
-    {
-        return;
-    }
-    const PortPass3D::Camera camera = PortPass3D::GetCamera();
-    if (!camera.mValid)
-    {
-        return;
-    }
-    const PortPass3D::WeatherState weather = PortPass3D::GetWeather();
-    // The weather's fog density is 0.0024 on a clear night, about 0.01 in rain and 0.02 in thick fog. `haze` is how
-    // much of the light the air shows, `mist` how far the glow spreads (a clear night keeps a tight halo).
-    const float haze = (0.72f + 26.0f * weather.mFogDensity + 0.65f * weather.mRain) * strength;
-    const float mist = 1.0f + 28.0f * weather.mFogDensity + 0.45f * weather.mRain;
-    static const float kReach = 46.0f;
-    static const bool sShaftDbg = getenv("REG2_3D_LIGHTSHAFTDBG") != nullptr;
-    static int sShaftDbgFrame;
-    int emittedHalo = 0, emittedBeam = 0;
-    float emittedAlpha = 0.0f;
-    for (int i = 0; i < count; i++)
-    {
-        const PortPass3D::DynamicLight& L = pLights[i];
-        const float bright = L.mColour.mX + L.mColour.mY + L.mColour.mZ;
-        if (bright < 0.03f)
-        {
-            continue;
-        }
-        const float dx = L.mPos.mX - camera.mEye.mX;
-        const float dy = L.mPos.mY - camera.mEye.mY;
-        const float dz = L.mPos.mZ - camera.mEye.mZ;
-        const float dist2 = dx * dx + dy * dy + dz * dz;
-        if (dist2 > kReach * kReach)
-        {
-            continue;
-        }
-        // Nearer lamps glow brighter: the same inverse falloff the lights score with, gentle enough that a row of
-        // street lamps keeps its far members.
-        const float fade = kReach / (kReach + sqrtf(dist2));
-        // The light's own head seen through the night air: a beam's halo is the bulb at the headlight, an ordinary
-        // lamp's is the bulb of the lamp. Hidden by default since turn 654 (REG2_3D_LIGHTHALO=1 brings them back).
-        if (haloOn)
-        {
-            const float size = (L.mBeam > 0.5f ? 0.75f : 0.50f + 0.17f * L.mRange) * mist;
-            if (SphereInCameraView(camera, L.mPos, size * 0.5f + 0.2f))
-            {
-                const float col[4] = {L.mColour.mX, L.mColour.mY, L.mColour.mZ,
-                                      (L.mBeam > 0.5f ? 0.52f : 0.48f) * haze * fade};
-                PortModels3DDraw::AddEffect(11, L.mPos.mX, L.mPos.mY, L.mPos.mZ, size, size, 0.0f, col, true);
-                emittedHalo++;
-                emittedAlpha += col[3];
-            }
-        }
-        const float dlen = sqrtf(L.mDirX * L.mDirX + L.mDirY * L.mDirY);
-        if (L.mBeam > 0.5f && dlen > 1e-4f)
-        {
-            // A beam (a headlight, a brake light): a camera-plane quad through the middle of the beam, its length
-            // the beam's own foreshortened by the view angle (dot with the camera's right/up axes) and its angle
-            // the screen direction of the beam. The quad is a billboard at one depth, so the perspective between
-            // the two ends is ignored — a soft additive glow does not show it. A beam pointing straight at the
-            // camera (or away) projects to nothing: there is no cone.
-            const float ndx = L.mDirX / dlen, ndy = L.mDirY / dlen;
-            const float vx = ndx * camera.mRight.mX + ndy * camera.mRight.mY;
-            const float vy = ndx * camera.mUp.mX + ndy * camera.mUp.mY;
-            const float foreshorten = sqrtf(vx * vx + vy * vy);
-            // Turn 654: sized to the pool the shader actually lights — the cone reaches 0.7·range along the beam
-            // (its gaussian half width is 0.06 + 0.58·ahead) — instead of the 2.6·range long, 0.85·range wide quad
-            // that hung in the air well past the light on the road.
-            const float len = (L.mRange > 0.4f ? L.mRange * 0.75f : 1.2f) * (0.85f + 0.15f * mist);
-            // Turn 864: the shaft sits at the light's own height, and the light is at the lamp lens the car model
-            // wears (GatherFrameLights lifts a beam from the ground z the game submits it at to Model::mLampFront /
-            // mLampRear). The fixed +0.22 above the road plane that used to be here hung the cone over the bonnet of
-            // a low car (the lamp is 0.12..0.24 cells over the road) and below it on a tall van; the quad's own
-            // height follows the lamp now — a flat 0.30·range + 0.30 cells wide quad was taller than a low car's
-            // whole body, so its top edge floated above the bonnet whatever the centre did.
-            float wide = (L.mRange * 0.30f + 0.30f) * mist;
-            const float lampAbove = L.mPos.mZ - LampGroundZ(L.mPos.mX, L.mPos.mY);
-            if (lampAbove > 0.03f)
-            {
-                wide = 2.0f * (lampAbove < 0.60f ? lampAbove : 0.60f) * mist;
-            }
-            const float length = len * foreshorten;
-            const float mx = L.mPos.mX + ndx * (len * 0.5f);
-            const float my = L.mPos.mY + ndy * (len * 0.5f);
-            const float mz = L.mPos.mZ + 0.02f;
-            if (foreshorten > 0.30f && SphereInCameraView(camera, {mx, my, mz}, 0.5f * length + wide))
-            {
-                const float col[4] = {L.mColour.mX, L.mColour.mY, L.mColour.mZ, 0.50f * haze * fade};
-                PortModels3DDraw::AddEffect(10, mx, my, mz, length, wide, atan2f(vy, vx), col, true);
-                emittedBeam++;
-                emittedAlpha += col[3];
-                if (sShaftDbg && (sShaftDbgFrame % 60) == 0 && emittedBeam <= 2)
-                {
-                    fprintf(stderr, "[shaftdbg]   beam at %.2f %.2f %.2f (%.2f over the road), len %.2f wide %.2f\n",
-                            mx, my, mz, lampAbove, length, wide);
-                }
-            }
-        }
-    }
-    if (sShaftDbg && (sShaftDbgFrame++ % 60) == 0)
-    {
-        fprintf(stderr, "[shaftdbg] frame %d: %d lights -> %d halos, %d beams (sum alpha %.2f, haze %.2f)\n",
-                sShaftDbgFrame, count, emittedHalo, emittedBeam, emittedAlpha, haze);
-    }
 }
 
 static void UpdateLighting(const PortPass3D::Vec3& focus)
@@ -10873,6 +10970,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   key <scancode> <0|1>                 a key held down or let go, for the game's own controls
 //   weapon <kind> [<ammo>]               the weapon in the player's hands on foot (0 the pistol, 100 the weapon's own
 //                                        default count), for the aiming tests
+//   wanted <points>                      the player's wanted points (600, 1600, 3000, 5000, 8000, 12000: one to six heads)
 //   brief <key>                          a brief (the dialog in the HUD's bottom band) from the text table, for the
 //                                        HUD layout tests (e.g. brief 2962)
 //   trains [board]                       the level's train carriages (model@cell) and `trains board` boards the
@@ -11122,6 +11220,21 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         if (sscanf(pCommand, "car %i", &model) == 1)
         {
             snprintf(pReply, static_cast<size_t>(replySize), "%s", PortModMenu::SpawnCar(model, -1) ? "ok car" : "err car");
+            return;
+        }
+    }
+    {
+        // The player's wanted points (cop_level_ped_enum: 600, 1600, 3000, 5000, 8000, 12000 for one to six heads), for
+        // the crews each of them calls out.
+        int points = 0;
+        if (sscanf(pCommand, "wanted %d", &points) == 1)
+        {
+            Ped* pPed = gGame_0x40 && gGame_0x40->mDrawPlayer ? gGame_0x40->mDrawPlayer->GetCameraModePed() : nullptr;
+            if (pPed)
+            {
+                pPed->set_wanted_level(static_cast<u16>(points));
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "%s", pPed ? "ok wanted" : "err wanted: no player");
             return;
         }
     }
@@ -11636,6 +11749,19 @@ void PresentTpp()
         PortModels3DDraw::SetClock(static_cast<float>(now) / 1000.0f);
     }
     PortDebug3D::BeginFrame();
+    if (sRetryLow)
+    {
+        // The full profile's programs or targets failed on this driver (Broken3D): once, the whole 3D layer is built
+        // again with the low profile, as after a lost context. The names made so far are dropped, not deleted.
+        sRetryLow = false;
+        sLowTried = true;
+        if (PortShader::ForceLowProfile())
+        {
+            LogLine("[render3d] \"%s\" failed: trying the simple shaders (the low profile)\n", PortShader::LastFailure());
+            PortShader::NoteFailure("");
+            ContextLost();
+        }
+    }
     PollToggle();
     // REG2_3D_SWOOPAT=<0..1>: holds the view change's dive at that point, for a still of the sprite -> model change
     // (the test API's `env` sets it while the game runs; an empty value lets go).
@@ -12058,6 +12184,12 @@ void PresentTpp()
             if (sOrbit > 3.14159265f || sOrbit < -3.14159265f)
             {
                 sOrbit = 0.0f;
+            }
+            // Turn 1033: the pitch swings back as well once the look has rested: a glance at the sky or at the pavement
+            // on foot stayed for the whole drive, with the camera down at the bumper or the road out of the picture.
+            if (sLookAgo > 0.8f && !sApiCamera)
+            {
+                sPitch += (kDefaultPitch - sPitch) * (1.0f - expf(-(0.004f + 0.030f * sChaseSpeed) * 30.0f * sWalkDt));
             }
             const float target = heading + sOrbit;
             float diff = target - sYaw;
@@ -12859,6 +12991,11 @@ void PresentTpp()
                     planWidth = static_cast<float>(pCarInfo->w) / 64.0f;
                     planLength = static_cast<float>(pCarInfo->h) / 64.0f;
                 }
+            }
+            if (pTestModel->mPlan[0] > 0.0f)
+            {
+                planWidth = pTestModel->mPlan[0];
+                planLength = pTestModel->mPlan[1];
             }
             // REG2_3D_TESTDOORS=<0..1> swings the test car's doors open, so a door panel can be judged without
             // having to get a pedestrian into a car first.
@@ -14052,6 +14189,15 @@ void TopDownLighting()
 bool TopDownLit()
 {
     return sTopDownLit;
+}
+
+const char* NoticeLine(int row)
+{
+    if (row < 0 || row >= 4 || SDL_GetTicks() >= sNoticeUntil)
+    {
+        return nullptr;
+    }
+    return sNotice[row];
 }
 
 void ContextLost()

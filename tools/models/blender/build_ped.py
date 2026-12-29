@@ -59,7 +59,11 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_bomber", "ped_sleeve_bomber", "ped_coat", "ped_sleeve_coat",
              "ped_overshirt", "ped_sleeve_overshirt", "ped_bomber_zip", "ped_coat_trim",
              "ped_pants_long", "ped_pants_short", "ped_skin_leg", "ped_shoes_tall",
-             ]
+             "ped_suit", "ped_sleeve_suit", "ped_longcoat", "ped_sleeve_longcoat", "ped_tie", "ped_collar_formal", "ped_glasses", "ped_glasses_lens",
+             "ped_mask", "ped_balaclava", "ped_lab", "ped_lab_sign", "ped_lab_dial", "ped_loony_red", "ped_loony_white",
+             "ped_loony_head_band", "ped_loony_head_wire", "ped_loony_head_eye", "ped_loony_head_pupil",
+             "ped_krishna_mark", "ped_krishna_paper", "ped_krishna_ink", "ped_zaibatsu", "ped_zaibatsu_z", "ped_plaid"] + \
+            ["ped_mask_f%d" % i for i in range(FACE_COUNT)] + ["ped_balaclava_f%d" % i for i in range(FACE_COUNT)]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP, HAIR_RECEDE) = range(11, 21)
@@ -114,6 +118,13 @@ PANTS_LONG = MATERIALS.index("ped_pants_long")
 PANTS_SHORT = MATERIALS.index("ped_pants_short")
 SKIN_LEG = MATERIALS.index("ped_skin_leg")
 SHOES_TALL = MATERIALS.index("ped_shoes_tall")
+# Turn 1039: what the concept art dresses the gangs and the law in.
+SUIT, SLEEVE_SUIT, LONGCOAT, SLEEVE_LONGCOAT = (MATERIALS.index("ped_" + n) for n in ("suit", "sleeve_suit", "longcoat", "sleeve_longcoat"))
+TIE, GLASSES, GLASSES_LENS, PLAID = (MATERIALS.index("ped_" + n) for n in ("tie", "glasses", "glasses_lens", "plaid"))
+LAB, LAB_SIGN, LAB_DIAL = (MATERIALS.index("ped_" + n) for n in ("lab", "lab_sign", "lab_dial"))
+LOONY_RED, LOONY_WHITE = (MATERIALS.index("ped_" + n) for n in ("loony_red", "loony_white"))
+KRISHNA_PAPER, KRISHNA_INK = (MATERIALS.index("ped_" + n) for n in ("krishna_paper", "krishna_ink"))
+ZAIBATSU, ZAIBATSU_Z = (MATERIALS.index("ped_" + n) for n in ("zaibatsu", "zaibatsu_z"))
 # The cigarette in the right hand and its lit end: the renderer draws them only while its body is smoking
 # (models3d_draw.cpp, PedWears: Instance::mSmoke), so a non-smoker carries none.
 CIG = MATERIALS.index("ped_cig")
@@ -169,6 +180,20 @@ MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_mannequin_iris": (0.26, 0.24, 0.22),
                  "ped_mannequin_brow": (0.44, 0.39, 0.35),
                  "ped_mannequin_lip": (0.69, 0.60, 0.56),
+                 # the pieces with a colour of their own on every look (PedSlot -1): the renderer takes these
+                 "ped_suit": (0.055, 0.058, 0.070), "ped_sleeve_suit": (0.055, 0.058, 0.070),
+                 "ped_longcoat": (0.050, 0.052, 0.060), "ped_sleeve_longcoat": (0.050, 0.052, 0.060),
+                 "ped_tie": (0.030, 0.034, 0.055), "ped_plaid": (0.60, 0.66, 0.42),
+                 "ped_glasses": (0.060, 0.060, 0.065), "ped_glasses_lens": (0.020, 0.050, 0.058),
+                 "ped_mask": (0.035, 0.040, 0.050), "ped_balaclava": (0.050, 0.070, 0.120),
+                 **{"ped_mask_f%d" % i: (0.035, 0.040, 0.050) for i in range(FACE_COUNT)},
+                 **{"ped_balaclava_f%d" % i: (0.050, 0.070, 0.120) for i in range(FACE_COUNT)},
+                 "ped_lab": (0.060, 0.066, 0.078), "ped_lab_sign": (0.86, 0.70, 0.06), "ped_lab_dial": (0.78, 0.76, 0.64),
+                 "ped_loony_red": (0.70, 0.045, 0.040), "ped_loony_white": (0.86, 0.85, 0.82),
+                 "ped_loony_head_band": (0.70, 0.045, 0.040), "ped_loony_head_wire": (0.42, 0.44, 0.46),
+                 "ped_loony_head_eye": (0.84, 0.84, 0.82), "ped_loony_head_pupil": (0.02, 0.02, 0.025),
+                 "ped_krishna_mark": (0.86, 0.82, 0.74), "ped_krishna_paper": (0.80, 0.74, 0.62), "ped_krishna_ink": (0.42, 0.13, 0.05),
+                 "ped_zaibatsu": (0.030, 0.030, 0.034), "ped_zaibatsu_z": (0.88, 0.70, 0.10),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(FACE_COUNT)},
                  **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(FACE_COUNT)},
@@ -259,6 +284,7 @@ MATERIAL_PBR = {
     "ped_shoes": (0.0, 0.42), "ped_shoes_boot": (0.0, 0.42), "ped_shoes_low": (0.0, 0.42),
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
     "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30), "ped_vest_badge": (0.80, 0.30),
+    "ped_longcoat": (0.0, 0.34), "ped_sleeve_longcoat": (0.0, 0.34), "ped_glasses_lens": (0.0, 0.08), "ped_glasses": (0.6, 0.30),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
     "ped_mannequin": (0.0, 0.42),
     "ped_mannequin_eye": (0.0, 0.14), "ped_mannequin_iris": (0.0, 0.14),
@@ -2526,10 +2552,11 @@ def four(weights):
 
 
 def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds, gap=None, trunk_bone=None,
-                 power=2.12, drop=0.0, melt=0.0100, thick=0.0010, stitched=True):
+                 power=2.12, drop=0.0, melt=0.0100, thick=0.0010, stitched=True, vent=None):
     """A shirt, a jacket, a coat. `section(y)` is the torso's (half width, half depth), `hem` the height it ends at,
     `sleeve` the sleeve's (height, radius) from the shoulder down, `neck` the half width and depth of the neckline's
-    ellipse, `sleeves` a list of (material, height of the cuff, flare), `gap(y)` half the front's opening, `drop` how far
+    ellipse, `sleeves` a list of (material, height of the cuff, flare), `gap(y)` half the front's opening, `vent(y)` half the
+    slit in the back, `drop` how far
     the armhole lies out on the arm, `melt` how softly the sleeve runs into the torso."""
     top_y = SHIRT_PROFILE[-1][0]
 
@@ -2613,6 +2640,9 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
     if gap is not None:
         cloth.trim(lambda q: np.where((q[:, 2] < 0.0) & (np.abs(q[:, 0]) < 0.04),
                                       np.abs(q[:, 0]) - np.array([gap(y) for y in q[:, 1]]), 1.0))
+    if vent is not None:
+        cloth.trim(lambda q: np.where((q[:, 2] > 0.0) & (np.abs(q[:, 0]) < 0.04),
+                                      np.abs(q[:, 0]) - np.array([vent(y) for y in q[:, 1]]), 1.0))
     cloth.trim(lambda q: -(beyond(q) - 0.0015), label=1)
     lines = []
     for i, (sleeve_material, cuff, flare) in enumerate(sleeves):
@@ -3777,6 +3807,385 @@ for _k in range(6):                                         # its buttons
     sphere((_x, _y, overshirt_front(_x, _y) - 0.0004), 0.0016, OVERSHIRT, torso_weights(_y), rings=3, sides=8, scale=(1.0, 1.0, 0.45))
 
 
+# ---- the wear of the concept art (turn 1039) ---------------------------------------------------------------------
+# What the box art and the concept sheets (01-concepts, 02-renders) dress the gangs and the law in: the special agent's
+# long leather coat, the Z-Men's and the Yakuza's suit and tie, dark glasses, the scientist's mask and his rig, the SWAT's
+# balaclava, the Loonies' round badge and their eyes on springs, the Krishnas' mark, the rednecks' checks. Each belongs to
+# an outfit bit of its own (kPedLongCoat ... kPedPlaid).
+
+
+def ramp(points):
+    """A line through (height, value) points, level past both ends."""
+    def at(y):
+        if y <= points[0][0]:
+            return points[0][1]
+        for (y0, v0), (y1, v1) in zip(points, points[1:]):
+            if y <= y1:
+                return v0 + (v1 - v0) * (y - y0) / (y1 - y0)
+        return points[-1][1]
+    return at
+
+
+def on_front(front, material, lift, bone=None):
+    """stroke(x0, y0, x1, y1, w): a flat bar of `material` lying on a garment's front, for a letter or a sign;
+    disc(cx, cy, r): a round of it."""
+    bone = bone or (lambda q: torso_weights(q.y))
+
+    def at(x, y):
+        q = Vector((x, y, front(x, y) - lift))
+        return vert(q, bone(q))
+
+    def stroke(x0, y0, x1, y1, w):
+        n = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) / 0.003)))
+        d = math.hypot(x1 - x0, y1 - y0)
+        ox, oy = -(y1 - y0) / d * w * 0.5, (x1 - x0) / d * w * 0.5
+        rows = [[at(x0 + (x1 - x0) * k / n + sg * ox, y0 + (y1 - y0) * k / n + sg * oy) for sg in (-1.0, 1.0)] for k in range(n + 1)]
+        for a, b in zip(rows, rows[1:]):
+            face([a[0], b[0], b[1], a[1]], material, Vector((0.0, 0.0, -1.0)), smooth=False)
+
+    def disc(cx, cy, r, sides=20):
+        mid = at(cx, cy)
+        inner = [at(cx + 0.55 * r * math.cos(2.0 * math.pi * k / sides), cy + 0.55 * r * math.sin(2.0 * math.pi * k / sides)) for k in range(sides)]
+        rim = [at(cx + r * math.cos(2.0 * math.pi * k / sides), cy + r * math.sin(2.0 * math.pi * k / sides)) for k in range(sides)]
+        for k in range(sides):
+            j = (k + 1) % sides
+            face([mid, inner[k], inner[j]], material, Vector((0.0, 0.0, -1.0)))
+            face([inner[k], rim[k], rim[j], inner[j]], material, Vector((0.0, 0.0, -1.0)))
+    return stroke, disc
+
+
+# --- the suit: a single-breasted jacket over the shirt and tie, closed by one button and cut away under it
+_su_hem, _su_cuff, _su_button = pelvis[1] - 0.012, _wr[1] + 0.0075, torso[1] - 0.004
+_su_open = vee(_su_button, ((_su_button + 0.012, 0.0052), (torso[1] + 0.030, 0.0116), (torso[1] + 0.054, 0.0170), (torso[1] + 0.069, 0.0204)))
+tailored_top(loose_cut(0.0040), _su_hem, sleeve_radii(0.0142, 0.0141, 0.0128, 0.0121, _su_cuff), (0.0318 * girth, 0.0286 * girth), SUIT,
+             [(SLEEVE_SUIT, _su_cuff, 0.0)], torso_drape(0.8, _su_hem, gather=0.35), arm_drape(0.9, _su_cuff), drop=0.0015, thick=0.0013,
+             gap=lambda y: max(_su_open(y), 0.0105 * step(_su_button - 0.010, _su_hem, y)))
+suit_front = front_of({SUIT})
+_suit_tree = over({SUIT})
+turned_collar(SUIT, over({SUIT, SLEEVE_SUIT, SHIRT}), (0.0312 * girth, 0.0280 * girth), torso[1] + 0.0862, torso[1] + 0.0770, 0.60, 0.0085,
+              (0.0232 * girth, torso[1] + 0.0330), lift=0.0022)
+for _sx in (1.0, -1.0):                                     # the lapels under the collar, down to the button, and the pocket flaps
+    _lap = [(_su_button + 0.004, 0.0020), (_su_button + 0.014, 0.0050), (torso[1] + 0.028, 0.0085), (torso[1] + 0.0400, 0.0100)]
+    front_patch(SUIT, [(_y, _sx * (_su_open(_y) + _w * 0.5 + 0.0008), _w * 0.5) for _y, _w in _lap], 0.0, 0.0018, cols=4, front=suit_front)
+    front_patch(SUIT, [(pelvis[1] + 0.0045, _sx * 0.0300 * girth, 0.0100 * girth), (pelvis[1] + 0.0060, _sx * 0.0300 * girth, 0.0108 * girth),
+                       (pelvis[1] + 0.0130, _sx * 0.0300 * girth, 0.0108 * girth)], 0.0, 0.0018, cols=7, front=suit_front)
+welt([(0.0195 * girth, torso[1] + 0.0190), (0.0325 * girth, torso[1] + 0.0215)], suit_front, SUIT, wide=0.0040, high=0.0013)
+sphere((0.0010, _su_button - 0.0015, suit_front(0.0010, _su_button - 0.0015) - 0.0004), 0.0022, SUIT, torso_weights(_su_button), rings=3, sides=10,
+       scale=(1.0, 1.0, 0.45))
+back_seam(_suit_tree, torso[1] + 0.0440, SUIT)
+
+# the tie, under the suit and the long coat: the knot in the shirt's collar and the blade down the shirt's front; and the
+# buttoned collar itself, small enough to stay inside the jacket's (the open one lies out over the shoulders)
+turned_collar(MATERIALS.index("ped_collar_formal"), over({SHIRT}), (0.0242 * girth, 0.0218 * girth), torso[1] + 0.0880, torso[1] + 0.0795, 0.20, 0.0030,
+              (0.0118 * girth, torso[1] + 0.0610), lift=0.0014)
+front_patch(TIE, [(waist - 0.004, 0.0, 0.0010), (waist + 0.004, 0.0, 0.0078), (torso[1] + 0.020, 0.0, 0.0066), (torso[1] + 0.062, 0.0, 0.0040),
+                  (torso[1] + 0.066, 0.0, 0.0036)], 0.0, 0.0024, cols=4, front=SHIRT_FRONT)
+_knot_z = SHIRT_FRONT(0.0, torso[1] + 0.066)
+loft([(Vector((0.0, torso[1] + 0.0630, _knot_z - 0.0018)), 0.0032, 1.0, 0.75), (Vector((0.0, torso[1] + 0.0660, _knot_z - 0.0024)), 0.0046, 1.0, 0.70),
+      (Vector((0.0, torso[1] + 0.0730, _knot_z - 0.0006)), 0.0056, 1.0, 0.62), (Vector((0.0, torso[1] + 0.0748, _knot_z + 0.0012)), 0.0046, 1.0, 0.55)],
+     TIE, "Chest", sides=10)
+
+# --- the special agent's coat: black leather to the calf, worn open, slit at the back so that each half goes with its leg
+_lc_top, _lc_slit = pelvis[1] + 0.004, pelvis[1] - 0.026
+_lc_hem = THIGH_KNEE_Y - (THIGH_KNEE_Y - _ankle_y) * 0.42
+_lc_hx, _lc_hz = loose_cut(0.0052)(_lc_top)
+_lc_cuff = _wr[1] + 0.0090
+
+
+def longcoat_section(y):
+    if y >= _lc_top:
+        return loose_cut(0.0052)(y)
+    u = (_lc_top - y) / (_lc_top - _lc_hem)
+    return _lc_hx + 0.0100 * u, _lc_hz + 0.0105 * u
+
+
+def longcoat_bone(q):
+    """The torso's chain to the hips; the skirt then hangs from the pelvis and the thigh of its own side, and under the
+    knee it follows the calf by half: leather swings after the leg, it is not wrapped round it."""
+    t = step(_lc_top, _lc_top - 0.055, q.y) * 0.80
+    out = {name: w * (1.0 - t) for name, w in torso_weights(q.y).items()}
+    if t > 0.0:
+        wide = 0.020 - 0.018 * step(_lc_slit + 0.030, _lc_slit, q.y)
+        left = step(-wide, wide, q.x)
+        calf = 0.50 * step(THIGH_KNEE_Y + 0.016, THIGH_KNEE_Y - 0.026, q.y)
+        for side, share in ((".L", left), (".R", 1.0 - left)):
+            if share > 1e-3:
+                out["Thigh" + side] = t * share * (1.0 - calf)
+                out["Calf" + side] = t * share * calf
+    return four({k: w for k, w in out.items() if w > 1e-4})
+
+
+_lc_drape = torso_drape(1.25, waist - 0.004, gather=0.5)
+
+
+def longcoat_folds(y, a):
+    skirt = step(_lc_top + 0.010, _lc_hem + 0.020, y)       # the long pipes of the skirt, deeper towards the hem
+    pipes = math.sin(5.0 * a + 0.6) * 0.6 + math.sin(8.0 * a + 2.1) * 0.4
+    return (_lc_drape(y, a) if y > _lc_top - 0.006 else 0.0) + 0.0021 * skirt * pipes
+
+
+tailored_top(longcoat_section, _lc_hem, sleeve_radii(0.0154, 0.0153, 0.0141, 0.0136, _lc_cuff), (0.0328 * girth, 0.0296 * girth), LONGCOAT,
+             [(SLEEVE_LONGCOAT, _lc_cuff, 0.0008)], longcoat_folds, arm_drape(1.6, _lc_cuff), drop=0.0030, melt=0.0120, thick=0.0018,
+             trunk_bone=longcoat_bone,
+             gap=ramp(((_lc_hem, 0.0230), (_lc_slit, 0.0135), (waist, 0.0100), (torso[1] + 0.030, 0.0135), (torso[1] + 0.069, 0.0205))),
+             vent=lambda y: 0.0035 * step(_lc_slit, _lc_slit - 0.030, y))
+longcoat_front = front_of({LONGCOAT})
+_longcoat_tree = over({LONGCOAT})
+turned_collar(LONGCOAT, over({LONGCOAT, SLEEVE_LONGCOAT, SHIRT}), (0.0322 * girth, 0.0290 * girth), torso[1] + 0.0925, torso[1] + 0.0800, 0.56, 0.0150,
+              (0.0300 * girth, torso[1] + 0.0380), lift=0.0028)
+back_seam(_longcoat_tree, torso[1] + 0.0430, LONGCOAT)
+for _sx in (1.0, -1.0):                                     # the hand pockets, slanted, with their flaps
+    welt([(_sx * 0.0290 * girth, pelvis[1] + 0.0020), (_sx * 0.0385 * girth, pelvis[1] + 0.0220)], longcoat_front, LONGCOAT, wide=0.0062, high=0.0018)
+
+# --- the dark glasses: one pair for every face, clear of the heaviest brow
+_gl_xs = [0.02 * i for i in range(8, 27)]
+_gl_line = []
+for _x in _gl_xs:
+    _gl_line.append(min(skin_point(_fi, math.asin(min(0.98, _x / (skull_at(_y * s, FACE_TABLES[_fi])[0] / s))), _y)[2]
+                        for _fi in range(len(FACE_TABLES)) for _y in (-0.02, 0.06, 0.13, 0.20, 0.27)) - 0.030)
+_gl_in, _gl_out = min(_gl_line[:9]), min(_gl_line[-5:])
+
+
+def glasses_z(x):
+    u = max(0.0, min(1.0, (abs(x) - 0.12) / 0.40))
+    return _gl_in + (_gl_out - _gl_in) * u * u - 0.004
+
+
+def head_at(x, y, z):
+    return Vector((x * s, h0 + y * s, z * s))
+
+
+for _sx in (1.0, -1.0):
+    _rim = []
+    for _k in range(24):
+        _t = 2.0 * math.pi * _k / 24
+        _cx, _cy = math.cos(_t), math.sin(_t)
+        _rx = 0.178 * math.copysign(abs(_cx) ** 0.80, _cx)
+        _ry = (0.105 if _cy > 0.0 else 0.150 - 0.030 * _cx) * math.copysign(abs(_cy) ** 0.85, _cy)      # an aviator's drop, outwards
+        _rim.append((EYE_X + _rx, EYE_Y + 0.030 + _ry))
+    _rings = []
+    for _f in (0.35, 0.70, 1.0):
+        _rings.append([vert(head_at(_sx * (EYE_X + (_x - EYE_X) * _f), EYE_Y + 0.02 + (_y - EYE_Y - 0.02) * _f,
+                                    glasses_z(EYE_X + (_x - EYE_X) * _f) - 0.018 * (1.0 - _f * _f)), "Head") for _x, _y in _rim])
+    _mid = vert(head_at(_sx * EYE_X, EYE_Y + 0.02, glasses_z(EYE_X) - 0.018), "Head")
+    for _k in range(24):
+        _j = (_k + 1) % 24
+        face([_mid, _rings[0][_k], _rings[0][_j]], GLASSES_LENS, Vector((0.0, 0.0, -1.0)))
+        for _r in range(2):
+            face([_rings[_r][_k], _rings[_r + 1][_k], _rings[_r + 1][_j], _rings[_r][_j]], GLASSES_LENS, Vector((0.0, 0.0, -1.0)))
+    loft([(head_at(_sx * _x, _y, glasses_z(_x)), 0.013 * s) for _x, _y in _rim + _rim[:1]], GLASSES, "Head", sides=5, cap=False)
+    loft([(head_at(_sx * _x, _y, _z), 0.016 * s) for _x, _y, _z in
+          ((EYE_X + 0.165, EYE_Y + 0.085, glasses_z(EYE_X + 0.165)), (0.60, EYE_Y + 0.075, -0.640), (0.735, EYE_Y + 0.055, -0.440), (0.815, EYE_Y + 0.030, -0.150),
+           (0.835, EYE_Y - 0.010, 0.040))], GLASSES, "Head", sides=6)
+_gl_bridge = min(skin_point(_fi, 0.0, EYE_Y + 0.070)[2] for _fi in range(len(FACE_TABLES))) - 0.022
+loft([(head_at(_x, EYE_Y + _y, _z), 0.014 * s) for _x, _y, _z in ((-0.140, 0.060, glasses_z(0.14)), (-0.060, 0.078, _gl_bridge + 0.02), (0.0, 0.082, _gl_bridge),
+                                                                 (0.060, 0.078, _gl_bridge + 0.02), (0.140, 0.060, glasses_z(0.14)))], GLASSES, "Head", sides=6)
+
+
+# --- the mask and the balaclava: black cloth on the face's own nodes, like the beards
+def mask_depth(q):
+    """The scientist's domino: over the brows and the cheekbones, a hole for either eye, a strap round the head."""
+    x, y, a = q
+    ax = abs(x)
+    low = 0.150 + 0.060 * bell(ax, 0.34, 0.16) - 0.10 * step(0.12, 0.0, ax) - 0.085 * step(0.55, 0.85, abs(a))
+    d = min(y - (EYE_Y - low), (EYE_Y + 0.245 - 0.055 * step(0.55, 0.85, abs(a)) - 0.05 * step(0.10, 0.0, ax)) - y)
+    hole = math.sqrt(((ax - EYE_X) / 0.205) ** 2 + ((y - EYE_Y) / (0.095 if y > EYE_Y else 0.085)) ** 2) - 1.0
+    return min(d, hole * 0.10)
+
+
+def hood_depth(q):
+    """The SWAT's balaclava: all of the head but the face from the brow to the chin."""
+    x, y, a = q
+    u = abs(a) / 0.98
+    v = (y + 0.22) / (0.68 if y < -0.22 else 0.61)
+    return ((u ** 3 + abs(v) ** 3) ** (1.0 / 3.0) - 1.0) * 0.45
+
+
+def face_cloth(face_id, material, depth_of, thick, ear=0.0):
+    points, normals = FACE_GRIDS[face_id]
+    count = len(FACE_COLUMNS)
+    deep, laid, vs = [], [], {}
+    for r in range(len(points)):
+        dl, pl = [], []
+        for c in range(count):
+            q = points[r][c]
+            d = max(-0.030, min(thick, depth_of((q.x / s, (q.y - h0) / s, FACE_COLUMNS[c])) - 0.004))
+            if ear and d > 0.0:                             # stretched over the ears
+                d += ear * bell(abs(FACE_COLUMNS[c]), 1.66, 0.34) * bell((q.y - h0) / s, EAR_Y, 0.24)
+            dl.append(d)
+            pl.append(q + normals[r][c] * (d * s))
+        deep.append(dl)
+        laid.append(pl)
+
+    def node(r, c):
+        if (r, c) not in vs:
+            v = vs[(r, c)] = bm.verts.new(to_blender(laid[r][c]))
+            vert_weights[v] = {"Head": 1.0}
+        return vs[(r, c)]
+
+    for r in range(len(points) - 1):
+        for c in range(count):
+            j = (c + 1) % count
+            cell = ((r, c), (r, j), (r + 1, j), (r + 1, c))
+            if max(deep[k][m] for k, m in cell) <= 0.0:
+                continue
+            quad = [laid[k][m] for k, m in cell]
+            n = (quad[3] - quad[0]).cross(quad[1] - quad[0]) + (quad[1] - quad[2]).cross(quad[3] - quad[2])
+            if n.length > 1e-14:
+                face([node(k, m) for k, m in cell], material, n)
+    if ear:                                                 # and closed under the jaw, where the neck goes in
+        mid = sum(laid[0], Vector((0.0, 0.0, 0.0))) / count
+        centre = vert(mid - Vector((0.0, 0.0012, 0.0)), "Head")
+        for c in range(count):
+            face([centre, node(0, c), node(0, (c + 1) % count)], material, Vector((0.0, -1.0, 0.0)))
+
+
+for _fi in range(len(FACE_TABLES)):
+    face_cloth(_fi, MATERIALS.index("ped_mask_f%d" % _fi), mask_depth, 0.030)
+    face_cloth(_fi, MATERIALS.index("ped_balaclava_f%d" % _fi), hood_depth, 0.040, ear=0.150)
+_hood_rows = [[to_head(skin_point(0, a, y)) for a in FACE_COLUMNS] for y in (FACE_TOP, 0.50, 0.60, 0.705, 0.80, 0.88, 0.95, 1.01, 1.06, 1.095)]
+_hood_rows = [[q + n * (0.036 * s) for q, n in zip(line, normals)] for line, normals in zip(_hood_rows, grid_normals(_hood_rows))]     # and over the crown
+_hood_vs = [[vert(q, "Head") for q in line] for line in _hood_rows]
+grid_faces(_hood_rows, _hood_vs, lambda r, c: MATERIALS.index("ped_balaclava"))
+for _c in range(len(FACE_COLUMNS)):
+    face([vert(Vector((0.0, h0 + 1.145 * s, 0.05 * s)), "Head"), _hood_vs[-1][_c], _hood_vs[-1][(_c + 1) % len(FACE_COLUMNS)]],
+         MATERIALS.index("ped_balaclava"), Vector((0.0, 1.0, 0.0)))
+for _name, _low, _lift in (("ped_mask", torso[1] + 0.0815, 0.0012), ("ped_balaclava", torso[1] + 0.0700, 0.0014)):      # round the neck
+    loft([(Vector((0.0, _y, 0.0)), _r + _lift) for _y, _r in ((q.y, r) for q, r in _neck_rings) if _y >= _low]
+         + [(Vector((0.0, _neck[-1][0], 0.0)), _neck[-1][1] * neck_girth + _lift)], MATERIALS.index(_name), neck_weights, sides=18, cap=False)
+
+# --- the scientist's rig: the black meter on the chest with its yellow sign, the wide belt with the dial, the hose
+_lab_y = torso[1] + 0.0190
+_lab_z = jacket_front(0.0, _lab_y)
+box((0.0, _lab_y, _lab_z - 0.0040), (0.0400, 0.0290, 0.0110), LAB, torso_weights(_lab_y))
+_plate = _lab_z - 0.0100
+face([vert(Vector((_x * 0.0108, _lab_y + _y * 0.0108, _plate)), torso_weights(_lab_y)) for _x, _y in ((0, 1), (1, 0), (0, -1), (-1, 0))], LAB_SIGN,
+     Vector((0.0, 0.0, -1.0)), smooth=False)
+for _k in range(3):                                         # the trefoil
+    _a = math.pi * 0.5 + 2.0 * math.pi * _k / 3.0 + math.pi
+    _p = [(0.0012, _a - 0.5), (0.0056, _a - 0.52), (0.0060, _a), (0.0056, _a + 0.52), (0.0012, _a + 0.5)]
+    face([vert(Vector((_r * math.cos(_t), _lab_y + _r * math.sin(_t), _plate - 0.0004)), torso_weights(_lab_y)) for _r, _t in _p], LAB,
+         Vector((0.0, 0.0, -1.0)), smooth=False)
+_lab_n = 36
+_lab_ring = [around(_jacket_tree, 2.0 * math.pi * _k / _lab_n, waist - 0.002) for _k in range(_lab_n)]
+_lab_rows = [[vert(Vector((_q.x, waist - 0.002 + _dy, _q.z)) + Vector((_q.x, 0.0, _q.z)).normalized() * _out, torso_weights(waist - 0.002 + _dy)) for _q in _lab_ring]
+             for _dy, _out in ((-0.0105, -0.0012), (-0.0100, 0.0030), (-0.0080, 0.0040), (0.0080, 0.0040), (0.0100, 0.0030), (0.0105, -0.0012))]
+for _i in range(5):
+    for _k in range(_lab_n):
+        _j = (_k + 1) % _lab_n
+        face([_lab_rows[_i][_k], _lab_rows[_i][_j], _lab_rows[_i + 1][_j], _lab_rows[_i + 1][_k]], LAB,
+             Vector((_lab_ring[_k].x, (-0.03, 0.0, 0.0, 0.0, 0.03)[_i], _lab_ring[_k].z)))
+_dial_z = _lab_ring[0].z - 0.0070
+box((0.0, waist - 0.002, _dial_z), (0.0260, 0.0170, 0.0070), LAB, torso_weights(waist))
+box((0.0, waist - 0.001, _dial_z - 0.0034), (0.0170, 0.0100, 0.0016), LAB_DIAL, torso_weights(waist))
+box((0.0020, waist - 0.0015, _dial_z - 0.0044), (0.0007, 0.0070, 0.0006), LAB, torso_weights(waist), tilt=0.5)
+loft([(Vector((_x, _y, _z)), 0.0019) for _x, _y, _z in ((0.0150, _lab_y - 0.0120, _lab_z - 0.0060), (0.0190, _lab_y - 0.0200, _lab_z - 0.0085),
+                                                       (0.0185, waist + 0.0150, _lab_z - 0.0080), (0.0120, waist + 0.0070, _dial_z))],
+     LAB, torso_weights, sides=7)
+
+# --- the Loonies: the red badge with its L on the heart, and a pair of eyes on springs
+_bx, _by = 0.0245 * girth, torso[1] + 0.0330
+_hoodie_face = front_of({HOODIE})
+on_front(_hoodie_face, LOONY_RED, 0.0010)[1](_bx, _by, 0.0112)
+_stroke = on_front(_hoodie_face, LOONY_WHITE, 0.0015)[0]
+_stroke(_bx - 0.0018, _by + 0.0064, _bx - 0.0034, _by - 0.0050, 0.0028)      # seen from the front +x is on the right
+_stroke(_bx - 0.0046, _by - 0.0048, _bx + 0.0046, _by - 0.0036, 0.0028)
+loft([(head_at(0.985 * math.sin(_t), 0.10 + 1.165 * math.cos(_t), 0.06), 0.050 * s, 0.45, 1.0) for _t in (math.radians(-98 + 14 * _k) for _k in range(15))],
+     MATERIALS.index("ped_loony_head_band"), "Head", sides=8)
+for _sx in (1.0, -1.0):
+    _arc = [(0.24, 1.17, 0.05), (0.27, 1.50, 0.00), (0.33, 1.78, -0.10), (0.43, 1.95, -0.26), (0.54, 1.96, -0.42)]
+    loft([(head_at(_sx * _x, _y, _z), 0.026 * s) for _x, _y, _z in _arc], MATERIALS.index("ped_loony_head_wire"), "Head", sides=6)
+    _x, _y, _z = _arc[-1]
+    sphere(head_at(_sx * _x, _y - 0.06, _z - 0.08), 0.150 * s, MATERIALS.index("ped_loony_head_eye"), "Head", rings=8, sides=14)
+    sphere(head_at(_sx * _x, _y - 0.06, _z - 0.185), 0.055 * s, MATERIALS.index("ped_loony_head_pupil"), "Head", rings=5, sides=10)
+
+# --- the Hare Krishnas: the tilak on the forehead and the tract pinned to the coat
+for _sx in (1.0, -1.0):
+    _rows = []
+    for _k in range(9):
+        _y = 0.300 + 0.40 * _k / 8.0
+        _xc = 0.018 + 0.045 * step(0.300, 0.420, _y)
+        _line = []
+        for _x in (_xc - 0.018, _xc + 0.018):
+            _z = min(skin_point(_fi, math.asin(max(-0.9, min(0.9, _x / (skull_at(_y * s, FACE_TABLES[_fi])[0] / s)))), _y)[2] for _fi in range(len(FACE_TABLES)))
+            _line.append(vert(head_at(_sx * _x, _y, _z - 0.010), "Head"))
+        _rows.append(_line)
+    for _a, _b in zip(_rows, _rows[1:]):
+        face([_a[0], _a[1], _b[1], _b[0]], MATERIALS.index("ped_krishna_mark"), Vector((0.0, 0.2, -1.0)))
+_coat_face = front_of({COAT})
+_kx, _ky = 0.0262 * girth, torso[1] + 0.0225
+_stroke = on_front(_coat_face, KRISHNA_PAPER, 0.0008)[0]
+_stroke(_kx, _ky - 0.0080, _kx, _ky + 0.0075, 0.0170)
+_stroke = on_front(_coat_face, KRISHNA_INK, 0.0014)[0]
+_stroke(_kx, _ky + 0.0050, _kx, _ky - 0.0010, 0.0032)
+_stroke(_kx - 0.0050, _ky - 0.0005, _kx + 0.0004, _ky - 0.0062, 0.0018)
+_stroke(_kx + 0.0050, _ky - 0.0005, _kx - 0.0004, _ky - 0.0062, 0.0018)
+
+# --- the Zaibatsu's Z on the suit's breast
+_zx, _zy = 0.0262 * girth, torso[1] + 0.0290
+on_front(suit_front, ZAIBATSU, 0.0011)[0](_zx, _zy - 0.0062, _zx, _zy + 0.0062, 0.0130)
+_stroke = on_front(suit_front, ZAIBATSU_Z, 0.0016)[0]
+_stroke(_zx - 0.0042, _zy + 0.0036, _zx + 0.0042, _zy + 0.0036, 0.0018)
+_stroke(_zx + 0.0036, _zy + 0.0034, _zx - 0.0036, _zy - 0.0034, 0.0020)
+_stroke(_zx - 0.0042, _zy - 0.0036, _zx + 0.0042, _zy - 0.0036, 0.0018)
+
+
+# --- the rednecks' checks: the lighter lines of the weave, laid on the overshirt and its sleeves with the cloth's own skin
+class ClothSkin:
+    def __init__(self, materials):
+        self.faces = [f for f in bm.faces if f.material_index in materials]
+        points, index, tris = [], {}, []
+        for f in self.faces:
+            for v in f.verts:
+                if v not in index:
+                    index[v] = len(points)
+                    points.append(Vector((v.co.x, v.co.z, -v.co.y)))
+            tris.append([index[v] for v in f.verts])
+        self.points, self.index = points, index
+        self.tree = BVHTree.FromPolygons(points, tris)
+
+    def at(self, a, y, centre, reach, lift):
+        d = Vector((math.sin(a), 0.0, -math.cos(a)))
+        q, _n, i, _d = self.tree.ray_cast(Vector((centre, y, 0.0)) + d * reach, -d, reach)
+        if q is None:
+            return None
+        out, total = {}, 0.0
+        for v in self.faces[i].verts:
+            w = 1.0 / ((self.points[self.index[v]] - q).length + 1e-5)
+            total += w
+            for name, k in vert_weights[v].items():
+                out[name] = out.get(name, 0.0) + k * w
+        return vert(q + d * lift, four(out)), q
+
+
+def checks(cloth, centre, reach, low, high, step_y, turns, half=0.00065, lift=0.00060):
+    def band(rows):
+        for a, b in zip(rows, rows[1:]):
+            if None in a or None in b or (a[0][1] - b[0][1]).length > 0.008 or (a[1][1] - b[1][1]).length > 0.008:
+                continue
+            corners = list(dict.fromkeys((a[0][0], a[1][0], b[1][0], b[0][0])))
+            if len(corners) == 4:
+                q = a[0][1]
+                SHADE_FREE.add(face(corners, PLAID, Vector((q.x - centre, 0.0, q.z))))
+
+    n = 72 if reach > 0.05 else 28
+    y = low
+    while y < high:
+        band([[cloth.at(2.0 * math.pi * k / n, y + dy, centre, reach, lift) for dy in (-half, half)] for k in range(n + 1)])
+        y += step_y
+    m = int((high - low) / 0.0030)
+    for k in range(turns):
+        a = 2.0 * math.pi * (k + 0.5) / turns
+        wide = half / (0.045 if reach > 0.05 else 0.0145)
+        band([[cloth.at(a + da, low + (high - low) * i / m, centre, reach, lift) for da in (-wide, wide)] for i in range(m + 1)])
+
+
+checks(ClothSkin({OVERSHIRT}), 0.0, 0.12, _os_hem + 0.0040, torso[1] + 0.0700, 0.0092, 30)
+_os_sleeves = ClothSkin({SLEEVE_OVERSHIRT})
+for _sx in (1.0, -1.0):
+    checks(_os_sleeves, _sx * _sh[0], 0.032, _os_cuff + 0.0030, _sh[1] - 0.0100, 0.0092, 10)
+
+
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the chest: its hem and its chest edge are rolled in
 # onto the shirt, so the whole surface is visible against the shirt (the old hem ring and collar line were hidden
@@ -4358,9 +4767,9 @@ SHADE_HEAD = [SKIN, SHIRT, COLLAR_CREW]
 def shade_group(name):
     """The materials that are drawn together with this one and stand close to it."""
     tail = name.rsplit("_", 1)[-1]
-    if tail[:1] == "f" and tail[1:].isdigit() and "beard" not in name:
+    if tail[:1] == "f" and tail[1:].isdigit() and not any(w in name for w in ("beard", "mask", "balaclava")):
         return ("face", tail[1:])
-    for word in ("jacket", "hoodie", "sweater", "bomber", "coat", "overshirt", "vest", "mannequin"):
+    for word in ("longcoat", "suit", "jacket", "hoodie", "sweater", "bomber", "coat", "overshirt", "vest", "mannequin"):
         if word in name:
             return ("wear", word)
     if name.startswith("ped_helmet"):

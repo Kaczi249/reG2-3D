@@ -68,6 +68,16 @@ COAT = 1 << 17         # the parka: closed, a short skirt over the seat, belt, l
 OVERSHIRT = 1 << 18    # the open overshirt over the tee: open front, shirt collar, flap chest pockets
 SHORTS = 1 << 19        # shorts to the knee over the bare leg instead of the long trousers
 TALL_BOOTS = 1 << 20    # with SHORTS: knee-high boots, the shorts tucked into them as breeches
+LONG_COAT = 1 << 21     # the special agent's leather coat to the calf, open over shirt and tie
+SUIT = 1 << 22          # the suit jacket over shirt and tie
+GLASSES = 1 << 23       # dark glasses
+LAB = 1 << 24           # the scientist's mask, chest meter and belt
+BALACLAVA = 1 << 25     # the SWAT's
+LOONY = 1 << 26         # the round L badge and the eyes on springs
+KRISHNA = 1 << 27       # the mark on the forehead and the tract on the coat
+ZAIBATSU = 1 << 28      # the Z on the suit's breast
+PLAID = 1 << 29         # the checks of the overshirt
+FORMAL = LONG_COAT | SUIT
 OUTER = JACKET | HOODIE | SWEATER | BOMBER | COAT | OVERSHIRT
 TEE = SHORT_SLEEVES | BARE_ARMS | OUTER
 # Not an outfit bit in the game: the cigarette is drawn while Instance::mSmoke is on (models3d_draw.cpp PedWears),
@@ -81,7 +91,7 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return bool(outfit & MANNEQUIN)
     if outfit & MANNEQUIN:
         return False
-    if (outfit & HELMET) and name.startswith("ped_hair_"):
+    if (outfit & (HELMET | BALACLAVA)) and name.startswith("ped_hair_"):
         return False
     if "ped_helmet" in name:
         return bool(outfit & HELMET)
@@ -91,11 +101,18 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return int(name[9]) == hair if len(name) > 9 and name[9].isdigit() else True
     if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit() and int(name[10]) != beard:
         return False
-    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "01234567":
+    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012345678":
         if int(name[-1]) != face:
             return False
+    for _garment, _bit in (("longcoat", LONG_COAT), ("ped_sleeve_suit", SUIT), ("ped_suit", SUIT), ("ped_tie", FORMAL), ("ped_glasses", GLASSES),
+                           ("ped_mask", LAB), ("ped_lab", LAB), ("ped_balaclava", BALACLAVA), ("ped_loony", LOONY),
+                           ("ped_krishna", KRISHNA), ("ped_zaibatsu", ZAIBATSU), ("ped_plaid", PLAID)):
+        if _garment in name:
+            return (outfit & _bit) != 0
+    if "ped_brow" in name and outfit & LAB:
+        return False
     if "ped_sleeve_long" in name:
-        return (outfit & (SHORT_SLEEVES | BARE_ARMS | OUTER | ROLLED_SLEEVES)) == 0
+        return (outfit & (SHORT_SLEEVES | BARE_ARMS | OUTER | FORMAL | ROLLED_SLEEVES)) == 0
     if "ped_sleeve_short" in name:
         return (outfit & SHORT_SLEEVES) != 0
     if "ped_sleeve_jacket" in name:
@@ -116,11 +133,13 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     if "ped_zip" in name:
         return (outfit & JACKET) != 0
     if "ped_placket" in name or "ped_button" in name:
-        return (outfit & TEE) == 0
+        return (outfit & (TEE | FORMAL)) == 0
+    if "ped_collar_formal" in name:
+        return (outfit & FORMAL) != 0
     if "ped_collar_crew" in name:
         return (outfit & TEE) != 0
     if "ped_collar" in name:
-        return (outfit & TEE) == 0
+        return (outfit & (TEE | FORMAL)) == 0
     if "ped_watch" in name:
         return (outfit & WATCH) != 0
     if "ped_vest_badge" in name:
@@ -249,6 +268,9 @@ SMOKE_POSE = (-1.074, 0.038, 0.746, 2.393, -0.213, -0.09)
 # The cigarette's tip in the right hand's rest frame: the hand joint's own rest position less the offset the
 # builder puts the tube at (build_ped.py: wr[0] + 0.0052, wr[1] - 0.0410, -0.0052).
 CIGARETTE_TIP_OFFSET = (0.0052, -0.0410, -0.0052)
+
+# The hand round a bottle or a grenade (models3d_draw.cpp kThrownGrip).
+THROWN_GRIP = 0.75
 
 FINGER_NAMES = handmesh.FINGERS + (handmesh.THUMB,)
 
@@ -479,7 +501,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     if weapon > 0.0 and throwable < 0.5:
         finger_open = 0.0
     elif throwable > 0.5 and not left:
-        finger_open = 0.10 + 0.95 * p_ext if punch >= 0.0 else 0.0
+        finger_open = THROWN_GRIP + (1.0 - THROWN_GRIP) * p_ext if punch >= 0.0 else THROWN_GRIP
     elif punch >= 0.0:
         finger_open = -1.0
     elif smoke > 0.01 and not left:

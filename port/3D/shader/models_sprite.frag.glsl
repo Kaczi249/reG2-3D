@@ -118,6 +118,23 @@ void main()
     REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), a));
     return;
   }
+  float cardAlpha = uSpriteTint.a;
+  // A mark on the ground (uSpriteSoft 0.25: a skid, oil, a pool of blood): the art's outline melts into the road over
+  // about a pixel of the art instead of a hard cut (a cell is 64 pixels).
+  if (uSpriteSoft > 0.1)
+  {
+    vec2 px = 0.7 / (max(uSize, vec2(0.01)) * 64.0);
+    vec4 sum = vec4(texel.rgb * texel.a, texel.a) * 2.0;
+    for (int i = 0; i < 8; i++)
+    {
+      float turn = float(i) * 0.7853982;
+      vec4 tap = texture(uSheet, clamp(vUv + vec2(cos(turn), sin(turn)) * px, 0.0, 1.0));
+      sum += vec4(tap.rgb * tap.a, tap.a);
+    }
+    if (sum.a < 0.3) { discard; }
+    texel = vec4(sum.rgb / sum.a, 1.0);
+    cardAlpha *= smoothstep(0.0, 0.9, sum.a * 0.1);
+  }
   if (texel.a < 0.4) { discard; }
   // A flame additive, unlit and un-fogged: its own art is already the fire's colour, and adding it over the
   // frames behind it is what joins the particles into one stream instead of dark cut-out cards.
@@ -150,5 +167,5 @@ void main()
   // queried at the roof height (uSpriteSunLift) instead of at the card — the body does not shade its picture.
   vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vWorld + vec3(0.0, 0.0, uSpriteSunLift), vec3(0.02),
                    24.0, 1.0, 1.0);
-  REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), uSpriteTint.a));
+  REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), cardAlpha));
 }

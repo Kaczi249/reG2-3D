@@ -106,7 +106,7 @@ struct GpuMesh
         unsigned char mBeacon;      // 0 none, 1 red, 2 blue, 3 other (the lens flashes about the clock)
         unsigned char mGlowKind;    // car lamps: 0 none, 1 roofsign (taxi), 2 rear lamp, 3 other lamp
         unsigned char mLampBroken;  // 0 none, 1 rear lamp, 2 front lamp (which damage bits smash it)
-        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow
+        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow, 7 checks
         signed char mCarSlot;       // the car colour slot of the name, -1 when not a car
         signed char mObjSlot;       // the authored object's colour slot, -1
         bool mLampGlass;            // a translucent or "lamp" material: the tight highlight, the broken-lens uniform
@@ -1180,6 +1180,11 @@ int PedSlot(const char* pName)
     {
         return 8;
     }
+    // The balaclava is the dark blue of the shirt it goes into.
+    if (strstr(pName, "ped_balaclava") != nullptr)
+    {
+        return 0;
+    }
     // The jacket and its sleeves are the outerwear slot too (slot 6: one leather colour and the leather detail tile).
     if (strstr(pName, "ped_jacket") != nullptr || strstr(pName, "ped_sleeve_jacket") != nullptr ||
         strstr(pName, "ped_sleeve_rolled") != nullptr)
@@ -1199,7 +1204,9 @@ int PedSlot(const char* pName)
     }
     if (strstr(pName, "ped_hoodie") != nullptr || strstr(pName, "ped_sweater") != nullptr ||
         strstr(pName, "ped_bomber") != nullptr || strstr(pName, "ped_coat") != nullptr ||
-        strstr(pName, "ped_overshirt") != nullptr)
+        strstr(pName, "ped_overshirt") != nullptr ||
+        strstr(pName, "ped_suit") != nullptr || strstr(pName, "ped_sleeve_suit") != nullptr ||
+        strstr(pName, "longcoat") != nullptr)
     {
         return 6;
     }
@@ -1393,13 +1400,24 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         const bool stubble = has("ped_beard_4");
         // The order the draw loop's branches take: the lip first, the stubble before the plain beard/iris shades,
         // the rest by `beard ? 0.92 : (iris ? 0.85 : 0.45)`. A material with none of them has no shade of its own.
-        look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : (has("ped_brow") ? 6 : 0)))));
+        look.mPedDetail = lip ? 1 : (sole ? 3 : (stubble ? 5 : (beard ? 4 : (iris ? 2 : (has("ped_brow") ? 6 : (has("ped_plaid") ? 7 : 0))))));
         // The mannequin (the NEKKID cheat's look) is a smooth plastic/plaster surface: a mild, tight highlight instead
         // of the matte default. Its material has no colour slot (PedSlot -1), so it keeps the GLB's own neutral tone.
         if (has("ped_mannequin"))
         {
             look.mSpec = 0.30f;
             look.mShininess = 72.0f;
+        }
+        // The special agent's coat is polished leather, the lenses of the dark glasses are glass (turn 1039).
+        if (has("longcoat"))
+        {
+            look.mSpec = 0.24f;
+            look.mShininess = 34.0f;
+        }
+        else if (has("ped_glasses_lens"))
+        {
+            look.mSpec = 0.60f;
+            look.mShininess = 120.0f;
         }
         // The helmet's goggle lens is glassy and the badge is metal: a tighter, stronger highlight than the matte
         // cloth default (turn 959).
@@ -1575,8 +1593,8 @@ static PedPart PedPartOf(const char* pName)
     {
         part.mHair = pName[9] >= '0' && pName[9] <= '9' ? pName[9] - '0' : -1;
         // A helmet hides the hair: the styles are shells over the whole skull, so drawn under a helmet the afro or
-        // the cap would come out through its dome. The brows stay (ped_brow_f0..8).
-        part.mHides = kPedHelmet;
+        // the cap would come out through its dome. The brows stay (ped_brow_f0..8). The balaclava covers it too.
+        part.mHides = kPedHelmet | kPedBalaclava;
     }
     if (strncmp(pName, "ped_beard_", 10) == 0)
     {
@@ -1588,12 +1606,40 @@ static PedPart PedPartOf(const char* pName)
         part.mFace = pName[n - 1] - '0';
     }
     part.mHead = strncmp(pName, "ped_hair", 8) == 0 || strncmp(pName, "ped_beard", 9) == 0 || has("ped_brow") || has("ped_eye") ||
-                 has("ped_iris") || has("ped_pupil") || has("ped_lip") || has("ped_helmet") || strncmp(pName, "ped_skin_f", 10) == 0;
+                 has("ped_iris") || has("ped_pupil") || has("ped_lip") || has("ped_helmet") || strncmp(pName, "ped_skin_f", 10) == 0 || has("ped_mask") ||
+                 has("ped_balaclava") || has("ped_glasses") || has("ped_loony_head") || has("ped_krishna_mark");
     // The layers: without the outfit (a naked test body) the plain long-sleeved one is drawn, as before the layers.
     // Turn 977: every outer garment is a "top" the way the jacket is — it hides the shirt's placket and collar and
     // shows the crew neck (the tee's own or the garment's own neck band).
     const unsigned int outer = kPedJacket | kPedHoodie | kPedSweater | kPedBomber | kPedCoat | kPedOvershirt;
     const unsigned int tee = kPedShortSleeves | kPedBareArms | outer;
+    // Turn 1039: over a buttoned shirt with a tie.
+    const unsigned int formal = kPedLongCoat | kPedSuit;
+    struct Wear
+    {
+        const char* mName;
+        unsigned int mNeeds;
+    };
+    static const Wear kWears[] = {
+        {"longcoat", kPedLongCoat},       {"ped_suit", kPedSuit},         {"ped_sleeve_suit", kPedSuit},
+        {"ped_tie", formal},              {"ped_collar_formal", formal},  {"ped_glasses", kPedGlasses},
+        {"ped_mask", kPedLab},            {"ped_lab", kPedLab},           {"ped_balaclava", kPedBalaclava},
+        {"ped_loony", kPedLoony},         {"ped_krishna", kPedKrishna},   {"ped_zaibatsu", kPedZaibatsu},
+        {"ped_plaid", kPedPlaid},
+    };
+    for (const Wear& wear : kWears)
+    {
+        if (has(wear.mName))
+        {
+            part.mNeeds = wear.mNeeds;
+            part.mHides |= kPedMannequin;
+            return part;
+        }
+    }
+    if (has("ped_brow"))
+    {
+        part.mHides |= kPedLab;  // under the mask
+    }
     if (has("ped_mannequin"))
     {
         // The store dummy of the NEKKID cheat's look: its own smooth body, drawn alone (every other ped part hides
@@ -1613,7 +1659,7 @@ static PedPart PedPartOf(const char* pName)
     }
     else if (has("ped_sleeve_long"))
     {
-        part.mHides = tee | kPedRolledSleeves;
+        part.mHides = tee | formal | kPedRolledSleeves;
     }
     else if (has("ped_sleeve_short"))
     {
@@ -1666,7 +1712,7 @@ static PedPart PedPartOf(const char* pName)
     {
         // The popped shirt collar, the placket and its buttons belong to a button shirt: a T-shirt (short or bare
         // sleeves) and the T-shirt under the jacket have none of them (the tee shows its own crew neck instead).
-        part.mHides = tee;
+        part.mHides = tee | formal;
     }
     else if (has("ped_watch"))
     {
@@ -2108,11 +2154,10 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
             else if (slot == 9)
             {
                 // A raindrop's splash (port/src/weather.cpp): the ring a drop throws up when it lands, a soft thin
-                // annulus with a fainter second ripple just inside it. Laid flat on the street, it spreads as the
-                // quad grows.
-                const float ring = expf(-powf((r - 0.66f) / 0.15f, 2.0f));
-                const float inner = 0.45f * expf(-powf((r - 0.34f) / 0.12f, 2.0f));
-                a = c01(ring + inner) * c01((0.97f - r) * 9.0f);
+                // annulus. Laid flat on the street, it spreads as the quad grows.
+                // Turn 1034: one thin ring, uneven around; the wide one with a second inside it read as a doughnut.
+                const float ring = expf(-powf((r - 0.78f) / 0.075f, 2.0f));
+                a = c01(ring) * (0.45f + 0.75f * EffectNoise(nx * 2.6f + 31.0f, ny * 2.6f + 12.0f));
                 rgb[0] = 0.80f;
                 rgb[1] = 0.88f;
                 rgb[2] = 1.0f;
@@ -2885,6 +2930,14 @@ void SetLastDepthZ(float z)
         return;
     }
     sInstances.back().mDepthZ = z > 0.0f ? z : 0.0f;
+}
+
+void SetLastMark()
+{
+    if (!sInstances.empty())
+    {
+        sInstances.back().mMark = true;
+    }
 }
 
 void SetLastUnlitCard(bool on)
@@ -9406,7 +9459,10 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     }
     else if (v->throwable > 0.5f && !left)
     {
-        fingerOpen = punch >= 0.0f ? 0.10f + 0.95f * v->pExt : 0.0f;
+        // Turn 1040: a bottle is thicker than a gun's grip, so the fingers lie wider round it
+        // (tools/models/propsmith/weapons.py THROWN_FIST is the middle of this hand).
+        const float kThrownGrip = 0.75f;
+        fingerOpen = punch >= 0.0f ? kThrownGrip + (1.0f - kThrownGrip) * v->pExt : kThrownGrip;
     }
     else if (punch >= 0.0f)
     {
@@ -11140,7 +11196,8 @@ void Draw(const GLFuncs& gl)
                 }
                 // The view change's cross-fade: a sprite card dissolving out fades its tint alpha to Instance::mFade.
                 float fade = instance.mFade < 0.0f ? 0.0f : (instance.mFade > 1.0f ? 1.0f : instance.mFade);
-                const bool fading = !depthPass && fade < 0.999f;
+                const bool fading = !depthPass && (fade < 0.999f || instance.mMark);
+                const float soft = instance.mMark ? 0.25f : 0.0f; // models_sprite.frag.glsl: a mark's soft edge
                 if (!sModelSkipGl && fading != fadeBlend)
                 {
                     fadeBlend = fading;
@@ -11172,6 +11229,7 @@ void Draw(const GLFuncs& gl)
                     gl.glUniform1f(sSpriteSunLift, instance.mSunLift);
                     gl.glUniform1f(sSpriteDepthZ, instance.mDepthZ);
                     gl.glUniform1f(sSpriteUnlit, instance.mUnlitCard ? 1.0f : 0.0f);
+                    gl.glUniform1f(sSpriteSoft, soft);
                 }
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
@@ -11181,7 +11239,7 @@ void Draw(const GLFuncs& gl)
                     // the same order-over-depth picture the GL path draws with the depth test off. A fading card is
                     // blended over the picture too, not added to it.
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
-                                      instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
+                                      instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, soft,
                                       instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
                                       0, (fading || topDownCards) ? 0 : 1, 1, 0.0f, instance.mDepthZ,
                                       instance.mUnlitCard ? 1.0f : 0.0f, instance.mFirstVert, instance.mNumVerts);
@@ -12099,6 +12157,15 @@ void Draw(const GLFuncs& gl)
                         const bool beard = look.mPedDetail == 4 || look.mPedDetail == 5;
                         const bool stubble = look.mPedDetail == 5;
                         const bool brow = look.mPedDetail == 6;
+                        if (instance.mHasColours && look.mPedDetail == 7)
+                        {
+                            // The checks: the garment's own colour with the light thread of the weave in it.
+                            const float thread[3] = {0.62f, 0.60f, 0.42f};
+                            for (int c = 0; c < 3; c++)
+                            {
+                                colour[c] = 0.68f * instance.mColours[6][c] + 0.32f * thread[c];
+                            }
+                        }
                         if (instance.mHasColours && (lip || iris || sole || beard || brow))
                         {
                             const int source = lip ? 2 : (sole ? 4 : 3);
@@ -12303,7 +12370,9 @@ void Draw(const GLFuncs& gl)
             const bool wheelMat = look.mWheel;
             ModelUniform4f(gl, uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
                            wheelMat ? 0.0f : dentRL);
-            ModelUniform1f(gl, uGlass, look.mCarGlass ? 1.0f + clearGlass : 0.0f);
+            // Turn 1033: -1 is the inside of a closed cabin and who sits in it (the headlights of the cars around it).
+            const bool inCabin = (look.mCabin && look.mEnclosed) || (pHost && sModels[static_cast<size_t>(pHost->mModel)].mShut);
+            ModelUniform1f(gl, uGlass, look.mCarGlass ? 1.0f + clearGlass : inCabin ? -1.0f : 0.0f);
             ModelUniform1f(gl, uGrime, look.mGrime ? 1.0f : 0.0f);
             // Car material micro-detail: tyres, lamp lenses and plastic trim have no sprite uv of their own, so the
             // shader gives them a pattern instead of one flat colour — a tiling tile where one loaded (car_tyre,
@@ -12366,7 +12435,8 @@ void Draw(const GLFuncs& gl)
                                 : nullptr;
                         if (slot == 6 && pMatName != nullptr &&
                             (strstr(pMatName, "ped_hoodie") != nullptr || strstr(pMatName, "ped_sweater") != nullptr ||
-                             strstr(pMatName, "ped_coat") != nullptr || strstr(pMatName, "ped_overshirt") != nullptr))
+                             strstr(pMatName, "ped_coat") != nullptr || strstr(pMatName, "ped_overshirt") != nullptr ||
+                             strstr(pMatName, "ped_suit") != nullptr || strstr(pMatName, "ped_sleeve_suit") != nullptr))
                         {
                             tile = kPedDetailCloth;
                         }

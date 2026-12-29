@@ -23,3 +23,5 @@ struct PortFrameLight
 
 // The lights of the frame just drawn, up to `max` of them; the count written. Smoke-only lights are left out.
 int port_FrameLights(PortFrameLight* pOut, int max);
+// Turn 1033: the scale of the lights added next (1 by night, 0 by day); returns what it was.
+float port_SetLightScale(float lights);

@@ -204,9 +204,11 @@ void port_MovieSoundQueue(const void* pPcm, int bytes);
 void port_MovieSoundClose();
 
 // reG2-3D: the weather's sounds (port/src/weather.cpp, miles.cpp): WAV files under the runtime's assets/audio.
-// The loop (rain) runs while `volume` is above 0 and fades out and stops at 0; `play` fires one shot (thunder).
+// A loop (one of the rain's kWeatherLoops layers, turn 1034) runs while `volume` is above 0 and fades out and stops at 0;
+// `play` fires one shot (thunder).
 // Both are mixed at the master volume and survive the driver closing and reopening (the 3D SOUND toggle).
-bool port_WeatherLoop(const char* name, int volume);
+const int kWeatherLoops = 4;
+bool port_WeatherLoop(int layer, const char* name, int volume);
 bool port_WeatherPlay(const char* name, int volume);
 // reG2-3D (turn 1031): a file of the runtime's assets folder for code that reads with fopen. On Android it is copied out of
 // the APK, once a run; false elsewhere and when the APK has no such file.

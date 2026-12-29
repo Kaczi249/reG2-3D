@@ -17,11 +17,13 @@ The sprite is the only drawing of the car there is, and it is drawn to be read f
     split     a windscreen in two panes has a post down its middle: a column of the screen that is as light as the
               frame while the glass on both sides of it is dark.
 
-    python3 tools/models/carsmith/sprite.py --atlases build/atlases               # every car -> sprite.json
+    python3 tools/models/carsmith/sprite.py                                       # every car -> sprite.json
     python3 tools/models/carsmith/sprite.py --only 42 --show                      # print one
     python3 tools/models/carsmith/sprite.py --only 8,42 --sheet out.png           # the picture beside what was read
 
-A build reads sprite.json; the atlases are only needed to read the sprites again.
+The pixels are the style file's own (art.py), each drawn twice as wide and long so that rows and columns are those of
+styles.py; `--atlases DIR` reads the enlarged, filtered pictures of build/atlases instead, as it was done until 2026-12-29.
+A build reads sprite.json; the style file is only needed to read the sprites again.
 """
 import argparse
 import json
@@ -197,15 +199,22 @@ def trusted(car, a):
     row = styles.CARS.get(car)
     if not row or row["family"] not in ("forties", "fifties", "sport", "bubble") or row.get("wreck") or not a.get("ws"):
         return False
-    if max(abs(a["ws"][0] - row["ws"][0]), abs(a["ws"][1] + 1 - row["ws"][1])) > 3:
+    if max(abs(a["ws"][0] - row["ws"][0]), abs(a["ws"][1] + 1 - row["ws"][1])) > 4:      # (two pixels of the sprite)
         return False
     tone = a.get("tone") or {}
     return "roof" in tone and .30 < tone.get("hood", 0) < 1.05 and tone.get("flank", 1) < 1.05
 
 
-def measure(atlases, only=None, show=False):
+def source(atlases="", sty=""):
+    """Where the pictures come from: the style file, or the atlases if a folder of them is named."""
+    if atlases:
+        return Atlas(atlases)
+    import art
+    return art.Style(sty or None)
+
+
+def measure(at, only=None, show=False):
     import trace as T
-    at = Atlas(atlases)
     store = {}
     specs = os.path.join(ROOT, "tools", "specs", "cars")
     for f in sorted(os.listdir(specs)):
@@ -223,11 +232,10 @@ def measure(atlases, only=None, show=False):
     return store
 
 
-def sheet(atlases, cars, path, scale=5):
+def sheet(at, cars, path, scale=5):
     """The sprite, what each pixel was read as, and the panels in their own lacquer."""
     from PIL import Image
     import trace as T
-    at = Atlas(atlases)
     tiles = []
     for car in cars:
         spec = json.load(open(os.path.join(ROOT, "tools", "specs", "cars", "car_spec_%03d.json" % car)))
@@ -261,16 +269,18 @@ def sheet(atlases, cars, path, scale=5):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--atlases", default=os.path.join(ROOT, "build", "atlases"))
+    ap.add_argument("--atlases", default="", help="read the enlarged pictures of this folder instead of the style file")
+    ap.add_argument("--sty", default="", help="the style file (default: ste.sty of the game data folder)")
     ap.add_argument("--only", default="")
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--sheet", default="")
     a = ap.parse_args()
     ids = [int(q) for q in a.only.split(",") if q.strip()]
+    at = source(a.atlases, a.sty)
     if a.sheet:
-        sheet(a.atlases, ids, a.sheet)
+        sheet(at, ids, a.sheet)
     else:
-        got = measure(a.atlases, ids or None, a.show or bool(ids))
+        got = measure(at, ids or None, a.show or bool(ids))
         if not ids:
             with open(STORE, "w") as f:
                 f.write("{\n" + ",\n".join('"%s": %s' % (k, json.dumps(v, separators=(",", ":"))) for k, v in got.items()) + "\n}\n")

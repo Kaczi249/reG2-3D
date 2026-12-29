@@ -14,6 +14,8 @@ canvas = number of bays of a cloth top; side_open = rows where the cloth is cut 
 emblem = (row, row, half width): the place for a gang's emblem where the free roof does not do (emblem.py).
 ws_reach = art rows the windscreen's foot is moved towards the nose: the cars whose sprite leaves a pane too short to
 see out of from the driver's seat (the first-person view) get a longer one, at the bonnet's cost.
+lamp_x, tail_x = art columns of a headlight's and a brake light's centre from the centre line, for a car whose lamps
+should not stand where the game lights them (lamps.json); 0 = where the family puts them.
 cone = (row where the cabin starts to narrow towards the back, how full the curve is, half width of its tip), or None.
 Everything ending in _h, and belt/valley/fend/sill, is a share of the car's height H above the road; H, radii and
 offsets are cells. Change a number here, rebuild that car, look at it: tools/models/carsmith/preview.py.
@@ -41,7 +43,7 @@ BASE = dict(
     # parts
     wheel=.066, tyre=.040, rim="cap", arch=1.13, lip=.0045, lip_mat=None, skirt=False,
     glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rear_flat=.45, cone=None,
-    side_sill=.015, rail=.018, pillar=.021, quarter=True, door_top=True, win_ease=.012, calm=1.0, canvas=0, side_open=None, seat_rows=None, rear_bumper=True,
+    side_sill=.015, rail=.018, pillar=.021, quarter=True, door_top=True, win_ease=.012, calm=0.0, canvas=0, side_open=None, seat_rows=None, rear_bumper=True,
     grille=None, lamps=("round", .015, .50, .74), tails=("round", .010, .47, .80), bumper=("car_chrome", .235, .032, .013), guards=2,
     spear=None, strips=(), mirrors=True, plate=True, win_r=.006, gull=None, door_swing=None, fold=False, rail_line=None, panes=0, win_doors=9, quarter_min=.085, tail_glass=None, exhaust=1, wipers=True, interior=True, extras=(), kit=("hinges", "cap", "cowl"), lamp_size=1.22, grille_size=1.15,
 )
@@ -285,7 +287,7 @@ def resolve(spec):
         st["zwr"] = min(st["zwr"], L / 2 - st["tail_in"] - st["tail_d"] - ra)
     import sprite
     read = sprite.read({84: 14}.get(spec["car"], spec["car"])) or {}
-    if read.get("ok") and (read.get("split") or {}).get("rise", 0) >= .9 and "split_front" not in row:
+    if read.get("ok") and (read.get("split") or {}).get("rise", 0) >= .75 and "split_front" not in row:
         st["split_front"] = .009      # the sprite draws a post down the middle of the windscreen
     if (spec.get("glass") or {}).get("windscreen_split") and not st.get("wreck"):
         st["split_front"] = st["split_front"] or .009
@@ -294,4 +296,12 @@ def resolve(spec):
     if not st["bumper"]:          # nothing hides the foot of the tail: it runs down to the sill
         st["tail_c"] = min(st["tail_c"], st["sill"] + .02)
     st.setdefault("H_all", st["H"])
+    # Where the game lights the car (lamps.py -> lamps.json): its own patches over the sprite, so the lamps stand there.
+    import lamps
+    lit = lamps.read(spec["car"]) or {}
+    for key, name in (("lamp_x", "head"), ("tail_x", "brake")):
+        col = row[key] if key in row else (lit.get(name) or {}).get("x")
+        st[key] = col * cx if col else None
+    roof = lit.get("roof")
+    st["roof_light"] = (z((roof["row0"] + roof["row1"]) / 2), max(abs(roof["x0"]), abs(roof["x1"])) * cx) if roof else None
     return st

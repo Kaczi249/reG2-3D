@@ -50,6 +50,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CARS = os.path.join(ROOT, "assets", "models", "cars")
 SPECS = os.path.join(ROOT, "tools", "specs", "cars")
+sys.path.insert(0, os.path.join(ROOT, "tools", "models", "carsmith"))
+import drawn  # noqa: E402  (the size a car is drawn at)
 
 REQUIRED = ("car_paint", "car_trim", "car_tyre")
 OPTIONAL = ("car_chrome", "car_lamp", "car_lamp_rear")   # a trailer has no lamps, a tank no bright trim
@@ -141,7 +143,9 @@ def plan_iou(model, spec):
                     t = (z - p[m, 2]) / (q[m, 2] - p[m, 2])
                     parts.append(np.abs(p[m, 0] + (q[m, 0] - p[m, 0]) * t))
             # (corners on the plane itself; taking every corner of a crossed triangle read coarse meshes too wide)
-            on = np.abs(pos[tris.ravel(), 2] - z) < 1e-5
+            # (at the two ends the plane is the car's last millimetre: slim.py may move a point .00045 off it, and
+            # whether one stayed within 1e-5 decided a whole station - the Wellard's tail read .137 or .019 wide)
+            on = np.abs(pos[tris.ravel(), 2] - z) < (5e-4 if i in (0, len(zs) - 1) else 1e-5)
             if on.any():
                 parts.append(np.abs(pos[tris.ravel()[on], 0]))
             if parts:
@@ -314,6 +318,7 @@ def main():
         glb = os.path.join(args.cars, "car_%03d.glb" % car)
         if not os.path.exists(glb):
             continue
+        spec = drawn.of_glb(spec, glb)      # the model is built to the picture as drawn, not the table's box
         m = measure(load_model(glb), spec)
         flags = []
         for need in REQUIRED:

@@ -54,7 +54,7 @@ class Outline2D(object):
     """The sprite's silhouette: the half width along the car and the curve of its two ends across it."""
 
     def __init__(self, spec, smooth=2.2, slack=0.0):
-        """`slack`: how many sprite pixels a side may stand off the drawn edge to run straight (see _calm)."""
+        """`slack`: four times the share of a sprite pixel a side may stand off the drawn edge to run straight (see _calm)."""
         self.L, self.W = spec["size_px"][1] / 64.0, spec["size_px"][0] / 64.0
         rows = np.array(spec["row_half_widths_px"], float)
         n = len(rows)
@@ -68,13 +68,16 @@ class Outline2D(object):
     def _calm(self, y, slack):
         """The smoothest side inside a band around the drawn one. An edge that steps out a pixel, back in and out again
         is how a straight wall looks in 64 dots a cell; followed faithfully it makes corrugated iron of a van. The band
-        lies outwards (the box of the collision is the widest row) and closes towards the ends, where the steps are the
-        real rounding of the corners."""
+        is a quarter of the slack to either side of the drawn edge, inside the pixel: a wall stepping a pixel in and
+        out runs straight, and a waist drawn a pixel in for a third of the car stays a waist (a band a whole slack
+        wide and lying outwards - as it was - filled every waist in: the Wellard's cabin stood 1.2 px outside its
+        picture; pixelcheck.py counted 684 pixels too many on twelve cars, 254 without). It closes towards the ends,
+        where the steps are the real rounding of the corners."""
         if not slack:
             return y
         n = len(y)
         room = np.clip((np.minimum(np.arange(n), n - 1 - np.arange(n)) - .05 * n) / (.05 * n), 0, 1) * slack
-        lo, hi = y - .25 * room, np.minimum(y + room, max(self.raw.max(), y.max()))
+        lo, hi = y - .25 * room, np.minimum(y + .25 * room, max(self.raw.max(), y.max()))
         hi = np.maximum(hi, lo)
         out = y
         for sigma in (12.0, 7.0, 4.0):

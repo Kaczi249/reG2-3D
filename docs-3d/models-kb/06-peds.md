@@ -70,7 +70,9 @@ everything else is keyed on the name:
   `ped_vest_pouch`, `ped_collar`, `ped_placket`, `ped_button`, `ped_collar_crew`, `ped_watch`, `ped_watch_face`,
   `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves`, `ped_shoes_low`, `ped_shoes_boot`, `ped_pants_pocket`,
   `ped_helmet`, `ped_cig`, `ped_ember`, and the leg wear `ped_pants_long`, `ped_pants_short`, `ped_skin_leg`,
-  `ped_shoes_tall` (`ped_pants` itself is only the hips).
+  `ped_shoes_tall` (`ped_pants` itself is only the hips). Turn 1039, "the wear of the concept art": `ped_longcoat`,
+  `ped_suit`, `ped_tie`, `ped_glasses`, `ped_mask`, `ped_lab`, `ped_balaclava`, `ped_loony_*`, `ped_krishna_*`,
+  `ped_zaibatsu*`, `ped_plaid`. On a letter or a sign, +x is on the right seen from the front.
 - The player's default look (block 158, look 25) is the leather-jacket look: `kPedJacket | kPedRolledSleeves |
   kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` with `kPlayerColours`.
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
@@ -228,6 +230,7 @@ python3 tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json
 # the three builds
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
     tools/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0      # 158 → 1, 316 → 2
+python3 tools/models/pedslim.py --peds       # then thin them and add the far lists; run it once per build
 # posed strips without the game
 python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/walk.png walk
 python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/gun2.png gun2 --weapon-model 1
@@ -244,7 +247,7 @@ python3 tools/models/render_model.py assets/models/peds/ped_158.glb --out /tmp/p
 `modelsheet.py` ped flags: `--ped-hair` (0..9 in the model; the CLI help still says 0..8 — outdated),
 `--ped-beard 0..4`, `--ped-face 0..7` (help says 0..2 — outdated), `--ped-outfit <bits>` (1 short sleeves, 2 bare
 arms, 4 vest, 8 gloves, 16 duty belt, 32 boots, 64 cargo pants, 128 helmet, 256 jacket, 512 rolled sleeves,
-1024 watch), `--all-ped-variants`.
+1024 watch; the rest as in `PedOutfitBits`), `--all-ped-variants`.
 
 In-game test switches (hidden run, see [10](10-running-debugging.md)): `REG2_3D_TESTPEDMODEL=<addons index or model
 number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `REG2_3D_TESTFACE`, `REG2_3D_TESTWEAPON`,

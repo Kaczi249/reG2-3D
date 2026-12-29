@@ -236,79 +236,10 @@ def hide_materials(model, needles):
 # The ped view filters the variant materials the way the renderer's PedWears / variant filter does (models3d_draw.cpp):
 # one hair style, one beard, one face shape and the garment layers the outfit bitfield names. Without this a ped
 # sheet drew all nine hairstyles, four beards and three faces on top of each other, so the afro stuck out of the cap.
-PED_SHORT_SLEEVES = 1 << 0
-PED_BARE_ARMS = 1 << 1
-PED_VEST = 1 << 2
-PED_GLOVES = 1 << 3
-PED_DUTY_BELT = 1 << 4
-PED_BOOTS = 1 << 5
-PED_CARGO_PANTS = 1 << 6
-PED_HELMET = 1 << 7
-PED_JACKET = 1 << 8
-PED_ROLLED_SLEEVES = 1 << 9
-PED_WATCH = 1 << 10
-PED_MANNEQUIN = 1 << 11     # the store dummy (the NEKKID cheat's look): hides every other ped part
-PED_VEST_BADGE = 1 << 12    # the SWAT chest star
-PED_PADS = 1 << 13          # the hi-vis vest's shoulder pads
-PED_TEE = PED_SHORT_SLEEVES | PED_BARE_ARMS | PED_JACKET
-
-
+# The rule itself is pedpose.ped_visible (its bits are those of port/3D/models3d_draw.hpp).
 def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
-    if "ped_mannequin" in name:
-        return bool(outfit & PED_MANNEQUIN)
-    if outfit & PED_MANNEQUIN:
-        return False
-    if (outfit & PED_HELMET) and name.startswith("ped_hair_"):
-        return False
-    if "ped_helmet" in name:
-        return bool(outfit & PED_HELMET)
-    if "ped_cig" in name or "ped_ember" in name:
-        return False
-    if name.startswith("ped_hair_"):
-        return len(name) > 9 and name[9].isdigit() and int(name[9]) == hair
-    if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit():
-        if int(name[10]) != beard:
-            return False
-    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "01234567":
-        if int(name[-1]) != face:
-            return False
-    if "ped_sleeve_long" in name:
-        return (outfit & (PED_SHORT_SLEEVES | PED_BARE_ARMS | PED_JACKET | PED_ROLLED_SLEEVES)) == 0
-    if "ped_sleeve_short" in name:
-        return bool(outfit & PED_SHORT_SLEEVES)
-    if "ped_sleeve_jacket" in name:
-        return bool(outfit & PED_JACKET) and not (outfit & PED_ROLLED_SLEEVES)
-    if "ped_sleeve_rolled" in name:
-        return bool(outfit & PED_ROLLED_SLEEVES)
-    if "ped_jacket" in name:
-        return bool(outfit & PED_JACKET)
-    if "ped_zip" in name:
-        return bool(outfit & PED_JACKET)
-    if "ped_placket" in name or "ped_button" in name:
-        return (outfit & PED_TEE) == 0
-    if "ped_collar_crew" in name:
-        return (outfit & PED_TEE) != 0
-    if "ped_collar" in name:
-        return (outfit & PED_TEE) == 0
-    if "ped_watch" in name:
-        return bool(outfit & PED_WATCH)
-    if "ped_vest_badge" in name:
-        return bool(outfit & PED_VEST_BADGE)
-    if "ped_vest_pad" in name:
-        return bool(outfit & PED_PADS)
-    if "ped_vest" in name:
-        return bool(outfit & PED_VEST)
-    if "ped_gloves" in name:
-        return bool(outfit & PED_GLOVES)
-    if "ped_pouch" in name or "ped_holster" in name:
-        return bool(outfit & PED_DUTY_BELT)
-    if "ped_pants_pocket" in name:
-        return bool(outfit & PED_CARGO_PANTS)
-    if "ped_shoes_boot" in name:
-        return bool(outfit & PED_BOOTS)
-    if "ped_shoes_low" in name:
-        return (outfit & PED_BOOTS) == 0
-    return True
+    import pedpose                      # it imports this module
+    return pedpose.ped_visible(name, hair, beard, face, outfit)
 
 
 def filter_ped(model, hair=0, beard=0, face=0, outfit=0):

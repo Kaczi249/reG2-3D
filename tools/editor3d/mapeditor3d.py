@@ -16,7 +16,8 @@ Edycje (malowane ściany) trzymane są w pliku `<data>/edits3d_<map>.csv` — ta
 3 dolna (+y), 4 wieko, 5 spód wieka (most płaski widziany z dołu), 6 ukośna ściana bloku diagonalnego; `word` to
 całe 16-bitowe słowo ściany (kafel 0..9, wall 0x400, bullet 0x800, flat 0x1000, lustro/obrót 0xE000).
 
-Menu `Plik -> Model viewer` otwiera podgląd modeli GLB z `assets/models` w tym samym oknie.
+Edytor jest też modułem „Świat” wspólnego narzędzia tools/sdk/sdk.py (`embedded=True`): tam otwiera również poziomy z
+generatora (`open_level`). `Plik -> Model viewer` otwiera przeglądarkę modeli z tego samego SDK.
 
 Cała robota jest tam, gdzie kamera top-down (obraz 2D gry) nic nie widzi: ściany z kaflem 0, spody wiek i wszystko
 pod wiekiem wyższego poziomu (`topdown_sees`, reguła z Source/MapRenderer.cpp). Panel „Braki” liczy te ściany, których
@@ -580,7 +581,7 @@ SCRIPT_PLAYER_PED = 5   # SCRCMD_PLAYER_PED: punkt startu gracza (Source/ScriptT
 
 
 def read_spawns(script_path):
-    """Punkty startu (PLAYER_PED) z pliku .scr: x, y, z w komórkach (+ rotacja)."""
+    """Punkty startu (PLAYER_PED) z pliku .scr: x, y, z w komórkach (+ rotacja); Fix16 gry ma 14 bitów ułamka."""
     if not script_path or not os.path.exists(script_path):
         return []
     data = open(script_path, "rb").read()
@@ -600,7 +601,7 @@ def read_spawns(script_path):
             continue
         px, py, pz = struct.unpack_from("<iii", body, offset + 12)
         rot, _remap = struct.unpack_from("<hh", body, offset + 24)
-        out.append({"x": px / 65536.0, "y": py / 65536.0, "z": pz / 65536.0, "rot": rot})
+        out.append({"x": px / 16384.0, "y": py / 16384.0, "z": pz / 16384.0, "rot": rot})
         if len(out) >= 16:
             break
     return out
@@ -2380,368 +2381,6 @@ class MapView(QOpenGLWidget):
 #  Model viewer (GLB z assets/models) — osobna opcja w menu Plik
 # =====================================================================================================================
 
-MODEL_ROOT = os.path.join(ROOT, "assets", "models")
-
-_GLTF_COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
-_GLTF_NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-
-
-def _gltf_accessor(g, blob, idx):
-    acc = g["accessors"][idx]
-    bv = g["bufferViews"][acc["bufferView"]]
-    fmt, size = _GLTF_COMP[acc["componentType"]]
-    ncomp = _GLTF_NCOMP[acc["type"]]
-    count = acc["count"]
-    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    stride = bv.get("byteStride", size * ncomp)
-    dt = np.dtype("<" + fmt)
-    if stride == size * ncomp:
-        arr = np.frombuffer(blob, dtype=dt, count=count * ncomp, offset=start).reshape(count, ncomp)
-    else:
-        arr = np.stack([np.frombuffer(blob, dtype=dt, count=ncomp, offset=start + i * stride) for i in range(count)])
-    return arr
-
-
-def load_glb(path):
-    """Wczytuje .glb -> lista części: {"pos": ndarray(n,3), "nrm": ndarray, "uv": ndarray, "tris": ndarray,
-    "texture": QImage lub None, "color": (r,g,b)}."""
-    data = open(path, "rb").read()
-    if data[:4] != b"glTF":
-        raise RuntimeError("to nie jest plik GLB")
-    off = 12
-    gj = None
-    blob = b""
-    while off + 8 <= len(data):
-        clen, ctype = struct.unpack_from("<I4s", data, off)
-        body = data[off + 8: off + 8 + clen]
-        if ctype == b"JSON":
-            gj = json.loads(body.decode("utf-8"))
-        elif ctype[:3] == b"BIN":
-            blob = body
-        off += 8 + clen
-    if gj is None:
-        raise RuntimeError("GLB bez chunka JSON")
-    images = []
-    for image in gj.get("images", []):
-        qimg = None
-        try:
-            if "bufferView" in image:
-                bv = gj["bufferViews"][image["bufferView"]]
-                raw = blob[bv.get("byteOffset", 0): bv.get("byteOffset", 0) + bv["byteLength"]]
-                qimg = QtGui.QImage.fromData(raw)
-            elif "uri" in image and image["uri"].startswith("data:"):
-                import base64
-                qimg = QtGui.QImage.fromData(base64.b64decode(image["uri"].split(",", 1)[1]))
-        except Exception:
-            qimg = None
-        images.append(qimg)
-    textures = []
-    for tex in gj.get("textures", []):
-        src = tex.get("source")
-        textures.append(images[src] if src is not None and src < len(images) else None)
-
-    parts = []
-
-    def node_matrix(n):
-        if "matrix" in n:
-            return np.array(n["matrix"], dtype=np.float64).reshape(4, 4).T
-        m = np.eye(4)
-        t = n.get("translation")
-        r = n.get("rotation")
-        s = n.get("scale")
-        if s:
-            m = np.diag(list(s) + [1.0]) @ m
-        if r:
-            x, y, z, w = r
-            rm = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 0],
-                           [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 0],
-                           [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), 0],
-                           [0, 0, 0, 1]])
-            m = rm @ m
-        if t:
-            m = m.copy()
-            m[:3, 3] += np.array(t, dtype=np.float64)
-        return m
-
-    nodes = gj.get("nodes", [])
-    meshes = gj.get("meshes", [])
-    visited = set()
-
-    def add_mesh(mi, world):
-        mesh = meshes[mi]
-        for prim in mesh.get("primitives", []):
-            attrs = prim.get("attributes", {})
-            if "POSITION" not in attrs:
-                continue
-            pos = _gltf_accessor(gj, blob, attrs["POSITION"]).astype(np.float64)
-            nrm = (_gltf_accessor(gj, blob, attrs["NORMAL"]).astype(np.float64)
-                   if "NORMAL" in attrs else None)
-            uv = (_gltf_accessor(gj, blob, attrs["TEXCOORD_0"]).astype(np.float64)
-                  if "TEXCOORD_0" in attrs else np.zeros((pos.shape[0], 2)))
-            if prim.get("indices") is not None:
-                tris = _gltf_accessor(gj, blob, prim["indices"]).astype(np.int64).ravel()
-            else:
-                tris = np.arange(pos.shape[0], dtype=np.int64)
-            pos_h = np.concatenate([pos, np.ones((pos.shape[0], 1))], axis=1) @ world.T
-            pos = pos_h[:, :3]
-            if nrm is not None:
-                nrm = nrm @ world[:3, :3].T
-                ln = np.linalg.norm(nrm, axis=1, keepdims=True)
-                nrm = nrm / np.where(ln == 0, 1.0, ln)
-            mat_idx = prim.get("material")
-            tex_img = None
-            col = (0.78, 0.78, 0.80)
-            if mat_idx is not None and "materials" in gj:
-                mat = gj["materials"][mat_idx]
-                pbr = mat.get("pbrMetallicRoughness", {})
-                if "baseColorFactor" in pbr:
-                    c = pbr["baseColorFactor"]
-                    col = (float(c[0]), float(c[1]), float(c[2]))
-                if "baseColorTexture" in pbr:
-                    ti = pbr["baseColorTexture"].get("index")
-                    if ti is not None and ti < len(textures):
-                        tex_img = textures[ti]
-            parts.append({"pos": pos.astype(np.float32), "nrm": nrm, "uv": uv.astype(np.float32),
-                          "tris": tris, "texture": tex_img, "color": col})
-
-    scene_idx = gj.get("scene", 0)
-    scenes = gj.get("scenes", [])
-    roots = scenes[scene_idx].get("nodes", []) if scenes else list(range(len(nodes)))
-
-    def walk(idx, parent):
-        if idx in visited:
-            return
-        visited.add(idx)
-        nd = nodes[idx]
-        world = parent @ node_matrix(nd)
-        if "mesh" in nd:
-            add_mesh(nd["mesh"], world)
-        for ch in nd.get("children", []):
-            walk(ch, world)
-
-    for r in roots:
-        walk(r, np.eye(4))
-    if not parts:
-        for mi in range(len(meshes)):
-            add_mesh(mi, np.eye(4))
-    return parts
-
-
-MODEL_VERT = """#version 330 core
-in vec3 aPos; in vec3 aNrm; in vec2 aUv;
-uniform mat4 uViewProj;
-out vec3 vNrm; out vec2 vUv;
-void main() { vNrm = aNrm; vUv = aUv; gl_Position = uViewProj * vec4(aPos, 1.0); }"""
-
-MODEL_FRAG = """#version 330 core
-uniform sampler2D uTex;
-uniform vec4 uColor;
-uniform float uHasTex;
-uniform vec3 uLight;
-in vec3 vNrm; in vec2 vUv;
-out vec4 outColor;
-void main() {
-  vec4 c = uColor;
-  if (uHasTex > 0.5) { c = texture(uTex, vUv); if (c.a < 0.05) discard; }
-  vec3 n = normalize(vNrm) * (gl_FrontFacing ? 1.0 : -1.0);
-  float d = max(dot(n, normalize(uLight)), 0.0);
-  outColor = vec4(c.rgb * (0.45 + 0.55 * d), 1.0);
-}"""
-
-
-class ModelView(QOpenGLWidget):
-    """Podgląd jednego modelu GLB: orbita myszą, kółko = zbliżenie."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.parts = []
-        self.gpu = []
-        self.prog = None
-        self.vao = None
-        self._pending = False
-        self.error = ""
-        self.yaw = 0.7
-        self.pitch = -0.25
-        self.dist = 6.0
-        self.centre = np.zeros(3)
-        self.radius = 1.0
-        self.keys = set()
-        self._press = None
-        self._hooked_ctx = None
-        self.setMinimumSize(420, 360)
-
-    def set_model(self, path):
-        self.gpu = []
-        self.parts = []
-        try:
-            self.parts = load_glb(path)
-        except Exception as error:
-            self.error = str(error)
-            self.parts = []
-            return
-        if not self.parts:
-            return
-        allpos = np.concatenate([p["pos"] for p in self.parts], axis=0)
-        self.centre = (allpos.min(axis=0) + allpos.max(axis=0)) * 0.5
-        ext = allpos.max(axis=0) - allpos.min(axis=0)
-        self.radius = max(0.2, float(np.linalg.norm(ext)) * 0.5)
-        self.dist = self.radius * 2.6
-        self._pending = True
-        self.update()
-
-    def _do_upload(self):
-        self._pending = False
-        for item in self.gpu:
-            item["vbo"].destroy()
-            item["ibo"].destroy()
-            if item["tex"] is not None:
-                item["tex"].destroy()
-        self.gpu = []
-        for p in self.parts:
-            pos, nrm, uv, tris = p["pos"], p["nrm"], p["uv"], p["tris"]
-            n = pos.shape[0]
-            if nrm is None:
-                nrm = np.tile(np.array([[0.0, 0.0, 1.0]]), (n, 1)).astype(np.float32)
-            arr = np.concatenate([pos, nrm.astype(np.float32), uv], axis=1).astype(np.float32)
-            vbo = QtOpenGL.QOpenGLBuffer(QtOpenGL.QOpenGLBuffer.Type.VertexBuffer)
-            vbo.create()
-            vbo.bind()
-            vbo.allocate(arr.tobytes(), arr.nbytes)
-            vbo.release()
-            ibo = QtOpenGL.QOpenGLBuffer(QtOpenGL.QOpenGLBuffer.Type.IndexBuffer)
-            ibo.create()
-            ibo.bind()
-            idx = tris.astype(np.uint32)
-            ibo.allocate(idx.tobytes(), idx.nbytes)
-            ibo.release()
-            tex = None
-            if p["texture"] is not None and not p["texture"].isNull():
-                tex = QtOpenGL.QOpenGLTexture(p["texture"].convertedTo(QtGui.QImage.Format_RGBA8888))
-                tex.setMinMagFilters(QtOpenGL.QOpenGLTexture.Filter.Linear, QtOpenGL.QOpenGLTexture.Filter.Linear)
-            self.gpu.append({"vbo": vbo, "ibo": ibo, "count": int(idx.size), "tex": tex, "color": p["color"]})
-
-    def initializeGL(self):
-        # nowy kontekst GL = stare bufory i tekstury są martwe, model trzeba wgrać jeszcze raz
-        self.prog = make_program(MODEL_VERT, MODEL_FRAG, [("aPos", 0), ("aNrm", 1), ("aUv", 2)])
-        self.vao = QtOpenGL.QOpenGLVertexArrayObject()
-        self.vao.create()
-        self.gpu = []
-        self._pending = bool(self.parts)
-        self.context().functions().glEnable(GL_DEPTH_TEST)
-        if self._hooked_ctx is not self.context():
-            self._hooked_ctx = self.context()
-            self.context().aboutToBeDestroyed.connect(self.release_gl)
-
-    def release_gl(self):
-        for item in self.gpu:
-            item["vbo"].destroy()
-            item["ibo"].destroy()
-            if item["tex"] is not None:
-                item["tex"].destroy()
-        self.gpu = []
-        if self.vao is not None:
-            self.vao.destroy()
-            self.vao = None
-        self.prog = None
-        self._hooked_ctx = None
-
-    def paintGL(self):
-        w, h = max(1, self.width()), max(1, self.height())
-        dpr = self.devicePixelRatioF()
-        f = self.context().functions()
-        f.glViewport(0, 0, int(w * dpr), int(h * dpr))
-        f.glClearColor(0.09, 0.10, 0.13, 1.0)
-        f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        if getattr(self, "_pending", False):
-            self._do_upload()
-        if self.prog is None or not self.gpu:
-            return
-        cp, sp = math.cos(self.pitch), math.sin(self.pitch)
-        cy, sy = math.cos(self.yaw), math.sin(self.yaw)
-        eye = self.centre + np.array([sy * cp, -cy * cp, -sp]) * self.dist
-        proj = QtGui.QMatrix4x4()
-        proj.perspective(50.0, w / h, 0.01, max(100.0, self.dist * 4.0))
-        view = QtGui.QMatrix4x4()
-        view.lookAt(QtGui.QVector3D(float(eye[0]), float(eye[1]), float(eye[2])),
-                    QtGui.QVector3D(float(self.centre[0]), float(self.centre[1]), float(self.centre[2])),
-                    QtGui.QVector3D(0.0, 0.0, 1.0))
-        mvp = proj * view
-        self.vao.bind()
-        prog = self.prog
-        prog.bind()
-        set_uniform(prog, "uViewProj", mvp)
-        set_uniform(prog, "uLight", 0.4, 0.5, 0.75)
-        set_uniform(prog, "uTex", 0)
-        for item in self.gpu:
-            item["vbo"].bind()
-            prog.enableAttributeArray(0)
-            prog.setAttributeBuffer(0, GL_FLOAT, 0, 3, 32)
-            prog.enableAttributeArray(1)
-            prog.setAttributeBuffer(1, GL_FLOAT, 12, 3, 32)
-            prog.enableAttributeArray(2)
-            prog.setAttributeBuffer(2, GL_FLOAT, 24, 2, 32)
-            item["ibo"].bind()
-            col = item["color"]
-            set_uniform(prog, "uColor", float(col[0]), float(col[1]), float(col[2]), 1.0)
-            if item["tex"] is not None:
-                item["tex"].bind(0)
-                set_uniform(prog, "uHasTex", 1.0)
-            else:
-                set_uniform(prog, "uHasTex", 0.0)
-            # shiboken6.VoidPtr(0), bo gołe 0 PySide6 odrzuca jako wskaźnik
-            f.glDrawElements(GL_TRIANGLES, item["count"], GL_UNSIGNED_INT, shiboken6.VoidPtr(0))
-            item["ibo"].release()
-            item["vbo"].release()
-
-    def mousePressEvent(self, ev):
-        self._press = (ev.position().x(), ev.position().y())
-
-    def mouseMoveEvent(self, ev):
-        if self._press is None:
-            return
-        dx = ev.position().x() - self._press[0]
-        dy = ev.position().y() - self._press[1]
-        self._press = (ev.position().x(), ev.position().y())
-        self.yaw -= dx * 0.01
-        self.pitch = max(-1.5, min(1.5, self.pitch + dy * 0.01))
-        self.update()
-
-    def mouseReleaseEvent(self, ev):
-        self._press = None
-
-    def wheelEvent(self, ev):
-        self.dist = max(self.radius * 0.4, min(self.radius * 12.0, self.dist * (0.88 if ev.angleDelta().y() > 0 else 1.14)))
-        self.update()
-
-
-class ModelViewerDialog(QtWidgets.QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("reG2-3D — model viewer")
-        self.resize(980, 680)
-        self.view = ModelView(self)
-        self.list = QtWidgets.QListWidget(self)
-        self.list.setMaximumWidth(260)
-        layout = QtWidgets.QHBoxLayout(self)
-        layout.addWidget(self.list)
-        layout.addWidget(self.view, 1)
-        self.paths = []
-        for base, _dirs, files in os.walk(MODEL_ROOT):
-            for f in files:
-                if f.lower().endswith(".glb"):
-                    self.paths.append(os.path.join(base, f))
-        self.paths.sort()
-        for p in self.paths:
-            self.list.addItem(os.path.relpath(p, MODEL_ROOT))
-        self.list.currentRowChanged.connect(self._picked)
-        if self.paths:
-            self.list.setCurrentRow(0)
-
-    def _picked(self, row):
-        if 0 <= row < len(self.paths):
-            self.view.set_model(self.paths[row])
-
-
 # =====================================================================================================================
 #  Paleta kafli i okno edytora
 # =====================================================================================================================
@@ -2939,9 +2578,12 @@ def suggestion_smart(m, hit):
 
 
 class EditorWindow(QtWidgets.QMainWindow):
-    def __init__(self, args):
+    models_wanted = QtCore.Signal()  # „Model viewer” w edytorze osadzonym w SDK
+
+    def __init__(self, args, embedded=False):
         super().__init__()
         self.args = args
+        self.embedded = embedded
         self.game_root = _gamedata.game_dir(args.data)
         self.data_dir = os.path.join(self.game_root, "data")
         self.maps = list_maps(self.data_dir)
@@ -2986,7 +2628,9 @@ class EditorWindow(QtWidgets.QMainWindow):
         self._clock = QtCore.QElapsedTimer()
         self._clock.start()
 
-        if self.map_name:
+        if embedded:
+            pass  # mapę wybiera SDK
+        elif self.map_name:
             self.open_map(self.map_name)
         else:
             self.msg("Brak plików .gmp w %s" % self.data_dir)
@@ -3010,10 +2654,11 @@ class EditorWindow(QtWidgets.QMainWindow):
         act = m_file.addAction("Model viewer…")
         act.setShortcut(QtGui.QKeySequence("Ctrl+M"))
         act.triggered.connect(self.open_model_viewer)
-        m_file.addSeparator()
-        act = m_file.addAction("Koniec")
-        act.setShortcut(QtGui.QKeySequence("Ctrl+Q"))
-        act.triggered.connect(self.close)
+        if not self.embedded:
+            m_file.addSeparator()
+            act = m_file.addAction("Koniec")
+            act.setShortcut(QtGui.QKeySequence("Ctrl+Q"))
+            act.triggered.connect(self.close)
 
         m_edit = bar.addMenu("Edycja")
         act = m_edit.addAction("Cofnij")
@@ -3275,21 +2920,31 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.open_map(name)
 
     def open_map(self, name):
+        """Mapa z danych gry."""
         try:
             style, script = resolve_map(self.data_dir, name)
-            gmp = find_file(self.data_dir, name + ".gmp")
+        except Exception as error:
+            QtWidgets.QMessageBox.critical(self, "Nie udało się otworzyć mapy", str(error))
+            return False
+        edits = self.args.edits if (self.args.edits and name == (self.args.map or self.map_name)) \
+            else os.path.join(self.data_dir, "facefills_%s.csv" % name)
+        return self.open_level(name, find_file(self.data_dir, name + ".gmp"), style, script, edits,
+                               getattr(self.args, "mesh", None) or find_file(self.data_dir, "mesh3d_%s.csv" % name))
+
+    def open_level(self, name, gmp, style, script, edits_path, mesh_path=None):
+        """Mapa z dowolnego miejsca, w stylu z danych gry; malowane ściany trafiają do `edits_path`. -> czy się udało"""
+        try:
             sty_path = find_file(self.data_dir, style + ".sty")
             atlas = ensure_atlas(style, name, script, self.game_root, sty_path=sty_path,
                                  rebuild=self.args.rebuild_atlas, log_func=lambda *_a: None)
             m = MapData(gmp)
         except Exception as error:
             QtWidgets.QMessageBox.critical(self, "Nie udało się otworzyć mapy", str(error))
-            return
+            return False
         self.map = m
         self.map_name = name
         self.spawn_points = read_spawns(script)
-        self.edits_path = self.args.edits if (self.args.edits and name == (self.args.map or self.map_name)) \
-            else os.path.join(self.data_dir, "facefills_%s.csv" % name)
+        self.edits_path = edits_path
         self.edits = {}
         for e in read_edits(self.edits_path):
             self.edits[(e["x"], e["y"], e["level"], e["side"])] = e
@@ -3299,12 +2954,11 @@ class EditorWindow(QtWidgets.QMainWindow):
         img = QtGui.QImage(atlas)
         if img.isNull():
             QtWidgets.QMessageBox.critical(self, "Atlas kafli", "Nie udało się wczytać %s" % atlas)
-            return
+            return False
         self.view.set_atlas_image(img)
         self.palette.set_image(img)
         self.recent = []
         self._fill_recent()
-        mesh_path = getattr(self.args, "mesh", None) or find_file(self.data_dir, "mesh3d_%s.csv" % name)
         self.mesh_path = mesh_path if mesh_path and os.path.exists(mesh_path) else None
         if self.mesh_path:
             try:
@@ -3331,6 +2985,7 @@ class EditorWindow(QtWidgets.QMainWindow):
                  (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps),
                   ("z gry (%s)" % os.path.basename(self.mesh_path)) if self.view.game_mesh is not None
                   else "edytora (kształty)"))
+        return True
 
     def resolve_spawns(self):
         """Punkty startu z .scr jako pozycje w komórkach; z 'ziemia' (duże z) brany jest grunt z mapy."""
@@ -4045,7 +3700,17 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.view.update()
 
     def open_model_viewer(self):
-        dlg = ModelViewerDialog(self)
+        if self.embedded:
+            self.models_wanted.emit()
+            return
+        sys.path.insert(0, os.path.join(ROOT, "tools", "sdk"))
+        from workspaces.models import ModelsPanel  # tools/sdk
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("reG2-3D — model viewer")
+        dlg.resize(1180, 740)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(ModelsPanel(dlg))
         dlg.show()
         self._model_dialog = dlg
 

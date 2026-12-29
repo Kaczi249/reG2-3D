@@ -40,7 +40,9 @@ def _down(g):
 def slats(car, x0, half, z0, z1, count, height=.007, base="car_trim", mat="car_paint", taper=0.0, role="plan"):
     """Louvres: a dark panel with raised blades across it, each open to the rear."""
     m = car.m
-    pts, nrm = grid_on(car, x0, half, z0, z1, max(3, count // 2), 4, .0012)
+    # As many rows as the panel's length asks for: over a bend (the Miara's roof into its tail) three let the paint through.
+    rows = max(3, count // 2, int(np.ceil((z1 - z0) / .02)))
+    pts, nrm = grid_on(car, x0, half, z0, z1, rows, 8 if rows > 4 else 4, .0012)
     m.grid(base, pts, nrm)
     d = (z1 - z0) / count
     for k in range(count):
@@ -145,6 +147,8 @@ def lightbar(car, z=None, half=None, colours=("beacon_red", "beacon_blue")):
     st, h, m = car.st, car.hull, car.m
     z = (st["zh"] * .55 + st["zr"] * .45) if z is None else z
     half = st["roof_w"] * .82 if half is None else half
+    if st["roof_light"]:        # the game's own patch says where the siren is and how wide
+        z, half = st["roof_light"][0], min(st["roof_light"][1], st["roof_w"] * .95)
     p, n = h.top_y(0, z)
     y = p[1] + .010
     rounded_box(m, "car_trim", (0, y - .002, z), (half * 2, .008, .036), .003)
@@ -165,7 +169,7 @@ def beacon(car, x, z, colour="car_beacon_amber", r=.014, base=True):
 def taxi(car):
     """The sign of the official render: a dark housing with sloped ends on two feet, lit panes let in front and back."""
     st, h, m = car.st, car.hull, car.m
-    z = st["zh"] + (st["zr"] - st["zh"]) * .16
+    z = st["roof_light"][0] if st["roof_light"] else st["zh"] + (st["zr"] - st["zh"]) * .16
     p, _ = h.top_y(0, z)
     y = p[1] + .006
     for s in (1, -1):

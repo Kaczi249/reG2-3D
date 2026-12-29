@@ -367,7 +367,7 @@ seeded polyline at a random azimuth, `LightningBolt` in `sky.frag.glsl` — and 
 delay). Both views show the flash (`EffectiveSun` adds a cool ambient; the top-down view, whose tile shader does not
 take the weather's sun, gets a cool veil over the frame) and the rain (the 3D billboards; the 2D view draws slanted
 streaks over the frame). The weather owns its **sounds** from `assets/audio/` (CC0, see `assets/audio/CREDITS.txt`):
-`rain_loop.wav` loops at a volume that follows the rain, `thunder_1..3.wav` are one-shot claps; the mixer owns the
+four rain loops over one another whose shares follow the rain (turn 1034, below), `thunder_1..3.wav` are one-shot claps; the mixer owns the
 voices across the driver's close/reopen (3D SOUND). The Vulkan top-down frame does not draw the 2D weather overlay
 (same as the fog wisps), so rain streaks and the lightning veil show in the GL top-down view; the Vulkan 3D view
 has them (the sky shader is shared). Wet roads and splashes on the street came in turn 552 (the paragraph below); still open: lightning shadows.
@@ -465,7 +465,19 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   cells and width (0.040 + 0.045·rain)·(0.8 + 0.5·rnd), its streak alpha ×(0.52 + 0.48·rain); the wind strength is
   ×(0.30 + 1.00·rain), so a drizzle falls nearly straight down and a storm drives across the street; the rain loop's
   volume is `rain^0.9 × 112` (6..118) times the SOUND EFFECTS setting, half of that in the pause, a hiss for a drizzle
-  and a roar for a storm; the splashes' chance is 0.06 + 0.26·rain.
+  and a roar for a storm; the splashes' chance is 0.06 + 0.26·rain. Counts, sizes and splashes: replaced in turn 1034.
+- **Rain of turn 1034** (`AdvanceRain`, `DrawDrop`, `RainLoops` in `weather.cpp`):
+  - near the eye single drops (box ±7.5 cells, at most 420, `rain^0.62`), farther off **sheets** (`kRainSheet`, effect slot 36,
+    `effect_pixels.hpp`): 13 thin streaks to a quad, box ±17 cells, at most 330, `rain^0.85`. Android 170 and 110. Seen from
+    above (both top-down views) only the single drops, over the street the lens sees;
+  - a drop looks up the height it ends at (`FindEnd`) when it starts, not each frame; it wraps round at the box's sides;
+  - a streak lies along the drop's way past the eye in perspective: its fall, the wind and the character's speed (`sRainMove`);
+  - **splashes** have a rate of their own (850 a second × `rain^1.2`, Android 280; at most 260 alive) around the point the eye
+    looks at: a thin ring (slot 9) and, on 55 % of them within 9 cells, water that jumps (`kCrown`);
+  - colour: grey by the level's ambient, plus the lamps and headlights at the drop (`PortPass3D::LightInAir`, no shadows);
+  - **sound**: `rain_light` (41 s), `rain_street` (37 s), `rain_heavy` (23 s), `rain_gutter` (31 s), 44.1 kHz stereo IMA ADPCM, each
+    at -21 LUFS. The shares move from the first to the others as the rain grows, each swells slowly in its own time, and their
+    powers add up to the one volume above. `port_WeatherLoop(layer, ...)`: a voice for each, starting somewhere inside its file.
 - **Smaller splash rings**: the 3D ripple (effect slot 9) went from 0.34–0.60 cells (spreading to 2×) to
   0.12–0.21 cells × (0.75 + 0.35·rain) and spreads only to 1.6× (`0.50 + 1.10·u`), i.e. a ring about a third of the
   old size (0.14–0.24 cells across at storm, a pinprick in a drizzle), with a shorter life (0.22–0.34 s); the 2D
@@ -1882,6 +1894,15 @@ deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 | `ped_vest`, `ped_vest_strap`, `ped_vest_pouch` | `kPedVest` | `vest` (outerwear) |
 | `ped_collar`, `ped_placket`, `ped_button` | no `kPedShortSleeves`+`kPedBareArms`+a top (`kPedJacket`, `kPedHoodie`, `kPedSweater`, `kPedBomber`, `kPedCoat`, `kPedOvershirt`) (a button shirt's collar, placket and buttons) | `shirt` / `shirt` / `gear` |
 | `ped_collar_crew` | any of `kPedShortSleeves`, `kPedBareArms`, `kPedJacket`, `kPedHoodie`, `kPedSweater`, `kPedBomber`, `kPedCoat`, `kPedOvershirt` (the T-shirt's crew neck) | `shirt` |
+| `ped_longcoat`, `ped_sleeve_longcoat` | `kPedLongCoat` (turn 1039: the special agent's; with `kPedSuit` it shows `ped_tie` and `ped_collar_formal` and hides the open collar, the placket and the shirt's sleeves) | `vest` |
+| `ped_suit`, `ped_sleeve_suit` | `kPedSuit` (Z-Men, Yakuza) | `vest` |
+| `ped_tie` / `ped_collar_formal` | `kPedLongCoat` or `kPedSuit` | fixed / `shirt` |
+| `ped_glasses`, `ped_glasses_lens` | `kPedGlasses` | fixed |
+| `ped_mask`, `ped_mask_f0..8`, `ped_lab*` | `kPedLab` (the scientist; hides the brows) | fixed |
+| `ped_balaclava`, `ped_balaclava_f0..8` | `kPedBalaclava` (SWAT; hides the hair) | `shirt` |
+| `ped_loony_*` | `kPedLoony` (not in a car: the eyes go through the roof) | fixed |
+| `ped_krishna_*`, `ped_zaibatsu*` | `kPedKrishna`, `kPedZaibatsu` | fixed |
+| `ped_plaid` | `kPedPlaid`, over the overshirt | the `vest` colour with a light thread in it |
 | `ped_watch`, `ped_watch_face` | `kPedWatch` (left wrist) | fixed (`gear` strap / steel dial) |
 | `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves` | `ped_belt` always; the rest `kPedDutyBelt` / `kPedGloves` (rear pouches, pistol grip and lower thigh strap, turn 728) | `gear` (new) |
 | `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` (boot laces are in `ped_shoes_boot`) | `shoes` |
@@ -1924,7 +1945,9 @@ short sleeve (with the crew neck and without the placket/buttons), mugger (17) =
 sampled palette (turn 977), fireman (14, duty belt), medic (16) = `kPedSweater | kPedBoots` (turn 977), elvis (12) =
 `kPedBomber | kPedBoots` (turn 977), green shorts (15) = `kPedOvershirt` (turn 977), blue dummy (18) = `kPedSweater`
 and light blue dummy (19) = `kPedHoodie | kPedBoots` (turn 977), and the gang and service looks
-of the concept artwork (turn 964, the Gangs sheet + the character sheets, palettes in `ped_looks.hpp`): **redneck**
+of the concept artwork (turn 1039 added to these: 5, 6 `kPedPlaid`; 7 `kPedLab`; 8 `kPedSuit | kPedGlasses | kPedZaibatsu` in
+place of the jacket; 9 `kPedKrishna`; 11 `kPedLoony`; 13 `kPedSuit | kPedGlasses`; SWAT `kPedBalaclava`; the special agent
+`kPedLongCoat | kPedBoots | kPedGlasses`) (turn 964, the Gangs sheet + the character sheets, palettes in `ped_looks.hpp`): **redneck**
 (5, 6) = `kPedOvershirt | kPedBoots` (turn 977: the open overshirt layer) with the open green plaid shirt over the
 orange (5) / yellow-orange (6) tee, blue
 jeans, brown boots and the ginger / blond hair (`kRedneckColours` / `kRedneckBlondColours`); **yellow scientist** (7)
@@ -3658,6 +3681,7 @@ and the slanted quad).
 | `REG2_3D_CAMAT=x,y,z` | camera looks at a cell instead of the player — viewing a specific hole/model without walking |
 | `REG2_3D_CARDBG=<file.json>` | writes the game's `car_info` table (sprite, w/h, wheel and window glass offsets, doors, flags) — input for `tools/cars/cars.py` |
 | `REG2_3D_DUMPATLAS=<folder>` | **sprite extractor**: saves one atlas per type (car, ped, object, code_obj1/2, map_obj, user, font) + a JSON manifest |
+| `REG2_3D_FAILSHADER=<part of a tag>` | that 3D program (`render3d/world`, `render3d/post`...) fails to build, as on a driver that refuses it: the 3D layer is built once more with the low profile's shaders; with `REG2_3D_FAILSHADER_LOW=1` those fail too, and the game stays in the top-down view with the notice "3D view does not work on this graphics card" (what failed, the card's name), shown once and at every press of V |
 | `REG2_3D_HIDDEN=1` | the game window **does not show** (the GL context and frame buffer are real) — background tests without a window |
 | `REG2_3D_FULLSHOT=<file.png or .rgba>` | screenshot of **the game's own frame** (full image: 3D lighting + HUD) after `REG2_3D_FULLSHOT_FRAME` frames |
 | `REG2_3D_FULLSHOT_EVERY=n` | instead of a single screenshot: a series every `n` frames, numbered (`shot_0000.png`, `shot_0001.png`, …) |
@@ -5374,8 +5398,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_MESHLOD=<cells>` | turn 883: far mesh LOD — past this distance the colour pass draws only the meshes holding at least 1/8 of the model's largest mesh (Android **20**, desktop 0 = off); `REG2_3D_MESHDBG=1` dumps each model's meshes and materials |
 | `REG2_3D_FXREACH=<cells>`, `REG2_3D_FXCOUNT=<n>` | turn 883: effect-quad budget — quads beyond the reach from the eye are skipped and at most n are drawn a frame (Android **60 / 900**, desktop 0 / 4096 = the buffer cap) |
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
-| `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a cone along a beam (turn 654: sized to the pool the shader lights, 0.75 × 0.30 of the light's range, and turned in the camera plane by its angle — the vertex stage only rotated effect quads when looking straight down before, so a headlight's cone lay along the screen's x axis) and, only with `REG2_3D_LIGHTHALO=1`, a halo at every lamp/neon (a headlight's bulb). 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts. Turn 864: the cone's centre z is the light's own z plus 0.02 (a beam light sits at the car's lamp lens — `GatherFrameLights` lifts it from the ground z to `Model::mLampFront`/`mLampRear`, see `HeadlampNear`), and the quad's height follows the lamp: `wide = 2·lampAbove·mist` (lampAbove = light z − `LampGroundZ`), so the glow spans from the road to twice the lamp height instead of the flat 0.30·range + 0.30 cells that was taller than a low car's whole body — the cone no longer hangs above the bonnet; `REG2_3D_LIGHTSHAFTDBG=1` also logs the first two cones' z, height over the road, length and width |
-| `REG2_3D_LIGHTHALO=<0\|1>` | turn 654: the round halo quad at a lamp's head (`EmitLightShafts`, effect slot 11). **0** (default) — the halos read as blobs hanging over every lamp; 1 puts them back (the beam cones stay either way) |
+| `REG2_3D_HEADLAMPS=<0\|1>` | turn 1033: a car's headlights as real light in the 3D view (default 1): both lamps in one light (`DynamicLight::mBeam` 2, `mWidth` half the way between them), reach 8 cells or to the wall ahead (`PortWorld3D::OpenAhead`), its shape `SceneHeadlamps` in `core.glsl`, a lamp shadow tile for the nearest cars (a quarter of the slots). 0 keeps the two 1.2-cell glows of the top-down view. Modern lighting only; read every frame. It took the place of the glow quads of turn 605 (`REG2_3D_LIGHTSHAFT`, `REG2_3D_LIGHTHALO`, `REG2_3D_LIGHTSHAFTDBG`: gone) |
 | `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
 | `REG2_3D_PARTICLES=<0\|1>` | turn 619: the shared effect particle layer's top-down picture (`PortParticles`, `port/src/particles.cpp`) — a particle emitted as one world-space quad is an effect quad in the 3D views and a screen quad of the same shared texture (`port_DrawParticles`, slots 6..17) in the classic top-down view; since turn 637 the modules migrated onto it (`fire_smoke`, `gun_fx`, `blastextras`, `weather`'s rain and fog wisps) draw nothing in the classic top-down frame when this is 0. Default on; `0` = the classic view's own paths only (A/B). Read every frame |
 | `REG2_3D_HAZE3D=<0\|1>` | turn 921: the 3D views' heat shimmer over fires, the post pass's `PostHeatOffset` (read from `PortHeatHaze::Sources3D` into the post program / the Vulkan PostFrame rows 16..23) — the 2D renderer's own haze (`port/renderer/haze.cpp`) is untouched. Default on; `0` = off (A/B). Read every frame; nothing when FIRE EFFECTS is off or under `REG2_LOW`. `GTA2_HAZE3D_DEBUG=1` draws the heat field as a colour ramp instead of the shimmer; `REG2_3D_HAZEDBG=1` logs the sources |
@@ -5522,6 +5545,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
 | `cullaudit <x> <y> <z> <yaw> <pitch>` | turn 1000 (`REG2_3D_CULLAUDIT=1`): rasterises the level in software from that eye with and without the culling and answers how many pixels a culled batch would have shown, and which test (cluster, frustum, occlusion) dropped it |
 | `car <model>` | turn 1000: that car in front of the player on foot |
+| `wanted <points>` | turn 1039: the player's wanted points: 600, 1600, 3000, 5000, 8000, 12000 for one to six heads |
 | `touch <finger> down\|move\|up <x> <y>` | turn 1000: a finger on the screen (0..1 of the window); only in a build with `-DREG2_TOUCH_DESKTOP=ON`. A hidden window needs `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for the virtual pad |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
 | `vksky <file.png>` | the next 3D sky rendered by the Vulkan backend with the same camera and sky values (turn 278, [VULKAN-3D.md](./VULKAN-3D.md)) — the GL sky in the frame stays as it is, so both can be compared |
@@ -7384,7 +7408,7 @@ New module `port/src/gore.{hpp,cpp}`, the **GORE** group of the GRAPHICS page (r
   width and height (`frame3d.cpp`), in the top-down view an overlay over the game's own pool sprite. Chosen per pool
   by its position, so a pool is always big or always small.
 - **LONGER BLOOD** (default OFF): the pool's particle lasts twice its 800 ticks and then holds its last frame for
-  40 s as a stain; the top-down sprite fades over that time (the 3D decal has no tint, it keeps its colour).
+  40 s as a stain; it fades over that time in every view (turn 1037).
 - **FOOTPRINTS** (OFF / PLAYER / NPC / ALL, default ALL): who walking through a pool leaves bloody prints.
 - Blood tracks from tyres are 1.2-5.0 blocks long now (was 0.75), fixed per hit by the car, wheel and place.
 

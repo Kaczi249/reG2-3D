@@ -1,0 +1,19 @@
+SetName() wrote a zone name longer than four letters over the fields after mName (they are unused ones). Only the first
+four letters were ever compared or shown.
+
+--- a/Source/Gang.cpp
++++ b/Source/Gang.cpp
+@@ -233,8 +233,11 @@
+ MATCH_FUNC(0x4BF090);
+ void Gang::SetName(const char_type* pName, u8 nameLen)
+ {
+-    strncpy(mName, pName, nameLen);
+-    mName[nameLen] = 0; // NULL terminate the string
++    // The four letters that FindGangByName compares; the rest of a longer name ran on into the fields after it
++    const u8 len = nameLen < sizeof(mName) ? nameLen : static_cast<u8>(sizeof(mName));
++    memset(mName, 0, sizeof(mName));
++    strncpy(mName, pName, len);
++    mUnused6 = 0; // ends a name of four letters
+ }
+ 
+ MATCH_FUNC(0x4BF0C0);

@@ -19,6 +19,10 @@ struct Look
 {
     const char* mName;          // for the log
     unsigned int mOutfit;       // PedOutfitBits
+    // The heads of the look, where the concept art gives it one: the haircuts (ped_hair_0..9, '-' a shaven head) and
+    // the beards (0 none .. 4 stubble) its bodies are picked from. Null: any, as on the street (PedHeadLook).
+    const char* mHair = nullptr;
+    const char* mBeard = nullptr;
 };
 
 inline Look Of(int blockBase, int remap)
@@ -38,6 +42,13 @@ inline Look Of(int blockBase, int remap)
         return {"player",
                 kPedJacket | kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch};
     }
+    if (blockBase == 158 && remap == 0)
+    {
+        // The special agent of ConceptArts-GTA2-SpecialAgent2/3 (the game's FBI wears the Zaibatsu's palette,
+        // frame3d.cpp PedLookRemap sends them here): the black leather coat to the calf, open over a dark shirt and tie, white hair combed back, dark
+        // glasses (turn 1039). His colours are the picture's too (frame3d.cpp, DressHero).
+        return {"special agent", kPedLongCoat | kPedBoots | kPedGlasses, "9", "001"};
+    }
     // Every other look of the character body is a look of the table below, the same one the civilian body wears:
     // the game puts the character body on every gang member, gang dummy and gang driver (Char_Pool.cpp), on the chain
     // groups (SpawnPedChainGroupAt), the FBI (Police_38.cpp) and every script-created ped (Ped.cpp's default
@@ -50,7 +61,8 @@ inline Look Of(int blockBase, int remap)
         switch (remap)
         {
         case -1:
-            return {"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves | kPedVestBadge | kPedPads};
+            return {"swat", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet | kPedGloves | kPedVestBadge | kPedPads |
+                                kPedBalaclava, nullptr, "0"};
         case 0:
             // The officers the game spawns (Police.cpp, Police_38.cpp: ped_remap_blue_police) wear the blue of their
             // own sprite (turn 971: the amber vest of the artwork is the SWAT's).
@@ -76,30 +88,34 @@ inline Look Of(int blockBase, int remap)
     case 5:
         // The open plaid shirt over the orange tee (turn 977: the overshirt layer — open front, collar, chest
         // pockets — carries the plaid, the shirt slot is the tee under it).
-        return {"redneck", kPedOvershirt | kPedBoots};
+        // The checks of the shirt, the long hair and the beards are the concept art's (turn 1039).
     case 6:
-        return {"redneck", kPedOvershirt | kPedBoots};
+        return {"redneck", kPedOvershirt | kPedBoots | kPedPlaid, "1158", "0334"};
     case 7:
         // The yellow scientist of ConceptArts-GTA2-Scientist.jpg: the gold coverall over a black undersuit, black
-        // gloves and rubber boots.
-        return {"yellow scientist", kPedJacket | kPedBoots | kPedGloves};
+        // gloves and rubber boots, the black mask, the meter on the chest and the belt with its dial (turn 1039).
+        return {"yellow scientist", kPedJacket | kPedBoots | kPedGloves | kPedLab, "0138", "0"};
     case 8:
-        // The Zaibatsu Z-Men: the black suit.
-        return {"zaibatsu", kPedJacket | kPedBoots};
+        // The Zaibatsu Z-Men (ConceptArt-GTA2-Render-ZMen2): shaven heads, dark glasses, the black suit over a white
+        // shirt and a black tie, the company's Z on the breast (turn 1039).
+        return {"zaibatsu", kPedSuit | kPedGlasses | kPedZaibatsu, "-", "0"};
     case 9:
-        // The Hare Krishnas: the saffron parka of their concept art.
-        return {"kristna", kPedCoat | kPedBoots};
+        // The Hare Krishnas: the saffron parka of their concept art, the mark on the forehead and the tract pinned to
+        // the chest.
+        return {"kristna", kPedCoat | kPedBoots | kPedKrishna, "-", "0002"};
     case 10:
         // The Russian Mafia's red bomber jacket (turn 977: the bomber layer).
         return {"russian", kPedBomber | kPedBoots};
     case 11:
-        // The Loonies: the green hoodie (turn 977: the hooded sweatshirt layer, the hood down the back).
-        return {"loony", kPedHoodie | kPedBoots};
+        // The Loonies: the green hoodie (turn 977: the hooded sweatshirt layer, the hood down the back) with
+        // the round L badge and the eyes on springs of ConceptArts-GTA2-Gangs (turn 1039).
+        return {"loony", kPedHoodie | kPedBoots | kPedLoony, "039", "0022"};
     case 12:
         // Elvis: the rock-and-roll jacket in the sprite's own colours (turn 977).
         return {"elvis", kPedBomber | kPedBoots};
     case 13:
-        return {"yakuza", kPedJacket | kPedBoots};
+        // The suit and the dark glasses (ConceptArt-GTA2-Render-Yakuza), the hair combed back or tied.
+        return {"yakuza", kPedSuit | kPedGlasses, "0599", "0"};
     case 14:
         return {"fireman", kPedDutyBelt | kPedBoots};
     case 15:

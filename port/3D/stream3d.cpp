@@ -11,6 +11,8 @@
 #include <cstdlib>
 #include <cstdio>
 
+bool port_GameRunning();
+
 namespace PortStream3D
 {
 // Turn 884: shader streaming. The 3D programs were compiled the first time each pass ran — for a player the first
@@ -25,11 +27,23 @@ bool Prewarm(GLRenderer* pRenderer)
     static bool sDone;
     if (sDone || !pRenderer)
     {
-        // Turn 1030: the start guard ends once the frames after the prewarm were shown.
-        static int sFrames;
-        if (sDone && sFrames < 5 && ++sFrames == 5)
+        // Turns 1030 and 1032: the start's steps end once frames were shown after them: the menu's, then the level's.
+        static int sMenu, sLevel;
+        if (sDone && sMenu < 5 && ++sMenu == 5)
         {
             PortShader::StartDone();
+        }
+        if (sDone && sLevel < 60 && port_GameRunning())
+        {
+            if (sLevel == 0)
+            {
+                sMenu = 5;
+                PortShader::StartStep("the first level");
+            }
+            if (++sLevel == 60)
+            {
+                PortShader::StartDone();
+            }
         }
         return false;
     }
@@ -45,7 +59,6 @@ bool Prewarm(GLRenderer* pRenderer)
         return false;
     }
     const Uint64 start = SDL_GetTicksNS();
-    PortShader::StartBegin(PortPass3D::Funcs()); // turn 1030
     if (PortShader::StartSkips3D())
     {
         sDone = true;

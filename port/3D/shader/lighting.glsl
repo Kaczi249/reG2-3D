@@ -201,6 +201,8 @@ vec3 gLampLight = vec3(0.0);
 float gModelSky = 0.85;
 // What the lit street round a body sends back up at its sides: a share of what a face turned from the lamp goes without.
 float gStreetFill = 0.0;
+// Turn 1033: how much of a car's headlights gets here: little into a closed cabin, past the seats and the posts.
+float gHeadlampShare = 1.0;
 
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
@@ -342,8 +344,10 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
       float haze = 0.0;
       vec3 lampRaw = SceneLightContribution(world, posRange.xyz, posRange.w, colourCeil.rgb, colourCeil.w, beamDir,
                                             0.0, haze);
-      float facing = linear ? SceneLampFacing(lampN, toLamp) : 1.0;
-      facing += gStreetFill * max(1.0 - facing, 0.0);
+      bool headlamps = beamDir.w > 1.5;
+      float facing = !linear ? 1.0 : headlamps ? SceneHeadlampFacing(lampN, toLamp) : SceneLampFacing(lampN, toLamp);
+      if (headlamps) { lampRaw *= gHeadlampShare; }
+      else { facing += gStreetFill * max(1.0 - facing, 0.0); }
       vec3 lamp = lampRaw * facing;
 // Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
@@ -360,7 +364,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
           float cmax = max(max(lc.r, lc.g), lc.b);
           float cmin = min(min(lc.r, lc.g), lc.b);
           float sat = cmax > 1e-4 ? (cmax - cmin) / cmax : 0.0;
-          lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, kLampShadowStrength * (1.0 - 0.22 * sat));
+          lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, headlamps ? 0.96 : kLampShadowStrength * (1.0 - 0.22 * sat));
         }
       }
 #endif
@@ -398,7 +402,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
     }
   }
   // The beams together add no more than this (kSpotCap in gbh_api.cpp): a row of cars must not light a junction.
-  lamps += min(spots, vec3(linear ? 0.55 : 0.6));
+  lamps += min(spots, vec3(linear ? 0.75 : 0.6));
   gLampLight = linear ? sqrt(max(lamps * 1.55, vec3(0.0))) : lamps;
   // Ambient occlusion with the top-down scene shader's own weights: the ambient takes all of it, the moving lights a
   // quarter (kAoOfLights in gbh_api.cpp), the sun none.

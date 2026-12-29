@@ -21,6 +21,9 @@ foreach(entry IN LISTS FILES)
         message(FATAL_ERROR "text-to-header.cmake: '${path}' does not exist")
     endif()
     file(READ "${path}" text)
+    # Turn 1032: the #include lines are the Vulkan side's (glslc reads them), in a branch OpenGL skips. The compiler of
+    # the Mali GPUs reads the skipped branch too and refuses the quotes: no models and no sprites on those phones.
+    string(REGEX REPLACE "(^|\n)[ \t]*#include[^\n]*" "\\1" text "${text}")
     string(REPLACE "\\" "\\\\" text "${text}")
     string(REPLACE "\"" "\\\"" text "${text}")
     string(REPLACE "\n" "\\n\"\n\"" text "${text}")

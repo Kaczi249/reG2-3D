@@ -1961,6 +1961,15 @@ void port_SetAmbient(f32 r, f32 g, f32 b, f32 lights)
     gLightsDirty = true;
 }
 
+// reG2-3D (turn 1033): the scale of the lights added from here on alone; returns what it was. For the 3D view's
+// REG2_3D_HOUR, whose hour is not the clock's: by the clock's day the headlights of its night were out.
+f32 port_SetLightScale(f32 lights)
+{
+    const f32 was = gLightScale;
+    gLightScale = lights;
+    return was;
+}
+
 // The heat of the sprite about to be drawn (port/src/heat_haze.cpp): above 0, flames that go into the heat mask.
 void port_HeatLevel(f32 level)
 {

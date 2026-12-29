@@ -336,7 +336,13 @@ def grenade():
 GUNS = {0: (pistol, (30.2, 17.6), .00140), 1: (smg, (40.6, 17.6), .00200), 2: (launcher, (42.8, 24.4), .00200),
         3: (shocker, (42.4, 21.8), .00150), 6: (shotgun, (66.4, 16.4), .00166), 7: (baton, (50, 3.4), .00125),
         8: (flamer, (61.4, 20.4), .00140), 9: (silenced, (55.6, 17.6), .00200), 10: (pistol, (30.2, 17.6), .00150)}
-THROWN = {4: (molotov, .1620, .00173), 5: (grenade, .1636, .00180)}
+# weapon_type -> (drawing, the height of the drawing that lies in the middle of the fist, model units per icon pixel)
+THROWN = {4: (molotov, 8.2, .00173), 5: (grenade, 5.0, .00180)}
+# The fist closes round an axis across the hand, thumb on -z, not along the forearm (+y is the wrist): a thrown weapon
+# stands in it with its neck past the thumb, leant forward so that it is upright while the forearm is held out. The
+# point is the middle of the channel of a hand opened to 0.75 (models3d_draw.cpp kThrownGrip, pedpose.py THROWN_GRIP).
+THROWN_FIST = np.array([-.0565, .1640, 0.0])
+THROWN_LEAN = .40
 FIST = np.array([-.062, .1836, 0.0])                    # Hand.R's fist in the pedestrian's rest pose, with the ground lift
 PALM = np.array([-.0577, .1418, .0058])                 # the left palm of a two-handed hold
 PICKUP_PX = {0: 26, 1: 28, 2: 46, 3: 34, 4: 24, 5: 16, 6: 46, 7: 26, 8: 36, 9: 38, 10: 28}
@@ -350,8 +356,10 @@ def draw(kind):
 def in_hand(kind, mesh):
     """The pedestrian's rest frame: the arm hangs, so the barrel points down (-y) and the gun's top forward (-z)."""
     if kind in THROWN:
-        _, y0, k = THROWN[kind]
-        return kit.moved(mesh, scale=k, shift=(FIST[0], y0, .0029))
+        _, hold, k = THROWN[kind]
+        up = np.array([0, -THROWN_LEAN, -1.0]) / math.hypot(1, THROWN_LEAN)
+        turn = np.stack([[1.0, 0, 0], up, np.cross([1.0, 0, 0], up)], 1)
+        return kit.moved(mesh, turn, k, THROWN_FIST - up * hold * k)
     _, (c, r), k = GUNS[kind]
     turn = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
     return kit.moved(mesh, turn, k, FIST - np.array([0, c, r]) * k)

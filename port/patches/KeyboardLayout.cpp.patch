@@ -1,0 +1,13 @@
+GetLayout() copied four bytes out of a string of three.
+
+--- a/Source/KeyboardLayout.cpp
++++ b/Source/KeyboardLayout.cpp
+@@ -210,7 +210,7 @@
+     char_type Buffer[4];
+     char_type szKLID[KL_NAMELENGTH];
+ 
+-    memcpy(Buffer, kTwoSpacesStr_620D2C, sizeof(Buffer));
++    memcpy(Buffer, kTwoSpacesStr_620D2C, sizeof(kTwoSpacesStr_620D2C));
+ 
+     GetKeyboardLayoutNameA(szKLID);
+ 

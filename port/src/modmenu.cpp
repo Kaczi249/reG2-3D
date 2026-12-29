@@ -435,9 +435,31 @@ void ValueWaypoint(s32, wchar_t* out, s32 size)
 }
 
 // ----- vehicles -----
+// The style file has no car for some of the numbers (9, 15, 20, 43), and a carriage must be in one of the level's trains: the
+// game ends when it is asked for one of them.
+bool HasModel(s32 model)
+{
+    switch (model)
+    {
+        case car_model_enum::TRAIN:
+        case car_model_enum::TRAINCAB:
+        case car_model_enum::TRAINFB:
+        case car_model_enum::boxcar:
+            return false;
+    }
+    return gGtx_0x106C && gGtx_0x106C->get_car_info_5AA3B0(static_cast<u8>(model)) != NULL;
+}
+
 void AdjustModel(s32, s32 dir)
 {
-    sCarModel = (sCarModel + dir + car_model_enum::none) % car_model_enum::none;
+    for (s32 i = 0; i < car_model_enum::none; i++)
+    {
+        sCarModel = (sCarModel + dir + car_model_enum::none) % car_model_enum::none;
+        if (HasModel(sCarModel))
+        {
+            break;
+        }
+    }
 }
 
 void ValueModel(s32, wchar_t* out, s32 size)
@@ -1182,6 +1204,10 @@ int SpawnCar(int model, int remap)
     Player* p = Local();
     Ped* ped = LocalPed();
     if (!p || !ped || !gCarManager_6C || model < 0 || model >= car_model_enum::none)
+    {
+        return 0;
+    }
+    if (!HasModel(model))
     {
         return 0;
     }

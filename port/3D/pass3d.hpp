@@ -392,12 +392,15 @@ struct DynamicLight
     Vec3 mColour;
     float mRange;
     float mCeiling = 1e6f;
+    // Turn 1033: mBeam 2 is a car's pair of headlights (SceneHeadlamps in core.glsl), mWidth half the way between them.
     float mDirX = 0.0f, mDirY = 0.0f, mWidth = 0.0f, mBeam = 0.0f;
 };
 
 // Set once per frame, before the passes draw. Up to kMaxDynamicLights are kept, the ones farthest from `centre` first.
 void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre);
 int DynamicLightCount();
+// Turn 1034: what the frame's lights add at a point in the air (the rain's drops), without shadows.
+Vec3 LightInAir(float x, float y, float z);
 void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms);
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 

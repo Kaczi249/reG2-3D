@@ -1,0 +1,16 @@
+arc_tan_table_init() turned the tangent of a quarter turn into an s32 it does not fit in. The result is now x86's own on
+every processor.
+
+--- a/Source/fix16.cpp
++++ b/Source/fix16.cpp
+@@ -378,7 +378,9 @@
+     for (s32 i = 1440; i != 0; i--)
+     {
+         f64 radians = arg * 3.141592654;
+-        *pTan = Fix16(tan(radians * 0.001388888888888889));
++        // A quarter turn's tangent does not fit: x86 makes the smallest number of it, other processors what they like
++        const f64 scaled = tan(radians * 0.001388888888888889) * 16384.0;
++        pTan->mValue = scaled > -2147483649.0 && scaled < 2147483648.0 ? static_cast<s32>(scaled) : static_cast<s32>(0x80000000u);
+         arg++;
+         pTan++;
+     }

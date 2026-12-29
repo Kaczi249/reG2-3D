@@ -31,7 +31,8 @@ typedef int ApiSocket;
 namespace
 {
 std::mutex sMutex;
-std::condition_variable sSignal;
+// Never destroyed: a command that comes after `quit` waits on it, and its destructor would wait for that at exit.
+std::condition_variable& sSignal = *new std::condition_variable;
 std::deque<std::string> sCommands;
 std::string sReply;
 bool sReplyReady;

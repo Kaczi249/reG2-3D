@@ -303,7 +303,7 @@ if(EXISTS "${REG2_ASSETS_DIR}")
             execute_process(COMMAND "${REG2_PYTHON}" -c "import numpy" RESULT_VARIABLE REG2_HAVE_NUMPY OUTPUT_QUIET ERROR_QUIET)
         endif()
         if(REG2_HAVE_NUMPY EQUAL 0)
-            file(GLOB REG2_CAR_SOURCES CONFIGURE_DEPENDS "${REG2_CARSMITH}/*.py" "${REG2_CARSMITH}/lacquer.json" "${REG2_CARSMITH}/roof.json" "${REG2_CARSMITH}/sprite.json"
+            file(GLOB REG2_CAR_SOURCES CONFIGURE_DEPENDS "${REG2_CARSMITH}/*.py" "${REG2_CARSMITH}/lacquer.json" "${REG2_CARSMITH}/roof.json" "${REG2_CARSMITH}/sprite.json" "${REG2_CARSMITH}/lamps.json" "${REG2_CARSMITH}/belly.json"
                  "${CMAKE_CURRENT_LIST_DIR}/../tools/specs/cars/car_spec_*.json")
             set(REG2_CAR_STAMP "${CMAKE_CURRENT_BINARY_DIR}/reg2_cars.stamp")
             add_custom_command(OUTPUT "${REG2_CAR_STAMP}"

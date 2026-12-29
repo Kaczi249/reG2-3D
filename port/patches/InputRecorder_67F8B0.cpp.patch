@@ -1,0 +1,35 @@
+input_init_replay(), the start of a replay and of the menu's demo, used the input devices without making them: every call
+was on a null object. get_input_bits() read the inputs of the record before the last one as an offset from mInputMasks,
+past the end of that array.
+
+--- a/Source/InputRecorder_67F8B0.cpp
++++ b/Source/InputRecorder_67F8B0.cpp
+@@ -936,6 +936,10 @@
+     this->mInputMasks[11] = input_bit::Special3;
+     this->mInputBits = 0;
+     this->mReplayState = Attract_3;
++    if (!gInputDevices) // only input_init_live made one, and Shutdown deletes it
++    {
++        gInputDevices = new InputDevices();
++    }
+     gInputDevices->input_devices_init(hInstance);
+     memset(this->mRecBuff, 0, sizeof(this->mRecBuff));
+     this->mRecBufIdx = 0;
+@@ -1105,7 +1109,7 @@
+                 }
+                 else
+                 {
+-                    saved_input = mInputMasks[3 * mRecBufIdx + 8];
++                    saved_input = mRecBuff[mRecBufIdx - 2].mInputs;
+                 }
+                 InputRecorder_67F8B0::modify_inputs(inputs);
+             }
+@@ -1139,7 +1143,7 @@
+                 }
+                 else
+                 {
+-                    saved_input = mInputMasks[3 * mRecBufIdx + 8];
++                    saved_input = mRecBuff[mRecBufIdx - 2].mInputs;
+                 }
+                 InputRecorder_67F8B0::modify_inputs(inputs);
+             }

@@ -1,0 +1,14 @@
+get_car_door_data(): as in Car.cpp.patch, the end of the car's remaps, taken through a pointer.
+
+--- a/Source/gtx_0x106C.cpp
++++ b/Source/gtx_0x106C.cpp
+@@ -37,7 +37,8 @@
+ u8* gtx_0x106C::get_car_door_data(u8 idx) const
+ {
+     car_info* pCarInfo = mCari->mCarInfo[idx];
+-    return &pCarInfo->remap[pCarInfo->num_remaps];
++    u8* pRemaps = pCarInfo->remap; // as many as num_remaps, not the one the struct declares
++    return pRemaps + pCarInfo->num_remaps;
+ }
+ 
+ MATCH_FUNC(0x5AA3F0)

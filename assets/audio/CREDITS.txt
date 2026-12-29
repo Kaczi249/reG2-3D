@@ -1,8 +1,23 @@
 Weather sound samples (all CC0 1.0 Universal / public domain, from OpenGameArt.org)
 
-rain_loop.wav
-  "AMB Rain Loop 1" by Sara (https://opengameart.org/content/amb-rain-loop-1)
-  License: CC0. A 24 s seamless stretch (crossfaded) of the 88 s loop, mono 22050 Hz 16-bit WAV.
+The four rain loops play over one another (turn 1034). Each: stereo 44100 Hz IMA ADPCM WAV, the low rumble filtered out,
+the end crossfaded into the start over 2 s, -21 LUFS.
+
+rain_light.wav
+  "Rain (loopable)", 3.ogg, by Ylmir (https://opengameart.org/content/rain-loopable)
+  License: CC0. 41 s.
+
+rain_street.wav
+  "AMB Rain Loop 2" by Kresiek The Furry (https://opengameart.org/content/amb-rain-loop-2)
+  License: CC0. 37 s from 8:14 of the recording.
+
+rain_heavy.wav
+  "Rain (loopable)", 2.ogg, by Ylmir (https://opengameart.org/content/rain-loopable)
+  License: CC0. 23 s.
+
+rain_gutter.wav
+  "Rain in the Gutter Loop" by Ogrebane (https://opengameart.org/content/rain-gutter-loop)
+  License: CC0. 31 s.
 
 thunder_1.wav
   "100 CC0 SFX #2" (sfx100v2_thunder_01.ogg) by rubberduck (https://opengameart.org/content/100-cc0-sfx-2)

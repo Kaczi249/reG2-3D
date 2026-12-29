@@ -1,4 +1,5 @@
 #include "gore.hpp"
+#include "blood_effects.hpp"
 #include "Function.hpp"
 #include "Game.hpp"
 #include "ObjectDefinitions.hpp"
@@ -304,7 +305,7 @@ void PoolParticleTick(Particle_4C* pParticle)
         return;
     }
     pParticle->mCounter = 1;
-    // The top-down view's own sprite fades as it dries; the 3D view's decal stays at its last frame.
+    // The pool fades as it dries, in every view.
     if (Sprite* pSprite = pParticle->mpOwnSprite)
     {
         const f32 t = static_cast<f32>(age) / kPaleSeconds;
@@ -387,6 +388,8 @@ void TestSpawnPool()
     const Fix16 y = pMe->mCam.y + Ang16::cosine(rotation) * Fix16(2);
     fprintf(stderr, "[gore] test pool at %.2f,%.2f z %.2f (big %d)\n", x.ToFloat(), y.ToFloat(), pMe->mCam.z.ToFloat(),
             IsBigPool(x.mValue, y.mValue) ? 1 : 0);
+    // As a dying ped does (Ped.cpp): feet and tyres through it leave their marks.
+    PortBloodEffects::Pool(x, y, pMe->mCam.z);
     gParticle_8->SpawnBlood(x, y, pMe->mCam.z);
 }
 

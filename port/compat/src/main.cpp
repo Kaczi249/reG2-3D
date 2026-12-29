@@ -167,6 +167,7 @@ static bool OnAppEvent(void*, SDL_Event* e)
     {
         port_EnterBackground();
         PortShader::CacheProven(); // reG2-3D: the system may end the app there, which is no crash
+        PortShader::StartClose(); // reG2-3D (turn 1032)
     }
     return true;
 }
@@ -282,6 +283,10 @@ int main(int argc, char** argv)
     const int sdl = SDL_GetVersion();
     SDL_Log("SDL %d.%d.%d, video driver %s", SDL_VERSIONNUM_MAJOR(sdl), SDL_VERSIONNUM_MINOR(sdl), SDL_VERSIONNUM_MICRO(sdl),
             SDL_GetCurrentVideoDriver());
+    if (!port_Headless())
+    {
+        PortShader::StartCheck(); // reG2-3D (turn 1032): the last start ended in the 3D's: play without it?
+    }
     port_RegisterRenderer();
     port_InitTestInput();
 #if defined(__ANDROID__)
@@ -303,6 +308,7 @@ int main(int argc, char** argv)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): all that is on its way to a file, now: on Android GameActivity ends the
     // process without the exit handlers.
     PortShader::CacheProven();
+    PortShader::StartClose();
     port_FlushRegistry();
     fflush(NULL);
     SDL_Quit();

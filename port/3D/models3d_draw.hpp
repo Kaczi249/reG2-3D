@@ -46,6 +46,16 @@ enum PedOutfitBits
     kPedCoat = 1u << 17,       // the parka: closed, a short skirt over the seat, belt, lapels, buttons
     kPedShorts = 1u << 19,     // shorts to the knee over the bare leg instead of the long trousers
     kPedTallBoots = 1u << 20,  // with kPedShorts: knee-high boots, the shorts tucked into them as breeches
+    // Turn 1039: the wear of the concept art (build_ped.py, "the wear of the concept art").
+    kPedLongCoat = 1u << 21,   // the special agent's leather coat to the calf, open over shirt and tie
+    kPedSuit = 1u << 22,       // the suit jacket over shirt and tie
+    kPedGlasses = 1u << 23,    // dark glasses
+    kPedLab = 1u << 24,        // the scientist's mask, the meter on his chest and the belt with the dial
+    kPedBalaclava = 1u << 25,  // the SWAT's, under the helmet
+    kPedLoony = 1u << 26,      // the round L badge and the eyes on springs
+    kPedKrishna = 1u << 27,    // the mark on the forehead and the tract on the coat
+    kPedZaibatsu = 1u << 28,   // the Z on the suit's breast
+    kPedPlaid = 1u << 29,      // the checks of the overshirt
     kPedOvershirt = 1u << 18,  // the open overshirt worn over the tee: open front, shirt collar, flap chest pockets
 };
 
@@ -122,6 +132,8 @@ struct Instance
     // Turn 633: the car's night-light overlay card (the game's own light deltas drawn as a second colour-keyed quad
     // over the car at dusk/night, Sprite::Draw's pgbh_DrawQuad(128, ...)): unlit, the art as it is.
     bool mUnlitCard = false;
+    // A mark on the ground in the 3D view (a skid, oil, a pool of blood): blended, its edge soft.
+    bool mMark = false;
     // A static map piece (the crane mast): never faded out by the game's body drawing range.
     bool mAlwaysDrawn;
     // PLAN-VR stage 1: the player's own body in the eye view: left out of the colour passes, its shadow stays.
@@ -440,6 +452,8 @@ void SetLastSunLift(float lift);
 void SetLastDepthZ(float z);
 // Turn 633: draws the last sprite card added unlit (no scene shading, no fog): the car's night-light overlay.
 void SetLastUnlitCard(bool on);
+// The card just added is a mark on the ground (Instance::mMark).
+void SetLastMark();
 // Turn 540: the top-down 3D view draws the game's 2D picture on the 3D frame: the sprite cards there are drawn over
 // the world in the game's own order (no depth test) with the art's own pixels (GL_NEAREST, as the 2D view draws
 // them) instead of the upscaled texture and depth-tested billboards of the 3D view.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A model seen from straight above beside its sprite, at the sprite's scale: where the drawing and the model part.
 
-    python3 tools/models/carsmith/compare.py out.png 8,42,70 [--cars build/carsmith] [--atlases build/atlases] [--scale 4]
+    python3 tools/models/carsmith/compare.py out.png 8,42,70 [--cars build/carsmith] [--scale 4]
 
 Three pictures a car, nose down as the sprite is stored: the sprite, the model (paint lit from above, glass dark), and
 the sprite with the model's edges drawn over it (cyan: glass, yellow: the outline, magenta: the roof rail and the
@@ -96,24 +96,21 @@ def main():
     ap.add_argument("out")
     ap.add_argument("ids")
     ap.add_argument("--cars", default=os.path.join(ROOT, "build", "carsmith"))
-    ap.add_argument("--atlases", default=os.path.join(ROOT, "build", "atlases"))
+    ap.add_argument("--sty", default="", help="the style file (default: ste.sty of the game data folder)")
     ap.add_argument("--scale", type=int, default=4, help="pixels per art pixel")
     a = ap.parse_args()
-    atlas = json.load(open(os.path.join(a.atlases, "car_body.json")))
-    first, pages, tiles = {}, {}, []
-    for e in atlas["sprites"]:
-        first.setdefault(e["index"], e)
+    sys.path.insert(0, HERE)
+    import art as A
+    style, tiles = A.Style(a.sty or None), []
     for car in [int(x) for x in a.ids.split(",")]:
         spec = json.load(open(os.path.join(ROOT, "tools", "specs", "cars", "car_spec_%03d.json" % car)))
-        e = first[spec["sprite"]]
-        page = atlas["sheet"] if not e["page"] else atlas["sheet"].replace(".png", "_%d.png" % (e["page"] + 1))
-        if page not in pages:
-            pages[page] = Image.open(os.path.join(a.atlases, page)).convert("RGBA")
-        r, k = spec["art_rect"], a.scale
-        art = pages[page].crop((e["x"] + r[0], e["y"] + r[1], e["x"] + r[2], e["y"] + r[3]))
+        k = a.scale
+        art = Image.fromarray(style.pictures(spec)[0][::-1].astype(np.uint8), "RGBA")      # the sprite's own pixels, nose down
         w, h = art.width * k, art.height * k
-        px = k * spec["art_px"][1] / (spec["size_px"][1] / 64.0)
-        rgb, cls, depth = top(load(os.path.join(a.cars, "car_%03d.glb" % car)), w, h, px)
+        import drawn as D
+        glb = os.path.join(a.cars, "car_%03d.glb" % car)
+        px = k * spec["art_px"][1] / (D.of_glb(spec, glb)["size_px"][1] / 64.0)
+        rgb, cls, depth = top(load(glb), w, h, px)
         big = art.resize((w, h), Image.NEAREST)
         base = Image.new("RGBA", (w, h), (96, 98, 108, 255))
         base.alpha_composite(big)

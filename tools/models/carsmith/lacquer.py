@@ -5,7 +5,7 @@ The sprite is never laid on the model. A colour is a list of sample points on th
 pixels in the colour variant the car wears (models3d_draw.cpp, CarLacquerTexture), so the 3D car has the colour of its
 top-down picture in every remap. Markings are faces of their own above the lacquer (decals.py) with colours of their own.
 
-    python3 tools/models/carsmith/lacquer.py --atlases build/atlases     # pick the points again -> lacquer.json
+    python3 tools/models/carsmith/lacquer.py                             # pick the points again -> lacquer.json
 
 A plain car's colours are its panels' lit lacquer, read by sprite.py (roof, bonnet, boot; the body wears the bonnet's).
 Where that reading is not trusted the body's colour is the lit half of every lacquer pixel of the sprite - the ones
@@ -137,13 +137,19 @@ def _strip(path, colours):
         f.write(b"RGBA" + np.array([len(cells), 8], "<u4").tobytes() + np.tile(cells, (8, 1)).tobytes())
 
 
-def measure(atlases, sheets=None):
-    from PIL import Image
+def measure(atlases, sheets=None, sty=None):
+    """The points are picked on the style file's own pixels (art.py), which are what the game averages at them;
+    with a folder of atlases, on their enlarged and filtered pictures, as until 2026-12-29."""
     root = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-    atlas = json.load(open(os.path.join(atlases, "car_body.json")))
-    variants, store, pages = {}, {}, {}
-    for e in atlas["sprites"]:
-        variants.setdefault(e["index"], []).append(e)
+    variants, store, pages, style = {}, {}, {}, None
+    if atlases:
+        from PIL import Image
+        atlas = json.load(open(os.path.join(atlases, "car_body.json")))
+        for e in atlas["sprites"]:
+            variants.setdefault(e["index"], []).append(e)
+    else:
+        import art
+        style = art.Style(sty)
 
     def picture(e, r):
         page = atlas["sheet"] if not e["page"] else atlas["sheet"].replace(".png", "_%d.png" % (e["page"] + 1))
@@ -154,7 +160,7 @@ def measure(atlases, sheets=None):
         if not f.startswith("car_spec_"):
             continue
         spec = json.load(open(os.path.join(root, "tools/specs/cars", f)))
-        every = [picture(e, spec["art_rect"]) for e in variants[spec["sprite"]]]
+        every = list(style.pictures(spec, True)[:, ::-1]) if style else [picture(e, spec["art_rect"]) for e in variants[spec["sprite"]]]
         art = every[0][..., :3].astype(float)
         h, w = art.shape[:2]
         x = np.abs(np.arange(w) + .5 - w / 2)
@@ -207,9 +213,10 @@ def measure(atlases, sheets=None):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--atlases", default=os.path.join(HERE, "../../../build/atlases"))
+    ap.add_argument("--atlases", default="", help="pick on the enlarged pictures of this folder instead of the style file")
+    ap.add_argument("--sty", default="", help="the style file (default: ste.sty of the game data folder)")
     ap.add_argument("--sheets", default="", help="write the paint strips for the model viewer here instead of lacquer.json")
     a = ap.parse_args()
     if a.sheets:
         os.makedirs(a.sheets, exist_ok=True)
-    measure(a.atlases, a.sheets)
+    measure(a.atlases, a.sheets, a.sty or None)

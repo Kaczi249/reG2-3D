@@ -30,9 +30,10 @@
 // reG2-3D (turn 637): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
 #include "../3D/pass3d.hpp"
-// The weather's own sounds in the mixer (compat/src/miles.cpp): a looping WAV (rain) and one-shot WAVs (thunder)
+// The weather's own sounds in the mixer (compat/src/miles.cpp): looping WAVs (rain) and one-shot WAVs (thunder)
 // under the runtime's assets/audio.
-bool port_WeatherLoop(const char* name, int volume);
+const int kWeatherLoops = 4; // port_platform.hpp
+bool port_WeatherLoop(int layer, const char* name, int volume);
 bool port_WeatherPlay(const char* name, int volume);
 #endif
 
@@ -826,14 +827,46 @@ s32 SfxVolume(f32 volume)
     return static_cast<s32>(volume * gSound_obj.mSfxVol / (gSound_obj.mIsPaused ? 254.0f : 127.0f));
 }
 
-// The weather's sounds: a looping WAV whose volume follows the rain, and the storm's thunder claps as the 3D pass
-// releases them after their distance delay. Both views call this (Add3D in 3D, DrawTopDown in 2D).
-void UpdateWeatherAudio()
+f32 Ramp01(f32 from, f32 to, f32 v)
 {
-    const f32 rain = EffectiveRain();
+    const f32 t = ClampF((v - from) / (to - from), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The rain's sound (turn 1034): four recordings over one another, each with its own share by how hard it rains. Their
+// lengths have no common measure (41, 37, 23 and 31 s) and each swells and sinks slowly in its own time, so the mixture
+// does not come round again. All four are equally loud as files.
+const char* const kRainLoops[kWeatherLoops] = {"rain_light.wav", "rain_street.wav", "rain_heavy.wav", "rain_gutter.wav"};
+
+void RainLoops(f32 rain)
+{
     // A fine drizzle is barely a hiss, a storm a full roar: the volume grows a little faster than the rain itself.
     const f32 vol = rain > 0.01f ? ClampF(powf(ClampF(rain, 0.0f, 1.0f), 0.9f) * 112.0f, 6.0f, 118.0f) : 0.0f;
-    port_WeatherLoop("rain_loop.wav", SfxVolume(vol));
+    f32 share[kWeatherLoops] = {
+        1.0f - 0.55f * Ramp01(0.35f, 0.90f, rain), // drops near by
+        0.95f * Ramp01(0.12f, 0.55f, rain),        // the rain over the whole street
+        1.10f * Ramp01(0.45f, 0.95f, rain),        // a downpour
+        0.55f * Ramp01(0.22f, 0.70f, rain),        // the gutters
+    };
+    f32 power = 0.0f;
+    for (s32 i = 0; i < kWeatherLoops; i++)
+    {
+        const f32 t = sClock * (0.050f + 0.013f * static_cast<f32>(i)) + 1.9f * static_cast<f32>(i);
+        share[i] *= 1.0f + 0.22f * sinf(t) + 0.12f * sinf(t * 2.7f + 0.8f);
+        power += share[i] * share[i];
+    }
+    for (s32 i = 0; i < kWeatherLoops; i++)
+    {
+        const f32 v = share[i] > 0.02f ? vol * share[i] / sqrtf(power) : 0.0f;
+        port_WeatherLoop(i, kRainLoops[i], SfxVolume(v));
+    }
+}
+
+// The weather's sounds: the rain's loops, and the storm's thunder claps as the 3D pass releases them after their
+// distance delay. Both views call this (Add3D in 3D, DrawTopDown in 2D).
+void UpdateWeatherAudio()
+{
+    RainLoops(EffectiveRain());
     f32 strength = 0.0f;
     s32 variant = 0;
     while (PortPass3D::TakeThunder(&strength, &variant))
@@ -849,20 +882,36 @@ void UpdateWeatherAudio()
 }
 
 // The 3D rain: additive streak billboards (effect slot 8) in a box around the view, falling at a slant with the
-// wind. A drop that reaches the street or leaves the box goes back to the top of it, so the camera never leaves
-// the rain behind; the count follows the intensity.
-const s32 kMaxDrops = 280;
-const f32 kDropHalf = 11.0f;
-const f32 kDropTop = 11.0f;
+// wind. A drop that reaches the street goes back to the top of the box and one that leaves it at a side comes in at the
+// other, so the camera never leaves the rain behind; the count follows the intensity.
+// Turn 1034: single drops only near the eye; farther off sheets (kRainSheet), a dozen thin streaks to a quad, which
+// make the rain dense without a draw for each drop.
+#if defined(__ANDROID__)
+const s32 kMaxDrops = 170;
+const s32 kMaxSheets = 110;
+const f32 kSplashRate = 280.0f;
+#else
+const s32 kMaxDrops = 420;
+const s32 kMaxSheets = 330;
+const f32 kSplashRate = 850.0f; // a second, in the heaviest rain
+#endif
+const f32 kDropHalf = 7.5f;
+const f32 kSheetHalf = 17.0f;
 struct Drop
 {
     f32 mX, mY, mZ;
     f32 mSpeed;
     f32 mLen;
     f32 mWidth;
+    f32 mEnd;   // the height it ends at: the street or a roof where it comes down
+    f32 mAlpha;
 };
 Drop sDrops[kMaxDrops];
 s32 sNumDrops;
+Drop sSheets[kMaxSheets];
+s32 sNumSheets;
+f32 sSplashDue;
+f32 sRainFocus[3], sRainMove[3]; // the followed character's last place and speed: rain leans against a drive
 f64 sDropTime = -1.0;
 u32 sDropRng = 0x1B873593u;
 
@@ -887,13 +936,14 @@ void Wind(f32* pX, f32* pY, f32 rain)
     *pY = (2.2f * sn + 0.7f * c) * strength;
 }
 
-// The splashes: a drop reaching the street throws up a short-lived ring on the ground (effect slot 9), so the rain
-// visibly lands instead of only falling. The rings spread and fade over a third of a second.
-const s32 kMaxSplashes = 120;
+// The splashes: where drops strike, a short-lived ring spreads on the ground (effect slot 9) and, near the eye, a little
+// water jumps up (kCrown), so the rain visibly lands instead of only falling.
+const s32 kMaxSplashes = 260;
 struct Splash
 {
     f32 mX, mY, mZ;
     f32 mAge, mLife, mSize;
+    bool mCrown;
 };
 Splash sSplashes[kMaxSplashes];
 s32 sNumSplashes;
@@ -910,13 +960,13 @@ void SpawnSplash(f32 x, f32 y, f32 z, f32 rain)
     s.mY = y;
     s.mZ = z;
     s.mAge = 0.0f;
-    s.mLife = 0.22f + 0.12f * DropRnd();
-    s.mSize = (0.12f + 0.09f * DropRnd()) * (0.75f + 0.35f * rain);
+    s.mLife = 0.18f + 0.14f * DropRnd();
+    s.mSize = (0.07f + 0.08f * DropRnd()) * (0.75f + 0.35f * rain);
+    s.mCrown = DropRnd() < 0.55f;
 }
 
 // The box the drops live in: the street rectangle their landing points cover around (mCx, mCy), the street's z,
-// and how high above it they start. In the 3D view that is a box ±kDropHalf cells wide around the point ahead of
-// the camera, kDropTop cells high. In the top-down view the camera looks straight down (mFromAbove): the drops only
+// and how high above it they start. In the 3D view that is a box around a point ahead of the camera. In the top-down view the camera looks straight down (mFromAbove): the drops only
 // need the street its lens sees, and they start just under the eye — a drop above the eye is behind the camera.
 struct RainVolume
 {
@@ -926,15 +976,126 @@ struct RainVolume
     f32 mEyeX, mEyeY, mEyeZ;
 };
 
+// Where a drop at this place ends: the highest ground of the square the wind carries it to.
+void FindEnd(Drop& d, const RainVolume& v, f32 windX, f32 windY)
+{
+    const f32 fall = fmaxf(d.mZ - v.mGround, 0.0f) / d.mSpeed;
+    d.mEnd = fmaxf(v.mGround - 3.0f,
+                   gMap_0x370->FindGroundZForCoord(Fix16(d.mX + windX * fall), Fix16(d.mY + windY * fall)).ToFloat());
+}
+
 // The drops follow the rain's intensity: a drizzle is fine, slow and short, a storm a long fast streak.
-void SpawnDrop(Drop& d, const RainVolume& v, bool anywhere, f32 rain)
+void SpawnDrop(Drop& d, const RainVolume& v, bool anywhere, f32 rain, f32 windX, f32 windY, bool sheet)
 {
     d.mX = v.mCx + (DropRnd() * 2.0f - 1.0f) * v.mHalfX;
     d.mY = v.mCy + (DropRnd() * 2.0f - 1.0f) * v.mHalfY;
-    d.mZ = v.mGround + (anywhere ? DropRnd() : 0.78f + 0.22f * DropRnd()) * v.mTop;
+    d.mZ = v.mGround + (anywhere ? DropRnd() : 0.80f + 0.20f * DropRnd()) * v.mTop;
     d.mSpeed = 13.0f + 9.0f * rain + 8.0f * DropRnd();
-    d.mLen = (0.62f + 0.72f * rain) * (0.70f + 0.60f * DropRnd());
-    d.mWidth = (0.040f + 0.045f * rain) * (0.80f + 0.50f * DropRnd());
+    if (sheet)
+    {
+        d.mLen = (1.9f + 0.9f * rain) * (0.80f + 0.40f * DropRnd());
+        d.mWidth = 1.9f * (0.80f + 0.40f * DropRnd());
+    }
+    else
+    {
+        d.mLen = (0.36f + 0.50f * rain) * (0.70f + 0.60f * DropRnd());
+        d.mWidth = (0.026f + 0.020f * rain) * (0.80f + 0.50f * DropRnd());
+    }
+    d.mAlpha = 0.55f + 0.45f * DropRnd();
+    FindEnd(d, v, windX, windY);
+}
+
+// Lets one drop fall for dt; it starts again from the top once it has landed and wraps round at the box's sides.
+void MoveDrop(Drop& d, const RainVolume& v, f32 dt, f32 rain, f32 windX, f32 windY, bool sheet)
+{
+    d.mZ -= d.mSpeed * dt;
+    d.mX += windX * dt;
+    d.mY += windY * dt;
+    const f32 dx = d.mX - v.mCx, dy = d.mY - v.mCy;
+    if (fabsf(dx) > v.mHalfX || fabsf(dy) > v.mHalfY)
+    {
+        if (fabsf(dx) > v.mHalfX * 2.5f || fabsf(dy) > v.mHalfY * 2.5f)
+        {
+            SpawnDrop(d, v, true, rain, windX, windY, sheet); // another place altogether
+            return;
+        }
+        d.mX -= dx > v.mHalfX ? 2.0f * v.mHalfX : (dx < -v.mHalfX ? -2.0f * v.mHalfX : 0.0f);
+        d.mY -= dy > v.mHalfY ? 2.0f * v.mHalfY : (dy < -v.mHalfY ? -2.0f * v.mHalfY : 0.0f);
+        FindEnd(d, v, windX, windY);
+    }
+    if (d.mZ < d.mEnd || d.mZ > v.mGround + v.mTop * 1.3f)
+    {
+        SpawnDrop(d, v, false, rain, windX, windY, sheet);
+    }
+}
+
+// The rain's own light plus what the lamps and headlights add where the drop is.
+void DropColour(const f32* pBase, f32 x, f32 y, f32 z, f32* pOut)
+{
+    const PortPass3D::Vec3 lamp = PortPass3D::LightInAir(x, y, z);
+    pOut[0] = pBase[0] + fminf(lamp.mX * 0.55f, 1.2f);
+    pOut[1] = pBase[1] + fminf(lamp.mY * 0.55f, 1.2f);
+    pOut[2] = pBase[2] + fminf(lamp.mZ * 0.55f, 1.2f);
+}
+
+// A streak or a sheet as the camera sees it: along the drop's way past the eye (its fall, the wind and the character's own
+// speed), in perspective, so the rain falls in towards the picture's middle when the view looks down and comes at the
+// windscreen of a moving car. alpha is what is left of it at this distance.
+void DrawDrop(const Drop& d, const PortPass3D::Camera& cam, f32 windX, f32 windY, const f32* pBase, f32 alpha, bool sheet)
+{
+    const f32 rx = d.mX - cam.mEye.mX, ry = d.mY - cam.mEye.mY, rz = d.mZ - cam.mEye.mZ;
+    const f32 depth = rx * cam.mFwd.mX + ry * cam.mFwd.mY + rz * cam.mFwd.mZ;
+    if (depth < (sheet ? 2.5f : 0.5f))
+    {
+        return;
+    }
+    const f32 sideways = rx * cam.mRight.mX + ry * cam.mRight.mY + rz * cam.mRight.mZ;
+    const f32 upward = rx * cam.mUp.mX + ry * cam.mUp.mY + rz * cam.mUp.mZ;
+    const f32 halfV = depth * cam.mTanHalfFov;
+    if (fabsf(upward) > halfV + d.mLen || fabsf(sideways) > halfV * cam.mAspect + d.mLen)
+    {
+        return; // out of the picture
+    }
+    const f32 vx = sRainMove[0] - windX, vy = sRainMove[1] - windY, vz = d.mSpeed; // up the streak, to its tail
+    const f32 k = d.mLen * 0.5f / sqrtf(vx * vx + vy * vy + vz * vz);
+    const f32 u = (vx * cam.mRight.mX + vy * cam.mRight.mY + vz * cam.mRight.mZ) * k;
+    const f32 v = (vx * cam.mUp.mX + vy * cam.mUp.mY + vz * cam.mUp.mZ) * k;
+    const f32 w = (vx * cam.mFwd.mX + vy * cam.mFwd.mY + vz * cam.mFwd.mZ) * k;
+    const f32 tail = depth / fmaxf(depth + w, 0.35f), head = depth / fmaxf(depth - w, 0.35f);
+    const f32 du = (sideways + u) * tail - (sideways - u) * head;
+    const f32 dv = (upward + v) * tail - (upward - v) * head;
+    const f32 length = sqrtf(du * du + dv * dv);
+    if (length < 1e-3f)
+    {
+        return;
+    }
+    const f32 dist = sqrtf(rx * rx + ry * ry + rz * rz);
+    if (sheet)
+    {
+        alpha *= Ramp01(2.5f, 6.0f, dist) * (1.0f - 0.60f * Ramp01(9.0f, 24.0f, dist));
+    }
+    // It thins out over the last of its way instead of vanishing at the ground.
+    alpha *= d.mAlpha * ClampF((d.mZ - d.mEnd) / (d.mLen * 0.5f), 0.0f, 1.0f);
+    if (alpha < 0.01f)
+    {
+        return;
+    }
+    PortParticles::Quad q;
+    q.mX = d.mX;
+    q.mY = d.mY;
+    q.mZ = d.mZ;
+    // A drop is well under a pixel of the picture a dozen cells off, and the streak vanished: the width grows with the
+    // distance (at 1080p a cell is about 935 / distance pixels across).
+    q.mWidth = sheet ? d.mWidth : fmaxf(d.mWidth, dist * 0.0034f);
+    q.mHeight = fminf(length, d.mLen * 3.0f);
+    q.mAngle = atan2f(-du, dv);
+    DropColour(pBase, d.mX, d.mY, d.mZ, q.mColour);
+    q.mColour[3] = alpha;
+    q.mTexture = sheet ? static_cast<u8>(PortParticles::kRainSheet) : 8;
+    q.mAdditive = true;
+    q.mFlat = false;
+    q.mNoDepth = false;
+    PortParticles::Emit(q);
 }
 
 // One drop seen from straight above: the camera faces the street, so a camera-facing billboard would lie flat in the
@@ -1003,30 +1164,34 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
 {
     const f32 rain = EffectiveRain();
     const f64 now = PortFrameLoop::WorldSeconds();
-    f32 dt = sDropTime >= 0.0 ? static_cast<f32>(now - sDropTime) : 0.0f;
-    if (rain <= 0.001f)
+    const f32 dt = sDropTime >= 0.0 ? ClampF(static_cast<f32>(now - sDropTime), 0.0f, 0.1f) : 0.0f;
+    sDropTime = now;
+    // The character's speed; a jump of several cells in a frame is a teleport or a cut, not a drive.
+    if (dt > 0.0001f)
     {
-        // no fresh drops: the streaks already gone, the last splashes still fade out over their own life
-        sNumDrops = 0;
-        sDropTime = now;
-    }
-    else
-    {
-        sDropTime = now;
-    }
-    if (dt < 0.0f)
-    {
-        dt = 0.0f;
-    }
-    if (dt > 0.1f)
-    {
-        dt = 0.1f;
+        f32 step[3];
+        f32 farthest = 0.0f;
+        for (s32 i = 0; i < 3; i++)
+        {
+            step[i] = pFocus[i] - sRainFocus[i];
+            farthest = fmaxf(farthest, fabsf(step[i]));
+            sRainFocus[i] = pFocus[i];
+        }
+        const f32 blend = 1.0f - expf(-dt * 8.0f);
+        for (s32 i = 0; i < 3; i++)
+        {
+            const f32 speed = farthest < 2.0f ? ClampF(step[i] / dt, -20.0f, 20.0f) : 0.0f;
+            sRainMove[i] += (speed - sRainMove[i]) * blend;
+        }
     }
     const PortDayNight::LevelLighting light = PortDayNight::Lighting();
     const f32 amb = ClampF((light.mAmbientR + light.mAmbientG + light.mAmbientB) / 3.0f, 0.0f, 1.0f);
     const f32 flash = PortPass3D::WeatherFlash();
-    const f32 bright = (0.40f + 0.70f * amb) * (1.0f + 1.8f * flash);
+    // Rain has no light of its own: grey as the sky by day, dim at night but for the lamps (DropColour).
+    const f32 bright = (0.26f + 0.78f * amb) * (1.0f + 1.8f * flash);
+    const f32 base[3] = {0.72f * bright, 0.77f * bright, 0.86f * bright};
     const f32 ground = pFocus[2] - 0.46f; // the feet: frame3d.cpp's kFocusHeight
+    const bool fromAbove = pFwd[2] < -0.95f; // the camera looks straight down: the top-down view (and the audit camera)
     // The splashes on the street carry on even after the rain has stopped (they fade out by themselves).
     for (s32 i = 0; i < sNumSplashes;)
     {
@@ -1038,9 +1203,8 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
             continue;
         }
         const f32 u = s.mAge / s.mLife;
-        const f32 size = s.mSize * (0.50f + 1.10f * u);
+        const f32 size = s.mSize * (0.40f + 1.10f * u);
         const f32 fade = (1.0f - u) * (1.0f - u);
-        const f32 a = fade * (0.28f + 0.52f * rain);
         // reG2-3D (turn 637): the splash ring is a PortParticles quad (shared splash-ring texture 9) in every view.
         PortParticles::Quad q;
         q.mX = s.mX;
@@ -1048,27 +1212,46 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         q.mZ = s.mZ;
         q.mWidth = size;
         q.mHeight = size;
-        q.mAngle = 0.0f;
-        q.mColour[0] = 0.62f * bright;
-        q.mColour[1] = 0.72f * bright;
-        q.mColour[2] = 0.94f * bright;
-        q.mColour[3] = a;
+        q.mAngle = s.mSize * 60.0f; // the ring's uneven side somewhere else each time
+        DropColour(base, s.mX, s.mY, s.mZ, q.mColour);
+        q.mColour[3] = fade * (0.26f + 0.24f * rain);
         q.mTexture = 9;
         q.mAdditive = true;
         q.mFlat = true;
         q.mNoDepth = false;
         PortParticles::Emit(q);
+        const f32 ex = s.mX - pEye[0], ey = s.mY - pEye[1], ez = s.mZ - pEye[2];
+        if (s.mCrown && !fromAbove && ex * ex + ey * ey + ez * ez < 9.0f * 9.0f)
+        {
+            // The water that jumps: up quickly, then thinner.
+            const f32 h = s.mSize * (0.22f + 0.36f * sinf(u * 3.14159f));
+            q.mWidth = s.mSize * (0.42f + 0.50f * u);
+            q.mHeight = h;
+            q.mZ = s.mZ + h * 0.44f;
+            q.mAngle = 0.0f;
+            q.mColour[3] = fade * (0.34f + 0.22f * rain);
+            q.mTexture = PortParticles::kCrown;
+            q.mFlat = false;
+            PortParticles::Emit(q);
+        }
         i++;
     }
     if (rain <= 0.001f)
     {
+        sNumDrops = sNumSheets = 0; // no fresh drops
+        sSplashDue = 0.0f;
         return;
     }
     const f32 ri = ClampF(rain, 0.0f, 1.0f);
+    f32 windX, windY;
+    Wind(&windX, &windY, ri);
     RainVolume vol;
     vol.mGround = ground;
-    vol.mFromAbove = pFwd[2] < -0.95f; // the camera looks straight down: the top-down view (and the audit camera)
-    if (vol.mFromAbove)
+    vol.mFromAbove = fromAbove;
+    vol.mEyeX = pEye[0];
+    vol.mEyeY = pEye[1];
+    vol.mEyeZ = pEye[2];
+    if (fromAbove)
     {
         // The street the lens sees: the eye h·tan(halfFov) wide either way (the aspect makes it wider across). A
         // drop lands inside that rectangle — falling, its projection only moves inward from the eye, so a drop that
@@ -1080,89 +1263,85 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         vol.mHalfX = halfV * (aspect > 1.0f ? aspect : 1.0f);
         vol.mHalfY = halfV;
         vol.mTop = fmaxf(h - 0.6f, 1.0f);
-        vol.mEyeX = pEye[0];
-        vol.mEyeY = pEye[1];
-        vol.mEyeZ = pEye[2];
+        sNumSheets = 0;
     }
     else
     {
-        vol.mCx = pFocus[0] + pFwd[0] * 5.0f;
-        vol.mCy = pFocus[1] + pFwd[1] * 5.0f;
+        vol.mCx = pEye[0] + pFwd[0] * 5.0f;
+        vol.mCy = pEye[1] + pFwd[1] * 5.0f;
         vol.mHalfX = kDropHalf;
         vol.mHalfY = kDropHalf;
-        vol.mTop = kDropTop;
-        vol.mEyeX = pEye[0];
-        vol.mEyeY = pEye[1];
-        vol.mEyeZ = pEye[2];
+        vol.mTop = fmaxf(pEye[2] - ground + 4.0f, 7.0f);
     }
     // Finer drops than the falloff of the count: a drizzle still has many small streaks, a storm the full set.
     const s32 want = static_cast<s32>(static_cast<f32>(kMaxDrops) * powf(ri, 0.62f));
-    if (sNumDrops > want)
-    {
-        sNumDrops = want;
-    }
+    sNumDrops = sNumDrops > want ? want : sNumDrops;
     while (sNumDrops < want)
     {
-        SpawnDrop(sDrops[sNumDrops++], vol, true, ri);
+        SpawnDrop(sDrops[sNumDrops++], vol, true, ri, windX, windY, false);
     }
-    f32 windX, windY;
-    Wind(&windX, &windY, ClampF(rain, 0.0f, 1.0f));
-    // Screen-space slant from the wind across the camera's right axis (worldUp x fwd = (-fy, fx, 0)).
-    const f32 rlen = sqrtf(pFwd[0] * pFwd[0] + pFwd[1] * pFwd[1]);
-    f32 windRight = 0.0f;
-    if (rlen > 1e-4f)
-    {
-        windRight = (windX * (-pFwd[1]) + windY * pFwd[0]) / rlen;
-    }
-    const f32 slant = windRight / 24.0f;
+    const PortPass3D::Camera cam = PortPass3D::GetCamera();
     // A drizzle's streaks are faint, a storm's bright.
-    const f32 col[4] = {0.64f * bright, 0.74f * bright, 0.95f * bright, 0.55f * (0.52f + 0.48f * ClampF(rain, 0.0f, 1.0f))};
-    const f32 splashChance = 0.06f + 0.26f * ClampF(rain, 0.0f, 1.0f);
+    const f32 alpha = 0.50f * (0.66f + 0.34f * ri);
     for (s32 i = 0; i < sNumDrops; i++)
     {
         Drop& d = sDrops[i];
-        d.mZ -= d.mSpeed * dt;
-        d.mX += windX * dt;
-        d.mY += windY * dt;
-        // A roof or a bridge ends the drop: under it, it stays dry.
-        const f32 hit = gMap_0x370->FindGroundZForCoord(Fix16(d.mX), Fix16(d.mY)).ToFloat();
-        const f32 end = fmaxf(ground, hit);
-        if (d.mZ < end || fabsf(d.mX - vol.mCx) > vol.mHalfX + 2.0f || fabsf(d.mY - vol.mCy) > vol.mHalfY + 2.0f)
+        MoveDrop(d, vol, dt, ri, windX, windY, false);
+        if (fromAbove)
         {
-            if (d.mZ < end && DropRnd() < splashChance)
-            {
-                // The ring lies on what the drop hit, a roof or a lower street too: at the player's height it hung in the air.
-                SpawnSplash(d.mX, d.mY, hit + 0.02f, ri);
-            }
-            SpawnDrop(d, vol, false, ri);
-        }
-        if (vol.mFromAbove)
-        {
+            f32 col[4];
+            DropColour(base, d.mX, d.mY, d.mZ, col);
+            col[3] = alpha * d.mAlpha;
             DrawDropFromAbove(d, vol, windX, windY, col);
         }
         else
         {
-            // reG2-3D (turn 637): the falling streak is a PortParticles quad (shared rain-streak texture 8).
-            PortParticles::Quad q;
-            q.mX = d.mX;
-            q.mY = d.mY;
-            q.mZ = d.mZ;
-            // A drop is 4-8 cm across: a dozen cells off the eye that is well under a pixel of the picture, and the
-            // streak vanished. A width that grows with the distance keeps it a pixel and a half wide (at 1080p a
-            // cell is about 935 / distance pixels across).
-            const f32 ex = d.mX - pEye[0], ey = d.mY - pEye[1], ez = d.mZ - pEye[2];
-            q.mWidth = fmaxf(d.mWidth, sqrtf(ex * ex + ey * ey + ez * ez) * 0.0016f);
-            q.mHeight = d.mLen;
-            q.mAngle = slant;
-            q.mColour[0] = col[0];
-            q.mColour[1] = col[1];
-            q.mColour[2] = col[2];
-            q.mColour[3] = col[3];
-            q.mTexture = 8;
-            q.mAdditive = true;
-            q.mFlat = false;
-            q.mNoDepth = false;
-            PortParticles::Emit(q);
+            DrawDrop(d, cam, windX, windY, base, alpha, false);
+        }
+    }
+    RainVolume splash = vol;
+    if (!fromAbove)
+    {
+        RainVolume wide = vol;
+        wide.mCx = pEye[0] + pFwd[0] * 13.0f;
+        wide.mCy = pEye[1] + pFwd[1] * 13.0f;
+        wide.mHalfX = wide.mHalfY = kSheetHalf;
+        wide.mTop = fmaxf(pEye[2] - ground + 9.0f, 13.0f);
+        const s32 sheets = static_cast<s32>(static_cast<f32>(kMaxSheets) * powf(ri, 0.85f));
+        sNumSheets = sNumSheets > sheets ? sheets : sNumSheets;
+        while (sNumSheets < sheets)
+        {
+            SpawnDrop(sSheets[sNumSheets++], wide, true, ri, windX, windY, true);
+        }
+        for (s32 i = 0; i < sNumSheets; i++)
+        {
+            MoveDrop(sSheets[i], wide, dt, ri, windX, windY, true);
+            DrawDrop(sSheets[i], cam, windX, windY, base, 0.42f * (0.66f + 0.34f * ri), true);
+        }
+        splash.mCx = pEye[0] + pFwd[0] * 7.0f;
+        splash.mCy = pEye[1] + pFwd[1] * 7.0f;
+    }
+    // The splashes: thicker towards the middle of the view, where they are large enough to be seen.
+    sSplashDue += kSplashRate * powf(ri, 1.2f) * dt;
+    for (; sSplashDue >= 1.0f; sSplashDue -= 1.0f)
+    {
+        f32 x, y;
+        if (fromAbove)
+        {
+            x = vol.mCx + (DropRnd() * 2.0f - 1.0f) * vol.mHalfX;
+            y = vol.mCy + (DropRnd() * 2.0f - 1.0f) * vol.mHalfY;
+        }
+        else
+        {
+            const f32 a = DropRnd() * 6.2831853f, r = 9.0f * powf(DropRnd(), 0.62f);
+            x = splash.mCx + cosf(a) * r;
+            y = splash.mCy + sinf(a) * r;
+        }
+        // The ring lies on what the drop hit, a roof or a lower street too: at the player's height it hung in the air.
+        const f32 hit = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y)).ToFloat();
+        if (hit < pEye[2])
+        {
+            SpawnSplash(x, y, hit + 0.02f, ri);
         }
     }
 }
@@ -1217,6 +1396,7 @@ void Start()
     sPushedId = 0;
 #if defined(GTA2_PORT_SDL)
     sNumDrops = 0;
+    sNumSheets = 0;
     sNumSplashes = 0;
     sDropTime = -1.0;
 #endif
@@ -1240,9 +1420,13 @@ void Reset()
     sNow = kStages[kClear].mVec;
 #if defined(GTA2_PORT_SDL)
     sNumDrops = 0;
+    sNumSheets = 0;
     sNumSplashes = 0;
     sDropTime = -1.0;
-    port_WeatherLoop("rain_loop.wav", 0);
+    for (s32 i = 0; i < kWeatherLoops; i++)
+    {
+        port_WeatherLoop(i, kRainLoops[i], 0);
+    }
 #endif
 }
 

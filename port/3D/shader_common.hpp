@@ -23,17 +23,28 @@ Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const 
 // the world builder skips the tile relief and specular maps the low-profile shaders never sample.
 bool LowProfile();
 
+// A machine whose driver refused a program of the full profile gets the low one (the phones' shaders, far simpler):
+// true when the profile changed, so the caller builds the 3D layer again; false when it was the low one already.
+bool ForceLowProfile();
+
+// What of the 3D view failed last on this machine ("render3d/world", "the 3D frame's target"), for the notice the
+// player sees instead of a V key that does nothing. "" while nothing failed.
+void NoteFailure(const char* what);
+const char* LastFailure();
+
 // The program cache's crash guard: a frame drawn with the programs, and the app closing or going to the background in
 // good order. Either way the cached binaries are known not to crash the driver.
 void CountCacheFrame();
 void CacheProven();
 
-// Turn 1030: the 3D layer's start (its programs, its Vulkan device), which the first frame of the menu runs: a driver
-// that crashes or hangs there never lets the player past the intro. Each step is noted in a file before it runs. After
-// two starts in a row that ended in it, the step is left out until the next version: Vulkan alone, or all of the 3D.
-void StartBegin(const GLFuncs& gl);
+// Turns 1030 and 1032: the 3D layer's start (its programs, its Vulkan device: the first frame of the menu; the first frames
+// of a level). A driver that crashes or hangs there never let the player past it. Each step is noted in a file before it runs.
+// A start that finds a step noted leaves Vulkan out, or asks whether to play without the 3D, until the next version.
+void StartCheck(); // once, before the game's window
 void StartStep(const char* what);
-void StartDone(); // it is behind: a few frames were shown, or the app closes in good order
+void StartDone(); // the step is behind: frames were shown after it
+void StartClose(); // the app closes, or goes to the background, in good order
+void StartRetry(); // the player asked for the 3D view: the next start tries it again
 bool StartSkips3D();
 bool StartSkipsVulkan();
 

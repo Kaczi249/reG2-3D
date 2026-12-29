@@ -2166,6 +2166,39 @@ unsigned short LookupMapWord(int x, int y, int level, int side)
     }
 }
 
+// Turn 1033: how far one gets from a point along (dx, dy), level, before a wall: at most `reach`, measured along the unit
+// of that direction's own length (the caller's slope counts as nothing). Walls are the faces between two cells.
+float OpenAhead(float x, float y, float z, float dx, float dy, float reach)
+{
+    const auto solid = [](int cx, int cy, int cz, int side) {
+        const unsigned short word = LookupMapWord(cx, cy, cz, side);
+        return (word & 1023) != 0 && !((word >> 12) & 1);
+    };
+    int cx = static_cast<int>(floorf(x)), cy = static_cast<int>(floorf(y));
+    const int cz = static_cast<int>(floorf(z));
+    const float stepX = fabsf(dx) > 1e-5f ? 1.0f / fabsf(dx) : 1e9f, stepY = fabsf(dy) > 1e-5f ? 1.0f / fabsf(dy) : 1e9f;
+    float nextX = (dx > 0.0f ? static_cast<float>(cx + 1) - x : x - static_cast<float>(cx)) * stepX;
+    float nextY = (dy > 0.0f ? static_cast<float>(cy + 1) - y : y - static_cast<float>(cy)) * stepY;
+    while (cz >= 0 && cz <= 7)
+    {
+        const bool acrossX = nextX < nextY;
+        const float at = acrossX ? nextX : nextY;
+        if (at >= reach)
+        {
+            return reach;
+        }
+        const int out = acrossX ? (dx > 0.0f ? 1 : 0) : (dy > 0.0f ? 3 : 2);
+        const int nx = cx + (acrossX ? (dx > 0.0f ? 1 : -1) : 0), ny = cy + (acrossX ? 0 : (dy > 0.0f ? 1 : -1));
+        if (nx < 0 || ny < 0 || nx > 255 || ny > 255 || solid(cx, cy, cz, out) || solid(nx, ny, cz, out ^ 1))
+        {
+            return at;
+        }
+        cx = nx, cy = ny;
+        (acrossX ? nextX : nextY) += acrossX ? stepX : stepY;
+    }
+    return reach;
+}
+
 float RoofOver(float x, float y, float z)
 {
     // The way to look, and the side of a cell passed on the way out of it and into the next.

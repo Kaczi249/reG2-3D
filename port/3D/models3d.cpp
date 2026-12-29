@@ -1071,6 +1071,13 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel)
     for (size_t n = 0; pNodes && n < pNodes->mArr.size(); n++)
     {
         const JVal* pExtras = pNodes->mArr[n].Get("extras");
+        if (const JVal* pPlan = pExtras ? pExtras->Get("plan") : nullptr;
+            pPlan && pPlan->mType == JVal::ARR && pPlan->mArr.size() >= 2 && pPlan->mArr[0].mType == JVal::NUM &&
+            pPlan->mArr[1].mType == JVal::NUM)
+        {
+            pModel->mPlan[0] = static_cast<float>(pPlan->mArr[0].mNum);
+            pModel->mPlan[1] = static_cast<float>(pPlan->mArr[1].mNum);
+        }
         const JVal* pCockpit = pExtras ? pExtras->Get("cockpit") : nullptr;
         const JVal* pSeats = pCockpit ? pCockpit->Get("seats") : nullptr;
         if (!pSeats || !point(pCockpit->Get("wheel"), pModel->mSteeringWheel))

@@ -96,6 +96,10 @@ struct Model
     // What the file name says: a car model id or a pedestrian graphic type, and which of the two it is.
     int mKind;    // 0 car, 1 ped
     int mNumber;  // the number in the file name
+    // reG2-3D: a car's plan as its sprite draws it, in cells: width and length (node extras `plan`, written by
+    // tools/models/carsmith/drawn.py). The car table's w/h is the collision box, which 20 sprites overhang; the
+    // model is built to the picture. 0 = the file says none: the table's box.
+    float mPlan[2] = {0.0f, 0.0f};
     // False when every UV in the file is the same point: the model was authored with flat material colours and a
     // sheet would paint it a single texel's worth of colour (or discard it entirely when that texel is transparent).
     bool mHasUv;

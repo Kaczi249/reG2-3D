@@ -210,8 +210,37 @@ void DrawCoords()
     }
 }
 
+// The 3D view's notice to the player (PortFrame3D::NoticeLine: the 3D view does not work on this machine, and why),
+// centred in the upper half of the HUD's 640x480 layout. A line too wide for it loses its end.
+void DrawNotice()
+{
+    for (int row = 0; row < 4; row++)
+    {
+        const char* pText = PortFrame3D::NoticeLine(row);
+        if (!pText || !*pText)
+        {
+            continue;
+        }
+        wchar_t line[64];
+        size_t length = 0;
+        for (; pText[length] && length + 1 < sizeof(line) / sizeof(line[0]); length++)
+        {
+            line[length] = static_cast<wchar_t>(static_cast<unsigned char>(pText[length]));
+        }
+        line[length] = 0;
+        s32 width = Frontend::GetMaxTextWidth(line, static_cast<u16>(gStyleTextFont));
+        while (width > 620 && length > 1)
+        {
+            line[--length] = 0;
+            width = Frontend::GetMaxTextWidth(line, static_cast<u16>(gStyleTextFont));
+        }
+        DrawStringScaled(line, (640 - width) / 2, 130 + row * 18, gStyleTextFont);
+    }
+}
+
 void DrawOverlay()
 {
+    DrawNotice();
     DrawCoords();
     if (!sOn)
     {

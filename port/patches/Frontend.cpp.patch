@@ -1,0 +1,29 @@
+intro_bik_exists() called a method on gFrontend before the frontend was made. It worked only because the method does not
+touch the object.
+
+--- a/Source/Frontend.cpp
++++ b/Source/Frontend.cpp
+@@ -1634,8 +1634,21 @@
+     // note: ecx wasn't first due to global being an object instead of a pointer
+     _finddata_t findData;
+ 
+-    // note: put call in argument rather than local to change inst ordering
+-    const find_handle_t hFind = _findfirst(gFrontend->intro_bik(), &findData);
++    // WinMain asks before the frontend exists, so the path is put together here and not by intro_bik() on a null object
++    char_type path[256];
++    const char_type drive = gRoot_sound.GetAudioDriveLetter();
++    if (drive)
++    {
++        path[0] = drive;
++        path[1] = 0;
++        strcat(path, sBikDriveDataDir);
++    }
++    else
++    {
++        strcpy(path, sBikDataDir);
++    }
++    strcat(path, "Movie\\intro.bik");
++    const find_handle_t hFind = _findfirst(path, &findData);
+ 
+     if (hFind == -1)
+     {

@@ -1,7 +1,7 @@
 // Windows crash report: an unhandled exception or abort() writes the log, then the fault, the
 // registers, the stack as module+offset and the loaded modules, and a message box names the log.
 #include "port_platform.hpp"
-#include "../../src/build_id.hpp"
+#include "../../src/build_id.hpp" // reG2-3D
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>

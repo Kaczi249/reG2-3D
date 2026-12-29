@@ -18,7 +18,7 @@ namespace PortParticles
 {
 namespace
 {
-const s32 kMaxQuads = 512;
+const s32 kMaxQuads = 1024;
 const s32 kNumTextures = kNumSlots; // models3d_draw.cpp kEffectSlots
 // The 2D path's own texture slots: the port's other particle modules use 0..5 (fire_smoke, blastextras, gun_fx).
 const s32 kFirstSlot2D = 6;

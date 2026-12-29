@@ -1,0 +1,30 @@
+AssignRandomRemap() indexed the car's remaps past the one the struct declares. They are there, in the file's own
+variable layout; through a pointer the compiler has no bound to optimise on.
+TurnToWreck() ended the game for a car that has no wreck: it read the sprite of a car model that does not exist.
+
+--- a/Source/Car.cpp
++++ b/Source/Car.cpp
+@@ -2237,7 +2237,8 @@
+         }
+         else
+         {
+-            mCarSprite->SetRemap(pCarInfo->remap[remap_idx]);
++            const u8* pRemaps = pCarInfo->remap; // as many as num_remaps, not the one the struct declares
++            mCarSprite->SetRemap(pRemaps[remap_idx]);
+         }
+ 
+         gCarManager_6C->mRemapRng.IncNextRngRemapIdx();
+@@ -4823,7 +4824,12 @@
+ {
+     car_info* pCarInfo = gGtx_0x106C->get_car_info_5AA3B0(mCarInfoIdx);
+     s32 wreck_idx = pCarInfo->wreck + car_model_enum::WRECK0;
+-    mCarSprite->mTypeSpriteIdx = gGtx_0x106C->get_car_info_5AA3B0(wreck_idx)->sprite;
++    // The hot dog vans 24-26 and 85, and the wrecks themselves, have 99 here: no wreck. They keep their own looks.
++    const car_info* pWreckInfo = wreck_idx < car_model_enum::none ? gGtx_0x106C->get_car_info_5AA3B0(wreck_idx) : NULL;
++    if (pWreckInfo)
++    {
++        mCarSprite->mTypeSpriteIdx = pWreckInfo->sprite;
++    }
+     mCarSprite->CopyCollisionShapeToVisual();
+     mCarSprite->mPaletteType = palette_types_enum::sprites_2;
+     mDamagedAreas.m_var = 0;

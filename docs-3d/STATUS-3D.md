@@ -33,70 +33,15 @@ When this file passes ~4 000 lines run `python3 tools/repo/status_log.py --rotat
 The standing task list — only open items (the closed ones were dropped in turn 889; their entries are in the turn
 log). The numbering is the original one: other entries refer to these numbers.
 
-6. **OPEN — another sprite pass: details and ornaments per car.** Focus on the bonnets/grilles ("maski"): everything
-   the sprite draws per car should be geometry, and a detail must sit on the body (no floating trim — turn 258
-   removed the belt strip, the vent plates and the belt-height mirror box for that reason).
-   Done since t264: screens taper/split/V-apex (t311–314), end panels and the truck windscreen (t318), roof as paint
-   and wheels clear of the body (t323), 1940s pontoon fenders closed (t616, 618), `straight_side` limited to the
-   cabin span (t628), trains' coupling gap (t629), Fire Truck widest at the cab (t630), Beetle mudguards (t635),
-   Tank track pods (t636), glass winding and canopy rows (t639), passenger cars +9 % (t642), flat wagon (t644), rail
-   cars keep their measured flank (t645), wrecks' burnt waist (t648), Fire Truck cargo (t650), Tank end prongs
-   (t653) — details in those turns.
-   **Still open:** the wing is a shell on the hull's flank rather than a shaping of the hull; the 12 pontoon cars
-   whose sprite fails the catwalk test keep the wide bonnet; the sprite's *detail* art inside the outline (the Box
-   Car's two wagon bodies with their coupling gap, the trains' inset side rails, per-car bonnet vents/ornaments) is
-   still modelled only as a plain top. From the two Gemini audits of t983 (the measurement/builder rules that
-   survived the gate are in the turn; the rest is open): the loft's `y_bottom` raise before the arch cut, the
-   DENSE_OUTLINE envelope (D1-1.2) and a PCHIP profile, the pontoon fenders/skirts, the V-waterfall grille, bullet
-   headlamps, the fastback tail height (D1-2.2–2.5), the V windscreen (D1-3.1), the glass offset + trim ring
-   (D1-3.4), the welded grid for the faceted details and loft cap quad strips, the livery multi-remap (S1),
-   `MAX_SCREEN_SLOPE` (S9) and the Z-Type checks (S10).
-
-11. **OPEN — weapon hold and walk animation — more bones.** The body is still stiff: add skeleton joints (spine,
-    shoulder/upper-arm twist, wrists) in `BuildBones` / `JointAnim` (`port/3D/models3d_draw.cpp`, ~3900–4800).
-
-18. **OPEN — code review, propose further improvements** for the 3D layer.
-
-21. **OPEN — the 3D view to Vulkan.** Design and the stage log: [VULKAN-3D.md](VULKAN-3D.md). Done: V0–V5
-    (t278–t292), per-frame path the desktop default since t341, the `RENDERER` option OPENGL / VULKAN since t353
-    (registry `port_3d_renderer`, a switch needs no reload). **Left:** the shared-frame hand-off (Linux EGLImage /
-    Windows NT handle, opt-in `REG2_3D_VKSHARED=1`), the GL capture loop, retiring the GL 3D passes (queue item 4 in
-    [VULKAN-3D.md](VULKAN-3D.md)).
+21. **PARTLY DONE — the 3D view to Vulkan.** Design and the stage log: [VULKAN-3D.md](VULKAN-3D.md). Vulkan draws the 3D view on
+    the desktop and its picture reaches OpenGL without a read-back (turn 538, on by default). OpenGL stays: it is the
+    fallback of the start guard (turns 1028, 1030) and the renderer of the phones. **Left:** the GL capture loop.
 
 22. **OPEN — Android device checks.** `adb logcat | grep render3d` for the `light budget` line and any `link error`;
     `REG2_3D_PROF=1` per-pass timings if the Mi 9 Lite frame rate is still low (try `REG2_3D_DYNLIGHTS=48`,
     `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`); next lever if still too slow: render the 3D target at a
     fraction of the frame size (`TargetWidth/TargetHeight` in `pass3d.cpp`, the post pass reads `sWidth`/`sHeight`)
     — trades sharpness.
-
-25. **PARTLY DONE — `build_car.py` follow-ups (turn 298 review).** Done: `REG2_BUILD_STATS` (stage timings, t428) and
-    `tools/models/blender/test_build_car.py`. Open: the `CarBuilder` refactor of the module globals (`kind`, `style`,
-    `width`, `length`, `base`, `belt_line`, `window_top`, `cabin_half`, `DOORS`, `WHEEL_RADIUS` make the builders
-    order-dependent).
-
-26. **OPEN — the plan texture on the wrong surfaces and the flat lacquer** (turn 301; the measurements are in the
-    Turn 301 section — the old `car-texturing-fragment.md` code extraction was dropped in t889):
-    a. arch lips (`add_arch_lips`) and the Beetle fender domes stand over the sprite's wheel pixels and get the
-       sprite's tyre/arch colours (measured 2–3× darker than the paint) — give them a material or a plan uv that
-       skips the wheel rows, or force the paint lacquer there;
-    b. the nose/tail caps sample `uEndTex` with `u` across the width and only a few sprite rows in `v` → vertical
-       stripes; taper the caps or paint them from the flank band (`PlanUv`'s `0.26` cap fallback goes with it);
-    c. the lacquer (`mix(texel, lacquer, 0.90)`) and the 25-tap above-band average erase the sprite's own shading,
-       stripes and vents on the bonnet/roof — lower the lacquer inside a panel (or bring back the analyser's
-       high-pass detail the pass comment still mentions);
-    d. glass is a flat material tint only (the Stinger/Schmidt dome is one black balloon): put the sprite's measured
-       glass band on the dome, paint the rest.
-
-31. **OPEN (partly) — night shadows after turn 387.** Verified in t390 (Linux OpenGL): b (map-light flicker is the
-    original's behaviour), c (the night look numbers), e (lamp shadow direction with bodies in the pool).
-    **Done in t925:** d — the Vulkan night look re-measured after t387 (shared `Shade`, `core.glsl`,
-    `BeginLampShadows`): `vkmodels`/`glmodels` **0.195–0.286/255** mean and `vkpost`/`glpost` **0.22–0.32/255** at
-    the construction yard, the spawn alley and the lamp pool (hours 0 and 22), the lamp shadows live in Vulkan
-    (`REG2_3D_NOLAMPSHADOW=1` A/B 1.53/255, 6.99 % > 8; `REG2_3D_LAMPSHADOWVIEW=1` draws the player's shadow at his
-    feet). **Open:**
-    a. the shipped Windows release exe was still t386 (`build-release.sh windows` failed with Permission denied
-       while the user's game ran from `release/release-windows/`; the private A/B build `build/build-windows-opt`
-       also carries a parallel car WIP and must not be copied into `release/`).
 
 35. **OPEN — port candidates from Grand-Theft-Auto-2-Recompiled.** Plan and status table §0:
     [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md). Done: P1.1 (t422), P1.3 sprint/jump (t425), P1.2 (t433),
@@ -109,13 +54,6 @@ log). The numbering is the original one: other entries refer to these numbers.
     Done: P2.1 menu style details (t430), P1.3 loading screen (t443), P1.1 MOUSE AIM (t450), P1.2 weapon-reach
     reticle (t558), `rat_watch.py` watch table. Open: the rest of the PS1 skin.
 
-37. **OPEN — the measured door spans (`door_art`) in the car specs (turn 500).** `doors.json` has the opening frames
-    for 68 of the 83 cars and `cars.py --dump-spec` writes `door_art`, but the committed specs keep it empty: filling
-    it moves the door-edge stations and broke the Box Truck's wheel seat (a lamp 3.9 mm into the front tyre) and the
-    Fire Truck's trim (2 crossings, 1 overhang +0.042). Left: seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the
-    Fire Truck's trim to the measured door edges, turn `door_art` on and re-run `--intersect` / `--doors` / the
-    overhangs on all 83.
-
 38. **PARTLY DONE — complete rebuild of the particle effects (user, t610).** One 3D system, the same picture in
     the top-down view and in 3D. Done: the shared layer `PortParticles` (t619; one quad per particle, the shared
     effect textures exported to the 2D renderer, `Flush2D`), the game's own particle sprites on it (t626 —
@@ -126,10 +64,10 @@ log). The numbering is the original one: other entries refer to these numbers.
     (`EmitTracer` / `EmitTracer2D`, t908) and the 3D views' heat haze (turn 921 —
     `PortHeatHaze::Sources3D` into the post pass, `PostHeatOffset` in `shader/post.frag.glsl`, behind the back and
     in the top-down 3D frame, GL and Vulkan).
-    **Still open:** the ground decals are not one list — the classic top-down frame draws the game's own sprites
-    (skids, oil, mines, blood pools) and `blood_effects` its quads through `pgbh_DrawQuad`, while the 3D views draw
-    `AddFlatQuad` / `AddFlatSprite` quads of the same art; no recorded shot pair (2D + 3D, same moment) per effect
-    yet (the checks were single screenshots).
+    Turn 1037: the marks on the ground compared in the 3D view (Vulkan, OpenGL), the top-down view and the classic
+    2D frame, and brought together (alpha, soft edge).
+    **Still open:** they still come by two roads, the game's sprites (`IsGroundDecal`) and `blood_effects`' quads
+    (`AddTopDownQuad`); the picture is the same, so this is only tidying.
 
 40. **OPEN — upstream GitHub triage.** `reG2-project/reG2` has (2026-12-25) 39 open issues and 62 open PRs. Merged
     in our `main`: the 26 clean jochenparm crash/regression PRs `#232`–`#262` (t652) plus the conflict resolutions
@@ -149,128 +87,8 @@ log). The numbering is the original one: other entries refer to these numbers.
     72 743 solid cells, 1 086 boxes); a level whose roofs are closed differently may want that revisited
     (`REG2_3D_CULLDBG=1` prints the per-level counts).
 
-43. **OPEN — the car-model plan's legacy list (folded from CARS-PLAN.md, which is no longer maintained).** The
-    measured state is in [models-kb/05-car-state-and-open-items.md](models-kb/05-car-state-and-open-items.md), the
-    per-turn numbers in `status/INDEX.md` (Area = cars). Left, in the plan's order:
-    - **P6 — the arc in the cabin — done in t900, the screen filled the rake in t902.** The pane's plan profile
-      (`glass.windscreen_band.arc`, six width shares from the cowl to the roof, cumulative max) shapes the
-      three-box cabin's front rings and the pane: 33 cars carry one (32 built; the train cab is excluded), the Panto,
-      Sports Limousine and Taxi from a synthetic band. In t902 the pane runs the **whole rake** up to the roof's own
-      edge (`ws_glass_end = roof_front`, was 80 %: a painted brow sat at the screen's widest rows); 46 models
-      changed. **t958**: the one-box screens run the whole rake too (`ws_t1 = cab_rake` in `build_onebox`, was
-      0.74 of the rake — a painted brow over the top quarter), 12 models; **t961** pulled the pane back off the
-      roof's front lip (the ring before the first chord under `WS_ROOF_SLOPE`, 13 models, 003 n.y 1.00 → 0.62, 067
-      0.88 → 0.16). What is still open: the same arc + full rake for the *rear* screen (`rear_band` has no profile,
-      and `rw_glass_start` keeps 82 %: a wedge rear pane to the roof folded at its top on 035) and the bubble's 0.80.
-    - **P7 — the last 4 coplanar `--overlaps` pairs — done in t930, the fleet is at 0.** 072 1, 073 1, 074 2
-      (`car_paint`, the wrecks) came from the fan triangulation of an arch-clipped twisted loft quad (0.3 mm twist
-      in the (z, y) patch): the quad is cut as the two triangles `loft_quad` would draw, each clipped on its own
-      and mapped inside its own plane. Closed in t900:
-      047 13 and 040 2 (`car_glass` — the arc's new rings stopped the pane's corner cells folding). Closed in t897:
-      017 17 (the arch lip clamped to `base_x + ARCH_LIP_MIN_PROUD`, 0.6 mm before `fit` compresses it to 0.25 mm),
-      041/069 3+3 (pickup tailgate lip 1 mm into the gate's top band), 052 3 (van roof skin flush with the loft roof
-      at the outer columns).
-    - **P2 — the floating strips**: `flank_strip` (chrome spear), `add_rocker_strip`, `add_door_seams` are quads laid
-      on the flank; target is a strip cut from the loft's own wall (or a section level).
-    - **R1 — rounded loft end caps** (a flat fan `cap=True` → 2–3 rings); the end details have to be seated on the
-      dome first (t833 measured and rolled back: 801 `car_chrome/car_paint` pairs).
-    - **R2 — tub + greenhouse as one multi-zone loft** (two lofts with T-junctions at the A/C pillars today).
-    - **R3 — glass and door seams inset** (1.5 mm inward instead of +2.2 / +3.0 mm outward), `box()` bevels (measured
-      and refused t858), fins as a section swelling instead of `tri/quad`.
-    - **R4 (second half) — adaptive sampling by curvature** instead of RDP (`simplify_profile`). Measured in t907:
-      `DENSE_PROFILE_TOLERANCE` 0.006 → 0.008 costs plan IoU 0.9574 → 0.9569 (−0.0005) for −12 000 tris, 0.010 →
-      0.9566 for −17 100 — refused on the "plan may not get worse" rule; the triangle budget came from the pane
-      columns and `CABIN_ARC` instead (t907: 592 526 → 545 902 tri, `--slivers` 21 859 → 18 501, plan unchanged).
-    - **R6 — `fit_sprite_bounds` without the post-deformation** (end details seated on the sprite's width at their
-      rows, then `keep_z = 1.0`; t833 / t840 / t867 measured and rolled back).
-    - **R8 — `nose_warp_z`** (fenders set back in z): `loft(warp_z=…)` must stop disabling the arch cuts first.
-    - **P5 remnant** — the table band off the doorways on 12 more cars (t845 list: 4, 34, 26, 85, 59, 36, 22/30, 21,
-      41, 63, 69, 28) where `_band_from_profile` refuses.
-    - **P8 — the doorway behind an open door (turns 904, 906).** `--doors` is clean and the doorway is now backed by
-      dark trim (`--insides` 0.820 fleet trim, 157 see-through cells). Done in t906: the `bubble` (046 Stinger) and
-      `teardrop` (036 Schmidt) canopies get an interior shell — a dome 12 mm inside the canopy's own, lofted with
-      `loft_dome` through the same arch stations (`arch_section` / `bubble_arch`), floor at belt + 4 mm; 046 trim
-      0.50 → 0.83 (see-through 18 → 2), 036 0.17/0.00 → 0.50/0.21 (see-through 38/39/24/24 → 22/23/16/16); `--insides`
-      no longer counts a rear leaf (`2L/2R`, 0 cells — a tail cap has no flank doorway).
-      Left: (a) the belt band, the last 1–2 cm where the doorway still shows body paint — the tub's deck and the
-      cabin's skirt's top edge. Measured in t928 (five cars 013/018/035/042/057, worktree only, all reverted):
-      - **dark deck (inboard of the lid's edge) + dark skirt, both tested on the *warped* z** (`zz = z +
-        windscreen_warp(x, z)`, the skirt's own `door_at(n.x, zz)` for band 0 too): `--insides` **0.989** trim
-        (4 paint cells, 2 see-through), **`--intersect` 2–4 pairs per car** (013 4, 035 2, 042 2, 057 2, 018 0) —
-        the pair is the trim skirt just inside a doorway's edge cutting the paint face just outside it (the tub's
-        rings are unwarped, so a ring pair straddling the door edge can never agree);
-      - dark deck + skirt painted (unwarped z): 8–12 pairs per car;
-      - **per-z tub-shell ceiling** (`tub_int_ceil` = `min(belt, tub_mesh_lid_y(w, z)) - 12 mm`, the hypercar's own
-        t927 rule) + skirt dropped in the doorway (`return None` from `cabin_material`, `loft` skips a `None`
-        material): trim only 0.82 — the shell's *end wall* at the doorway's ends then cuts the deck (8–14 pairs);
-        with the deck dark too: 0.947 trim, 50 pairs.
-      The blocking coupling: the cabin's skirt is warped at its foot (`windscreen_warp`) and the tub's deck is not,
-      so the two lofts' rings never line up and any material boundary inside the belt band leaves a strip where one
-      is trim and the other paint. `windscreen_warp` is computed *after* the tub loft (line ~7233; the tub's
-      `tub_material` is at ~6870), so the deck cannot be given the same warped test without moving the cabin-rows
-      block (glass/roof_rows … windscreen_warp) above the tub loft — the next attempt's first step; (b) **closed in t927** — the 036 Schmidt's interior box (`shape == "hypercar"`) is a shell that follows the tub,
-      with its ceiling read off the deck the loft built at the shell's own width (the deck dives to 2 cm at the
-      tail): trim 0.50/0.50/0.21/0.21 → 0.83/0.83/0.58/0.58, see-through 22/23/16/16 → 6/7/2/2, `--insides` fleet
-      0.820 → 0.828, 157 → 97 see-through;
-       (c) **closed in t909** — the 3 `--overlaps` pairs on 026 `car_trim` (the one-box shell's floor
-      2 mm higher over the arch, `bottom_at=lambda z: box_wall_bottom(z) + 0.002`; `--overlaps` 7 → 4, only the
-      wrecks left); (d) **closed in t931** — the one-box, cab-box and tractor doors now carry their **window band**
-      (the flank between the belt and the window top over a doorway is `car_paint_door_N`, so the pane hangs on the
-      door's own frame), and the three shells' ceilings follow the body's own lid per z (`top_at` with
-      `loft_lid_y` at the shell's own width); 017 Fire Truck 0.55 → 0.84, 058 Tow Truck 0.67 → 0.79, 041 Pickup
-      0.81 → clean, 069 U-Jerk 0.73 → 0.96, 063 Truck Cab 0.17 → 0.67, 064 Truck Cab SX 0.35 → 0.85, 023-026
-      0.88-0.91 → 0.85-0.89, 059/060 0.80-0.82 → 0.85-0.89, 085/086 0.73-0.79 → 0.80-0.90; fleet `--insides`
-      0.828 → **0.842** trim, 1 241 → **1 123** paint cells;
-       (e) **closed in t932** — the Truck Cab's fuel tank drum (63/64) that stood across the doorway: the drum's
-      quads over a door are `car_chrome_door_N` (the door's own bright metal: `chrome` for the colour slot,
-      `door_<n>` for the hinge and the door extras), so the tank swings with the panel; 063 0.67 → 1.00, 064 0.85
-      → 1.00, fleet `--insides` 0.842 → **0.848**, 1 123 → **1 077** paint cells, 25 → 29/165 doors at >= 0.95.
-       (f) **the audit reads the doorway's own outline since t933** (`insides_report` counts a grid cell only where
-      the panel or its own glass covers it; the bounding rectangle reached past the panel at the top corner of a
-      doorway that starts on the cowl and across the belt gap where the cabin's skirt starts above the tub's door
-      part). Fleet on the same models: **0.950 trim, 245 paint cells, 99 see-through, 93/165 doors >= 0.95** — the
-      old rectangle read 0.848 / 1 077 / 99 / 29. With the Land Roamers' shell (t933) 0.955 / 67 see-through.
-      **closed in t948** — the belt strip: over a doorway the tub's deck inboard of the lid's edge is trim, the
-      cabin's skirt (band -1) is trim, the cabin's end caps below the belt are trim, and the cabin's foot below the
-      belt is no longer warped by the screen (`cabin_bow_warp`), so the two lofts' trim boundaries sit on the same
-      ring; `with_stations` moves a station within 0.1 mm onto the door edge so the tub's and the cabin's door
-      rings agree. `--insides` 0.9584 → **0.9904** trim, paint 245 → **21**, doors with trim share >= 0.95
-      127 → **155/165** (clean doors, as `--insides` prints them: 95 → 127),
-      `--intersect` 0. Open: 4 new see-through cells on 040 (the unwarped skirt no longer covers the doorway's
-      front edge where the cabin shell's end was trimmed) and the canopy shapes (036/046) are excluded from the
-      belt rule (their roadway already backs on the dome's own inside).
-       (h) **from t948, hypercar closed in t951**: the **canopy** bodies (036 Schmidt, 046 Stinger) keep their own
-      interior (the dome's inside); the hypercar's teardrop deck inside a doorway is trim and its dome skirt below
-      the belt too (036 paint cells 3 → 0, `--insides` 0.861 → 0.882, no crossing: the 224 pairs the dark deck
-      alone showed were the *paint* skirt crossing the deck, hidden while the deck was paint too). The **bubble**
-      (046 Stinger) keeps the deck paint — under its warped dome the darkening gave no trim cell back and cut the
-      dome's skirt (4 pairs).
-       (j) **closed in t956** — the hypercar's belt row: the dome's inner floor sits **2 mm under the belt** over
-      the doorway envelope (was belt + 4 mm, which left the row under the floor and above the deck), so the dome's
-      first arc band starts at the belt and backs the row; the deck and the dome's skirt are trim across the whole
-      envelope (the pillar between the Schmidt's two doors included) so the two lofts' trim edges agree. 036 trim
-      0.882 → **0.972**, see-through 17 → **4** (doors 0/1 clean; doors 2/3 keep 2 cells of 24 each, the deck's
-      tail dive where no surface exists above it), `--intersect` 0, fleet `--insides` 0.9911 → **0.9930**,
-      see-through 43 → **30**.
-       (i) **from t950**: the shell's trim threshold is `belt + 0.02` (was `belt + 0.03`), which recovered 2 of the
-      4 cells the t948 unwarping had opened on 040. What is left of the see-through list is one class: a doorway
-      whose measured `door_art` span starts ahead of the cabin (over the cowl) — 040 at z=-0.072 and 001 at z=0.083
-      / 0.109, where the cabin's own top is under the belt and no interior exists above the deck; the deck below
-      the belt there is still the tub shell's flat ceiling (`shell_top`) and the front bottom corner (001 at
-      z=0.261) is the wheel arch lip's paint. 001: 6 cells, 040: 2, 042/022/030/059/060/083/085: 1-2 each.
-       (g) **closed in t937** — the Tank's and the Big Bug's shell ceilings reach the doorway's own top edge: the
-      Tank's flat 0.88-of-hull cap → `top_at` on `hull_top_y(z)`, the beetle's belt-height ceiling → the first dome
-      ring above it. 054 0.833 → 1.000 (16 → 0 see-through), 038 0.870 → 0.978 (10 → 0), fleet `--insides`
-      0.955 → **0.958**, 67 → **41** see-through, 95/165 doors at >= 0.95. What is left of the see-through list is
-      all the deck behind the doorway (P8a): 036 Schmidt 17, 001 Wellard 6, 046 Stinger 4, the rest 1-2 cells.
-
-44. **OPEN (t942) — the scan ped GLBs carry only the default outfit's 9 materials.** `build_ped_scan.py` builds the
-    three `ped_*.glb` files from `assets/models/peds/src/human_src.blend` with `ped_skin`, `ped_eye`, `ped_iris`,
-    `ped_pupil`, `ped_shirt`, `ped_pants`, `ped_shoes`, `ped_sole`, `ped_hair`; none of `build_ped.py`'s clothing
-    layers (`ped_jacket`, `ped_vest`, sleeves, `ped_belt`/`ped_gloves`, `ped_shoes_boot`, hair styles 0..8, beards,
-    faces) are in those files, so those outfit bits draw nothing and the NEKKID cheat's `kPedMannequin` look (remap
-    26) has no `ped_mannequin` part to show. Either port the layers onto the scan's geometry or keep
-    `build_ped.py`/`peds.py --procedural` as the fallback for the layered looks.
+44. **DONE — the peds' clothing layers.** The three `ped_*.glb` come from `build_ped.py` again and carry every layer
+    (checked in turn 1039: hair, beards, faces, garments, mannequin), not the scan's 9 materials.
 
 45. **OPEN (t966) — hero (render) car models: 2 of 83 started, the reference and the plan written down.** The user
     wants the per-car hand-authored Blender models rendered like the Gemini `TaxiXpress.py` reference
@@ -293,14 +111,8 @@ log). The numbering is the original one: other entries refer to these numbers.
     shield badge, the vest's reflective stripes, the shoulder pads and the SWAT chest star (t957–964), the gang and
     service palettes (t964), the night city glow (t968) and the Race render's magenta dusk with the darker nights
     (t973). Left, in order of value:
-    a. **the special agent / FBI** (`ConceptArts-GTA2-SpecialAgent2.jpg`: long black leather coat, swept white hair,
-       dark glasses, two teal pistols). The game's FBI is the character body (158) in remap 0, drawn from its own
-       sprite (a blue jacket and blue trousers — sampled shirt 0.15/0.23/0.33, pants/sleeve 0.16/0.36/0.58) with no
-       garment layers; a coat needs new geometry (the jacket shell ends at the waist), the hair slot is white;
-    b. **the characters' own details**: the scientist's black eye mask and the yellow/black hazard panel on the chest
-       (`ConceptArts-GTA2-Scientist.jpg`), the Loonies' red "L" on the green hoodie (`ConceptArts-GTA2-Gangs.jpg`),
-       the SWAT's balaclava (`Sketch-SWAT3`), the redneck's plaid pattern (a flat green now), a gang emblem on the
-       Zaibatsu / Yakuza suits;
+    a., b. **the characters**: done in turn 1039 (special agent, Z-Men, Yakuza, scientist, SWAT, Loonies, Krishnas,
+       rednecks). Left: the agent's two pistols, the Yakuza's tattoos, the redneck's cap and braces;
     c. **the weapons' art** (`ConceptArts-GTA2-Pistol / SUziMachineGun / Electrogun / RocketLauncher`, the Weapons
        render sheet, `Sketch-Weapons`): the shapes follow the game's HUD icons already; left are the art's teal/cyan
        receivers and the ElectroGun's blue muzzle glow (emission on `wpn_coil` / a muzzle light);
@@ -2277,3 +2089,199 @@ stays behind `REG2_VR=1`. The Linux packages come from `build-release.sh linux-p
 Checked: OpenGL and Vulkan, hidden runs: pistol, a long gun, molotov and grenade, up to straight down; a blast beside the
 player; the registry and archive cases against the old build. Not checked: **the message box on the screen, the Android part on a
 phone, a cut WAV, a headset**.
+
+## Turn 1032 — people and cars on Mali phones; the start guard asks after one crash
+
+- **Every Mali GPU refused the models' and the sprites' programs** (`render3d/models`, `render3d/sprites`). The shared GLSL keeps
+  `#include "shader/core.glsl"` in a branch only the Vulkan build takes; Arm's compiler reads the quotes in the skipped branch
+  too and stops (`Unknown character '"'`). Adreno, Mesa and the reference compiler do not. `text-to-header.cmake` now
+  drops those lines from the text OpenGL gets.
+- **Found with** Arm's offline compiler (`malioc`, in Arm Performance Studio, public download): it takes the shaders Mesa
+  writes with `MESA_SHADER_CAPTURE_PATH` and `REG2_3D_LOW=1`. Run it after a change to `port/3D/shader`.
+- It is **not** shown to be the freeze after the intro: v0.1.1 with those programs refused still reaches the menu and a level here.
+- **Start guard** (turn 1030): one start that ended in a step is enough now, no log has to be sent. `StartCheck` runs before the
+  window: Vulkan is left out without a word (OpenGL draws the same view); for any other step a box asks "Play without 3D" or "Try
+  3D again". The first 60 frames of a level are a step too. Switching to the 3D view later tries it at the next start.
+
+Checked: all 34 shaders on 8 Mali models (T720, T880, G31, G52, G57, G76, G78, G710); on Linux with the address sanitizer a
+start ended in the world's program, in Vulkan and in the first level, each followed by a whole one up to a level. Not checked:
+**a Mali phone**, an older Mali driver (the tool has r51 only), the box on Android and Windows.
+
+## Turn 1033 — headlights that light the street; more of the road from the driver's seat and from behind the car
+
+- **Headlights** (3D view, modern lighting): the two lamps of a car are one light with two beams, 8 cells long, with a dipped
+  beam's upper edge (`SceneHeadlamps`, `core.glsl`). It lights the road, walls, cars and people, and the nearest four cars throw
+  shadows with it. It ends at the walls ahead (`OpenAhead`), so it does not light the next street. A closed cabin gets a fifth.
+- **The glow quads are gone** (`EmitLightShafts`, turns 605-864), the brake lights' too. What the air shows of a beam is the gather pass's.
+- **Cabin eye**: `settle_eye` asks for 14 degrees of glass under level (it was 5: over the dash he saw no road nearer than a street's
+  width) and leans up to 0.05 towards the screen. 63 car models rebuilt; only `cockpit.eye` differs. All 65 cabins now open 12-18 degrees down.
+- **Behind the car**: the camera looks down by 0.17 rather than 0.10, and the pitch swings back while he drives, as the
+  heading did: a glance up or down on foot no longer stays for the drive.
+- `REG2_3D_HOUR` sets the scale of the cars' lights as well (`port_SetLightScale`): in its night the headlights were out by day's clock.
+
+Checked: OpenGL and Vulkan, hidden runs by night with traffic, standing, driving, from the cabin; 18 cabins by eye, 65 by
+`cabincheck.py`; frames a second with and without the lights in one run (no difference over the noise of a busy machine).
+Not checked: **a phone** (the APK builds), a headset.
+
+## Turn 1034 — denser, thinner rain that takes the lamps' light; four new rain recordings in one mixture
+
+The rain was 280 thick blue lines and rings like doughnuts, over one poor loop.
+
+- **Drops** (`weather.cpp`): thin grey streaks near the eye, and farther off sheets of 13 streaks to a quad (`kRainSheet`), so a storm
+  shows thousands without a draw for each. They lie along their way past the eye in perspective and lean against a drive.
+- **Light**: the drops and splashes take the colour of the lamps and headlights beside them (`PortPass3D::LightInAir`); away from
+  them they are dim at night.
+- **Splashes**: many more, spread over the street in view: a thin ring, and near the eye a little water that jumps.
+- **Sound**: the old loop was mono at 22 kHz with a comb of notches in it and nothing over 11 kHz. It is gone. Four CC0 recordings
+  (light rain, the street, a downpour, a gutter; stereo, 44.1 kHz) play over one another, their shares by how hard it rains; their
+  lengths differ, so the mixture does not repeat. 5.7 MB in place of 1 MB (IMA ADPCM). Sources in `assets/audio/CREDITS.txt`.
+
+Checked: drizzle to storm, day and night, Vulkan and OpenGL, third person, first person, both top-down views, walking, a drive and
+the cabin; the game's own sound output written to a file: every loop starts as the rain grows, the peak stays under full scale. The
+main thread's time a frame in a storm, old and new side by side: 4.38 and 4.63 ms, 4.08 and 3.96 ms. Frames a second in a storm
+(Vulkan, 2560x1440, two runs each in turn), old 207/150 and new 209/222 at noon, 144/102 and 144/103 at night: no cost to be seen.
+Not checked: **by ear**, a phone, a headset.
+
+## Turn 1035 — the big open items checked one by one; the Miara's rear louvre; sanitizers over the 3D layer
+
+- **Date:** 2026-12-28
+- **Area:** cars | docs
+- **Files:** `tools/models/carsmith/extras.py`, 14 of `assets/models/cars/*.glb`, `docs-3d/STATUS-3D.md`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** `carcheck.py --cars build/carsmith`: 83 cars, 0 flagged
+
+**Cars (items 6, 25, 26, 37, 43 closed).** They described `build_car.py`, which carsmith replaced. The fleet was looked at in the
+game, front and rear. One fault: paint came through the Miara's (37) rear louvre. `slats` laid a panel of any length with three rows
+of vertices, and over the bend from the roof into the tail the panel cut the corner under the paint. It now takes a row per 2 cm.
+14 cars changed by a few triangles.
+
+**Peds (item 11 closed).** The skeleton has had its spine, twist and wrist bones for a while (57). Looked at with `pedpose.py`: walk,
+run, both with a pistol and with a two-handed gun, aiming, a throw. Heel strike, knee, counter-swing and both hands on the gun
+are right; nothing was changed.
+
+**Code (items 18 and 31 closed).** The game ran under AddressSanitizer + UBSan and under ThreadSanitizer, with Vulkan and with OpenGL:
+on foot, shooting, a drive, the cabin, a storm, explosions, jumps across the map, top-down. Nothing in `port/`. ThreadSanitizer's
+reports all have one side in Mesa's own thread. clang-tidy's analyzer over `port/3D`: false alarms only. The findings are in
+the original's code (`Source/`: `KeyboardLayout.cpp:213` reads one byte past a string, `Car.cpp:2240`, `Gang.cpp:237`,
+`RollingDigitCounter.cpp:283`, `Frontend.cpp:1611`, `:1638`, `gtx_PC.cpp:40`, `fix16.hpp:251`), left as the original has it.
+31a was a stale Windows release.
+
+**To repeat it:** configure `port` with clang, `-DCMAKE_BUILD_TYPE=None`, `-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld` and
+`-fsanitize=address,undefined -fsanitize-recover=address,undefined -fno-sanitize=vptr,alignment,function -O1 -g1`; run with
+`ASAN_OPTIONS=halt_on_error=0:detect_leaks=0:alloc_dealloc_mismatch=0`. ThreadSanitizer needs `-Wl,-z,muldefs` as well.
+
+**Known:** `test_transport` fails at line 184 in the normal build too: ENet gives an unanswered connection up after about 16 s
+and the test waits about as long. Multiplayer is not developed here, so it was left.
+
+**Trap:** `REG2_3D_TESTSKIN` takes the *sprite's* number, not the model's (18 -> 16, 50 -> 44, 71 -> 64). With the model's number
+the cars past the first few wear another car's colours, and the last ones garbage. To see a car as it is, use the test command `car <id>`.
+
+## Turn 1036 — fixes to the original's code as patches in the build; the mod menu no longer ends the game
+
+- **Date:** 2026-12-28
+- **Area:** build | cars | input
+- **Files:** `port/patches/` (8 patches, `README.md`), `port/CMakeLists.txt`, `port/src/modmenu.cpp`
+- **Verified:** AddressSanitizer + UBSan: 0 reports in the runs below
+
+The user: fix the original's code, but leave its files alone. `Source/` is unchanged; `port/patches/<file>.cpp.patch` is applied to a
+copy in the build folder and the copy is compiled. A patch that no longer fits stops the build. The build now needs `patch`.
+
+**Could end the game:**
+- `Car.cpp`, `TurnToWreck`: a car without a wreck in the style file (`wreck` 99: the hot dog vans 24-26 and 85, the wrecks) read the
+  sprite of a model that does not exist when it burnt out. It now keeps its own looks.
+- Mod menu and plugins (`SpawnCar`, our code): models the style file does not have (9, 15, 20, 43) and railway carriages outside
+  a train (6, 59, 60, 61). The menu skips them, `SpawnCar` answers 0.
+
+**Worked by luck, same result now:** the inputs of a replay and of the menu's demo (`InputRecorder_67F8B0.cpp`: devices never made, a
+read past an array), `Frontend.cpp` (a call before the frontend is made), `KeyboardLayout.cpp`, `Gang.cpp`,
+`RollingDigitCounter.cpp`, `gtx_0x106C.cpp`, `fix16.cpp`.
+
+Runs: the three cities with every weapon and a tour of the map; every spawnable car, a drive, explosions, the pause;
+the menu's demo. Vulkan in all, OpenGL in the drive and storm run only.
+
+## Turn 1037 — marks on the ground: the same in every view, soft edges in 3D
+
+- **Date:** 2026-12-29
+- **Area:** effects
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/models3d_draw.{cpp,hpp}`, `port/3D/shader/models_sprite.frag.glsl`, `port/src/gore.cpp`, `port/3D/testapi.cpp`
+- **Verified:** pictures from Vulkan, OpenGL and the classic 2D frame (`REG2_3D_TD2D=1`) of each mark below
+
+Compared: skids, oil, pool of blood, tyre tracks through blood, footprints. Same place, size and colour everywhere. The mine
+has a 3D model in the 3D view (seen in OpenGL); its pictures from above were not compared: traffic set it off or it lay outside.
+
+**Fixed in the 3D view:**
+- A drying pool (LONGER BLOOD) kept its full colour; it now grows pale as from above (`SetLastFade(seeThrough)`).
+- Skids, oil and pools were cut out hard. They are blended with an edge about one pixel of the art wide (`Instance::mMark`,
+  `uSpriteSoft` 0.25). From above they stay crisp, as the game's art.
+
+`REG2_3D_TESTGORE=<frame>:pool` now makes a pool that feet and tyres pick up, like a dying ped's. The test socket: a
+command sent after `quit` made the game hang at exit; fixed (tests only).
+
+**Known:** the oil's picture reaches the edge of its sprite, so two of its sides end in a short straight line.
+
+**Traps for tests:** games started at the same time need a `GTA2_DIR` each; in a shared one the start guard takes the other's
+start for a failed one and turns the 3D view off. After a long `tp` the player is not drawn for about 5 s and leaves no footprints.
+
+## Turn 1038 — the dotted clouds on phones (issue 60); release v0.1.3 prepared
+
+- **Date:** 2026-12-29
+- **Area:** renderer
+- **Files:** `port/3D/shader/sky.frag.glsl`
+- **Verified:** OpenGL with the phone's settings (`REG2_3D_LOW=1 REG2_3D_SKYSTEPS=2 REG2_3D_SKYOCT=2`): dusk, noon, storm, overcast
+
+Issues 60 (Honor 20, Mali-G76) and 61 (Galaxy A15, Mali-G57): people and cars are missing. Turn 1032 fixed that, but
+v0.1.2 was built before it. (61 also names the HUD: not confirmed.) Issue 60 also shows clouds made of dots, on any phone.
+
+**Problem.** A phone marches the cloud deck in 2 steps, a desktop in 16. The jitter that hides the steps moved neighbouring pixels by half
+the deck, so the clouds were a grid of dots.
+**Fix.** `CloudSheet`: below 8 steps the deck is a sheet. Every step reads the place where the ray crosses the deck's middle, and only the
+height differs. Tried first: the same two steps without jitter, which showed every cloud twice. The desktop's 16 steps are as they were.
+
+Checked: 26 shaders the game compiles in a level, on 8 Mali models with `malioc`: no error.
+**Windows did not build** since turn 1033: `far` is a macro of the Windows headers (`frame3d.cpp`, `weather.cpp`); renamed.
+The packages come from a frozen copy of the sources (`build/v0.1.3-src`), as other sessions were changing the cars at the time.
+Windows (Wine) and the portable Linux package reach a level. Not checked: **a phone**, Mali or not.
+
+## Turn 1039 — the characters after the concept art
+
+- **Date:** 2026-12-29
+- **Area:** renderer, models
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/*.glb`, `port/3D/{ped_looks.hpp,models3d_draw.*,frame3d.cpp}`,
+  `tools/models/{pedpose,modelsheet}.py`
+- **Verified:** all looks in the game as the test body, Vulkan and OpenGL; SWAT and special agents called out by the wanted level
+
+New layers, each with its own outfit bit (REFERENCE-3D.md, "Ped clothing"): a leather coat to the calf, a suit with tie, dark
+glasses, the scientist's mask, meter and belt, the SWAT's balaclava, the Loonies' badge and eyes on springs, the Krishnas'
+forehead mark and tract, the Zaibatsu's Z, the rednecks' checks. A look can now also name its haircuts and beards.
+
+- **The FBI wears the Zaibatsu's palette** (8), not the police blue: `SpawnFBI_nonused` is what its name says. So the look
+  goes by the man's occupation (`PedLookRemap`): `fbi`, or a roadblock's guard in that palette. The 2D sprite is unchanged.
+- The long coat is open in front and slit behind; each half hangs from its own thigh, half of the calf below the knee. Seen
+  walking, sitting, driving, jumping and lying. Seated, its hem stands a little off the knee.
+- Looks from the art keep their garment where the sprite draws bare arms (the rednecks); before, that stripped the layer.
+- Letters on a garment: seen from the front, +x is on the **right**.
+- The files grew from 11 to 13 MB each; only worn layers are drawn. Frame time was not measured.
+- Test API: `wanted <points>`.
+
+Not checked: a phone; the roadblock agents; the Loonies, Yakuza, scientists and rednecks met in the street (only as the test body).
+
+## Turn 1040 — a 3D view that fails says so, after one more try with the simple shaders
+
+- **Date:** 2026-12-29
+- **Area:** renderer
+- **Files:** `port/3D/{frame3d.*,shader_common.*,debug3d.cpp,pass3d.cpp}`
+- **Verified:** Linux, OpenGL, hidden runs with `REG2_3D_FAILSHADER=render3d/world` (the 3D view comes back with the low
+  profile) and with `REG2_3D_FAILSHADER_LOW=1` too (top-down view, the notice at the failure and at a press of V)
+
+A player of 0.1.2 wrote that V does nothing: the 3D view had failed on his card and the game had fallen back to the
+top-down view without a word (turn 1028). He had no log to send.
+
+- **One more try.** When a program or the frame's target of the 3D layer fails, the layer is built once more with the low
+  profile's shaders (`PortShader::ForceLowProfile`, then `PortFrame3D::ContextLost` at the start of the next frame). The
+  GL names made before the failure are dropped, not deleted.
+- **The notice.** If that fails too, the HUD shows for ten seconds, once and at every press of V: "3D view does not work on
+  this graphics card", what failed (`PortShader::LastFailure`: the program's tag or "the 3D frame's target"), the card's
+  name and the log's. V changes no view then. After the start guard left the 3D out, V says so and asks for it at the next
+  start (`StartRetry`).
+
+Not checked: Windows and ANGLE, a card on which the 3D really fails, the notice after the start guard. The shadow maps
+(8192 and 4096) are still not held to the card's largest texture; their failure costs the shadows, not the view.

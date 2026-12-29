@@ -1,4 +1,4 @@
-"""Adds the tool folders (`atlas`, `cars`, `models`, `audit`, `editor3d`) to `sys.path`.
+"""Adds the tool folders (`atlas`, `cars`, `models`, `audit`, `editor3d`, `testmap`) to `sys.path`.
 
 The scripts share modules across folders (the car tools import `atlas` and `vehicle_types`, the audits import each
 other), so every script under `tools/` starts with a two-line prelude that imports this file:
@@ -13,7 +13,7 @@ import os
 import sys
 
 _TOOLS = os.path.dirname(os.path.abspath(__file__))
-for _name in ("atlas", "cars", "models", "audit", "editor3d"):
+for _name in ("atlas", "cars", "models", "audit", "editor3d", "testmap"):
     _path = os.path.join(_TOOLS, _name)
     if os.path.isdir(_path) and _path not in sys.path:
         sys.path.append(_path)

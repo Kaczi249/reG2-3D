@@ -41,6 +41,29 @@ string(REGEX MATCHALL "Source/[^\n ]+\\.cpp" lib_src "${CMAKE_MATCH_1}")
 list(REMOVE_ITEM lib_src Source/ImGuiDebug.cpp)
 list(TRANSFORM lib_src PREPEND ${ROOT}/)
 
+# reG2-3D: fixes to the original's code. Source/ stays as it is: a file with a patch (patches/<file>.cpp.patch) is
+# compiled from a patched copy in the build folder, made again when the file or the patch changes. See patches/README.md.
+file(GLOB source_patches CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/patches/*.cpp.patch)
+if(source_patches)
+    find_program(GTA2_PATCH_PROGRAM patch HINTS "C:/Program Files/Git/usr/bin" REQUIRED)
+    foreach(patch_file ${source_patches})
+        get_filename_component(patched_name ${patch_file} NAME)
+        string(REGEX REPLACE "\\.patch$" "" patched_name ${patched_name})
+        list(FIND lib_src ${ROOT}/Source/${patched_name} patched_at)
+        if(patched_at EQUAL -1)
+            message(FATAL_ERROR "patches/${patched_name}.patch: the game has no Source/${patched_name}")
+        endif()
+        set(patched_out ${CMAKE_CURRENT_BINARY_DIR}/patched/${patched_name})
+        add_custom_command(OUTPUT ${patched_out}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/patched
+            COMMAND ${GTA2_PATCH_PROGRAM} -s -r ${patched_out}.rej -o ${patched_out} ${ROOT}/Source/${patched_name} ${patch_file}
+            DEPENDS ${ROOT}/Source/${patched_name} ${patch_file}
+            COMMENT "patching ${patched_name}" VERBATIM)
+        list(REMOVE_AT lib_src ${patched_at})
+        list(INSERT lib_src ${patched_at} ${patched_out})
+    endforeach()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

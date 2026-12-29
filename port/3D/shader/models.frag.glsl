@@ -737,6 +737,7 @@ void main()
     lacquered = false;
     shine = 0.0;
   }
+  if (uGlass < -0.5) { gHeadlampShare = 0.18; }
   if (uModern > 0.5)
   {
     if (uSkyOpen.x > 0.0)

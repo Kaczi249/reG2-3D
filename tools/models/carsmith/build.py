@@ -35,6 +35,10 @@ def build(number, out, specs, bits=0):
     mesh = vehicles.make(spec)
     if mesh is None:
         return number, None
+    import drawn
+    drawn.apply(mesh, spec)             # from the table's box to the picture as drawn
+    import belly
+    belly.fill(mesh, spec)              # the floor the picture draws where the model is open
     if "eye" in mesh.anchors:
         # The first-person view's eye, settled on the finished cabin: at the windscreen's height, clear of the roof.
         import cabincheck

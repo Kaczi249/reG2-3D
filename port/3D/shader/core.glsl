@@ -119,6 +119,33 @@ vec3 SceneEnv(vec3 d, float lod)
 // top-down renderer's LightSum has always used, moved here so the 3D view cannot differ from it.
 // `haze` is the beam's own brightness: the top-down pass adds a little of it on top of the light (as a haze in
 // the air), the 3D pass lets the fog do that.
+// Turn 1033: a car's headlights in the 3D view, both lamps in one light (dir.w 2): `pos` the middle between them, dir.z
+// half the way from one to the other. Each lamp throws a bright core and a wide spread along its direction; a dipped
+// beam's upper edge keeps it on the road and the lower part of what stands there, and little of it goes higher. The
+// numbers are how bright the road is made, so there is no grazing angle in them; SceneHeadlampFacing has the walls'.
+// Nothing leaves the sector pass3d.cpp takes the light for (kSpotSpread, a slope of 1.19 to either side).
+float SceneHeadlamps(vec3 world, vec3 pos, float reach, vec4 dir)
+{
+  vec3 d = world - pos;
+  float along = dot(d.xy, dir.xy);
+  if (along <= 0.0 || along >= reach) { return 0.0; }
+  float a = max(along, 0.04);
+  float across = d.x * dir.y - d.y * dir.x;
+  vec2 h = (vec2(across) + vec2(dir.z, -dir.z)) / a;
+  h *= h;
+  float lobes = dot(exp(-11.0 * h) * 0.70 + exp(-2.8 * h) * 0.30, vec2(0.5)) * (1.0 - smoothstep(0.85, 1.15, abs(across) / (a + 0.25)));
+  float v = d.z / a;
+  float height = v > 0.0 ? mix(1.0, 0.08, smoothstep(0.0, 0.30, v)) : exp(-0.9 * v * v);
+  float fall = 1.0 / (1.0 + 0.055 * along * along);
+  return lobes * height * fall * smoothstep(0.0, 0.12, along) * (1.0 - smoothstep(reach - 1.5, reach, along));
+}
+
+// How a surface takes them: the road as it is (above), a wall by how squarely it faces the lamps, its far side nothing.
+float SceneHeadlampFacing(vec3 n, vec3 toLamp)
+{
+  return min(1.35 * max(dot(n, normalize(toLamp)), 0.0) + max(n.z, 0.0), 1.45);
+}
+
 vec3 SceneLightContribution(vec3 world, vec3 pos, float radius, vec3 colour, float ceiling, vec4 dir, float smoke,
                             out float haze)
 {
@@ -127,6 +154,11 @@ vec3 SceneLightContribution(vec3 world, vec3 pos, float radius, vec3 colour, flo
   float d2 = dot(d, d);
   float r = max(radius, 1e-6);
   if (d2 > r * r) { return vec3(0.0); }
+  if (dir.w > 1.5)
+  {
+    haze = SceneHeadlamps(world, pos, r, dir);
+    return colour * haze;
+  }
   float dist = sqrt(d2);
   float att = (r - dist) / r;
   // Above the light's ceiling it fades out over 0.4 of a cell.

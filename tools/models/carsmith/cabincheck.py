@@ -151,11 +151,15 @@ def opening(eye, tris, names, yaws=(0.0,)):
     return low, high
 
 
-def settle_eye(eye, tris, names, reach=0.07, step=0.005, lean=0.04):
+BELOW, ABOVE = 14.0, 9.0   # how far the driver wants to see under and over level through the windscreen, degrees
+
+
+def settle_eye(eye, tris, names, reach=0.08, step=0.005, lean=0.05):
     """The eye moved, as little as it takes, to where the driver looks out through the windscreen: level at
-    least 5 degrees over its foot and 9 under what hangs from its head (the visor, the mirror), a little to either
-    side too, and CLEAR + a little from everything solid (the roof). The height goes first; where no height will do
-    (a windscreen that is a slit from the seat) the eye also leans towards the glass, up to `lean`."""
+    least BELOW degrees over its foot (the road from a car's length ahead) and ABOVE under what hangs from its head
+    (the visor, the mirror), a little to either side too, and CLEAR + a little from everything solid (the roof). The
+    height goes first; where no height will do (a windscreen that is a slit from the seat) the eye also leans towards
+    the glass, up to `lean`."""
     eye = np.array(eye, float)
     solid = ~np.char.startswith(names, "car_glass")
 
@@ -166,7 +170,7 @@ def settle_eye(eye, tris, names, reach=0.07, step=0.005, lean=0.04):
         lo, hi = opening(at, tris, names, (-10.0, 0.0, 10.0))
         if lo is None:
             return -99.0
-        return float(min(-lo - 5, hi - 9))
+        return float(min(-lo - BELOW, hi - ABOVE))
 
     best, best_at = -100.0, eye
     for forward in np.arange(0.0, lean + 1e-6, 0.01):

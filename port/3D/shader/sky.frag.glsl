@@ -170,6 +170,14 @@ float SkyJitter()
 {
   return fract(52.9829189 * fract(dot(REG2_SKY_FRAGCOORD, vec2(0.06711056, 0.00583715))));
 }
+// A march of few steps (a phone's two: SkySteps in pass3d.cpp) cannot hide them. With the jitter, neighbouring pixels
+// saw quite different heights and the clouds were a grid of dots (issue 60); without it every cloud stood there twice.
+// Such a march takes the deck as a sheet: every step reads the place where the ray crosses its middle, and only the
+// height in the column differs. One outline, the same cost.
+bool CloudSheet()
+{
+  return REG2_SKY_STEPS < 8;
+}
 // turn 920: the stacked decks. The cumulus slab (kCloudBase, kCloudThick) is the deck the shadows on the ground
 // read; the sky now also carries an altostratus sheet above it and a ragged scud sheet below it. All three sample
 // the one CloudBaseField on the one kCloudWind at the one uTime and read the one uClouds cover, so they move as one
@@ -365,7 +373,7 @@ void main()
   {
     float t0 = max(kCloudBase - uEye.z, 0.0) / ray.z;
     float t1 = (kCloudBase + kCloudThick - uEye.z) / ray.z;
-    float jitter = SkyJitter();
+    float jitter = CloudSheet() ? 0.5 : SkyJitter();
     float dt = (t1 - t0) / float(REG2_SKY_STEPS);
     int octLight = max(REG2_SKY_OCT - 2, 1);
     vec3 accum = vec3(0.0);
@@ -374,7 +382,7 @@ void main()
     {
       float t = t0 + dt * (float(i) + jitter);
       float h = clamp((uEye.z + t * ray.z - kCloudBase) / kCloudThick, 0.0, 1.0);
-      vec2 p = uEye.xy + ray.xy * t;
+      vec2 p = uEye.xy + ray.xy * (CloudSheet() ? 0.5 * (t0 + t1) : t);
       float d = CloudSample(p, uTime, h, REG2_SKY_OCT);
       if (d > 0.01)
       {
@@ -397,7 +405,8 @@ void main()
         c = mix(c, uHorizon, hz);
 // A lightning flash lights the cloud deck from inside: the thin edges and the dense bodies both glow.
         c += vec3(0.52, 0.60, 0.82) * (uFlash * (0.16 + 0.26 * lit));
-        float a = 1.0 - exp(-d * 0.075 * dt);
+        // The sheet's edge is not smeared along the ray as the march's is, so it thins out more slowly by itself.
+        float a = 1.0 - exp(CloudSheet() ? -d * d * 1.3 : -d * 0.075 * dt);
         accum += trans * a * c;
         trans *= 1.0 - a;
         if (trans < 0.01) { break; }

@@ -11,7 +11,7 @@ python3 tools/models/carsmith/build.py --install       # -> assets/models/cars, 
 ```
 
 A normal game build (`tools/build3d.sh`, `tools/build-release.sh`) does the last step by itself: the CMake target
-`reg2_cars` rebuilds `assets/models/cars` whenever a file of the generator, `lacquer.json`, `roof.json`, `sprite.json` or a car spec changed, then
+`reg2_cars` rebuilds `assets/models/cars` whenever a file of the generator, `lacquer.json`, `roof.json`, `sprite.json`, `lamps.json` or a car spec changed, then
 `reg2_assets` copies the folder next to the binary. A `.glb` there that was edited by hand is overwritten by that;
 `-DREG2_BUILD_CARS=OFF` leaves the folder alone. Without Python + numpy the build warns and copies what is there.
 
@@ -20,14 +20,18 @@ A normal game build (`tools/build3d.sh`, `tools/build-release.sh`) does the last
 The collision box and the top-down mode belong to the sprite, so the model follows it and never the other way round.
 `footprint.fit` is the last step of every build:
 
-- length and width equal the sprite's (`size_px / 64` cells);
+- length and width equal the sprite's (`size_px / 64` cells) — and then `drawn.py` stretches the finished model from
+  that box to the picture as drawn, see "The size a car is drawn at" below;
 - the sides of the shell are pulled onto the measured outline station by station;
 - a truck's load, the trailers and the rail stock are flat boxes that would buckle, so they carry a skirt drawn along
   the outline (`trucks.apron`) and only the cab in front of `load_z` is pulled.
 
-Slab-sided vehicles (family `van`, everything in `trucks.py`) get `Outline2D(slack=1.2)`: the side may stand up to
-1.2 px outside the drawn edge to run straight. Followed to the pixel, the one-pixel steps of the art turn a van's wall
-into corrugated iron, which only shows in the game's light. Passenger cars get 1.0 px (`calm`).
+Slab-sided vehicles (family `van`, everything in `trucks.py`) get `Outline2D(slack=1.2)`: the side may stand a
+quarter of that, 0.3 px, to either side of the drawn edge to run straight. Followed to the pixel, the one-pixel steps
+of the art turn a van's wall into corrugated iron, which only shows in the game's light. Passenger cars follow the
+drawn edge (`calm` 0): their steps are waists and arches, a third of the car long. The band used to be the whole
+slack and outwards only (cars 1.0 px), which filled the waists in — `pixelcheck.py` counted 684 pixels too many on
+twelve cars against 254 without it.
 
 The axles stay where the game's table puts them. If one is too close to the end of the car, the nose gets shorter, then
 the wheel smaller (to 86 %), and only then does the axle move: car 45 by 0.094 cell, car 7 by 0.080, car 26 by 0.040.
@@ -39,12 +43,18 @@ outer edge the cabin's foot. `trace.py` reads both at every art row between the 
 `roof.json`; `styles.resolve` hands them to the hull as `st["plan"]`, and `hull.py` runs the cabin's foot (`G`) and the
 roof rail (`roofw`) through them. Before that `cab` and `roof` were one number a car, read at the middle of the band and
 at half the roof's brightness: every roof was a rectangle and one to three columns too narrow. Now a roof that is an
-oval in the sprite is one in the model. `cab` and `roof` in `styles.py` only say where to look; a row that lies far from
+oval in the sprite is one in the model. Since 2026-12-29 the band is read on the sprite's own pixels (`trace._exact`): the
+glass is the run of dark pixels beside the roof and its two borders are pixel borders, so a pane that is a straight
+strip two pixels wide in the sprite (the Taxi's, columns 20 to 26) is one in the model. Read on the filtered atlas the
+same strip came out as an arc (16.9, 20.5, 16.9) and the Taxi's rear side windows leaned. The rows a screen's corners
+reach into (`ws[2]`, `rs[2]` and the last 8 % of the roof) are not side glass and take the nearest row's value; where
+no lit shoulder shows beside the glass, the band is as wide as `cab - roof` of the car's row. Roofs are 0.9 art column
+(half a pixel) wider on average than the filtered reading had them. `cab` and `roof` in `styles.py` only say where to look; a row that lies far from
 them (a light bar, a taxi sign) takes its neighbours' values. Not traced, hence still on their numbers: the Cop Car
 (12), GT-A1 (19), the U-Jerk Truck (69), the Schmidt (cone), vans, jeeps, trucks and wrecks.
 
 ```
-python3 tools/models/carsmith/trace.py --atlases build/atlases     # after changing ws, rs, cab or roof of a car
+python3 tools/models/carsmith/trace.py                             # after changing ws, rs, cab or roof of a car
 python3 tools/models/carsmith/compare.py out.png 8,42,70 --cars build/carsmith
 ```
 
@@ -122,6 +132,11 @@ before `vehicles.taller`, which makes everything above the wheels 1.15 times as 
 | `footprint.py` | the rule above |
 | `lacquer.py`, `lacquer.json` | the paint: which colours a car has and where in its sprite each is read |
 | `sprite.py`, `sprite.json` | the sprite read into panels, screens, lit colours, split windscreen |
+| `art.py` | the sprites' own pixels, palettes and patches from the style file: what every reader measures |
+| `lamps.py`, `lamps.json` | headlights, brake lights and roof lights where the game's own patches light them |
+| `drawn.py` | stretches the finished model from the table's box to the picture as drawn; the checkers' spec |
+| `belly.py`, `belly.json` | the dark floor a sprite draws where the model is open (truck frames) |
+| `pixelcheck.py` | the model from above against its sprite, pixel for pixel |
 | `decals.py` | the markings: checkers, stars, belts, stripes, as geometry |
 | `emblem.py` | the patch on the roof for a gang's emblem |
 | `slim.py` | takes out the points a flat or evenly bent face does not need |
@@ -134,7 +149,10 @@ before `vehicles.taller`, which makes everything above the wheels 1.15 times as 
 One node, one mesh, a primitive per material. The material's name picks its colour slot (`car_paint`, `car_glass`,
 `car_trim`, `car_chrome`, `car_lamp`, `car_lamp_rear`, `car_tyre`, `car_rim`, `car_bumper`, `roofsign`, `beacon_*`);
 `*_door_<n>` parts move with the `extras` on the material; `*_turret` parts turn round the centre of
-`car_paint_turret`. A uv of (-1, -1) means "the material's colour".
+`car_paint_turret`. A uv of (-1, -1) means "the material's colour". The node's
+`extras.plan` is the drawn car's width and length in cells (`drawn.py`): `ReadCarPlan` (frame3d.cpp) hands it to the
+shaders as `uPlanSize` in place of the car table's box, so the sprite's paint lands on the stretched model; a file
+without it is projected with the table's box as before.
 
 ## Paint: lacquer and markings
 
@@ -158,24 +176,75 @@ The sprite draws that roof the same grey in every colour variant on six cars: Be
 Maurice (40), Arachnid (44), T-Rex (57). The other names are used by loads and markings. A colour is the plain
 average of its paint, shade and highlight included; the body's is taken from every pixel that changes between the 38
 colour variants of the sprite, which is exactly the lacquer. After changing where a colour is read,
-run `python3 tools/models/carsmith/lacquer.py --atlases build/atlases` to renew `lacquer.json`
+run `python3 tools/models/carsmith/lacquer.py` to renew `lacquer.json`
 (`--sheets DIR` writes the colours for `modelviewer.py --livery DIR` and `preview.py --livery DIR`).
 
 Models that share a sprite (23-26 and 85, 14 and 84, 67 and 68) must have the same colour list: the game keeps one
 paint strip per sprite variant. These models need a binary with `CarLacquerTexture`; an older one paints them wrongly.
 
+### The pixels are the style file's (`art.py`)
+
+`sprite.py`, `trace.py`, `lacquer.py` and `lamps.py` read `ste.sty` itself (`--sty FILE`, default the game data folder's):
+the sprite's palette indices, each pixel taken twice as wide and long so that rows and columns stay those of `styles.py`.
+Until 2026-12-29 they read `build/atlases`, which holds the same pictures enlarged twice with a Lanczos filter: 179
+colours became 7245 and the outline half a pixel soft. `--atlases DIR` still does that (not `lamps.py`). What moved with the
+change: the picked colours by 1.4 of 255
+(the Medicar's belt, two pixels wide, from olive to its orange), and two limits that had been set on the soft pictures
+(`trusted`: 4 rows instead of 3; the split windscreen: a rise of .75 instead of .9). The same 28 cars are trusted.
+
+The 47 cars sold in colours share one palette, and its indices are materials (`art.RAMPS`): 1-18 the metal of bumpers,
+20-35 glass, 36-155 lacquer from light to dark, 194-213 lit red, 214-224 lit cream, 234-254 chrome. A windscreen is often
+drawn with the dark end of the lacquer, so an index alone does not tell glass from deep shade. The 36 vehicles of one
+colour have palettes of their own without that order. No reader uses the ramps yet.
+
+Looked for and not there: the art is lit evenly from both sides (left minus right brightness of the lacquer is 0.1 of
+255), so the sides' slope cannot be read from it; what an open door shows of the cabin is near black.
+
+### The size a car is drawn at (`drawn.py`)
+
+The car table's `w`/`h` (`size_px`) is the collision box, not the picture. The opaque box of 20 sprites differs from
+it: the A-Type is drawn 34 px wide on a 28 px box; the Romero, Wellard, Aniston, Beamer, Box Truck, Fire Truck,
+Spritzer, T-Rex and Trance-Am 2 px wider; the Schmidt and Miara 2 px longer; Wreck 9 is drawn 46 wide on a 56 box. The
+original game drew the picture over the box. The hull is laid out in the box (every measure in `styles.py` is a share
+of it), so `drawn.apply` stretches the finished mesh once, in `build.py`: x by `art_px[0]/2 / size_px[0]`, z likewise.
+Tyres and rims move with their axle and stay round, the steering wheel too; `hinge_x`, `slide` and `fold` follow.
+Car 26 (the small hot dog dummy) is left in its box: it is its sister's sprite drawn at two thirds.
+`drawn.of_glb(spec, path)` gives the checkers (`carcheck.py`, `compare.py`, `pixelcheck.py`) the spec to match: as
+drawn when the file states its plan, the box for an older file. The A-Type went from 340 missing pixels of 2000 to 8.
+
+### The floor under open frames (`belly.py`, `belly.json`)
+
+A sprite is solid: it draws dark metal between a tractor's chassis rails and under a transporter's runways, where a
+model of rails and decks shows the road. `belly.fill` (in `build.py`, after the stretch) looks at the model from above
+in sprite pixels and lays a flat `car_trim` plate at y 0.078 under every drawn pixel left open, inner pixels only (a
+drawn pixel with all eight neighbours drawn) and holes of 3 pixels or more. The opaque masks are in `belly.json`
+(`python3 tools/models/carsmith/belly.py` rewrites it from the style file) so the build needs no game data. Truck Cab
+366 missing pixels → 16, Transporter 782 → 144, Tow Truck 270 → 66.
+
+### Lamps (`lamps.py`, `lamps.json`)
+
+The game lights a car by patching its sprite: delta 6 is the left headlight, 5 the left brake light (the right ones are
+the same patches mirrored), 15 and 16 what stands on the roof. `python3 tools/models/carsmith/lamps.py` stores each
+patch's centre, size and pixel count, and `styles.resolve` turns them into `lamp_x`, `tail_x` (cells from the centre
+line) and `roof_light` (z, half width). `Car.lamps_front` / `lamps_rear` put the lamp there instead of at the family's
+share of the body's width (a pair stands about the point; a fin keeps its lamp), `extras.lightbar` and `extras.taxi`
+stand where the patch is. 65 vehicles have a headlight patch, 68 a brake light, 19 a roof light. `lamp_x=` / `tail_x=`
+in a car's row (art columns) overrule the patch, 0 gives the family's place back. Height, size and kind of a lamp are
+still the family's: a patch is the lamp seen from above with its glow, which says little about either.
+
 ### The sprite reader (`sprite.py`, `sprite.json`)
 
-`python3 tools/models/carsmith/sprite.py [--only ids --show] [--sheet out.png]` reads every car's sprite into `sprite.json`:
+`python3 tools/models/carsmith/sprite.py [--only ids --show] [--sheet out.png]` reads every car's sprite into `sprite.json`
+(a vehicle of one colour has no variants to compare, so nothing is read for it; none of them was trusted before):
 
 - **Lacquer** is a pixel whose chroma (rgb minus its luminance) changes over the 38 colour variants (deviation above 20).
   Plain deviation marks everything: a remap also tints glass and chrome.
 - **Screens** are runs of rows without lacquer in a band 2 to 7 pixels off the centre line; they split the lacquer into the
   panels `roof`, `hood`, `boot`, `flank`. Each panel gets 48 sample points from its lit pixels (50th to 92nd percentile of
   luminance) and a `tone` (its brightness relative to the roof).
-- **Split windscreen**: `split.rise` is how far the windscreen's centre column rises towards the frame's brightness. From .9
+- **Split windscreen**: `split.rise` is how far the windscreen's centre column rises towards the frame's brightness. From .75
   `styles.resolve` gives the car `split_front` (a post down the middle), unless its row sets one.
-- `ok` (`trusted`) holds only for the plain car families whose read windscreen lies within 3 rows of the style's and whose
+- `ok` (`trusted`) holds only for the plain car families whose read windscreen lies within 4 rows of the style's and whose
   tones are sane. Only those use the reading.
 
 A car without a `PAINT` entry and with an `ok` reading takes its colours per panel (`("panel", name)`): the roof its own, the
@@ -295,11 +364,21 @@ glass behind thick pillars and heavy, plain metal. In `styles.py`:
 python3 tools/audit/carcheck.py --cars build/carsmith     # plan, doors, windows, posts, tyres: 0 flagged
 ```
 
+```
+python3 tools/models/carsmith/pixelcheck.py --cars build/carsmith [--only 42,56] [--sheet out.png] [--json out.json]
+```
+
+`pixelcheck.py` counts, per car, the sprite's pixels the model does not cover from above (missing: red on the sheet)
+and the pixels it covers outside the picture (extra: blue), a pixel counting as covered above 50 %; for traced cars
+also the side glass against the traced band (informative: the panes are narrower than the band by the rail and sill).
+It is a measure, not a gate. Fleet on 2026-12-29: 216,463 sprite pixels; before the drawn size, the follow-the-edge
+outline and the floor plates 6500 missing (3.00 %) and 5099 extra (2.36 %).
+
 `audit_car_models.py` (`--doubles`, `--overlaps`) reads `assets/models/cars`; its `CARS` constant names the folder.
 Look at the result in the game as well (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=<id> REG2_3D_TESTSKIN=<sprite>`): the
 wavy walls passed every audit and were only visible there.
 
-State on 2026-12-28 (83 cars): 3,267,465 triangles (2,041,569 before the cabins were furnished); length and width equal the sprite's (the wrecks up to
+State on 2026-12-28 (83 cars): 2,830,057 triangles (2,041,569 before the cabins were furnished); length and width equal the sprite's (the wrecks up to
 0.004 cell narrower, their panels are bent after the fit); outline overlap (IoU) 0.959 on average, 0.901 at worst (the
 flat wagon, 61), against 0.958 and 0.904 for the Blender fleet; carcheck 0 flagged; 0 doubled triangles. Eight vehicles
 "overhang" in `audit_car_models.py`: buffers, landing legs, smokestacks and the tow frame, all meant.
@@ -321,7 +400,6 @@ arched roof (12, 46, 62). Wheels are lathed with 24 sides.
 
 ## Known limits
 
-- Miara (37): a round patch of paint shows over the rear louvre in the game, not in the previews. Cause not found.
 - Trailers 55, 65 and 66 stand on their rear axle and landing legs; the table's front axle has no wheels.
 - `--overlaps` still counts coplanar pairs inside `car_paint`, mostly on the food vans' boxes: same colour, not visible.
   Splitting the faces for the damage multiplies the count (4,390 on 2026-12-27) without adding a new overlap; the audit takes minutes, run it per car in parallel.

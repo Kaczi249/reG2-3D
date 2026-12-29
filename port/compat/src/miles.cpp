@@ -702,7 +702,8 @@ struct WeatherVoice
     Stream* mStream = NULL;
     bool mLoop = false;
 };
-WeatherVoice sWeatherVoices[5]; // 0 the rain loop, 1..4 the thunder shots
+const int kWeatherShots = 4; // reG2-3D
+WeatherVoice sWeatherVoices[kWeatherLoops + kWeatherShots]; // the rain's layers, then the thunder shots
 
 void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
 {
@@ -1402,12 +1403,16 @@ DXDEC void AILCALL AIL_stream_ms_position(HSTREAM h, S32 FAR* total_milliseconds
     }
 }
 
-// reG2-3D: the weather's sounds (port/src/weather.cpp): a looping WAV whose volume follows the rain, and one-shot
+// reG2-3D: the weather's sounds (port/src/weather.cpp): looping WAVs whose volumes follow the rain, and one-shot
 // WAVs for the thunder claps (the weather's own voices; they outlive the driver closing and reopening).
-bool port_WeatherLoop(const char* name, int volume)
+bool port_WeatherLoop(int layer, const char* name, int volume)
 {
+    if (layer < 0 || layer >= kWeatherLoops)
+    {
+        return false;
+    }
     std::lock_guard<std::recursive_mutex> lock(Lock());
-    WeatherVoice& v = sWeatherVoices[0];
+    WeatherVoice& v = sWeatherVoices[layer];
     if (volume <= 0)
     {
         if (v.mStream && v.mStream->mFade < 0)
@@ -1432,7 +1437,8 @@ bool port_WeatherLoop(const char* name, int volume)
         v.mStream->mLoopCount = 0; // for ever
         v.mStream->mStatus = SMP_PLAYING;
         v.mStream->mGain = -1;
-        v.mStream->mPos = 0;
+        // Turn 1034: from somewhere inside the loop, so that no two showers begin the same way.
+        v.mStream->mPos = v.mStream->mTotalFrames ? (double)(SDL_GetTicksNS() / 1000 % v.mStream->mTotalFrames) : 0;
         v.mStream->mCurFrame = UINT_MAX;
     }
     v.mStream->mFade = -1;
@@ -1460,8 +1466,8 @@ bool port_WeatherPlay(const char* name, int volume)
     s->mPos = 0;
     s->mCurFrame = UINT_MAX;
     s->mFade = -1;
-    int slot = 1;
-    for (int i = 1; i < 5; i++)
+    int slot = kWeatherLoops;
+    for (int i = kWeatherLoops; i < kWeatherLoops + kWeatherShots; i++)
     {
         if (!sWeatherVoices[i].mStream)
         {

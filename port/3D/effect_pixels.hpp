@@ -187,6 +187,25 @@ inline void Texel(int slot, float nx, float ny, float rgb[3], float* pAlpha)
         rgb[1] = Clamp01(shine + 0.05f);
         rgb[2] = Clamp01(shine + 0.10f);
     }
+    else if (slot == kRainSheet)
+    {
+        // A patch of rain some way off: thin streaks side by side, each faint at its tail and bright at its head (the
+        // quad's lower end, ny +1). One quad carries what would be a dozen drops.
+        const int count = 13;
+        for (int i = 0; i < count; i++)
+        {
+            const float sx = (static_cast<float>(i) + 0.15f + 0.70f * Hash(i, 61)) / count * 1.88f - 0.94f;
+            const float len = 0.24f + 0.26f * Hash(i, 67);
+            const float head = -0.94f + len + (1.88f - len) * Hash(i, 71);
+            const float t = (ny - (head - len)) / len;
+            if (t <= 0.0f || t >= 1.0f)
+            {
+                continue;
+            }
+            const float across = (nx - sx) / 0.017f;
+            a += expf(-across * across) * Smooth(0.0f, 0.75f, t) * Smooth(1.0f, 0.93f, t) * (0.45f + 0.55f * Hash(i, 73));
+        }
+    }
     *pAlpha = Clamp01(a);
 }
 } // namespace PortEffectPixels

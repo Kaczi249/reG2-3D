@@ -12,7 +12,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -qq
 # reG2-3D (docs-3d/UPSTREAM-3D.md): glslc and the Vulkan headers for the Vulkan renderer (port/cmake3d.cmake)
-COMMON="cmake ninja-build pkg-config curl ca-certificates xz-utils file glslc libvulkan-dev"
+COMMON="cmake ninja-build patch pkg-config curl ca-certificates xz-utils file glslc libvulkan-dev"
 case $T in
     # The headers and libraries come from the system root that deps.sh makes with mmdebstrap.
     linux32 | linuxarm64) PKGS="clang lld llvm g++ mmdebstrap gpg debian-archive-keyring" ;;

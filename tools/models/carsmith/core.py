@@ -217,6 +217,8 @@ class Mesh(object):
         if self.anchors:
             tidy = lambda p: [round(float(x), 4) for x in p]
             node["extras"] = {"cockpit": {**{k: tidy(p[0]) if k in ("eye", "wheel") else [tidy(q) for q in p] for k, p in self.anchors.items()}, **self.about}}
+        if getattr(self, "plan", None):     # the drawn car's width and length in cells (drawn.py)
+            node.setdefault("extras", {})["plan"] = self.plan
         js = {"asset": {"version": "2.0", "generator": "reG2-3D carsmith"}, "scene": 0,
               "scenes": [{"nodes": [0]}], "nodes": [node],
               "meshes": [{"name": "Car", "primitives": prims}], "materials": mats, "accessors": accs,

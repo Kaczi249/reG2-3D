@@ -45,10 +45,11 @@ float GatherLampShade(vec3 world, vec3 n, float z)
             vec4 lamp = uDynPosRange[i];
             vec3 to = lamp.xyz - world;
             float d2 = dot(to, to);
-            if (d2 > lamp.w * lamp.w || uDynDir[i].w > 0.0) { continue; }
+            if (d2 > lamp.w * lamp.w || (uDynDir[i].w > 0.0 && uDynDir[i].w < 1.5)) { continue; }
             float haze;
             vec3 c = SceneLightContribution(world, lamp.xyz, lamp.w, uDynColourCeil[i].rgb, uDynColourCeil[i].w,
-                                            uDynDir[i], 0.0, haze) * SceneLampFacing(n, to);
+                                            uDynDir[i], 0.0, haze) *
+                     (uDynDir[i].w > 1.5 ? SceneHeadlampFacing(n, to) : SceneLampFacing(n, to));
             float e = dot(c, c) * (1.55 / 3.0);
             all += e;
             if (uDynShadowSlot[i] >= 0 || e < 0.004 || rays >= 6) { continue; }

@@ -904,6 +904,37 @@ void UploadBlock(const GLFuncs& gl, GLuint* pBuffer, int* pBytes, const unsigned
 // Turn 1027: which lights reach into which strip of the map (LightSlabs in lighting.glsl): kDynSlabs strips across x
 // and as many across y, laid over all that the frame's lights reach. A point's candidates are the lights of both its
 // strips.
+// Turn 1033: how far to either side a car's headlights go, as a slope off their direction (SceneHeadlamps ends there), and
+// from where to where on the map's two axes a light reaches: headlights light a sector ahead of them, not a circle.
+const float kSpotSpread = 1.19f;
+bool IsSpot(const DynamicLight& light) { return light.mBeam > 1.5f; }
+void LightExtent(const DynamicLight& light, int axis, float* pLo, float* pHi)
+{
+    const float at = axis == 0 ? light.mPos.mX : light.mPos.mY;
+    const float reach = light.mRange > 0.0f ? light.mRange : 0.0f;
+    float lo = 0.0f, hi = 0.0f;
+    if (IsSpot(light))
+    {
+        const float ahead = axis == 0 ? light.mDirX : light.mDirY, side = axis == 0 ? -light.mDirY : light.mDirX;
+        const float len = 1.0f / sqrtf(1.0f + kSpotSpread * kSpotSpread);
+        for (float s : {-kSpotSpread, kSpotSpread})
+        {
+            const float edge = (ahead + side * s) * len * reach;
+            lo = fminf(lo, edge), hi = fmaxf(hi, edge);
+        }
+        // The arc's own farthest point lies along the axis when that is inside the sector.
+        hi = ahead > len ? reach : hi;
+        lo = ahead < -len ? -reach : lo;
+        lo -= 0.30f, hi += 0.30f; // the two lamps stand to either side, and the sector is that much wider at its tip
+    }
+    else
+    {
+        lo = -reach, hi = reach;
+    }
+    // A little over the reach, for the rounding on both sides.
+    *pLo = at + lo - 0.05f, *pHi = at + hi + 0.05f;
+}
+
 void BuildDynLightSlabs(int count, int lights, unsigned char* pRaw)
 {
     float* pMap = reinterpret_cast<float*>(pRaw);
@@ -911,24 +942,23 @@ void BuildDynLightSlabs(int count, int lights, unsigned char* pRaw)
     const int rowWords = (count + 127) / 128 * 4;
     for (int axis = 0; axis < 2; axis++)
     {
-        auto at = [axis](const DynamicLight& light) { return axis == 0 ? light.mPos.mX : light.mPos.mY; };
-        // A little over the reach, for the rounding on both sides.
-        auto reach = [](const DynamicLight& light) { return (light.mRange > 0.0f ? light.mRange : 0.0f) + 0.05f; };
         float lo = 0.0f, hi = 1.0f;
         for (int i = 0; i < lights; i++)
         {
-            const float a = at(sDynamicLights[i]), r = reach(sDynamicLights[i]);
-            lo = i == 0 || a - r < lo ? a - r : lo;
-            hi = i == 0 || a + r > hi ? a + r : hi;
+            float from, to;
+            LightExtent(sDynamicLights[i], axis, &from, &to);
+            lo = i == 0 || from < lo ? from : lo;
+            hi = i == 0 || to > hi ? to : hi;
         }
         const float scale = static_cast<float>(kDynSlabs) / (hi - lo);
         pMap[axis] = lo;
         pMap[2 + axis] = scale;
         for (int i = 0; i < lights; i++)
         {
-            const float a = at(sDynamicLights[i]), r = reach(sDynamicLights[i]);
-            const int first = std::max(static_cast<int>((a - r - lo) * scale), 0);
-            const int last = std::min(static_cast<int>((a + r - lo) * scale), kDynSlabs - 1);
+            float from, to;
+            LightExtent(sDynamicLights[i], axis, &from, &to);
+            const int first = std::max(static_cast<int>((from - lo) * scale), 0);
+            const int last = std::min(static_cast<int>((to - lo) * scale), kDynSlabs - 1);
             for (int slab = first; slab <= last; slab++)
             {
                 pBits[(axis * kDynSlabs + slab) * rowWords + (i >> 5)] |= 1u << (i & 31);
@@ -1978,6 +2008,7 @@ bool Ensure(GLRenderer* pRenderer)
     }
     if (sWidth <= 0 || sHeight <= 0 || !CreateTarget(gl))
     {
+        PortShader::NoteFailure("the 3D frame's target");
         sReady = false; // from above the game draws its own picture again
         sFailed = true;
         return false;
@@ -2333,7 +2364,8 @@ int BeginLampShadows(const Vec3& centre)
     // narrower cone (tan 1.8 instead of 2.4, which still covers the beam's 0.06 + 0.58·ahead gaussian and the road
     // under it). The point lamps keep the rest of the atlas; 16 slots hold 14 street lamps beside the two beams.
     // REG2_3D_BEAMSHADOW=0 leaves the beams out for an A/B.
-    constexpr int kBeamShadowSlots = 2;
+    // Turn 1033: a car's two headlights are one light now, with one tile: a quarter of the table, the four nearest cars.
+    const int kBeamShadowSlots = std::max(LampSlotCount() / 4, 1);
     constexpr float kBeamShadowReach = 14.0f;
     for (int i = 0; i < sDynamicCount; i++)
     {
@@ -2450,7 +2482,7 @@ int BeginLampShadows(const Vec3& centre)
         Vec3 fwd;
         if (light.mBeam > 0.5f)
         {
-            fwd = {light.mDirX, light.mDirY, -0.35f};
+            fwd = {light.mDirX, light.mDirY, IsSpot(light) ? -0.12f : -0.35f};
         }
         else
         {
@@ -2503,6 +2535,12 @@ int BeginLampShadows(const Vec3& centre)
             const float reach = light.mRange * 1.25f;
             out.mFar = reach > 0.6f ? reach : 0.6f;
             out.mReach = out.mFar + 1.0f;
+            if (IsSpot(light))
+            {
+                out.mTan = kSpotSpread + 0.06f;
+                out.mFar = fmaxf(light.mRange, 1.0f);
+                out.mReach = out.mFar + 0.5f;
+            }
         }
         else
         {
@@ -4164,6 +4202,33 @@ void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre
 int DynamicLightCount()
 {
     return sDynamicCount;
+}
+
+Vec3 LightInAir(float x, float y, float z)
+{
+    Vec3 sum = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < sDynamicCount; i++)
+    {
+        const DynamicLight& light = sDynamicLights[i];
+        const float dx = x - light.mPos.mX, dy = y - light.mPos.mY, dz = z - light.mPos.mZ;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= light.mRange * light.mRange || z > light.mCeiling)
+        {
+            continue;
+        }
+        float k = 1.0f - sqrtf(d2) / light.mRange;
+        if (light.mBeam > 0.0f)
+        {
+            // A headlight reaches only ahead of itself.
+            const float flat = sqrtf(dx * dx + dy * dy);
+            const float ahead = flat > 1e-3f ? (dx * light.mDirX + dy * light.mDirY) / flat : 0.0f;
+            k *= std::max(0.0f, std::min((ahead - 0.80f) / 0.15f, 1.0f));
+        }
+        sum.mX += light.mColour.mX * k;
+        sum.mY += light.mColour.mY * k;
+        sum.mZ += light.mColour.mZ * k;
+    }
+    return sum;
 }
 
 namespace

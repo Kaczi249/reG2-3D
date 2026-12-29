@@ -16,12 +16,21 @@ namespace PortShader
 {
 namespace
 {
+// A program of the full profile failed on this machine: the 3D view tries the low one (ForceLowProfile).
+bool sLowForced;
+// What failed last, for the notice on the screen (NoteFailure).
+char sFailure[64];
+
 // Turn 694: the Android low profile's shaders (REG2_LOW in shader/*.glsl) drop the sun shadow taps, the tile
 // relief/parallax, the ambient occlusion lookups, the water wave layers, the lamp specular and the model shader's
 // procedural detail — the fragment work that keeps a phone at a frame a second. A desktop compiles the full shaders
 // unless REG2_3D_LOW=1 asks for the same cut, for an A/B measurement.
 bool LowProfileOn()
 {
+    if (sLowForced)
+    {
+        return true;
+    }
     static const bool sLow = [] {
         if (const char* pSwitch = getenv("REG2_3D_LOW"))
         {
@@ -355,6 +364,7 @@ GLuint Compile(const GLFuncs& gl, GLenum type, const char* body, bool es, const 
         char log[2048];
         gl.glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
         fprintf(stderr, "[%s] shader error: %s\n", tag, log);
+        NoteFailure(tag);
         gl.glDeleteShader(shader);
         return 0;
     }
@@ -369,11 +379,29 @@ bool LowProfile()
     return LowProfileOn();
 }
 
+bool ForceLowProfile()
+{
+    if (LowProfileOn())
+    {
+        return false;
+    }
+    sLowForced = true;
+    return true;
+}
+
+void NoteFailure(const char* what)
+{
+    snprintf(sFailure, sizeof(sFailure), "%s", what);
+}
+
+const char* LastFailure()
+{
+    return sFailure;
+}
+
 namespace
 {
-const int kStartTries = 2;
 std::uint64_t sStartKey;
-int sStartTries; // the starts in a row that ended in a step, this one counted
 bool sStartOpen; // steps are noted
 bool sStartSkips3D;
 bool sStartSkipsVulkan;
@@ -398,65 +426,84 @@ const std::string& StartFile()
     return sFile;
 }
 
-void WriteStart(int tries, const char* what)
+// "running <step>": a start is in that step, or ended in it. "off <step>": the step is left out.
+void WriteStart(const char* state, const char* what)
 {
     if (FILE* pFile = fopen(StartFile().c_str(), "wb"))
     {
-        fprintf(pFile, "%016llx %d %s\n", static_cast<unsigned long long>(sStartKey), tries, what);
+        fprintf(pFile, "%016llx %s %s\n", static_cast<unsigned long long>(sStartKey), state, what);
         fclose(pFile);
     }
 }
+
+// The question after a start that ended in the 3D's: true to play without it.
+bool AskWithout3D(const char* what)
+{
+    if (getenv("GTA2_NO_MESSAGEBOX"))
+    {
+        return true;
+    }
+    char text[640];
+    snprintf(text, sizeof(text),
+             "The last time, the game ended while it was starting its 3D graphics (%s).\n\n"
+             "It can play without them, in the classic top-down view. Switching to the 3D view in the game tries them again at "
+             "the next start.",
+             what);
+    const SDL_MessageBoxButtonData buttons[2] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Play without 3D"},
+        {0, 0, "Try 3D again"}};
+    const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING | SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT, nullptr, "reG2-3D", text, 2,
+                                    buttons, nullptr};
+    int id = 1;
+    return !SDL_ShowMessageBox(&box, &id) || id != 0;
+}
 } // namespace
 
-void StartBegin(const GLFuncs& gl)
+void StartCheck()
 {
-    static bool sBegun;
-    if (sBegun || StartFile().empty())
+    if (StartFile().empty())
     {
         return;
     }
-    sBegun = true;
-    // Another version of the game or of the driver tries again.
+    // Another version of the game tries again.
     sStartKey = 1469598103934665603ull;
     HashBytes(&sStartKey, port_BuildId(), strlen(port_BuildId()));
-    const GLenum names[3] = {GL_VERSION, GL_VENDOR, GL_RENDERER};
-    for (int i = 0; i < 3; i++)
-    {
-        const char* pText = reinterpret_cast<const char*>(gl.glGetString(names[i]));
-        HashBytes(&sStartKey, pText ? pText : "", pText ? strlen(pText) : 0);
-    }
     unsigned long long key = 0;
-    int tries = 0;
-    char what[64] = "";
+    char state[16] = "", what[64] = "";
     if (FILE* pFile = fopen(StartFile().c_str(), "rb"))
     {
-        if (fscanf(pFile, "%16llx %d %63[^\n]", &key, &tries, what) != 3 || key != sStartKey)
-        {
-            tries = 0;
-        }
+        const bool read = fscanf(pFile, "%16llx %15s %63[^\n]", &key, state, what) == 3;
         fclose(pFile);
+        if (!read || key != sStartKey)
+        {
+            state[0] = '\0';
+        }
     }
-    if (tries > 0)
+    const bool vulkan = strcmp(what, "Vulkan") == 0;
+    if (strcmp(state, "running") == 0)
     {
-        SDL_Log("3D: the last start ended in \"%s\" (%d in a row)", what, tries);
+        SDL_Log("3D: the last start ended in \"%s\"", what);
+        // Without Vulkan nothing is lost (OpenGL draws the 3D view), so nothing is asked.
+        if (vulkan || AskWithout3D(what))
+        {
+            WriteStart("off", what);
+            snprintf(state, sizeof(state), "off");
+        }
     }
-    if (tries >= kStartTries)
+    if (strcmp(state, "off") == 0)
     {
-        // The file stays as it is: the starts after this one leave the step out too.
-        sStartSkipsVulkan = strcmp(what, "Vulkan") == 0;
-        sStartSkips3D = !sStartSkipsVulkan;
-        SDL_Log("3D: %s off on this device with this version", sStartSkipsVulkan ? "Vulkan is" : "the 3D view and its lighting are");
-        return;
+        sStartSkipsVulkan = vulkan;
+        sStartSkips3D = !vulkan;
+        SDL_Log("3D: %s off (%s)", vulkan ? "Vulkan is" : "the 3D view and its lighting are", what);
     }
-    sStartTries = tries + 1;
-    sStartOpen = true;
+    sStartOpen = !sStartSkips3D;
 }
 
 void StartStep(const char* what)
 {
     if (sStartOpen)
     {
-        WriteStart(sStartTries, what);
+        WriteStart("running", what);
         // REG2_3D_STARTCRASH=<step>: the process ends there, to try the guard
         const char* pCrash = getenv("REG2_3D_STARTCRASH");
         if (pCrash && strcmp(pCrash, what) == 0)
@@ -470,7 +517,27 @@ void StartDone()
 {
     if (sStartOpen)
     {
-        sStartOpen = false;
+        if (sStartSkipsVulkan)
+        {
+            WriteStart("off", "Vulkan");
+        }
+        else
+        {
+            remove(StartFile().c_str());
+        }
+    }
+}
+
+void StartClose()
+{
+    StartDone();
+    sStartOpen = false;
+}
+
+void StartRetry()
+{
+    if (sStartSkips3D)
+    {
         remove(StartFile().c_str());
     }
 }
@@ -487,7 +554,6 @@ bool StartSkipsVulkan()
 
 void CacheProven()
 {
-    StartDone();
     if (sGuard == kGuardLoading)
     {
         sGuard = kGuardProven;
@@ -512,6 +578,15 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
                             const char* const* pNames, int attributeCount)
 {
     Program program = {0, false};
+    // REG2_3D_FAILSHADER=<part of a tag>: that program fails to build, as on a driver that refuses it, to try the
+    // low profile's second attempt and the notice (frame3d.cpp); REG2_3D_FAILSHADER_LOW=1 fails the low profile too.
+    const char* pFail = getenv("REG2_3D_FAILSHADER");
+    if (pFail && *pFail && strstr(tag, pFail) && (!LowProfileOn() || getenv("REG2_3D_FAILSHADER_LOW")))
+    {
+        fprintf(stderr, "[%s] shader error: REG2_3D_FAILSHADER\n", tag);
+        NoteFailure(tag);
+        return program;
+    }
     StartStep(tag); // turn 1030
     const auto start = std::chrono::steady_clock::now();
     // Turn 884: the program-binary cache first: a hit is one glProgramBinary instead of two compiles and a link.
@@ -563,6 +638,7 @@ Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const ch
         char log[2048];
         gl.glGetProgramInfoLog(program.mId, sizeof(log), nullptr, log);
         fprintf(stderr, "[%s] link error: %s\n", tag, log);
+        NoteFailure(tag);
         return program;
     }
     program.mOk = true;

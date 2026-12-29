@@ -1,4 +1,4 @@
-// The log: SDL's log lines kept in memory and written to a file for a crash or an error box, in $RECOMPLAUNCHER_DATA,
+// The log: SDL's log lines kept in memory and written to a file for a crash or an error box, in $RECOMPLAUNCHER_DATA, // reG2-3D
 // else next to the executable when that folder is writable, else in the per-user folder.
 // $GTA2_LOG_FILE: every line written to that file as it comes.
 // reG2-3D (turn 1026): one log, named after the executable: reG23D.log (a network server's: reG23D-server.log, so a
@@ -10,12 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <chrono>
+#include <chrono> // reG2-3D
 #include <condition_variable>
 #include <deque>
-#include <mutex>
+#include <mutex> // reG2-3D
 #include <string>
-#include <thread>
+#include <thread> // reG2-3D
 #include <vector>
 
 #if !defined(_WIN32)
@@ -163,12 +163,12 @@ void Keep(const std::string& line)
     s.mLast.push_back(line);
 }
 
-std::string Stamped(const char* level, const std::string& text)
+std::string Stamped(const char* level, const std::string& text) // reG2-3D
 {
     const Uint64 ms = SDL_GetTicks();
     char stamp[32];
     snprintf(stamp, sizeof(stamp), "[%4u.%03u] ", (unsigned)(ms / 1000), (unsigned)(ms % 1000));
-    return stamp + (level + text);
+    return stamp + (level + text); // reG2-3D
 }
 
 void OpenLog();
@@ -206,7 +206,7 @@ void Drain()
     {
         WriteLine(line);
     }
-}
+} // reG2-3D
 
 void WriterMain()
 {
@@ -276,9 +276,9 @@ void Add(const std::string& line, bool start)
     }
     else
     {
-        s.mSignal.notify_one();
+        s.mSignal.notify_one(); // reG2-3D
     }
-}
+} // reG2-3D
 
 void SDLCALL LogOutput(void*, int category, SDL_LogPriority priority, const char* message)
 {
@@ -297,7 +297,7 @@ const char kCarriedEnd[] = "===== This start:";
 
 std::string LastCrash(const std::string& path)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) // reG2-3D
     size_t size = 0;
     char* pData = static_cast<char*>(SDL_LoadFile(path.c_str(), &size));
     const std::string old(pData ? pData : "", pData ? size : 0);
@@ -337,13 +337,13 @@ bool CreateLog(const std::string& path, bool carry = true)
         return false;
     }
     S().mPath = path;
-    if (!crash.empty())
+    if (!crash.empty()) // reG2-3D
     {
         Write(crash.data(), crash.size());
         WriteLine(kCarriedEnd);
     }
     return true;
-}
+} // reG2-3D
 
 // Creates the file, once.
 void OpenLog()
@@ -427,18 +427,18 @@ void port_StartLog(int argc, char** argv)
     const wchar_t* pEnvPath = _wgetenv(L"GTA2_LOG_FILE");
     if (pEnvPath)
     {
-        CreateLog(Utf8(pEnvPath), false);
+        CreateLog(Utf8(pEnvPath), false); // reG2-3D
     }
 #else
     if (const char* pEnvPath = getenv("GTA2_LOG_FILE"))
     {
-        CreateLog(pEnvPath, false);
+        CreateLog(pEnvPath, false); // reG2-3D
     }
 #endif
-    sWriteTried = sEveryLine = S().mToFile = S().mFile != NoFile();
+    sWriteTried = sEveryLine = S().mToFile = S().mFile != NoFile(); // reG2-3D
     for (int i = 1; i < argc; i++)
     {
-        sLogName = strcmp(argv[i], "--server") ? sLogName : "reG23D-server.log";
+        sLogName = strcmp(argv[i], "--server") ? sLogName : "reG23D-server.log"; // reG2-3D
     }
     SDL_GetLogOutputFunction(&sDefaultOutput, &sDefaultUserData);
     SDL_SetLogOutputFunction(LogOutput, NULL);
@@ -479,7 +479,7 @@ void port_StartLog(int argc, char** argv)
 
 const char* port_WriteLog()
 {
-    {
+    { // reG2-3D
         Guard lock(S().mLock);
         ToFile(S());
     }
@@ -492,18 +492,18 @@ void port_LogText(const char* text)
 {
     std::vector<std::string> lines;
     {
-        State& s = S();
+        State& s = S(); // reG2-3D
         Guard lock(s.mLock);
         s.mPartial += text;
         for (size_t eol; (eol = s.mPartial.find('\n')) != std::string::npos; s.mPartial.erase(0, eol + 1))
         {
-            if (eol)
+            if (eol) // reG2-3D
             {
-                lines.push_back(Stamped("", s.mPartial.substr(0, eol)));
+                lines.push_back(Stamped("", s.mPartial.substr(0, eol))); // reG2-3D
             }
         }
-    }
-    for (const std::string& line : lines)
+    } // reG2-3D
+    for (const std::string& line : lines) // reG2-3D
     {
 #if defined(__EMSCRIPTEN__)
         Add(line, false);
@@ -511,7 +511,7 @@ void port_LogText(const char* text)
         Add(line, true);
 #endif
     }
-}
+} // reG2-3D
 
 std::string port_WithLogPath(const char* text)
 {

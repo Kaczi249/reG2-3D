@@ -29,7 +29,8 @@ enum FxSlot
     kDrops = 33,  // loose drops
     kStream = 34, // a length of a jet, along the quad's x
     kCrown = 35,  // water thrown up from the quad's lower edge
-    kNumSlots = 36,
+    kRainSheet = 36, // many small falling drops at once (turn 1034)
+    kNumSlots = 37,
 };
 struct Quad
 {

@@ -1,0 +1,14 @@
+UpdateRollingDigits() read mTargetDigits as an offset from mShownDigits, past the end of that array.
+
+--- a/Source/RollingDigitCounter.cpp
++++ b/Source/RollingDigitCounter.cpp
+@@ -279,8 +279,7 @@
+ 
+     for (s32 idx = mNonUsedDigits; idx < kNumDigits; idx++)
+     {
+-        // idx + 20 is mTargetDigits[idx]; written as an offset from mShownDigits, as in the original
+-        if (mShownDigits[idx + 20] != mShownDigits[idx] || mScrollOffsets[idx])
++        if (mTargetDigits[idx] != mShownDigits[idx] || mScrollOffsets[idx])
+         {
+             if (mbRollingUp)
+             {
