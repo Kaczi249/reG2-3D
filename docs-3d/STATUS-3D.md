@@ -55,27 +55,6 @@ log). The numbering is the original one: other entries refer to these numbers.
     `#123`, `#197`, `#208`) wait for upstream: they change what a client and a server exchange. `#172` is fixed here (t655).
     `upstream_report.py --check` needs the local refs `refs/remotes/upstream/pr/<N>` of the merged PRs.
 
-44. **DONE — the peds' clothing layers.** The three `ped_*.glb` come from `build_ped.py` again and carry every layer
-    (checked in turn 1039: hair, beards, faces, garments, mannequin), not the scan's 9 materials.
-
-46. **OPEN (t971) — what is still unused in the 56 concept-art files** (`/mnt/Storage/Games/GTA 2/tmp/gta2-artwork/`,
-    38 concepts + 18 renders, `manifest.csv`). Used so far: the police and SWAT palettes, the helmet's goggle band and
-    shield badge, the vest's reflective stripes, the shoulder pads and the SWAT chest star (t957–964), the gang and
-    service palettes (t964), the night city glow (t968) and the Race render's magenta dusk with the darker nights
-    (t973). Left, in order of value:
-    a., b. **the characters**: done in turn 1039 (special agent, Z-Men, Yakuza, scientist, SWAT, Loonies, Krishnas,
-       rednecks); the Yakuza's tattoos, the redneck's cap and braces in turn 1061, the agent's two pistols in turn 1074;
-    c. **the weapons' art**: done on 2026-12-29 (the ElectroGun's cyan lamps, coil and tip, the baton's tip;
-       [models-kb/07-weapons-and-pickups.md](models-kb/07-weapons-and-pickups.md)). The art's teal is those lamps' light
-       on dark steel, so no receiver was repainted;
-    d. **atmosphere**: closed on 2026-12-29, nothing to add: the levels' own lights already hold the green, cyan and
-       blue ones (REFERENCE-3D.md, NEON SIGNS);
-    e. **the car renders and wireframes** (Z-Type, Wellard, CopCar, Benson, The Chase, WantedLevel, PoliceChase,
-       `TAXI-GTA2-RENDERWIREFRAME.png`, `COPCAR-GTA2-RENDERWIREFRAME.png`) are hero-model references (item 45, closed on
-       2026-12-29: no more hero models are planned).
-    The "Unknown 1..9" / Shooter / HareKrishna2 sheets have no canonical game look; the promo logo and the magazine
-    covers have no in-game use.
-
 48. **PARTLY DONE (t1045, t1050) — ANALOGUE WALK: the left stick sets the pace on foot.** Done: up to 45 % of the
     stick's travel the player walks at a pedestrian's pace (1/32 of a block a step), from 90 % he runs (1/16); in
     the 3D view the pace follows the stick between the two and the body blends walk and run by the ground it covers;
@@ -107,6 +86,12 @@ passenger's keys and RESET ALL CHEATS were put right in turn 1061. The new texts
 **49** (no body at the end of a respawn countdown) — the game removes a dead ped after 200 steps off the screen, and
 after a teleport the camera lags behind, so it removed the player's own. Fixed in turn 1061.
 
+**44** (the peds' clothing layers) — the three `ped_*.glb` come from `build_ped.py` and carry every layer (turn 1039).
+
+**46** (the 56 concept-art files, `gta2-artwork`) — all used that has a place in the game: palettes and police gear (t957–964), the
+night city (t968), the dusk (t973), the characters (turns 1039, 1061, 1074), the weapons' lamps. The car renders belonged to item
+45; the "Unknown 1..9", Shooter and HareKrishna2 sheets, the logo and the magazine covers have no use in the game.
+
 Closed by the owner on 2026-12-29, the rest not to be done: **35** (port candidates from
 Grand-Theft-Auto-2-Recompiled — what was taken is in [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md) §0),
 **36** (gta2-frontend-fix — [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md)), **45** (hero car models — six
@@ -127,8 +112,7 @@ Gone through one by one on 2026-12-29. Dropped: the top-down water (it is there:
 - **Bridge/overpass clearance is exactly one cell**: the bake puts the deck's underside at the road top of the level
   below. The tallest car model is 0.80 of a cell (car 27). If a truck clips, thin the deck slab, not the truck.
 - **Ledger check reads committed state** (`git diff <merge-base> HEAD`) — run
-  `python3 tools/repo/upstream_report.py --check` **after** committing. It is red on `95079e813`: unmarked hunks in
-  `port.yml`, three READMEs, `miles.cpp` and `twin_stick.cpp`.
+  `python3 tools/repo/upstream_report.py --check` **after** committing. Green since turn 1080.
 
 ### Recent turns (the newest; older turns: [status/INDEX.md](status/INDEX.md))
 
