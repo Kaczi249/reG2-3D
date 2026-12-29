@@ -22,16 +22,17 @@ const char* const kFillKey = "port_tier_fill";       // the measurement, for the
 const char* const kDrawsKey = "port_tier_draws";
 
 // Raised when the test or the thresholds change: every device measures again.
-const int kBenchVersion = 1;
+const int kBenchVersion = 2;
 
 // The thresholds. The fill score is taken against the screen: how many times a second the device shades its own
 // screen with the reference shader ("screens a second"), because a phone with twice the pixels needs twice the fill
 // for the same picture. kRef* are the Mi 9 Lite's numbers (Adreno 616, 1080x2340), the phone the low profile was
 // tuned on.
-// NOT MEASURED YET: the phone was locked when this was written, so both are estimates on the careful side.
-// REG2_3D_TIER_REF="<screens>,<draws>" replaces them; the log line of the first start has the device's own numbers.
-const float kRefScreens = 60.0f;
-const float kRefDraws = 120.0f;
+// Measured on that phone (turn 1048, four first starts): 31, 28, 27, 26 screens a second and 277, 285, 269, 281
+// thousand draws a second. REG2_3D_TIER_REF="<screens>,<draws>" replaces them; the log line of the first start has
+// the device's own numbers.
+const float kRefScreens = 28.0f;
+const float kRefDraws = 280.0f;
 // A tier needs this many times the reference: MEDIUM, HIGH, ULTRA.
 const float kFillNeed[3] = {2.5f, 6.0f, 12.0f};
 const float kDrawsNeed[3] = {1.2f, 1.7f, 2.5f};

@@ -37,8 +37,8 @@ log). The numbering is the original one: other entries refer to these numbers.
     the desktop and its picture reaches OpenGL without a read-back (turn 538, on by default). OpenGL stays: it is the
     fallback of the start guard (turns 1028, 1030) and the renderer of the phones. **Left:** the GL capture loop.
 
-22. **OPEN — Android device checks.** `adb logcat | grep render3d` for the `light budget` line and any `link error`;
-    `REG2_3D_PROF=1` per-pass timings if the Mi 9 Lite frame rate is still low (try `REG2_3D_DYNLIGHTS=48`,
+22. **OPEN — Android device checks.** Turn 1048: the `light budget` line is there (16 lights, 2 lamp slots) and
+    there is no `link error` at the menu; the frame rate in play is not measured. `REG2_3D_PROF=1` per-pass timings if the Mi 9 Lite frame rate is still low (try `REG2_3D_DYNLIGHTS=48`,
     `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`); next lever if still too slow: render the 3D target at a
     fraction of the frame size (`TargetWidth/TargetHeight` in `pass3d.cpp`, the post pass reads `sWidth`/`sHeight`)
     — trades sharpness.
@@ -2541,8 +2541,34 @@ simple shaders, no sun shadows. A phone several times faster drew the same pictu
 5. QUALITY row, first on the Android GRAPHICS page: AUTO (shows the measured tier) / LOW / MEDIUM / HIGH / ULTRA;
    applies after a restart; AUTO chosen again measures again. EN/FR/DE/IT/ES/PL texts.
 
-**Left.** `kRefScreens` / `kRefDraws` (the Mi 9 Lite's scores) are estimates: one start on that phone gives the real
-numbers in the `[tier] measured` log line (`REG2_3D_TIER_REF="<screens>,<draws>"` tries others without a build).
+**Left.** `kRefScreens` / `kRefDraws` were estimates here; measured in turn 1048.
 ULTRA has no water mirror (`REG2_3D_WATERREFLECT` forces the mirror pass even with no water in view, so the tier
 does not set it). The test API's `glpost` never answers when the post pass is off (LOW, MEDIUM, HIGH): use `shot`.
+
+
+
+## Turn 1048 — the tier's reference scores measured on the Mi 9 Lite; the APK of turn 1047 had no tier code
+
+- **Date:** 2026-12-29
+- **Area:** build
+- **Files:** `port/3D/device_tier.cpp`, `docs-3d/STATUS-3D.md`
+- **Verified:** Mi 9 Lite (Adreno 616, 2340x1080, LineageOS), the signed APK 0.1.4 built from `b59f1fc00`: four
+  first starts measure 31, 28, 27, 26 screens/s and 277, 285, 269, 281 thousand draws/s in 183-206 + 121-127 ms,
+  each ends as LOW; the result is in the registry (`port_tier_auto`, `port_tier_id`, `port_tier_fill`,
+  `port_tier_draws`) and the next start says `[tier] LOW (measured on an earlier start ...)`; `[render3d] light
+  budget: 16 dynamic lights ..., 2 lamp slots`, no `link error`. Linux, hidden start with `REG2_3D_TIER=auto` on the
+  build with the new numbers: `reference 28 screens/s, 280k draws/s`, ULTRA. **Not checked:** the APK with the new
+  numbers on the phone (installed, but the phone locked itself before the start), the QUALITY row, the next-start
+  correction after play, any second phone.
+
+**Problem.** 1. `kRefScreens` / `kRefDraws` were guesses (60 screens/s, 120 thousand draws/s). 2. The APK 0.1.4 that
+was on the phone (12:21) had no `[tier]` code at all: it started with the old profile and measured nothing. 3. The
+new application id (`io.github.kaczi249.reg23d`) has its own empty game folder, so the game asked for the data
+again.
+
+**Fix.** 1. `kRefScreens = 28`, `kRefDraws = 280`, `kBenchVersion = 2` (stored results are measured again). Against
+the guesses the fill bar is lower (MEDIUM from 70 screens/s, was 150) and the draw-call bar higher (MEDIUM from
+336 thousand, was 144). 2. The APKs built again from a frozen copy (`build/v0.1.4-src`) with `REG2_VERSION=0.1.4`:
+without it the version code is 100 and the phone refuses it as a downgrade of 104. 3. On this phone `data/` was
+copied from the old app's folder (`io.github.reG2_project.reG2`); other phones go through the setup again.
 
