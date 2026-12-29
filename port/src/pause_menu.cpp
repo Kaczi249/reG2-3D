@@ -647,7 +647,7 @@ static bool Navigate(s32 action)
     } kInputs[] = {{DIK_UP, PortMenu::kUp},       {DIK_DOWN, PortMenu::kDown},     {DIK_LEFT, PortMenu::kLeft},
                    {DIK_RIGHT, PortMenu::kRight}, {DIK_RETURN, PortMenu::kSelect}, {DIK_ESCAPE, PortMenu::kCancel},
                    {DIK_W, PortMenu::kUp},        {DIK_S, PortMenu::kDown},        {DIK_A, PortMenu::kLeft},
-                   {DIK_D, PortMenu::kRight},     // reG2-3D: Delete (the pad's X) on a save or SAVE GAME
+                   {DIK_D, PortMenu::kRight},     // reG2-3D: Delete (the pad's X) on a save, SAVE GAME or a binding
                    {DIK_DELETE, PortMenu::kDelete}};
     const s32 count = sizeof(kInputs) / sizeof(kInputs[0]);
     s32 i = 0;
