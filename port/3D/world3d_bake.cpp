@@ -450,13 +450,17 @@ bool ShowTiles()
     return doorMoved;
 }
 
-unsigned int Edits()
+namespace
 {
-    unsigned int hash = 2166136261u;
-    const auto add = [&hash](unsigned int value) { hash = (hash ^ value) * 16777619u; };
+// The columns the game keeps apart from the map file's own, each with a fingerprint of its blocks.
+template <typename Visit>
+void ForChangedColumns(Visit visit)
+{
     for (u32 i = 0; gMap_0x370 && i < static_cast<u32>(gMap_0x370->mObj.mMaxIdx); i++)
     {
         const gmp_dmap_info& column = gMap_0x370->mObj.mDmapInfos[i];
+        unsigned int hash = 2166136261u;
+        const auto add = [&hash](unsigned int value) { hash = (hash ^ value) * 16777619u; };
         for (u8 z = 0; z < 8; z++)
         {
             const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(column.mX, column.mY, z);
@@ -471,8 +475,85 @@ unsigned int Edits()
             }
             add(pBlock->mSlopeType);
         }
+        visit(static_cast<int>(column.mX), static_cast<int>(column.mY), hash);
     }
-    return hash;
+}
+
+// Those columns as the last bake read them (y * 256 + x), and where it found water.
+std::map<int, unsigned int> sBakedColumns;
+unsigned char sWaterCells[8 * 256 * 256 / 8];
+
+void NoteBakedColumns()
+{
+    sBakedColumns.clear();
+    ForChangedColumns([](int x, int y, unsigned int hash) { sBakedColumns[y * 256 + x] = hash; });
+}
+
+// The lid word carries flags (flat, rotation) above the ten-bit tile number. The tile spec says whether the stored
+// tile is water and does not change with the tile animation's current frame, which is why the cell count goes by the
+// tile itself; the resolved texture is only a fallback for a tile that animates into water without a water spec of
+// its own.
+bool IsWaterLid(u16 lid)
+{
+    const u16 tile = static_cast<u16>(lid & block_face::tile_idx_mask);
+    return tile && (gGtx_0x106C->IsWaterTile(tile) ||
+                    std::find(sWaterNumbers.begin(), sWaterNumbers.end(), static_cast<u16>(gGtx_0x106C->GetTile(tile))) !=
+                        sWaterNumbers.end());
+}
+
+// A row of the map editor's fill data (the end of Bake), kept for the bakes of a part of the level.
+struct FillRow
+{
+    unsigned char mX, mY, mLevel, mSide;
+    u16 mWord;
+    bool mRamp;
+    float mShade;
+};
+std::vector<FillRow> sFillRows;
+
+// The blocks a map tree is made of.
+struct TreeCell
+{
+    int mX, mY, mLevel;
+};
+std::vector<TreeCell> sTreeCells;
+} // namespace
+
+unsigned int Edits()
+{
+    unsigned int all = 2166136261u;
+    ForChangedColumns([&all](int x, int y, unsigned int hash) {
+        all = (all ^ static_cast<unsigned int>(y * 256 + x)) * 16777619u;
+        all = (all ^ hash) * 16777619u;
+    });
+    return all;
+}
+
+bool ChangedAreas(int shift, std::vector<int>* pAreas, std::vector<int>* pColumns)
+{
+    size_t known = 0;
+    ForChangedColumns([&](int x, int y, unsigned int hash) {
+        const std::map<int, unsigned int>::const_iterator baked = sBakedColumns.find(y * 256 + x);
+        known += baked != sBakedColumns.end() ? 1 : 0;
+        if (baked != sBakedColumns.end() && baked->second == hash)
+        {
+            return;
+        }
+        pColumns->push_back(y * 256 + x);
+        // The cells beside it too: whether the wall between two cells is drawn for one side or for both goes by both.
+        for (int cell = 0; cell < 9; cell++)
+        {
+            const int cx = x + cell % 3 - 1, cy = y + cell / 3 - 1;
+            const int area = ((cy >> shift) << 8) | (cx >> shift);
+            if (cx >= 0 && cy >= 0 && cx < 256 && cy < 256 &&
+                std::find(pAreas->begin(), pAreas->end(), area) == pAreas->end())
+            {
+                pAreas->push_back(area);
+            }
+        }
+    });
+    // A column that is the map file's own again (another save loaded) is in no list: that is for a whole bake.
+    return known == sBakedColumns.size();
 }
 
 // reG2-3D turn 629: the bake captures exactly the geometry the game's own renderer draws — no face, lid, slab, kerb
@@ -485,8 +566,36 @@ unsigned int Edits()
 // The one thing the bake adds is a face a person painted in that editor: `data/edits3d_<map>.csv` (or the file
 // REG2_3D_EDITS names), one row per face `x,y,level,side,tile,word`. Those triangles are marked as the bake's own
 // (SetCaptureFromBake), so the top-down view never shows them (world3d.cpp leaves bake batches out of it).
-bool Bake()
+//
+// With `pAreas` only those areas are baked (ChangedAreas), by the same steps: the walk goes over their cells and the ring
+// of cells round them, and what is kept per cell from the last bake is written over inside them. False when the change is
+// one the rest of the level depends on.
+bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>* pColumns)
 {
+    const bool whole = pAreas == NULL;
+    // 1 for the cells that are only captured, for what their walls do to those beside them; 2 for the baked ones.
+    static unsigned char sWanted[256 * 256];
+    memset(sWanted, whole ? 2 : 0, sizeof(sWanted));
+    s32 minCell[2] = {0, 0}, maxCell[2] = {255, 255};
+    if (!whole)
+    {
+        minCell[0] = minCell[1] = 255;
+        maxCell[0] = maxCell[1] = 0;
+        for (const int area : *pAreas)
+        {
+            const int size = 1 << areaShift, x0 = (area & 0xFF) << areaShift, y0 = (area >> 8) << areaShift;
+            for (int y = std::max(y0 - 1, 0); y <= std::min(y0 + size, 255); y++)
+            {
+                for (int x = std::max(x0 - 1, 0); x <= std::min(x0 + size, 255); x++)
+                {
+                    const bool inside = x >= x0 && y >= y0 && x < x0 + size && y < y0 + size;
+                    sWanted[y * 256 + x] = std::max<unsigned char>(sWanted[y * 256 + x], inside ? 2 : 1);
+                    minCell[0] = std::min(minCell[0], x), maxCell[0] = std::max(maxCell[0], x);
+                    minCell[1] = std::min(minCell[1], y), maxCell[1] = std::max(maxCell[1], y);
+                }
+            }
+        }
+    }
     sKerbDrop = 0.0f;
     if (!gpMapRenderer || !gMap_0x370)
     {
@@ -505,7 +614,7 @@ bool Bake()
     ForAnimatedTiles([](TileAnim& anim) { gGtx_0x106C->SetTileRemap(anim.mBase, anim.mBase); });
     // REG2_3D_BLOCKDUMP=<csv>: every map block that carries anything, for offline analysis of the level data
     // (bridges over roads, ramps, blocks with no tile). The same block table the bake walks, written once per map.
-    if (const char* pBlockDump = getenv("REG2_3D_BLOCKDUMP"))
+    if (const char* pBlockDump = whole ? getenv("REG2_3D_BLOCKDUMP") : NULL)
     {
         if (*pBlockDump)
         {
@@ -543,7 +652,16 @@ bool Bake()
     const u32 savedZ = gZCoord;
     // The solid cells go to the renderer as a bit grid, so the draw can walk a sight line without the game's headers.
     static unsigned char sSolidBits[256 * 256 * 8 / 8];
-    memset(sSolidBits, 0, sizeof(sSolidBits));
+    // Clears the baked cells in one of these grids.
+    const auto clearWanted = [&](unsigned char* pBits) {
+        for (size_t cell = 0; cell < 256u * 256u * 8u; cell++)
+        {
+            if (sWanted[cell & 0xFFFF] == 2)
+            {
+                pBits[cell >> 3] &= static_cast<unsigned char>(~(1u << (cell & 7)));
+            }
+        }
+    };
     // The cells that block the player but have nothing drawn in them; the debug view draws them as boxes.
     static unsigned char sHoleBits[256 * 256 * 8 / 8];
     memset(sHoleBits, 0, sizeof(sHoleBits));
@@ -573,7 +691,7 @@ bool Bake()
     };
     // REG2_3D_TILESHOT=<tile[,tile...]>: the tile art itself as PPM files next to the map data, so "why does this
     // tile look cut" is answered from the picture rather than from a screenshot.
-    if (const char* pTiles = getenv("REG2_3D_TILESHOT"))
+    if (const char* pTiles = whole ? getenv("REG2_3D_TILESHOT") : NULL)
     {
         if (gGtx_0x106C && gTextureCache_15D8)
         {
@@ -630,7 +748,7 @@ bool Bake()
     // REG2_3D_TILEATLAS=<file.rgba>: the whole tile set as one 2048x2048 RGBA image (32 columns of 64x64 tiles, tile
     // number t at column t % 32, row t / 32), palette index 0 transparent. The map editor (tools/editor3d) opens the
     // map's data without the game and needs every tile the faces can name as one picture.
-    if (const char* pAtlas = getenv("REG2_3D_TILEATLAS"))
+    if (const char* pAtlas = whole ? getenv("REG2_3D_TILEATLAS") : NULL)
     {
         if (gGtx_0x106C && gTextureCache_15D8)
         {
@@ -680,7 +798,7 @@ bool Bake()
     // Every tile number the map can name, so a texture the pick reports comes back as the number the map data and
     // the tile dumps use. The district's tile remapping is the game's own (Gtx::GetTile), so this is exactly the
     // table the faces were resolved through.
-    if (gGtx_0x106C && gTextureCache_15D8)
+    if (whole && gGtx_0x106C && gTextureCache_15D8)
     {
         int numbered = 0;
         for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
@@ -887,7 +1005,7 @@ bool Bake()
     };
     // The water: the tile indices the tile set marks as water, resolved to their textures and handed to the renderer,
     // which ripples anything drawn with them. The tile is the level's own; nothing about the map changes.
-    if (gGtx_0x106C && gTextureCache_15D8)
+    if (whole && gGtx_0x106C && gTextureCache_15D8)
     {
         const int waterTiles = CollectWaterTextures(getenv("REG2_3D_WATERDBG") != NULL);
         // How many cells the map paints as water and where the first one is: the ripple of a water surface cannot
@@ -900,6 +1018,7 @@ bool Bake()
         // Coarse blocks of four cells: what the frame's water question (PortWorld3D::WaterInView) tests against the
         // view, so the water's mirror is not rendered for a frame with no water on the screen at all.
         unsigned char waterBits[64 * 64 / 8] = {0};
+        memset(sWaterCells, 0, sizeof(sWaterCells));
         FILE* pWaterDump = getenv("REG2_3D_WATERDUMP") ? fopen(getenv("REG2_3D_WATERDUMP"), "w") : NULL;
         for (int level = 0; level < 8 && !sWaterNumbers.empty(); level++)
         {
@@ -913,24 +1032,7 @@ bool Bake()
                     {
                         continue;
                     }
-                    // The lid word carries flags (flat, rotation) above the ten-bit tile number. The tile spec says
-                    // whether the stored tile is water and does not change with the tile animation's current frame,
-                    // which is why the cell count goes by the tile itself; the resolved texture is only a fallback
-                    // for a tile that animates into water without a water spec of its own.
-                    const u16 lidTile = static_cast<u16>(pBlock->mLid & block_face::tile_idx_mask);
-                    bool isWater = lidTile && gGtx_0x106C->IsWaterTile(lidTile);
-                    if (!isWater && lidTile)
-                    {
-                        const u16 lidResolved = static_cast<u16>(gGtx_0x106C->GetTile(lidTile));
-                        for (size_t w = 0; w < sWaterNumbers.size(); w++)
-                        {
-                            if (sWaterNumbers[w] == lidResolved)
-                            {
-                                isWater = true;
-                                break;
-                            }
-                        }
-                    }
+                    const bool isWater = IsWaterLid(pBlock->mLid);
                     if (isWater)
                     {
                         if (waterCells == 0)
@@ -950,6 +1052,11 @@ bool Bake()
                             waterBlock[y / 32][x / 32]++;
                             waterLevels[level]++;
                             waterCells++;
+                            {
+                                const size_t bit = (static_cast<size_t>(level) * 256u + static_cast<size_t>(y)) * 256u +
+                                                   static_cast<size_t>(x);
+                                sWaterCells[bit >> 3] |= static_cast<unsigned char>(1u << (bit & 7));
+                            }
                             {
                                 const int block = (y / 4) * 64 + (x / 4);
                                 waterBits[block / 8] |= static_cast<unsigned char>(1 << (block % 8));
@@ -1017,10 +1124,11 @@ bool Bake()
             }
         }
         // Where the grass actually is: REG2_3D_GRASSDBG prints the first cells, so the shader can be looked at on
-        // real ground instead of hunted for by driving around.
+        // real ground instead of hunted for by driving around. Only then: asking every cell of the map against every
+        // tile number took half of the whole bake.
         int grassCells = 0;
         const bool grassDbg = getenv("REG2_3D_GRASSDBG") != NULL;
-        for (s32 y = 0; y < 256; y++)
+        for (s32 y = 0; grassDbg && y < 256; y++)
         {
             for (s32 x = 0; x < 256; x++)
             {
@@ -1051,7 +1159,7 @@ bool Bake()
                     if (isGrass)
                     {
                         grassCells++;
-                        if (grassDbg && grassCells <= 8)
+                        if (grassCells <= 8)
                         {
                             fprintf(stderr, "[grassdbg] cell %d,%d level %u (lid %04x)\n", x, y, level, pB->mLid);
                         }
@@ -1059,7 +1167,7 @@ bool Bake()
                 }
             }
         }
-        fprintf(stderr, "[render3d] grass: %d tile textures, %d cells\n", grassTiles, grassCells);
+        fprintf(stderr, "[render3d] grass: %d tile textures\n", grassTiles);
         // The carriageway's own tile textures: the lids of the flat cells the map marks with traffic arrows. The
         // shader gives them a damp sheen, which is a surface effect only — the road stays where the map put it.
         int roadTiles = 0;
@@ -1107,33 +1215,72 @@ bool Bake()
         fprintf(stderr, "[render3d] road junctions for the relief: %d tile textures\n",
                 PortWorld3D::RoadJunctionTextureCount());
     }
-    // The tree blocks are dropped from the world mesh and turned into tree models after the loop (see blockIsTree).
-    struct TreeCell
+    // What the rest of the level goes by: where there is water (the mirror's plane, the sea round the city) and which
+    // tiles are roads (their sheen, their relief). A changed block that is of these is for a whole bake.
+    // A road tile stays one when its last arrows go.
+    if (!whole)
     {
-        int mX, mY, mLevel;
-    };
-    std::vector<TreeCell> treeCells;
+        bool alone = gGtx_0x106C && gTextureCache_15D8;
+        // The water list follows the animations from frame to frame; the batches know a tile by its base frame, which
+        // is what the map shows now.
+        CollectWaterTextures(false);
+        const int roads = PortWorld3D::RoadTextureCount();
+        for (const int column : *pColumns)
+        {
+            for (int level = 0; alone && level < 8; level++)
+            {
+                const gmp_block_info* pB = gMap_0x370->GetBlockOrNull(
+                    static_cast<u8>(column & 0xFF), static_cast<u8>(column >> 8), static_cast<u8>(level));
+                const size_t cell = static_cast<size_t>(level) * 256u * 256u + static_cast<size_t>(column);
+                alone = (pB && IsWaterLid(pB->mLid)) == ((sWaterCells[cell >> 3] & (1u << (cell & 7))) != 0);
+                if (pB && pB->mArrows != 0 && (pB->mLid & block_face::tile_idx_mask) != 0)
+                {
+                    PortWorld3D::AddRoadTexture(resolveTile(pB->mLid));
+                }
+            }
+        }
+        if (!alone || PortWorld3D::RoadTextureCount() != roads)
+        {
+            ForAnimatedTiles([](TileAnim& anim) { anim.ApplyCurrentFrame(); });
+            return false;
+        }
+    }
+    // The tree blocks are dropped from the world mesh and turned into tree models after the loop (see blockIsTree).
+    std::erase_if(sTreeCells, [](const TreeCell& cell) { return sWanted[cell.mY * 256 + cell.mX] == 2; });
+    clearWanted(sSolidBits);
     // The game's own geometry: every block of every level through MapRenderer::RenderBlockAt, with nothing added.
-    PortWorld3D::BeginCapture();
+    if (whole)
+    {
+        PortWorld3D::BeginCapture();
+    }
+    else
+    {
+        PortWorld3D::BeginPatchCapture(sWanted);
+    }
     for (u32 level = 0; level < 8; level++)
     {
         const int levelStart = PortWorld3D::CapturedCount();
         gpMapRenderer->PortBeginLayer(level);
-        for (s32 y = 0; y < 256; y++)
+        for (s32 y = minCell[1]; y <= maxCell[1]; y++)
         {
-            for (s32 x = 0; x < 256; x++)
+            for (s32 x = minCell[0]; x <= maxCell[0]; x++)
             {
+                const unsigned char wanted = sWanted[y * 256 + x];
+                if (!wanted)
+                {
+                    continue;
+                }
+                PortWorld3D::SetCaptureCell(static_cast<int>(level) * 65536 + y * 256 + x, x, y);
                 const gmp_block_info* pBlock =
                     gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(level));
                 // A map tree is a little volume of foliage blocks: its whole geometry (the canopy lids and the sloped
                 // crown walls) is dropped here and one tree model takes its place after the bake.
                 if (blockIsTree(pBlock))
                 {
-                    TreeCell cell;
-                    cell.mX = x;
-                    cell.mY = y;
-                    cell.mLevel = static_cast<int>(level);
-                    treeCells.push_back(cell);
+                    if (wanted == 2)
+                    {
+                        sTreeCells.push_back({x, y, static_cast<int>(level)});
+                    }
                     continue;
                 }
                 const int before = PortWorld3D::CapturedCount();
@@ -1183,6 +1330,10 @@ bool Bake()
                         }
                     });
                 }
+                if (wanted != 2)
+                {
+                    continue;
+                }
                 // The solid cells: a cell with a lid is mass the camera sight line cannot pass. A lid that is a
                 // picture of an object (an awning, a hanging lamp, the overhead cables) is decoration over an open
                 // cell, not mass.
@@ -1212,21 +1363,35 @@ bool Bake()
                 }
             }
         }
-        fprintf(stderr, "[render3d] bake level %u: %d triangles\n", level,
-                PortWorld3D::CapturedCount() - levelStart);
+        if (whole)
+        {
+            fprintf(stderr, "[render3d] bake level %u: %d triangles\n", level,
+                    PortWorld3D::CapturedCount() - levelStart);
+        }
     }
     PortWorld3D::EndCapture();
     // The carriageway stays at the pavement's own height: the 3D view keeps the map's geometry exactly as the map has
     // it. REG2_3D_KERB=1 brings the old 0.03 drop back for comparison only.
+    if (getenv("REG2_3D_KERB"))
     {
-        const float drop = getenv("REG2_3D_KERB") ? kKerbDrop : 0.0f;
+        const float drop = kKerbDrop;
         const int moved = PortWorld3D::LowerRoadSurfaces(drop, &RoadCell);
         sKerbDrop = moved > 0 ? drop : 0.0f;
         fprintf(stderr, "[render3d] kerb: %d road triangles lowered by %.3f\n", moved, drop);
     }
     // Which solid cells have nothing drawn in them: telemetry and the debug view's hole boxes, never geometry.
     {
-        PortWorld3D::MarkGeometryCells(sGeometryBits, sizeof(sGeometryBits));
+        // The triangles of a part of the level mark their own cells; the others keep the mark they had.
+        static unsigned char sCapturedBits[256 * 256 * 8 / 8];
+        PortWorld3D::MarkGeometryCells(sCapturedBits, sizeof(sCapturedBits));
+        clearWanted(sGeometryBits);
+        for (size_t cell = 0; cell < 256u * 256u * 8u; cell++)
+        {
+            if (sWanted[cell & 0xFFFF] == 2)
+            {
+                sGeometryBits[cell >> 3] |= static_cast<unsigned char>(sCapturedBits[cell >> 3] & (1u << (cell & 7)));
+            }
+        }
         int holes = 0;
         int paintable = 0;
         for (size_t cell = 0; cell < 256u * 256u * 8u; cell++)
@@ -1248,8 +1413,11 @@ bool Bake()
                 }
             }
         }
-        fprintf(stderr, "[render3d] solid cells with no geometry at all: %d, of which %d have a lid the map paints\n",
-                holes, paintable);
+        if (whole)
+        {
+            fprintf(stderr, "[render3d] solid cells with no geometry at all: %d, of which %d have a lid the map paints\n",
+                    holes, paintable);
+        }
         // Turn 871: the occluder cells of the screen-space occlusion grid (world3d.cpp BuildOccluders meshes them
         // into boxes). The grid stores, per screen tile, the depth of an occluder box whose projected silhouette
         // covers the whole tile, so a cell may only be an occluder when its cube is the geometry the map draws
@@ -1496,8 +1664,11 @@ bool Bake()
                     leaked++;
                 }
             }
-            fprintf(stderr, "[render3d] occlusion mass: %d open cells, %d more behind them\n", static_cast<int>(mouths),
-                    leaked);
+            if (whole)
+            {
+                fprintf(stderr, "[render3d] occlusion mass: %d open cells, %d more behind them\n",
+                        static_cast<int>(mouths), leaked);
+            }
         }
         int mass = 0;
         for (size_t cell = 0; cell < 8u * 256u * 256u; cell++)
@@ -1508,7 +1679,10 @@ bool Bake()
                 mass++;
             }
         }
-        fprintf(stderr, "[render3d] occlusion mass cells: %d of %d solid cells\n", mass, lidded);
+        if (whole)
+        {
+            fprintf(stderr, "[render3d] occlusion mass cells: %d of %d solid cells\n", mass, lidded);
+        }
         if (getenv("REG2_3D_CULLDBG"))
         {
             int solidPerLevel[8] = {0};
@@ -1559,15 +1733,18 @@ bool Bake()
     // (x,y,level,side,tile,word). REG2_3D_EDITS=<path> reads another file, REG2_3D_EDITS=0 turns the pass off.
     // The face is drawn over the map's own by 0.02 along its normal and marked as the bake's own, so the top-down
     // view (the game's own picture) never shows it. No file, no faces — nothing is added.
+    char editPath[512] = "";
+    const char* pEditsEnv = getenv("REG2_3D_EDITS");
+    const bool editsOff = pEditsEnv != NULL && strcmp(pEditsEnv, "0") == 0;
+    int skipped = 0;
+    if (whole)
     {
-        char editPath[512] = "";
+        sFillRows.clear();
         // A file of the asset pack: the pack's stream, and where the file starts and ends in it.
         FILE* pPacked = NULL;
         long packStart = 0;
         long packEnd = -1;
         std::string packName;
-        const char* pEditsEnv = getenv("REG2_3D_EDITS");
-        const bool editsOff = pEditsEnv != NULL && strcmp(pEditsEnv, "0") == 0;
         if (!editsOff)
         {
             if (pEditsEnv && pEditsEnv[0] != '\0')
@@ -1648,10 +1825,6 @@ bool Bake()
         };
         if (pEdits)
         {
-            PortWorld3D::ContinueCapture();
-            int rows = 0;
-            int painted = 0;
-            int skipped = 0;
             sFillRecords.clear();
             // Rows are read by column name off the header; a file whose first line is not a header is the older
             // positional form x,y,level,side,tile,word.
@@ -1728,7 +1901,6 @@ bool Bake()
                 {
                     word = static_cast<u16>(strtoul(CsvField(fields, n, colWord), NULL, 16) & 0xFFFF);
                 }
-                rows++;
                 if (x < 0 || x > 255 || y < 0 || y > 255 || lvl < 0 || lvl > 7 || side < 0 || side > 6 ||
                     tile <= 0 || tile > static_cast<int>(block_face::tile_idx_mask))
                 {
@@ -1742,278 +1914,301 @@ bool Bake()
                     rec.mFlip = static_cast<unsigned char>((word >> 13) & 1);
                     snprintf(rec.mKind, sizeof(rec.mKind), "%s", CsvField(fields, n, colKind));
                 }
-                const gmp_block_info* pEditBlock = gMap_0x370->GetBlockOrNull(
-                    static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(lvl));
-                // Turn 730: a row may name a storey the map leaves empty — the underside of the lid above it (the
-                // road deck over a street, seen from the street), which sits at the lid's own level with no block
-                // there. An empty storey is the flat shape, nothing else changes: the row is drawn as it says.
-                // The sides the edits name: 0..3 a flat wall, 4 the flat lid, 5 the lid's underside (a bridge deck
-                // seen from below, at the block's own bottom), 6 the slanted face of a diagonal wall block.
-                const u8 editShape = pEditBlock ? GET_SLOPE_BITS(pEditBlock->mSlopeType) : 0;
-                const bool editFlat = editShape == 0 || editShape == 0xFC;
-                const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
-                const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
-                // Turn 696: the CSV is the truth — every row is drawn as it says. The block's shape only picks the
-                // corners (the ramp's slope for slope = ramp, the diagonal's for face 6, the footprint for the
-                // underside), never whether the face exists: a face the file names is drawn even where the old
-                // shape guard would have skipped it, so a fix is a line in the file, not a rebuild.
-                const STexture* pEditTex = resolveTile(word);
-                if (!pEditTex)
-                {
-                    skipped++;
-                    continue;
-                }
-                const float fx = static_cast<float>(x);
-                const float fy = static_cast<float>(y);
-                const float z0 = static_cast<float>(lvl);
-                const float z1 = z0 + 1.0f;
-                float corners[4][3];
-                float uv[4][2];
-                int triOrder[2][3] = {{0, 1, 2}, {0, 2, 3}};
-                if (rampFace)
-                {
-                    // A ramp block's face (slope = ramp): the wall trapezoid from the storey bottom up to the slope
-                    // surface, or the slope surface itself for the lid — as MapRenderer::DrawGradientSlope* draws it.
-                    float hs[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                    if (!RampCornerHeights(editShape, hs))
-                    {
-                        skipped++;
-                        continue;
-                    }
-                    const float h0 = z0 + hs[0], h1 = z0 + hs[1], h2 = z0 + hs[2], h3 = z0 + hs[3];
-                    if (side == 0)  // left
-                    {
-                        corners[0][0] = fx; corners[0][1] = fy;        corners[0][2] = z0;
-                        corners[1][0] = fx; corners[1][1] = fy;        corners[1][2] = h0;
-                        corners[2][0] = fx; corners[2][1] = fy + 1.0f; corners[2][2] = h3;
-                        corners[3][0] = fx; corners[3][1] = fy + 1.0f; corners[3][2] = z0;
-                    }
-                    else if (side == 1)  // right
-                    {
-                        corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = h1;
-                        corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z0;
-                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
-                        corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = h2;
-                    }
-                    else if (side == 2)  // top
-                    {
-                        corners[0][0] = fx;        corners[0][1] = fy; corners[0][2] = z0;
-                        corners[1][0] = fx + 1.0f; corners[1][1] = fy; corners[1][2] = z0;
-                        corners[2][0] = fx + 1.0f; corners[2][1] = fy; corners[2][2] = h1;
-                        corners[3][0] = fx;        corners[3][1] = fy; corners[3][2] = h0;
-                    }
-                    else if (side == 3)  // bottom
-                    {
-                        corners[0][0] = fx;        corners[0][1] = fy + 1.0f; corners[0][2] = h3;
-                        corners[1][0] = fx + 1.0f; corners[1][1] = fy + 1.0f; corners[1][2] = h2;
-                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
-                        corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z0;
-                    }
-                    else  // the lid: the slope surface itself
-                    {
-                        corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = h0;
-                        corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = h1;
-                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = h2;
-                        corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = h3;
-                    }
-                    TileFaceUv(static_cast<int>(side), word, uv);
-                }
-                else if (side <= 4)
-                {
-                    // The corner order is the game's own for each side — the order TileFaceUv's tables are defined on.
-                    const float sideCorners[5][4][3] = {
-                        {{fx, fy, z0}, {fx, fy, z1}, {fx, fy + 1.0f, z1}, {fx, fy + 1.0f, z0}},
-                        {{fx + 1.0f, fy, z1},
-                         {fx + 1.0f, fy, z0},
-                         {fx + 1.0f, fy + 1.0f, z0},
-                         {fx + 1.0f, fy + 1.0f, z1}},
-                        {{fx, fy, z0}, {fx + 1.0f, fy, z0}, {fx + 1.0f, fy, z1}, {fx, fy, z1}},
-                        {{fx, fy + 1.0f, z1},
-                         {fx + 1.0f, fy + 1.0f, z1},
-                         {fx + 1.0f, fy + 1.0f, z0},
-                         {fx, fy + 1.0f, z0}},
-                        {{fx, fy, z1}, {fx + 1.0f, fy, z1}, {fx + 1.0f, fy + 1.0f, z1}, {fx, fy + 1.0f, z1}},
-                    };
-                    memcpy(corners, sideCorners[side], sizeof(corners));
-                    TileFaceUv(static_cast<int>(side), word, uv);
-                }
-                else if (side == 5)
-                {
-                    // The block's underside: its footprint at the block's own bottom, facing down — the lid's
-                    // square for a flat block (a bridge deck), a ramp or a slope corner, the partial block's
-                    // rectangle, the half-cell triangle of a diagonal wall block (MapRenderer::draw_lid's
-                    // sDiagonalLidType corners).
-                    static const unsigned char kDiagLidIdx[8][3] = {{1, 2, 3}, {0, 2, 3}, {0, 1, 2}, {3, 0, 1},
-                                                                   {1, 2, 3}, {0, 2, 3}, {0, 1, 2}, {3, 0, 1}};
-                    static const float kPartRect[9][4] = {
-                        {0.0f, 0.375f, 0.0f, 1.0f},   {0.625f, 1.0f, 0.0f, 1.0f},   {0.0f, 1.0f, 0.0f, 0.375f},
-                        {0.0f, 1.0f, 0.625f, 1.0f},   {0.0f, 0.375f, 0.0f, 0.375f}, {0.625f, 1.0f, 0.0f, 0.375f},
-                        {0.625f, 1.0f, 0.625f, 1.0f}, {0.0f, 0.375f, 0.625f, 1.0f}, {0.375f, 0.625f, 0.375f, 0.625f}};
-                    const float sq[4][2] = {{fx, fy}, {fx + 1.0f, fy}, {fx + 1.0f, fy + 1.0f}, {fx, fy + 1.0f}};
-                    int idx[4] = {0, 1, 2, 3};
-                    int nCorners = 4;
-                    if (editShape >= 0xB4 && editShape <= 0xD0)
-                    {
-                        const unsigned char* pIdx = kDiagLidIdx[(editShape - 0xB4) >> 2];
-                        idx[0] = pIdx[0]; idx[1] = pIdx[1]; idx[2] = pIdx[2];
-                        nCorners = 3;
-                        for (int k = 0; k < 3; k++)
-                        {
-                            corners[k][0] = sq[idx[k]][0];
-                            corners[k][1] = sq[idx[k]][1];
-                            corners[k][2] = z0;
-                        }
-                    }
-                    else if (editShape >= 0xD4 && editShape <= 0xF4)
-                    {
-                        const float* r = kPartRect[(editShape - 0xD4) >> 2];
-                        corners[0][0] = fx + r[0]; corners[0][1] = fy + r[2]; corners[0][2] = z0;
-                        corners[1][0] = fx + r[1]; corners[1][1] = fy + r[2]; corners[1][2] = z0;
-                        corners[2][0] = fx + r[1]; corners[2][1] = fy + r[3]; corners[2][2] = z0;
-                        corners[3][0] = fx + r[0]; corners[3][1] = fy + r[3]; corners[3][2] = z0;
-                    }
-                    else
-                    {
-                        for (int k = 0; k < 4; k++)
-                        {
-                            corners[k][0] = sq[k][0];
-                            corners[k][1] = sq[k][1];
-                            corners[k][2] = z0;
-                        }
-                    }
-                    float sqUv[4][2];
-                    TileFaceUv(4, word, sqUv);
-                    for (int k = 0; k < 4; k++)
-                    {
-                        const int si = k < nCorners ? idx[k] : 0;
-                        uv[k][0] = sqUv[si][0];
-                        uv[k][1] = sqUv[si][1];
-                    }
-                    triOrder[0][0] = 0; triOrder[0][1] = 2; triOrder[0][2] = 1;
-                    if (nCorners == 3)
-                    {
-                        triOrder[1][0] = 0; triOrder[1][1] = 0; triOrder[1][2] = 0;  // a triangle: no second pass
-                    }
-                    else
-                    {
-                        triOrder[1][0] = 0; triOrder[1][1] = 3; triOrder[1][2] = 2;
-                    }
-                }
-                else
-                {
-                    // The slanted face of a diagonal wall block (MapRenderer::DrawDiagonal*Face): one vertical quad
-                    // along the cell's diagonal, its corners in the game's own order for that shape.
-                    if (editShape == 0xB4)  // DIAGONAL_WALL_UP_LEFT
-                    {
-                        corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = z0;
-                        corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z1;
-                        corners[2][0] = fx;        corners[2][1] = fy + 1.0f; corners[2][2] = z1;
-                        corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z0;
-                    }
-                    else if (editShape == 0xB8)  // DIAGONAL_WALL_UP_RIGHT
-                    {
-                        corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = z1;
-                        corners[1][0] = fx;        corners[1][1] = fy;        corners[1][2] = z0;
-                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
-                        corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = z1;
-                    }
-                    else if (editShape == 0xBC)  // DIAGONAL_WALL_DOWN_LEFT
-                    {
-                        corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = z0;
-                        corners[1][0] = fx;        corners[1][1] = fy;        corners[1][2] = z1;
-                        corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z1;
-                        corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = z0;
-                    }
-                    else  // DIAGONAL_WALL_DOWN_RIGHT
-                    {
-                        corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = z1;
-                        corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z0;
-                        corners[2][0] = fx;        corners[2][1] = fy + 1.0f; corners[2][2] = z0;
-                        corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z1;
-                    }
-                    const bool leftDiag = editShape == 0xB4 || editShape == 0xBC;
-                    static const float kBase[4][2] = {{0.5f, 0.5f}, {63.5f, 0.5f}, {63.5f, 63.5f}, {0.5f, 63.5f}};
-                    memcpy(uv, kBase, sizeof(uv));
-                    const u8 diagFlags =
-                        (leftDiag ? kTileFlagsDiagLeft : kTileFlagsDiagRight)[(word >> 13) & 7];
-                    ApplyTileFlags(diagFlags, uv);
-                }
-                // A hair off the face toward where the camera sees it from, so the edit covers the map's own face
-                // without z-fighting. A face the map leaves out has nothing to cover: its fill stays on the plane.
-                float lift[3] = {0.0f, 0.0f, 0.0f};
-                if (side == 6)
-                {
-                    // Away from the cell's centre, horizontally.
-                    const float cx = 0.5f * (corners[0][0] + corners[2][0]);
-                    const float cy = 0.5f * (corners[0][1] + corners[2][1]);
-                    float nx = fy + 0.5f - cy, ny = -(fx + 0.5f - cx);  // perpendicular to the diagonal
-                    const float nl = sqrtf(nx * nx + ny * ny);
-                    if (nl > 1e-4f)
-                    {
-                        nx /= nl;
-                        ny /= nl;
-                        lift[0] = nx * 0.02f;
-                        lift[1] = ny * 0.02f;
-                    }
-                }
-                // A fill over a face the map leaves out covers nothing: it stays level with the map's own surfaces —
-                // no gap shows at its edge (a lid the map leaves empty is the ground beside it, and skid marks, blood
-                // and shadows lie on it). Only a fill laid over a face the map already draws is pushed off it.
-                else if (side <= 4 && pEditBlock &&
-                         ((side == 4 ? pEditBlock->mLid
-                                     : (side == 0 ? pEditBlock->mLeft
-                                                  : (side == 1 ? pEditBlock->mRight
-                                                               : (side == 2 ? pEditBlock->mTop : pEditBlock->mBottom)))) &
-                          block_face::tile_idx_mask) != 0)
-                {
-                    const float normals[5][3] = {{-1.0f, 0.0f, 0.0f},
-                                                 {1.0f, 0.0f, 0.0f},
-                                                 {0.0f, -1.0f, 0.0f},
-                                                 {0.0f, 1.0f, 0.0f},
-                                                 {0.0f, 0.0f, 1.0f}};
-                    lift[0] = normals[side][0] * 0.02f;
-                    lift[1] = normals[side][1] * 0.02f;
-                    lift[2] = normals[side][2] * 0.02f;
-                }
-                float world[4][3];
-                for (int k = 0; k < 4; k++)
-                {
-                    for (int a = 0; a < 3; a++)
-                    {
-                        world[k][a] = corners[k][a] + lift[a];
-                    }
-                }
-                const bool cutOut = tileCutOut(reinterpret_cast<const void*>(pEditTex));
-                PortWorld3D::SetCaptureFromBake(true);
-                for (int t = 0; t < 2; t++)
-                {
-                    float triWorld[3][3];
-                    float triUv[3][2];
-                    for (int c = 0; c < 3; c++)
-                    {
-                        const int k = triOrder[t][c];
-                        for (int a = 0; a < 3; a++)
-                        {
-                            triWorld[c][a] = world[k][a];
-                        }
-                        triUv[c][0] = uv[k][0];
-                        triUv[c][1] = uv[k][1];
-                    }
-                    PortWorld3D::CaptureTriangle(pEditTex, triWorld, triUv, cutOut, shade);
-                }
-                PortWorld3D::SetCaptureFromBake(false);
-                painted++;
+                sFillRows.push_back({static_cast<unsigned char>(x), static_cast<unsigned char>(y),
+                                     static_cast<unsigned char>(lvl), static_cast<unsigned char>(side), word,
+                                     rampFaceFlag, shade});
             }
             fclose(pEdits);
-            PortWorld3D::EndCapture();
-            fprintf(stderr, "[render3d] map edits: %d of %d faces painted from %s (%d skipped)\n", painted, rows,
-                    editPath, skipped);
         }
         else if (pEditsEnv && pEditsEnv[0] != '\0' && !editsOff)
         {
             fprintf(stderr, "[render3d] map edits: cannot read %s\n", editPath);
         }
     }
+    if (!sFillRows.empty())
+    {
+        PortWorld3D::ContinueCapture();
+        int painted = 0;
+        for (size_t row = 0; row < sFillRows.size(); row++)
+        {
+            const int x = sFillRows[row].mX, y = sFillRows[row].mY, lvl = sFillRows[row].mLevel, side = sFillRows[row].mSide;
+            const u16 word = sFillRows[row].mWord;
+            const bool rampFaceFlag = sFillRows[row].mRamp;
+            const float shade = sFillRows[row].mShade;
+            if (!sWanted[y * 256 + x])
+            {
+                continue;
+            }
+            PortWorld3D::SetCaptureCell(8 * 65536 + static_cast<int>(row), x, y);
+            const gmp_block_info* pEditBlock = gMap_0x370->GetBlockOrNull(
+                static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(lvl));
+            // Turn 730: a row may name a storey the map leaves empty — the underside of the lid above it (the
+            // road deck over a street, seen from the street), which sits at the lid's own level with no block
+            // there. An empty storey is the flat shape, nothing else changes: the row is drawn as it says.
+            // The sides the edits name: 0..3 a flat wall, 4 the flat lid, 5 the lid's underside (a bridge deck
+            // seen from below, at the block's own bottom), 6 the slanted face of a diagonal wall block.
+            const u8 editShape = pEditBlock ? GET_SLOPE_BITS(pEditBlock->mSlopeType) : 0;
+            const bool editFlat = editShape == 0 || editShape == 0xFC;
+            const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
+            const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
+            // Turn 696: the CSV is the truth — every row is drawn as it says. The block's shape only picks the
+            // corners (the ramp's slope for slope = ramp, the diagonal's for face 6, the footprint for the
+            // underside), never whether the face exists: a face the file names is drawn even where the old
+            // shape guard would have skipped it, so a fix is a line in the file, not a rebuild.
+            const STexture* pEditTex = resolveTile(word);
+            if (!pEditTex)
+            {
+                skipped++;
+                continue;
+            }
+            const float fx = static_cast<float>(x);
+            const float fy = static_cast<float>(y);
+            const float z0 = static_cast<float>(lvl);
+            const float z1 = z0 + 1.0f;
+            float corners[4][3];
+            float uv[4][2];
+            int triOrder[2][3] = {{0, 1, 2}, {0, 2, 3}};
+            if (rampFace)
+            {
+                // A ramp block's face (slope = ramp): the wall trapezoid from the storey bottom up to the slope
+                // surface, or the slope surface itself for the lid — as MapRenderer::DrawGradientSlope* draws it.
+                float hs[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                if (!RampCornerHeights(editShape, hs))
+                {
+                    skipped++;
+                    continue;
+                }
+                const float h0 = z0 + hs[0], h1 = z0 + hs[1], h2 = z0 + hs[2], h3 = z0 + hs[3];
+                if (side == 0)  // left
+                {
+                    corners[0][0] = fx; corners[0][1] = fy;        corners[0][2] = z0;
+                    corners[1][0] = fx; corners[1][1] = fy;        corners[1][2] = h0;
+                    corners[2][0] = fx; corners[2][1] = fy + 1.0f; corners[2][2] = h3;
+                    corners[3][0] = fx; corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                }
+                else if (side == 1)  // right
+                {
+                    corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = h1;
+                    corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z0;
+                    corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
+                    corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = h2;
+                }
+                else if (side == 2)  // top
+                {
+                    corners[0][0] = fx;        corners[0][1] = fy; corners[0][2] = z0;
+                    corners[1][0] = fx + 1.0f; corners[1][1] = fy; corners[1][2] = z0;
+                    corners[2][0] = fx + 1.0f; corners[2][1] = fy; corners[2][2] = h1;
+                    corners[3][0] = fx;        corners[3][1] = fy; corners[3][2] = h0;
+                }
+                else if (side == 3)  // bottom
+                {
+                    corners[0][0] = fx;        corners[0][1] = fy + 1.0f; corners[0][2] = h3;
+                    corners[1][0] = fx + 1.0f; corners[1][1] = fy + 1.0f; corners[1][2] = h2;
+                    corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
+                    corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                }
+                else  // the lid: the slope surface itself
+                {
+                    corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = h0;
+                    corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = h1;
+                    corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = h2;
+                    corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = h3;
+                }
+                TileFaceUv(static_cast<int>(side), word, uv);
+            }
+            else if (side <= 4)
+            {
+                // The corner order is the game's own for each side — the order TileFaceUv's tables are defined on.
+                const float sideCorners[5][4][3] = {
+                    {{fx, fy, z0}, {fx, fy, z1}, {fx, fy + 1.0f, z1}, {fx, fy + 1.0f, z0}},
+                    {{fx + 1.0f, fy, z1},
+                     {fx + 1.0f, fy, z0},
+                     {fx + 1.0f, fy + 1.0f, z0},
+                     {fx + 1.0f, fy + 1.0f, z1}},
+                    {{fx, fy, z0}, {fx + 1.0f, fy, z0}, {fx + 1.0f, fy, z1}, {fx, fy, z1}},
+                    {{fx, fy + 1.0f, z1},
+                     {fx + 1.0f, fy + 1.0f, z1},
+                     {fx + 1.0f, fy + 1.0f, z0},
+                     {fx, fy + 1.0f, z0}},
+                    {{fx, fy, z1}, {fx + 1.0f, fy, z1}, {fx + 1.0f, fy + 1.0f, z1}, {fx, fy + 1.0f, z1}},
+                };
+                memcpy(corners, sideCorners[side], sizeof(corners));
+                TileFaceUv(static_cast<int>(side), word, uv);
+            }
+            else if (side == 5)
+            {
+                // The block's underside: its footprint at the block's own bottom, facing down — the lid's
+                // square for a flat block (a bridge deck), a ramp or a slope corner, the partial block's
+                // rectangle, the half-cell triangle of a diagonal wall block (MapRenderer::draw_lid's
+                // sDiagonalLidType corners).
+                static const unsigned char kDiagLidIdx[8][3] = {{1, 2, 3}, {0, 2, 3}, {0, 1, 2}, {3, 0, 1},
+                                                               {1, 2, 3}, {0, 2, 3}, {0, 1, 2}, {3, 0, 1}};
+                static const float kPartRect[9][4] = {
+                    {0.0f, 0.375f, 0.0f, 1.0f},   {0.625f, 1.0f, 0.0f, 1.0f},   {0.0f, 1.0f, 0.0f, 0.375f},
+                    {0.0f, 1.0f, 0.625f, 1.0f},   {0.0f, 0.375f, 0.0f, 0.375f}, {0.625f, 1.0f, 0.0f, 0.375f},
+                    {0.625f, 1.0f, 0.625f, 1.0f}, {0.0f, 0.375f, 0.625f, 1.0f}, {0.375f, 0.625f, 0.375f, 0.625f}};
+                const float sq[4][2] = {{fx, fy}, {fx + 1.0f, fy}, {fx + 1.0f, fy + 1.0f}, {fx, fy + 1.0f}};
+                int idx[4] = {0, 1, 2, 3};
+                int nCorners = 4;
+                if (editShape >= 0xB4 && editShape <= 0xD0)
+                {
+                    const unsigned char* pIdx = kDiagLidIdx[(editShape - 0xB4) >> 2];
+                    idx[0] = pIdx[0]; idx[1] = pIdx[1]; idx[2] = pIdx[2];
+                    nCorners = 3;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        corners[k][0] = sq[idx[k]][0];
+                        corners[k][1] = sq[idx[k]][1];
+                        corners[k][2] = z0;
+                    }
+                }
+                else if (editShape >= 0xD4 && editShape <= 0xF4)
+                {
+                    const float* r = kPartRect[(editShape - 0xD4) >> 2];
+                    corners[0][0] = fx + r[0]; corners[0][1] = fy + r[2]; corners[0][2] = z0;
+                    corners[1][0] = fx + r[1]; corners[1][1] = fy + r[2]; corners[1][2] = z0;
+                    corners[2][0] = fx + r[1]; corners[2][1] = fy + r[3]; corners[2][2] = z0;
+                    corners[3][0] = fx + r[0]; corners[3][1] = fy + r[3]; corners[3][2] = z0;
+                }
+                else
+                {
+                    for (int k = 0; k < 4; k++)
+                    {
+                        corners[k][0] = sq[k][0];
+                        corners[k][1] = sq[k][1];
+                        corners[k][2] = z0;
+                    }
+                }
+                float sqUv[4][2];
+                TileFaceUv(4, word, sqUv);
+                for (int k = 0; k < 4; k++)
+                {
+                    const int si = k < nCorners ? idx[k] : 0;
+                    uv[k][0] = sqUv[si][0];
+                    uv[k][1] = sqUv[si][1];
+                }
+                triOrder[0][0] = 0; triOrder[0][1] = 2; triOrder[0][2] = 1;
+                if (nCorners == 3)
+                {
+                    triOrder[1][0] = 0; triOrder[1][1] = 0; triOrder[1][2] = 0;  // a triangle: no second pass
+                }
+                else
+                {
+                    triOrder[1][0] = 0; triOrder[1][1] = 3; triOrder[1][2] = 2;
+                }
+            }
+            else
+            {
+                // The slanted face of a diagonal wall block (MapRenderer::DrawDiagonal*Face): one vertical quad
+                // along the cell's diagonal, its corners in the game's own order for that shape.
+                if (editShape == 0xB4)  // DIAGONAL_WALL_UP_LEFT
+                {
+                    corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = z0;
+                    corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z1;
+                    corners[2][0] = fx;        corners[2][1] = fy + 1.0f; corners[2][2] = z1;
+                    corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                }
+                else if (editShape == 0xB8)  // DIAGONAL_WALL_UP_RIGHT
+                {
+                    corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = z1;
+                    corners[1][0] = fx;        corners[1][1] = fy;        corners[1][2] = z0;
+                    corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z0;
+                    corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = z1;
+                }
+                else if (editShape == 0xBC)  // DIAGONAL_WALL_DOWN_LEFT
+                {
+                    corners[0][0] = fx;        corners[0][1] = fy;        corners[0][2] = z0;
+                    corners[1][0] = fx;        corners[1][1] = fy;        corners[1][2] = z1;
+                    corners[2][0] = fx + 1.0f; corners[2][1] = fy + 1.0f; corners[2][2] = z1;
+                    corners[3][0] = fx + 1.0f; corners[3][1] = fy + 1.0f; corners[3][2] = z0;
+                }
+                else  // DIAGONAL_WALL_DOWN_RIGHT
+                {
+                    corners[0][0] = fx + 1.0f; corners[0][1] = fy;        corners[0][2] = z1;
+                    corners[1][0] = fx + 1.0f; corners[1][1] = fy;        corners[1][2] = z0;
+                    corners[2][0] = fx;        corners[2][1] = fy + 1.0f; corners[2][2] = z0;
+                    corners[3][0] = fx;        corners[3][1] = fy + 1.0f; corners[3][2] = z1;
+                }
+                const bool leftDiag = editShape == 0xB4 || editShape == 0xBC;
+                static const float kBase[4][2] = {{0.5f, 0.5f}, {63.5f, 0.5f}, {63.5f, 63.5f}, {0.5f, 63.5f}};
+                memcpy(uv, kBase, sizeof(uv));
+                const u8 diagFlags =
+                    (leftDiag ? kTileFlagsDiagLeft : kTileFlagsDiagRight)[(word >> 13) & 7];
+                ApplyTileFlags(diagFlags, uv);
+            }
+            // A hair off the face toward where the camera sees it from, so the edit covers the map's own face
+            // without z-fighting. A face the map leaves out has nothing to cover: its fill stays on the plane.
+            float lift[3] = {0.0f, 0.0f, 0.0f};
+            if (side == 6)
+            {
+                // Away from the cell's centre, horizontally.
+                const float cx = 0.5f * (corners[0][0] + corners[2][0]);
+                const float cy = 0.5f * (corners[0][1] + corners[2][1]);
+                float nx = fy + 0.5f - cy, ny = -(fx + 0.5f - cx);  // perpendicular to the diagonal
+                const float nl = sqrtf(nx * nx + ny * ny);
+                if (nl > 1e-4f)
+                {
+                    nx /= nl;
+                    ny /= nl;
+                    lift[0] = nx * 0.02f;
+                    lift[1] = ny * 0.02f;
+                }
+            }
+            // A fill over a face the map leaves out covers nothing: it stays level with the map's own surfaces —
+            // no gap shows at its edge (a lid the map leaves empty is the ground beside it, and skid marks, blood
+            // and shadows lie on it). Only a fill laid over a face the map already draws is pushed off it.
+            else if (side <= 4 && pEditBlock &&
+                     ((side == 4 ? pEditBlock->mLid
+                                 : (side == 0 ? pEditBlock->mLeft
+                                              : (side == 1 ? pEditBlock->mRight
+                                                           : (side == 2 ? pEditBlock->mTop : pEditBlock->mBottom)))) &
+                      block_face::tile_idx_mask) != 0)
+            {
+                const float normals[5][3] = {{-1.0f, 0.0f, 0.0f},
+                                             {1.0f, 0.0f, 0.0f},
+                                             {0.0f, -1.0f, 0.0f},
+                                             {0.0f, 1.0f, 0.0f},
+                                             {0.0f, 0.0f, 1.0f}};
+                lift[0] = normals[side][0] * 0.02f;
+                lift[1] = normals[side][1] * 0.02f;
+                lift[2] = normals[side][2] * 0.02f;
+            }
+            float world[4][3];
+            for (int k = 0; k < 4; k++)
+            {
+                for (int a = 0; a < 3; a++)
+                {
+                    world[k][a] = corners[k][a] + lift[a];
+                }
+            }
+            const bool cutOut = tileCutOut(reinterpret_cast<const void*>(pEditTex));
+            PortWorld3D::SetCaptureFromBake(true);
+            for (int t = 0; t < 2; t++)
+            {
+                float triWorld[3][3];
+                float triUv[3][2];
+                for (int c = 0; c < 3; c++)
+                {
+                    const int k = triOrder[t][c];
+                    for (int a = 0; a < 3; a++)
+                    {
+                        triWorld[c][a] = world[k][a];
+                    }
+                    triUv[c][0] = uv[k][0];
+                    triUv[c][1] = uv[k][1];
+                }
+                PortWorld3D::CaptureTriangle(pEditTex, triWorld, triUv, cutOut, shade);
+            }
+            PortWorld3D::SetCaptureFromBake(false);
+            painted++;
+        }
+        PortWorld3D::EndCapture();
+        if (whole)
+        {
+            fprintf(stderr, "[render3d] map edits: %d faces painted from %s (%d skipped)\n", painted, editPath, skipped);
+        }
+    }
+    PortWorld3D::MergeNeonTiles();
     static const unsigned char sNoFloorBits[256 * 256 * 8 / 8] = {0};
     PortWorld3D::SetFloorBits(sNoFloorBits, sizeof(sNoFloorBits));
     // The tree blocks become tree models: the map builds a tree from a 2x2 footprint of flat foliage lids with a
@@ -2026,21 +2221,21 @@ bool Bake()
             int mMinLevel, mMaxLevel;
         };
         std::map<std::pair<int, int>, Footprint> footprint;
-        for (size_t i = 0; i < treeCells.size(); i++)
+        for (size_t i = 0; i < sTreeCells.size(); i++)
         {
-            const std::pair<int, int> key(treeCells[i].mX, treeCells[i].mY);
+            const std::pair<int, int> key(sTreeCells[i].mX, sTreeCells[i].mY);
             std::map<std::pair<int, int>, Footprint>::iterator it = footprint.find(key);
             if (it == footprint.end())
             {
                 Footprint f;
-                f.mMinLevel = treeCells[i].mLevel;
-                f.mMaxLevel = treeCells[i].mLevel;
+                f.mMinLevel = sTreeCells[i].mLevel;
+                f.mMaxLevel = sTreeCells[i].mLevel;
                 footprint[key] = f;
             }
             else
             {
-                if (treeCells[i].mLevel < it->second.mMinLevel) it->second.mMinLevel = treeCells[i].mLevel;
-                if (treeCells[i].mLevel > it->second.mMaxLevel) it->second.mMaxLevel = treeCells[i].mLevel;
+                if (sTreeCells[i].mLevel < it->second.mMinLevel) it->second.mMinLevel = sTreeCells[i].mLevel;
+                if (sTreeCells[i].mLevel > it->second.mMaxLevel) it->second.mMaxLevel = sTreeCells[i].mLevel;
             }
         }
         std::vector<PortWorld3D::MapTree> trees;
@@ -2106,17 +2301,24 @@ bool Bake()
             trees.push_back(tree);
         }
         PortWorld3D::SetMapTrees(trees.empty() ? NULL : &trees[0], static_cast<int>(trees.size()));
-        fprintf(stderr, "[render3d] tree models: %d foliage blocks -> %d trees\n", static_cast<int>(treeCells.size()),
-                static_cast<int>(trees.size()));
+        if (whole)
+        {
+            fprintf(stderr, "[render3d] tree models: %d foliage blocks -> %d trees\n",
+                    static_cast<int>(sTreeCells.size()), static_cast<int>(trees.size()));
+        }
     }
     PortWorld3D::SetSolidBits(sSolidBits, sizeof(sSolidBits));
     PortWorld3D::SetHoleBits(sHoleBits, sizeof(sHoleBits));
     PortWorld3D::SetMassBits(sMassBits, sizeof(sMassBits));
     gZCoord = savedZ;
-    fprintf(stderr,
-            "[render3d] geometry check: %d lidded blocks, %d without geometry; %d faces without geometry, %d empty "
-            "cells, %d triangles captured\n",
-            lidded, liddedWithoutGeometry, blanksWithoutGeometry, exempt, PortWorld3D::CapturedCount());
+    if (whole)
+    {
+        fprintf(stderr,
+                "[render3d] geometry check: %d lidded blocks, %d without geometry; %d faces without geometry, %d empty "
+                "cells, %d triangles captured\n",
+                lidded, liddedWithoutGeometry, blanksWithoutGeometry, exempt, PortWorld3D::CapturedCount());
+    }
+    NoteBakedColumns();
     ForAnimatedTiles([](TileAnim& anim) { anim.ApplyCurrentFrame(); });
     return true;
 }

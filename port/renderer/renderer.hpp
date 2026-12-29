@@ -117,6 +117,9 @@ class IRenderer
     // Ambient occlusion: the map's blocks, width x height x depth bytes (x fastest, 255 solid) of one world
     // unit each, and how much of the ambient light the most occluded surfaces lose (0 off; NULL cells keep the last).
     virtual void SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 strength) = 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The same cells, of which only those in x0..x1, y0..y1 have changed.
+    virtual void UpdateOcclusion(const u8* pCells, s32 x0, s32 y0, s32 x1, s32 y1) = 0;
 
     // Stats exposed through gbh_GetGlobals.
     virtual u32 GetDrawCallCount() const = 0;

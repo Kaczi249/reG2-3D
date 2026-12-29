@@ -2967,6 +2967,28 @@ joints then took another 0.2-0.4 ms off (a quieter machine: 1.13 to 0.81 at the 
 **Bugs on the way.** The shadow maps' key left the pose out, so a body moving on the spot could keep an old shadow (up to a cell off
 on Vulkan). The ray tracer bound 336 bytes of a 368-byte block: a held gun cast its shadow in a wrong place.
 
+## Turn 1078 — a block changed by a script: only its surroundings are baked again
+
+- **Date:** 2026-12-29
+- **Area:** renderer, world
+- **Files:** `port/3D/world3d.*`, `world3d_bake.*`, `frame3d.cpp` (`BakeWorld`, `PatchWorld`), `vk3d*`, `pass3d.*`,
+  `port/renderer/gl_renderer.cpp`, `port/src/ambient_occlusion.*`, `lights.*`
+- **Verified:** over 100 rounds of random edits: the sums of the patched level equal a full rebuild's (`bakesum`), and 24 more rounds
+  in the build with the other turns. 26 scenes pixel by pixel, both renderers. The cities' own commands from private copies of
+  the scripts (the power plant's demolition on bil, sequences on ste and wil), a car beside a lowered building, a change of
+  renderer, level and save. **Not checked:** a phone, Windows, path tracing with a long run of changes.
+
+**Problem.** Since turn 1059 a change still cost a whole bake, about 0.4 s in one frame, and a sinking building was not seen until it
+had stopped.
+**Fix.** The 32-cell areas round the changed columns are captured again (64 on Android) and take their old places in the buffers; the
+ambient occlusion is baked for a box. A run of changes shows every fourth step. The whole bake is the fallback: too many
+areas, water, a new road tile, another save, a full buffer. `REG2_3D_NOPATCH=1` switches the patches off.
+**Measured.** Longest frame, median of 12 changes: Vulkan 382 to 22 ms, OpenGL 234 to 18 ms. In script runs on a busy machine single
+frames reached 102 ms.
+**For tests.** `block get|remove|lower|change|add|copy` calls the game's own functions, `bakesum` prints the sums, `rebake` also does the
+ambient occlusion again.
+**Left.** A fallback still costs 0.4-0.5 s. `glworld` and `glmodels` give a black picture in OpenGL mode, as they did before.
+
 ## Turn 1070 — every text of OPTIONS in eleven languages; long texts stay inside the menu's frame
 
 - **Date:** 2026-12-29

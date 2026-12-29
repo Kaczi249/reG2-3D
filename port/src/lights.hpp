@@ -30,6 +30,8 @@ void NeonTileFace(const void* pTexture, const f32 world[4][3]);
 void NeonTileTriangle(const void* pTexture, const f32 world[3][3]);
 // The world bake starts over: drops the baked tile lights and the last drawn frame's.
 void ResetNeonTiles();
+bool IsNeonTile(const void* pTexture);
+unsigned long long NeonTilesSum();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): declaration of LampPixel
 // Where a car sprite's lit lamp sits, in sprite pixels from the sprite's centre, taken from the delta the game itself
 // draws for that lamp (`Car::SetHeadlightDeltas`: delta 6, mirrored for the other side). The same pixels the top-down

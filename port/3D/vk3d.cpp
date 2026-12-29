@@ -54,6 +54,7 @@
 
 namespace PortVk3D
 {
+void FlushDeferredWait(); // defined with the shots
 namespace
 {
 #define REG2_VK_INSTANCE_FUNCS(X)                          \
@@ -1047,6 +1048,7 @@ struct ShotWorldCache
     bool mValid = false;
     unsigned int mGeneration = 0;
     unsigned int mVertexGeneration = 0;
+    unsigned int mPatchVersion = 0; // the patches of that bake which are in the buffer (PortWorld3D::VulkanPatchVersion)
     unsigned int mVertexCount = 0;
     VkBuffer mVertexBuffer = VK_NULL_HANDLE;
     GpuMemory mVertexMemory = VK_NULL_HANDLE;
@@ -1071,6 +1073,7 @@ ShotWorldCache sWorldCache;
 struct ShotWorldBatches
 {
     unsigned int mGeneration = ~0u;
+    unsigned int mPatchVersion = 0;
     unsigned int mArtVersion = 0;
     int mBatchCount = -1;
     std::vector<PortWorld3D::VulkanBatch> mBatches;
@@ -1087,17 +1090,22 @@ void EnsureWorldBatches(int batchCount)
 {
     const unsigned int generation = PortWorld3D::VulkanGeneration();
     const unsigned int artVersion = PortWorld3D::TileArtVersion();
-    if (sWorldBatches.mGeneration == generation && sWorldBatches.mArtVersion == artVersion &&
+    const unsigned int patchVersion = PortWorld3D::VulkanPatchVersion();
+    if (sWorldBatches.mGeneration == generation && sWorldBatches.mPatchVersion == patchVersion &&
+        sWorldBatches.mArtVersion == artVersion &&
         sWorldBatches.mBatchCount == batchCount)
     {
         return;
     }
     sWorldBatches.mGeneration = generation;
+    sWorldBatches.mPatchVersion = patchVersion;
     sWorldBatches.mArtVersion = artVersion;
     sWorldBatches.mBatchCount = batchCount;
     sWorldBatches.mBatches.assign(static_cast<size_t>(batchCount), PortWorld3D::VulkanBatch());
     sWorldBatches.mFirst.assign(static_cast<size_t>(batchCount), 0u);
-    unsigned int total = 0;
+    // The batches lie where the bake put them (a patch moves some, and leaves gaps); the floor and the sea come after
+    // the room a patch has.
+    unsigned int total = static_cast<unsigned int>(PortWorld3D::VulkanVertexCapacity());
     for (int i = 0; i < batchCount; i++)
     {
         PortWorld3D::VulkanBatch& batch = sWorldBatches.mBatches[static_cast<size_t>(i)];
@@ -1105,11 +1113,7 @@ void EnsureWorldBatches(int batchCount)
         {
             batch = PortWorld3D::VulkanBatch();
         }
-        sWorldBatches.mFirst[static_cast<size_t>(i)] = total;
-        if (batch.mVertexCount > 0)
-        {
-            total += static_cast<unsigned int>(batch.mVertexCount);
-        }
+        sWorldBatches.mFirst[static_cast<size_t>(i)] = static_cast<unsigned int>(batch.mFirst);
     }
     sWorldBatches.mGround = PortWorld3D::VulkanBatch();
     sWorldBatches.mGroundFirst = total;
@@ -1334,9 +1338,37 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
         return false;
     }
     sWorldCache.mVertexGeneration = generation;
+    sWorldCache.mPatchVersion = PortWorld3D::VulkanPatchVersion(); // the copies it is filled from have them all
     sWorldCache.mVertexCount = totalVertices;
     sWorldCache.mFreshVertices = true;
     *pFresh = true;
+    return true;
+}
+
+// Writes the batches a patch of the level changed (PortWorld3D::Patch) into the vertex buffer, once no shot reads it.
+bool PatchWorldVertexBuffer()
+{
+    const unsigned int version = PortWorld3D::VulkanPatchVersion();
+    if (sWorldCache.mFreshVertices || sWorldCache.mPatchVersion == version)
+    {
+        return true;
+    }
+    FlushDeferredWait();
+    void* pMapped = nullptr;
+    if (MapMemory(sWorldCache.mVertexMemory, &pMapped) != VK_SUCCESS)
+    {
+        Log("world vertex map failed");
+        return false;
+    }
+    for (int i = 0; i < PortWorld3D::VulkanPatchCount(); i++)
+    {
+        int first = 0, count = 0;
+        const PortWorld3D::VulkanVertex* pVertices = PortWorld3D::VulkanPatchAt(i, &first, &count);
+        memcpy(static_cast<PortWorld3D::VulkanVertex*>(pMapped) + first, pVertices,
+               static_cast<size_t>(count) * sizeof(PortWorld3D::VulkanVertex));
+    }
+    PortWorld3D::ClearVulkanPatches();
+    sWorldCache.mPatchVersion = version;
     return true;
 }
 
@@ -1367,6 +1399,10 @@ struct ShotAOCache
     AoVolume mDummy;
     VkSampler mSampler = VK_NULL_HANDLE;
     bool mFresh = false;
+    // The volumes' whole bake these images were made for (they are kept while only a part is worked out again), and the
+    // part a shot has to copy into them: x, y, width, height; no width for all of it.
+    int mWholeGeneration = 0;
+    int mPart[4] = {0, 0, 0, 0};
 };
 ShotAOCache sAoCache;
 
@@ -1499,6 +1535,45 @@ bool CreateAoVolumeSampler(VkSampler* pSampler)
     return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
 }
 
+// Some blocks changed: the part of the volumes that was worked out again goes into the images there are. False when it
+// takes new ones.
+bool PatchAOTextures(unsigned int generation)
+{
+    if (!sAoCache.mValid || !sAoCache.mHasVolumes ||
+        sAoCache.mWholeGeneration != PortPass3D::AoVolumeWholeGeneration())
+    {
+        return false;
+    }
+    FlushDeferredWait();
+    if (sAoCache.mFresh) // no shot has taken the last upload yet
+    {
+        return false;
+    }
+    int box[4] = {0, 0, 0, 0};
+    if (!PortPass3D::TakeAoVolumeChange(box))
+    {
+        return false;
+    }
+    std::vector<unsigned char> pixels;
+    AoVolume* const volumes[2] = {&sAoCache.mSides, &sAoCache.mUp};
+    for (int i = 0; i < 2; i++)
+    {
+        int grid[3] = {0, 0, 0};
+        if (!PortPass3D::AoVolumePixels(i, &pixels, grid, box) ||
+            !CreateHostBuffer(static_cast<unsigned int>(pixels.size()), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                              &volumes[i]->mStaging, &volumes[i]->mStagingMemory) ||
+            !UploadBuffer(volumes[i]->mStaging, volumes[i]->mStagingMemory, &pixels[0],
+                          static_cast<unsigned int>(pixels.size())))
+        {
+            return false;
+        }
+    }
+    memcpy(sAoCache.mPart, box, sizeof(box));
+    sAoCache.mGeneration = generation;
+    sAoCache.mFresh = true;
+    return true;
+}
+
 // Keeps the AO volumes in step with the renderer: rebuilt when it re-bakes them (the generation moves), uploaded by
 // the shot that asked for them (*pFresh).
 bool EnsureAOTextures(bool* pFresh)
@@ -1509,7 +1584,15 @@ bool EnsureAOTextures(bool* pFresh)
     {
         return true;
     }
+    if (PatchAOTextures(generation))
+    {
+        *pFresh = true;
+        return true;
+    }
     DestroyAOCache();
+    int stale[4];
+    PortPass3D::TakeAoVolumeChange(stale); // it is in the pixels read below
+    sAoCache.mWholeGeneration = PortPass3D::AoVolumeWholeGeneration();
     if (!CreateAoVolume(nullptr, 1, 1, 1, &sAoCache.mDummy) || !CreateAoVolumeSampler(&sAoCache.mSampler))
     {
         Log("AO dummy volume failed");
@@ -1541,16 +1624,21 @@ bool EnsureAOTextures(bool* pFresh)
     return true;
 }
 
-void RecordAoVolumeUpload(VkCommandBuffer cmd, AoVolume* pVolume)
+// pPart: x, y, width, height of what the staging buffer holds (ShotAOCache::mPart), null for the whole volume.
+void RecordAoVolumeUpload(VkCommandBuffer cmd, AoVolume* pVolume, const int* pPart = nullptr)
 {
-    CmdTransition(cmd, pVolume->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+    const bool part = pPart && pPart[2] > 0;
+    CmdTransition(cmd, pVolume->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                  part ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = pVolume->mWidth;
-    region.imageExtent.height = pVolume->mHeight;
+    region.imageOffset.x = part ? pPart[0] : 0;
+    region.imageOffset.y = part ? pPart[1] : 0;
+    region.imageExtent.width = part ? static_cast<unsigned int>(pPart[2]) : pVolume->mWidth;
+    region.imageExtent.height = part ? static_cast<unsigned int>(pPart[3]) : pVolume->mHeight;
     region.imageExtent.depth = pVolume->mDepth;
     sVk.vkCmdCopyBufferToImage(cmd, pVolume->mStaging, pVolume->mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                                &region);
@@ -3736,6 +3824,7 @@ void ReleaseUploadStaging()
             FreeAoVolumeStaging(&sAoCache.mUp);
         }
         sAoCache.mFresh = false;
+        sAoCache.mPart[2] = 0;
     }
     sWorldCache.mFreshVertices = false;
 }
@@ -3880,7 +3969,7 @@ std::string ShotEpoch()
              reinterpret_cast<unsigned long long>(sShadowCache.mNearView),
              reinterpret_cast<unsigned long long>(sShadowCache.mLampView),
              reinterpret_cast<unsigned long long>(sReflectView),
-             sAoCache.mGeneration);
+             static_cast<unsigned int>(sAoCache.mWholeGeneration));
     return std::string(text);
 }
 
@@ -5191,6 +5280,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         o.mVertexBuffer = sWorldCache.mVertexBuffer;
         o.mVertexMemory = sWorldCache.mVertexMemory;
+        if (!PatchWorldVertexBuffer())
+        {
+            return false;
+        }
         if (sWorldCache.mFreshVertices)
         {
             const unsigned int vertexBytes =
@@ -6579,11 +6672,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     if (sAoCache.mFresh)
     {
-        RecordAoVolumeUpload(o.mCommands, &sAoCache.mDummy);
+        if (sAoCache.mPart[2] == 0)
+        {
+            RecordAoVolumeUpload(o.mCommands, &sAoCache.mDummy);
+        }
         if (sAoCache.mHasVolumes)
         {
-            RecordAoVolumeUpload(o.mCommands, &sAoCache.mSides);
-            RecordAoVolumeUpload(o.mCommands, &sAoCache.mUp);
+            RecordAoVolumeUpload(o.mCommands, &sAoCache.mSides, sAoCache.mPart);
+            RecordAoVolumeUpload(o.mCommands, &sAoCache.mUp, sAoCache.mPart);
         }
     }
     for (size_t i = 0; i < o.mModelTextures.size(); i++)
@@ -7230,6 +7326,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 FreeAoVolumeStaging(&sAoCache.mUp);
             }
             sAoCache.mFresh = false;
+            sAoCache.mPart[2] = 0;
         }
         sWorldCache.mFreshVertices = false;
         void* pMapped = nullptr;

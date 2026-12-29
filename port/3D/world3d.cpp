@@ -23,6 +23,8 @@ namespace PortLights
 {
 void NeonTileTriangle(const void* pTexture, const float world[3][3]);
 void ResetNeonTiles();
+bool IsNeonTile(const void* pTexture);
+unsigned long long NeonTilesSum();
 }
 
 #if defined(__linux__)
@@ -73,6 +75,11 @@ struct Batch
     // VBO of its own, so every draw bound a buffer and set four attribute pointers again.
     int mFirst;
     int mVertexCount;
+    // The room the batch has at mFirst (a changed batch is written over itself while it fits), its area of
+    // the map with the bake bit (ClusterKey), and a sum of its vertices: one that comes out the same is left alone.
+    int mCapacity;
+    int mCluster;
+    unsigned long long mSum;
     bool mAlpha;
     bool mBake;  // only faces the bake added (turn 612)
     // The cell box the batch covers, for the frustum test, and its centre and radius for the sight test.
@@ -183,8 +190,52 @@ struct PickTriangle
     short mWorld[9];
     short mUv[6];
     unsigned char mFlags; // 1 alpha, 2 bake, 4 oneSided
+    unsigned char mCluster; // ClusterCell of the triangle as it was captured (the rounding above may cross an edge)
 };
 std::vector<PickTriangle> sPickFast;
+
+// One batch per tile and per area of the map: a batch that spans the whole level has a box the size of the map, so
+// the camera test can never reject it and the sun's pass draws every wall of the city. Small boxes are what make
+// the culling (and the shadow pass) worth anything.
+// Turn 773: 4 900 draws a frame (1 900 world batches + 3 000 model draws) is what a phone driver spends its frame
+// on, not the pixels: the Android build batches the world 64 cells a cluster (four times fewer batches, a box
+// still small enough to cull the far half). To the power of two: the desktop keeps 32 cells, REG2_3D_CLUSTER=<cells>
+// sets the area anywhere.
+int ClusterShiftOf()
+{
+    static const int sShift = [] {
+        int cells = 32;
+#if defined(__ANDROID__)
+        cells = 64;
+#endif
+        const char* pSwitch = getenv("REG2_3D_CLUSTER");
+        if (pSwitch && *pSwitch)
+        {
+            const int value = atoi(pSwitch);
+            if (value >= 4)
+            {
+                cells = value;
+            }
+        }
+        int shift = 2;
+        while ((1 << shift) < cells && shift < 7)
+        {
+            shift++;
+        }
+        return shift;
+    }();
+    return sShift;
+}
+
+// The area a triangle is batched with, (y << 8) | x in areas. By the triangle's own middle, not its first corner, so a
+// face on a cell boundary lands with the cell it belongs to.
+int ClusterCell(const float a[3], const float b[3], const float c[3])
+{
+    const float x = a[0] / 3.0f + b[0] / 3.0f + c[0] / 3.0f;
+    const float y = a[1] / 3.0f + b[1] / 3.0f + c[1] / 3.0f;
+    const int shift = ClusterShiftOf();
+    return ((static_cast<int>(y) >> shift) << 8) | ((static_cast<int>(x) >> shift) & 0xFF);
+}
 
 short PickFixed(float v, float scale)
 {
@@ -213,8 +264,7 @@ void DecodePickTriangle(const PickTriangle& p, RawTriangle* pOut)
 
 void CompactPickTris()
 {
-    sPickFast.clear();
-    sPickFast.reserve(sPickTris.size());
+    sPickFast.reserve(sPickFast.size() + sPickTris.size());
     for (size_t i = 0; i < sPickTris.size(); i++)
     {
         const RawTriangle& t = sPickTris[i];
@@ -229,6 +279,8 @@ void CompactPickTris()
             c.mUv[k] = PickFixed(t.mUv[k / 2][k % 2], 256.0f);
         }
         c.mFlags = static_cast<unsigned char>((t.mAlpha ? 1 : 0) | (t.mBake ? 2 : 0) | (t.mOneSided ? 4 : 0));
+        const int cluster = ClusterCell(t.mWorld[0], t.mWorld[1], t.mWorld[2]);
+        c.mCluster = static_cast<unsigned char>(((cluster >> 8) << 4) | (cluster & 15));
         sPickFast.push_back(c);
     }
     // The bake's copy is the 28.6 MB; release its capacity, not only its size.
@@ -307,6 +359,23 @@ std::map<const void*, TileSource> sTileSize;             // texture index -> its
 std::map<const void*, bool> sTileHasHoles;               // texture index -> some pixel is transparent
 std::vector<Batch> sBatches;                     // one range of sPackedVbo per texture area, in map order
 GLuint sPackedVbo;                               // the level's vertices in one buffer (turn 382)
+// The buffer's size, the end of what is used of it and the ranges patches gave up before that end, in
+// vertices; the Vulkan buffer has the same places. sVulkanPatches: what the Vulkan one still has to be told.
+struct PackedRange
+{
+    int mFirst;
+    int mCount;
+};
+int sPackedCapacity;
+int sPackedEnd;
+std::vector<PackedRange> sPackedFree;
+struct PackedPatch
+{
+    int mFirst;
+    std::vector<Vertex> mVertices;
+};
+std::vector<PackedPatch> sVulkanPatches;
+unsigned int sVulkanPatchVersion;
 std::vector<const void*> sBatchTexture;
 std::vector<bool> sBatchAlpha;
 std::vector<bool> sBatchBake;  // the batch is bake-added geometry only (turn 612)
@@ -928,14 +997,52 @@ static void EnsureOcean(const GLFuncs& gl, float z)
     sOceanBuiltZ = z;
 }
 
+// The lit sign tiles' triangles as they were captured, with the cell and its place in the bake's walk. The
+// signs' lights are merged in that order, so after a patch of the level they are merged again from this list.
+struct NeonTriangle
+{
+    const void* mTexture;
+    float mWorld[3][3];
+    int mOrder;
+    int mCell; // y * 256 + x
+};
+static std::vector<NeonTriangle> sNeonTris;
+static int sCaptureOrder;
+static int sCaptureCell;
+
+void SetCaptureCell(int order, int x, int y)
+{
+    sCaptureOrder = order;
+    sCaptureCell = y * 256 + x;
+}
+
 void BeginCapture()
 {
     sCaptured.clear();
+    sPickTris.clear();
     sGapRanges.clear();
     memset(sDrawnBoundary, 0, sizeof(sDrawnBoundary));
+    sNeonTris.clear();
     sCapturing = true;
-    // A whole new world is captured: its NEON SIGNS are classified again with it.
+}
+
+void BeginPatchCapture(const unsigned char* pCells)
+{
+    sCaptured.clear();
+    sPickTris.clear();
+    std::erase_if(sNeonTris, [pCells](const NeonTriangle& t) { return pCells[t.mCell] != 0; });
+    sCapturing = true;
+}
+
+void MergeNeonTiles()
+{
+    std::stable_sort(sNeonTris.begin(), sNeonTris.end(),
+                     [](const NeonTriangle& a, const NeonTriangle& b) { return a.mOrder < b.mOrder; });
     PortLights::ResetNeonTiles();
+    for (const NeonTriangle& t : sNeonTris)
+    {
+        PortLights::NeonTileTriangle(t.mTexture, t.mWorld);
+    }
 }
 
 void ContinueCapture()
@@ -1636,7 +1743,16 @@ bool CaptureTriangle(const void* pTexture, const float world[3][3], const float 
     memcpy(triangle.mUv, uv, sizeof(triangle.mUv));
     // A lit sign tile: a coloured light at the face, one per sign (PortLights merges its faces). Every triangle of the
     // bake is the world's own, the game's drawn ones and the bake's rebuilt ones alike.
-    PortLights::NeonTileTriangle(pTexture, world);
+    // Here only listed; MergeNeonTiles makes the lights when the capture is complete.
+    if (PortLights::IsNeonTile(pTexture))
+    {
+        NeonTriangle neon;
+        neon.mTexture = pTexture;
+        memcpy(neon.mWorld, world, sizeof(neon.mWorld));
+        neon.mOrder = sCaptureOrder;
+        neon.mCell = sCaptureCell;
+        sNeonTris.push_back(neon);
+    }
     sCaptured.push_back(triangle);
     // Kept for every run, not only the ones that asked for a pick: the debug overlay's reticle readout asks the same
     // question on whatever frame the camera is on, and a bake that ran before the switch was turned on would leave
@@ -1868,6 +1984,7 @@ void Reset(bool sameLevel)
     sCaptured.clear();
     sPickTris.clear();
     sPickFast.clear();
+    sVulkanPatches.clear();
     sByTexture.clear();
     sBatches.clear();
     sBatchState.clear();
@@ -2589,27 +2706,11 @@ bool PrewarmPrograms(const GLFuncs& gl)
     return EnsureProgram(gl);
 }
 
-// Turn 884: where the bake's wall time goes — the frame that bakes a level (the first 3D frame, a level change, an
-// edited map) is the longest frame the 3D view ever draws, and this line says which phase it is spent in:
-// the shader compile, the tile pixels read out of the game, the relief build, the batch build, the GPU uploads.
-bool Build(const GLFuncs& gl, TileLoader loader)
+// The tiles of the captured faces that sTileHasHoles does not know yet.
+void ScanTileHoles(TileLoader loader)
 {
-    DumpTrianglesNear();
-    const Uint64 buildT0 = SDL_GetTicksNS();
-    double phaseMs[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}; // scan, shaders, collect, relief, batches, upload, clusters
-    Uint64 phaseT = buildT0;
-    const auto mark = [&phaseT, &phaseMs](int slot) {
-        const Uint64 now = SDL_GetTicksNS();
-        phaseMs[slot] = static_cast<double>(now - phaseT) * 1e-6;
-        phaseT = now;
-    };
-    sGl = &gl;
-    // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
-    sVulkanData = sVulkanData || VulkanRetainOn();
-    sVoidTileIndex = -1;
     // Which tiles actually contain a hole: a tile the game flagged for a cut-out but whose pixels are all opaque must
     // not be cut, or the map gets holes that are not in the art.
-    sTileHasHoles.clear();
     for (size_t i = 0; i < sCaptured.size(); i++)
     {
         const std::pair<const void*, bool> key(sCaptured[i].mTexture, sCaptured[i].mAlpha);
@@ -2625,107 +2726,23 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         sTileHasHoles[key.first] = holes;
     }
+}
 
-    mark(0); // the tile scan above
-    if (sCaptured.empty() || !EnsureProgram(gl))
-    {
-        return false;
-    }
-    mark(1); // the 3D programs (a binary cache load, or a compile on the first launch)
-    BuildGround(gl);
-    sTriangleCount = static_cast<int>(sCaptured.size());
-    // Here and not at the first draw: from the second level on Vulkan draws alone, and Draw never runs.
-    if (sWaterSurfaceZ > -100.0f)
-    {
-        EnsureOcean(gl, sWaterSurfaceZ);
-    }
-    {
-        float lo[3] = {1e30f, 1e30f, 1e30f};
-        float hi[3] = {-1e30f, -1e30f, -1e30f};
-        for (size_t i = 0; i < sCaptured.size(); i++)
-        {
-            for (int c = 0; c < 3; c++)
-            {
-                for (int a = 0; a < 3; a++)
-                {
-                    lo[a] = sCaptured[i].mWorld[c][a] < lo[a] ? sCaptured[i].mWorld[c][a] : lo[a];
-                    hi[a] = sCaptured[i].mWorld[c][a] > hi[a] ? sCaptured[i].mWorld[c][a] : hi[a];
-                }
-            }
-        }
-        fprintf(stderr, "[render3d] world bounds (%.1f %.1f %.1f)..(%.1f %.1f %.1f)\n", lo[0], lo[1], lo[2], hi[0],
-                hi[1], hi[2]);
-    }
-    CollectTiles(loader);
-    mark(2);
-    if (sArt.empty())
-    {
-        BuildTileRelief(loader);
-    }
-    mark(3);
-    // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
-    // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
-    // different places can capture different faces; only a diff of the two lists shows which faces those are.
-    if (const char* pTriDump = getenv("REG2_3D_TRIDUMP"))
-    {
-        if (*pTriDump)
-        {
-            FILE* pFile = fopen(pTriDump, "w");
-            if (pFile)
-            {
-                fprintf(pFile, "vax,vay,vaz,vbx,vby,vbz,vcx,vcy,vcz,ua,va,ub,vb,uc,vc,nx,ny,nz,tile,alpha,bake,shade\n");
-                for (size_t i = 0; i < sCaptured.size(); i++)
-                {
-                    const RawTriangle& t = sCaptured[i];
-                    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
-                    for (int c = 0; c < 3; c++)
-                    {
-                        for (int a = 0; a < 3; a++)
-                        {
-                            lo[a] = t.mWorld[c][a] < lo[a] ? t.mWorld[c][a] : lo[a];
-                            hi[a] = t.mWorld[c][a] > hi[a] ? t.mWorld[c][a] : hi[a];
-                        }
-                    }
-                    const float e1[3] = {t.mWorld[1][0] - t.mWorld[0][0], t.mWorld[1][1] - t.mWorld[0][1],
-                                         t.mWorld[1][2] - t.mWorld[0][2]};
-                    const float e2[3] = {t.mWorld[2][0] - t.mWorld[0][0], t.mWorld[2][1] - t.mWorld[0][1],
-                                         t.mWorld[2][2] - t.mWorld[0][2]};
-                    const float nx = e1[1] * e2[2] - e1[2] * e2[1];
-                    const float ny = e1[2] * e2[0] - e1[0] * e2[2];
-                    const float nz = e1[0] * e2[1] - e1[1] * e2[0];
-                    const float len = sqrtf(nx * nx + ny * ny + nz * nz) + 1e-9f;
-                    std::map<const void*, int>::const_iterator number = sTileNumber.find(t.mTexture);
-                    (void)lo;
-                    (void)hi;
-                    fprintf(pFile, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%g,%g,%g,%g,%g,%g,%.2f,%.2f,%.2f,"
-                                   "%d,%d,%d,%.3f\n",
-                            t.mWorld[0][0], t.mWorld[0][1], t.mWorld[0][2], t.mWorld[1][0], t.mWorld[1][1],
-                            t.mWorld[1][2], t.mWorld[2][0], t.mWorld[2][1], t.mWorld[2][2], t.mUv[0][0], t.mUv[0][1],
-                            t.mUv[1][0], t.mUv[1][1], t.mUv[2][0], t.mUv[2][1], nx / len, ny / len, nz / len,
-                            number == sTileNumber.end() ? 0 : number->second, t.mAlpha ? 1 : 0, t.mBake ? 1 : 0,
-                            t.mShade);
-                }
-                fclose(pFile);
-                fprintf(stderr, "[render3d] triangle dump: %d to %s\n", static_cast<int>(sCaptured.size()), pTriDump);
-            }
-        }
-    }
-    fprintf(stderr,
-            "[render3d] geometry: %d triangles, %d degenerate, %d normals off every face kind, %d uvs outside their "
-            "tile, %d vertices off the level grid, %d non finite\n",
-            sReport.mTriangles, sReport.mDegenerate, sReport.mOffSlope, sReport.mUvOutside, sReport.mOffLevel,
-            sReport.mNonFinite);
-    sByTexture.clear();
+// The captured triangles as vertices, by tile (sByTexture, sTriBake).
+void SortCaptured(std::map<float, int>* pShadeTally)
+{
     // Turn 299: the game's face-shade groups as they stand now: a captured triangle's face colour maps to the group
     // with the same value, so the shader can look the live value up (a script's SET_SHADING_LEV moves the 3D faces
     // with the top-down ones); a value that matches no group stays raw.
     float shadeGroups[8];
     PortPass3D::FaceShadeGroups(shadeGroups);
-    std::map<float, int> shadeTally;
     for (size_t i = 0; i < sCaptured.size(); i++)
     {
         const RawTriangle& triangle = sCaptured[i];
-        shadeTally[triangle.mShade]++;
+        if (pShadeTally)
+        {
+            (*pShadeTally)[triangle.mShade]++;
+        }
         const float w = static_cast<float>(sTileSize[triangle.mTexture].mWidth);
         const float h = static_cast<float>(sTileSize[triangle.mTexture].mHeight);
         // The face's normal: the winding tells the two sides apart, and the shader flips it for back faces, so the
@@ -2843,8 +2860,464 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             out.push_back(vertex);
         }
     }
+}
+
+unsigned long long SumOf(const void* pData, size_t size)
+{
+    const unsigned char* p = static_cast<const unsigned char*>(pData);
+    unsigned long long sum = 1469598103934665603ull;
+    for (; size >= 8; p += 8, size -= 8)
+    {
+        unsigned long long word;
+        memcpy(&word, p, 8);
+        sum = (sum ^ word) * 1099511628211ull;
+        sum ^= sum >> 29;
+    }
+    for (; size > 0; p++, size--)
+    {
+        sum = (sum ^ *p) * 1099511628211ull;
+    }
+    return sum;
+}
+
+// A batch of these vertices, but for its place in the buffer. `cluster` is a key of SplitByCluster.
+Batch MakeBatch(const std::vector<Vertex>& verts, bool alpha, int cluster)
+{
+    Batch batch;
+    batch.mFirst = 0;
+    batch.mVertexCount = batch.mCapacity = static_cast<int>(verts.size());
+    batch.mCluster = cluster;
+    batch.mSum = SumOf(verts.data(), verts.size() * sizeof(Vertex));
+    batch.mAlpha = alpha;
+    batch.mBake = (cluster >> 16) != 0;
+    for (int a = 0; a < 3; a++)
+    {
+        batch.mMin[a] = 1e30f;
+        batch.mMax[a] = -1e30f;
+    }
+    for (size_t v = 0; v < verts.size(); v++)
+    {
+        for (int a = 0; a < 3; a++)
+        {
+            batch.mMin[a] = verts[v].mPos[a] < batch.mMin[a] ? verts[v].mPos[a] : batch.mMin[a];
+            batch.mMax[a] = verts[v].mPos[a] > batch.mMax[a] ? verts[v].mPos[a] : batch.mMax[a];
+        }
+    }
+    for (int a = 0; a < 3; a++)
+    {
+        batch.mCentre[a] = (batch.mMin[a] + batch.mMax[a]) * 0.5f;
+    }
+    batch.mRadius = 0.5f * sqrtf((batch.mMax[0] - batch.mMin[0]) * (batch.mMax[0] - batch.mMin[0]) +
+                                 (batch.mMax[1] - batch.mMin[1]) * (batch.mMax[1] - batch.mMin[1]) +
+                                 (batch.mMax[2] - batch.mMin[2]) * (batch.mMax[2] - batch.mMin[2]));
+    return batch;
+}
+
+// Puts a batch at the end of the list with what the draws want to know about its tile.
+void AddBatch(const void* pKey, const Batch& batch)
+{
+    const auto listed = [pKey](const std::vector<const void*>& textures) {
+        return std::find(textures.begin(), textures.end(), pKey) != textures.end();
+    };
+    sBatches.push_back(batch);
+    sBatchTexture.push_back(pKey);
+    sBatchAlpha.push_back(batch.mAlpha);
+    sBatchBake.push_back(batch.mBake);
+    sBatchWater.push_back(listed(sWaterTextures));
+    sBatchGrass.push_back(listed(sGrassTextures));
+    sBatchRoad.push_back(listed(sRoadTextures));
+}
+
+// Splits a tile's triangles by the area of the map they lie in, so each batch's box is local to the piece of the city it
+// covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
+// left one corner in each, and from there every following triple in both areas was shifted by a corner and
+// drew triangles nobody built. That is what a hole in the street with a wall's texture smeared across the
+// cell beside it was.
+// Turn 612: bake-added faces get a batch of their own (bit 16 of the key), so the top-down 3D frame can leave them out
+// while the 3D view draws them (one tile, one area, game-drawn and added faces apart).
+void SplitByCluster(const std::vector<Vertex>& verts, const std::vector<unsigned char>& triBake,
+                    std::map<int, std::vector<Vertex> >* pOut)
+{
+    for (size_t v = 0; v + 2 < verts.size(); v += 3)
+    {
+        const int bakeBit = (v / 3 < triBake.size() && triBake[v / 3]) ? 1 : 0;
+        std::vector<Vertex>& out =
+            (*pOut)[(bakeBit << 16) | ClusterCell(verts[v].mPos, verts[v + 1].mPos, verts[v + 2].mPos)];
+        out.push_back(verts[v]);
+        out.push_back(verts[v + 1]);
+        out.push_back(verts[v + 2]);
+    }
+}
+
+int ClusterShift()
+{
+    return ClusterShiftOf();
+}
+
+// A place for `count` vertices in the packed buffer, -1 when it is full.
+int TakePacked(int count, int* pCapacity)
+{
+    size_t best = sPackedFree.size();
+    for (size_t i = 0; i < sPackedFree.size(); i++)
+    {
+        if (sPackedFree[i].mCount >= count && (best == sPackedFree.size() || sPackedFree[i].mCount < sPackedFree[best].mCount))
+        {
+            best = i;
+        }
+    }
+    if (best < sPackedFree.size())
+    {
+        const PackedRange range = sPackedFree[best];
+        sPackedFree.erase(sPackedFree.begin() + static_cast<std::ptrdiff_t>(best));
+        *pCapacity = range.mCount;
+        return range.mFirst;
+    }
+    if (sPackedEnd + count > sPackedCapacity)
+    {
+        return -1;
+    }
+    const int first = sPackedEnd;
+    sPackedEnd += count;
+    *pCapacity = count;
+    return first;
+}
+
+bool CanPatch()
+{
+    // The debug runs keep copies of the whole level a patch would leave behind; a level Vulkan has not taken over yet
+    // still has its own; the pick list has a byte for the area.
+    return sGl && sPackedVbo && !sBatches.empty() && !sVulkanData && ClusterShiftOf() >= 4 && !getenv("REG2_3D_PICK") &&
+           sAuditVertices.empty();
+}
+
+// Some areas of the level baked again (PortWorldBake::Bake with a list) in place of the whole level. Their
+// batches are made by the very steps of Build, take the place of the old ones in the list - it stays in Build's own
+// order, so nothing is drawn before what it was drawn after - and are written into the vertex buffer where they
+// differ. The tiles, their relief and everything of the other areas stay.
+bool Patch(const GLFuncs& gl, TileLoader loader, const std::vector<int>& clusters)
+{
+    const Uint64 t0 = SDL_GetTicksNS();
+    const auto inside = [&clusters](int cell) {
+        return std::find(clusters.begin(), clusters.end(), cell) != clusters.end();
+    };
+    // The cells round the areas were captured for what their walls do to the areas' own; they keep their batches.
+    size_t kept = 0;
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        if (inside(ClusterCell(sCaptured[i].mWorld[0], sCaptured[i].mWorld[1], sCaptured[i].mWorld[2])))
+        {
+            sCaptured[kept] = sCaptured[i];
+            sPickTris[kept] = sPickTris[i];
+            kept++;
+        }
+    }
+    sCaptured.resize(kept);
+    sPickTris.resize(kept);
+    ScanTileHoles(loader);
+    CollectTiles(loader);
+    sByTexture.clear();
+    sTriBake.clear();
+    SortCaptured(nullptr);
+    sCaptured.clear();
+
+    struct Fresh
+    {
+        const void* mKey;
+        Batch mBatch;
+        std::vector<Vertex> mVertices;
+    };
+    std::vector<Fresh> fresh;
+    for (const auto& [key, verts] : sByTexture)
+    {
+        const void* pTileKey = std::get<0>(key);
+        const std::map<const void*, TileArt>::const_iterator art = sArt.find(ArtOf(pTileKey).back());
+        if (art == sArt.end())
+        {
+            continue;
+        }
+        sTextures[pTileKey] = art->second.mGl;
+        sBumpTextures[pTileKey] = art->second.mBump;
+        sSpecTextures[pTileKey] = art->second.mSpec;
+        sVulkanTileIndex[pTileKey] = art->second.mVulkan;
+        std::map<int, std::vector<Vertex> > split;
+        SplitByCluster(verts, sTriBake[key], &split);
+        for (auto& [cluster, part] : split)
+        {
+            Fresh f;
+            f.mKey = pTileKey;
+            f.mBatch = MakeBatch(part, std::get<1>(key), cluster);
+            f.mVertices.swap(part);
+            fresh.push_back(std::move(f));
+        }
+    }
+    sByTexture.clear();
+    sTriBake.clear();
+
+    // The places: a batch that is as it was keeps its own, so does one that still fits; the others give theirs up.
+    const auto orderOf = [](const void* pKey, const Batch& b) { return std::make_tuple(pKey, b.mAlpha, b.mCluster); };
+    std::map<std::tuple<const void*, bool, int>, const Batch*> before;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        if (inside(sBatches[i].mCluster & 0xFFFF))
+        {
+            before[orderOf(sBatchTexture[i], sBatches[i])] = &sBatches[i];
+        }
+    }
+    std::vector<size_t> homeless;
+    std::vector<size_t> changed;
+    for (size_t i = 0; i < fresh.size(); i++)
+    {
+        Batch& batch = fresh[i].mBatch;
+        const auto old = before.find(orderOf(fresh[i].mKey, batch));
+        if (old == before.end() || old->second->mCapacity < batch.mVertexCount)
+        {
+            homeless.push_back(i);
+            continue;
+        }
+        batch.mFirst = old->second->mFirst;
+        batch.mCapacity = old->second->mCapacity;
+        if (old->second->mVertexCount != batch.mVertexCount || old->second->mSum != batch.mSum)
+        {
+            changed.push_back(i);
+        }
+        before.erase(old);
+    }
+    for (const auto& [key, pOld] : before)
+    {
+        sPackedFree.push_back({pOld->mFirst, pOld->mCapacity});
+    }
+    for (const size_t i : homeless)
+    {
+        fresh[i].mBatch.mFirst = TakePacked(fresh[i].mBatch.mVertexCount, &fresh[i].mBatch.mCapacity);
+        if (fresh[i].mBatch.mFirst < 0)
+        {
+            fprintf(stderr, "[render3d] patch: the vertex buffer is full, the whole level is baked again\n");
+            return false;
+        }
+        changed.push_back(i);
+    }
+
+    // The two lists into one, in the order Build makes them.
+    std::vector<Batch> batches;
+    std::vector<const void*> textures;
+    batches.swap(sBatches);
+    textures.swap(sBatchTexture);
+    sBatchAlpha.clear();
+    sBatchBake.clear();
+    sBatchWater.clear();
+    sBatchGrass.clear();
+    sBatchRoad.clear();
+    size_t next = 0;
+    for (size_t i = 0; i <= batches.size(); i++)
+    {
+        if (i < batches.size() && inside(batches[i].mCluster & 0xFFFF))
+        {
+            continue;
+        }
+        while (next < fresh.size() &&
+               (i == batches.size() ||
+                orderOf(fresh[next].mKey, fresh[next].mBatch) < orderOf(textures[i], batches[i])))
+        {
+            AddBatch(fresh[next].mKey, fresh[next].mBatch);
+            next++;
+        }
+        if (i < batches.size())
+        {
+            AddBatch(textures[i], batches[i]);
+        }
+    }
+
+    size_t written = 0;
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sPackedVbo);
+    for (const size_t i : changed)
+    {
+        std::vector<Vertex>& verts = fresh[i].mVertices;
+        written += verts.size();
+        gl.glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(static_cast<size_t>(fresh[i].mBatch.mFirst) * sizeof(Vertex)),
+                           static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0]);
+        if (VulkanWorldReady())
+        {
+            sVulkanPatches.push_back({fresh[i].mBatch.mFirst, std::move(verts)});
+        }
+    }
+    gl.glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (!changed.empty() || !before.empty())
+    {
+        sVulkanPatchVersion++; // what is made from the batches (the ray scene) is made again
+    }
+
+    std::erase_if(sPickFast, [&](const PickTriangle& t) { return inside(((t.mCluster >> 4) << 8) | (t.mCluster & 15)); });
+    CompactPickTris();
+    sTriangleCount = static_cast<int>(sPickFast.size());
+    sBatchState.assign(sBatches.size(), 0);
+    sBatchGlDirty = true;
+    sDebugBuilt = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        sDebugVerts[i] = 0;
+    }
+    BuildClusters();
+    fprintf(stderr, "[render3d] patch: %d areas, %d of their %d batches changed, %d vertices written, %.1f ms\n",
+            static_cast<int>(clusters.size()), static_cast<int>(changed.size()), static_cast<int>(fresh.size()),
+            static_cast<int>(written), static_cast<double>(SDL_GetTicksNS() - t0) * 1e-6);
+    return true;
+}
+
+// The baked level in one line of sums, the same for a patched level and for one baked whole: the test API's `bakesum`.
+void DescribeBake(char* pOut, size_t size)
+{
+    unsigned long long batches = 0;
+    int vertices = 0;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        const Batch& b = sBatches[i];
+        const unsigned long long row[6] = {batches, reinterpret_cast<size_t>(sBatchTexture[i]), b.mSum,
+                                           static_cast<unsigned long long>(b.mCluster), static_cast<unsigned long long>(b.mVertexCount),
+                                           (b.mAlpha ? 1u : 0u) | (sBatchWater[i] ? 2u : 0u) | (sBatchGrass[i] ? 4u : 0u) |
+                                               (sBatchRoad[i] ? 8u : 0u)};
+        batches = SumOf(row, sizeof(row));
+        vertices += b.mVertexCount;
+    }
+    // The pick list's order is no part of it: a patch puts its triangles at the end.
+    unsigned long long picks = 0;
+    for (const PickTriangle& t : sPickFast)
+    {
+        PickTriangle clean;
+        memset(&clean, 0, sizeof(clean));
+        clean = t;
+        picks += SumOf(&clean, offsetof(PickTriangle, mCluster) + 1);
+    }
+    unsigned long long trees = 0;
+    for (const MapTree& t : sMapTrees)
+    {
+        const float row[5] = {t.mX, t.mY, t.mZ, t.mScale, t.mAngle};
+        trees = trees * 31 + SumOf(row, sizeof(row));
+    }
+    snprintf(pOut, size,
+             "batches %d vertices %d sum %016llx picks %d %016llx solid %016llx holes %016llx mass %016llx trees %d %016llx "
+             "neon %016llx",
+             static_cast<int>(sBatches.size()), vertices, batches, static_cast<int>(sPickFast.size()), picks,
+             SumOf(sSolidBits.data(), sSolidBits.size()), SumOf(sHoleBits.data(), sHoleBits.size()),
+             SumOf(sMassBits.data(), sMassBits.size()), static_cast<int>(sMapTrees.size()), trees, PortLights::NeonTilesSum());
+}
+
+// Turn 884: where the bake's wall time goes — the frame that bakes a level (the first 3D frame, a level change, an
+// edited map) is the longest frame the 3D view ever draws, and this line says which phase it is spent in:
+// the shader compile, the tile pixels read out of the game, the relief build, the batch build, the GPU uploads.
+bool Build(const GLFuncs& gl, TileLoader loader)
+{
+    DumpTrianglesNear();
+    const Uint64 buildT0 = SDL_GetTicksNS();
+    double phaseMs[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}; // scan, shaders, collect, relief, batches, upload, clusters
+    Uint64 phaseT = buildT0;
+    const auto mark = [&phaseT, &phaseMs](int slot) {
+        const Uint64 now = SDL_GetTicksNS();
+        phaseMs[slot] = static_cast<double>(now - phaseT) * 1e-6;
+        phaseT = now;
+    };
+    sGl = &gl;
+    // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
+    sVulkanData = sVulkanData || VulkanRetainOn();
+    sVoidTileIndex = -1;
+    sTileHasHoles.clear();
+    ScanTileHoles(loader);
+
+    mark(0); // the tile scan above
+    if (sCaptured.empty() || !EnsureProgram(gl))
+    {
+        return false;
+    }
+    mark(1); // the 3D programs (a binary cache load, or a compile on the first launch)
+    BuildGround(gl);
+    sTriangleCount = static_cast<int>(sCaptured.size());
+    // Here and not at the first draw: from the second level on Vulkan draws alone, and Draw never runs.
+    if (sWaterSurfaceZ > -100.0f)
+    {
+        EnsureOcean(gl, sWaterSurfaceZ);
+    }
+    {
+        float lo[3] = {1e30f, 1e30f, 1e30f};
+        float hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (size_t i = 0; i < sCaptured.size(); i++)
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                for (int a = 0; a < 3; a++)
+                {
+                    lo[a] = sCaptured[i].mWorld[c][a] < lo[a] ? sCaptured[i].mWorld[c][a] : lo[a];
+                    hi[a] = sCaptured[i].mWorld[c][a] > hi[a] ? sCaptured[i].mWorld[c][a] : hi[a];
+                }
+            }
+        }
+        fprintf(stderr, "[render3d] world bounds (%.1f %.1f %.1f)..(%.1f %.1f %.1f)\n", lo[0], lo[1], lo[2], hi[0],
+                hi[1], hi[2]);
+    }
+    CollectTiles(loader);
+    mark(2);
+    if (sArt.empty())
+    {
+        BuildTileRelief(loader);
+    }
+    mark(3);
+    // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
+    // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
+    // different places can capture different faces; only a diff of the two lists shows which faces those are.
+    if (const char* pTriDump = getenv("REG2_3D_TRIDUMP"))
+    {
+        if (*pTriDump)
+        {
+            FILE* pFile = fopen(pTriDump, "w");
+            if (pFile)
+            {
+                fprintf(pFile, "vax,vay,vaz,vbx,vby,vbz,vcx,vcy,vcz,ua,va,ub,vb,uc,vc,nx,ny,nz,tile,alpha,bake,shade\n");
+                for (size_t i = 0; i < sCaptured.size(); i++)
+                {
+                    const RawTriangle& t = sCaptured[i];
+                    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+                    for (int c = 0; c < 3; c++)
+                    {
+                        for (int a = 0; a < 3; a++)
+                        {
+                            lo[a] = t.mWorld[c][a] < lo[a] ? t.mWorld[c][a] : lo[a];
+                            hi[a] = t.mWorld[c][a] > hi[a] ? t.mWorld[c][a] : hi[a];
+                        }
+                    }
+                    const float e1[3] = {t.mWorld[1][0] - t.mWorld[0][0], t.mWorld[1][1] - t.mWorld[0][1],
+                                         t.mWorld[1][2] - t.mWorld[0][2]};
+                    const float e2[3] = {t.mWorld[2][0] - t.mWorld[0][0], t.mWorld[2][1] - t.mWorld[0][1],
+                                         t.mWorld[2][2] - t.mWorld[0][2]};
+                    const float nx = e1[1] * e2[2] - e1[2] * e2[1];
+                    const float ny = e1[2] * e2[0] - e1[0] * e2[2];
+                    const float nz = e1[0] * e2[1] - e1[1] * e2[0];
+                    const float len = sqrtf(nx * nx + ny * ny + nz * nz) + 1e-9f;
+                    std::map<const void*, int>::const_iterator number = sTileNumber.find(t.mTexture);
+                    (void)lo;
+                    (void)hi;
+                    fprintf(pFile, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%g,%g,%g,%g,%g,%g,%.2f,%.2f,%.2f,"
+                                   "%d,%d,%d,%.3f\n",
+                            t.mWorld[0][0], t.mWorld[0][1], t.mWorld[0][2], t.mWorld[1][0], t.mWorld[1][1],
+                            t.mWorld[1][2], t.mWorld[2][0], t.mWorld[2][1], t.mWorld[2][2], t.mUv[0][0], t.mUv[0][1],
+                            t.mUv[1][0], t.mUv[1][1], t.mUv[2][0], t.mUv[2][1], nx / len, ny / len, nz / len,
+                            number == sTileNumber.end() ? 0 : number->second, t.mAlpha ? 1 : 0, t.mBake ? 1 : 0,
+                            t.mShade);
+                }
+                fclose(pFile);
+                fprintf(stderr, "[render3d] triangle dump: %d to %s\n", static_cast<int>(sCaptured.size()), pTriDump);
+            }
+        }
+    }
+    fprintf(stderr,
+            "[render3d] geometry: %d triangles, %d degenerate, %d normals off every face kind, %d uvs outside their "
+            "tile, %d vertices off the level grid, %d non finite\n",
+            sReport.mTriangles, sReport.mDegenerate, sReport.mOffSlope, sReport.mUvOutside, sReport.mOffLevel,
+            sReport.mNonFinite);
+    sByTexture.clear();
+    std::map<float, int> shadeTally;
+    SortCaptured(&shadeTally);
     if (getenv("REG2_3D_SHADEDBG"))
     {
+        float shadeGroups[8];
+        PortPass3D::FaceShadeGroups(shadeGroups);
         fprintf(stderr, "[shadedbg] bake groups: %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", shadeGroups[0],
                 shadeGroups[1], shadeGroups[2], shadeGroups[3], shadeGroups[4], shadeGroups[5], shadeGroups[6],
                 shadeGroups[7]);
@@ -2863,34 +3336,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     int verticalBatches = 0;
     int debugLines = 0;
     const bool tileDebug = getenv("REG2_3D_TILEDBG") != nullptr;
-    // One batch per tile AND per 16-cell area: a batch that spans the whole level has a box the size of the map, so
-    // the camera test can never reject it and the sun's pass draws every wall of the city. Small boxes are what make
-    // the culling (and the shadow pass) worth anything.
-    // Turn 773: 4 900 draws a frame (1 900 world batches + 3 000 model draws) is what a phone driver spends its frame
-    // on, not the pixels: the Android build batches the world 64 cells a cluster (four times fewer batches, a box
-    // still small enough to cull the far half). To the power of two: the desktop keeps 32 cells, REG2_3D_CLUSTER=<cells>
-    // sets the area anywhere.
-    const int kClusterShift = [] {
-        int cells = 32;
-#if defined(__ANDROID__)
-        cells = 64;
-#endif
-        const char* pSwitch = getenv("REG2_3D_CLUSTER");
-        if (pSwitch && *pSwitch)
-        {
-            const int value = atoi(pSwitch);
-            if (value >= 4)
-            {
-                cells = value;
-            }
-        }
-        int shift = 2;
-        while ((1 << shift) < cells && shift < 7)
-        {
-            shift++;
-        }
-        return shift;
-    }();
+    const int kClusterShift = ClusterShiftOf();
     std::vector<Vertex> packed;
     {
         size_t total = 0, mostWater = 0;
@@ -2907,34 +3353,11 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         packed.reserve(total);
     }
-    const auto batchOf = [&](const void* pKey, bool alpha, bool bake, std::vector<Vertex>& verts)
+    const auto batchOf = [&](const void* pKey, bool alpha, int cluster, std::vector<Vertex>& verts)
     {
-        Batch batch;
+        Batch batch = MakeBatch(verts, alpha, cluster);
         batch.mFirst = static_cast<int>(packed.size());
-        batch.mVertexCount = static_cast<int>(verts.size());
         packed.insert(packed.end(), verts.begin(), verts.end());
-        batch.mAlpha = alpha;
-        batch.mBake = bake;
-        for (int a = 0; a < 3; a++)
-        {
-            batch.mMin[a] = 1e30f;
-            batch.mMax[a] = -1e30f;
-        }
-        for (size_t v = 0; v < verts.size(); v++)
-        {
-            for (int a = 0; a < 3; a++)
-            {
-                batch.mMin[a] = verts[v].mPos[a] < batch.mMin[a] ? verts[v].mPos[a] : batch.mMin[a];
-                batch.mMax[a] = verts[v].mPos[a] > batch.mMax[a] ? verts[v].mPos[a] : batch.mMax[a];
-            }
-        }
-        for (int a = 0; a < 3; a++)
-        {
-            batch.mCentre[a] = (batch.mMin[a] + batch.mMax[a]) * 0.5f;
-        }
-        batch.mRadius = 0.5f * sqrtf((batch.mMax[0] - batch.mMin[0]) * (batch.mMax[0] - batch.mMin[0]) +
-                                     (batch.mMax[1] - batch.mMin[1]) * (batch.mMax[1] - batch.mMin[1]) +
-                                     (batch.mMax[2] - batch.mMin[2]) * (batch.mMax[2] - batch.mMin[2]));
         if (batch.mMax[2] - batch.mMin[2] > 1.0f)
         {
             verticalBatches++;
@@ -2948,42 +3371,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 sVulkanVoidKey = pKey;
             }
         }
-        sBatches.push_back(batch);
-        sBatchTexture.push_back(pKey);
-        sBatchAlpha.push_back(alpha);
-        sBatchBake.push_back(bake);
-        {
-            bool water = false;
-            for (size_t w = 0; w < sWaterTextures.size(); w++)
-            {
-                if (sWaterTextures[w] == pKey)
-                {
-                    water = true;
-                    break;
-                }
-            }
-            sBatchWater.push_back(water);
-            bool grass = false;
-            for (size_t g = 0; g < sGrassTextures.size(); g++)
-            {
-                if (sGrassTextures[g] == pKey)
-                {
-                    grass = true;
-                    break;
-                }
-            }
-            sBatchGrass.push_back(grass);
-            bool road = false;
-            for (size_t r = 0; r < sRoadTextures.size(); r++)
-            {
-                if (sRoadTextures[r] == pKey)
-                {
-                    road = true;
-                    break;
-                }
-            }
-            sBatchRoad.push_back(road);
-        }
+        AddBatch(pKey, batch);
         if (getenv("REG2_3D_PICK") || sVulkanData)
         {
             sBatchVerts.push_back(verts);
@@ -3160,40 +3548,15 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         sSpecTextures[pTileKey] = art->second.mSpec;
         sBatchGlDirty = true;
         sVulkanTileIndex[pTileKey] = art->second.mVulkan;
-        // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
-        // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
-        // left one corner in each, and from there every following triple in both areas was shifted by a corner and
-        // drew triangles nobody built. That is what a hole in the street with a wall's texture smeared across the
-        // cell beside it was.
         std::map<int, std::vector<Vertex> > clusters;
-        const std::vector<unsigned char>& triBake = sTriBake[it->first];
-        for (size_t v = 0; v + 2 < it->second.size(); v += 3)
-        {
-            // The triangle's own cell, not its first corner's, so a face on a cell boundary lands with the cell it
-            // belongs to.
-            float cxPos = 0.0f, cyPos = 0.0f;
-            for (int c = 0; c < 3; c++)
-            {
-                cxPos += it->second[v + c].mPos[0] / 3.0f;
-                cyPos += it->second[v + c].mPos[1] / 3.0f;
-            }
-            const int cx = static_cast<int>(cxPos) >> kClusterShift;
-            const int cy = static_cast<int>(cyPos) >> kClusterShift;
-            // Turn 612: bake-added faces get a batch of their own, so the top-down 3D frame can leave them out
-            // while the 3D view draws them (one tile, one area, game-drawn and added faces apart).
-            const int bakeBit = (v / 3 < triBake.size() && triBake[v / 3]) ? 1 : 0;
-            std::vector<Vertex>& out = clusters[(bakeBit << 16) | (cy << 8) | (cx & 0xFF)];
-            out.push_back(it->second[v]);
-            out.push_back(it->second[v + 1]);
-            out.push_back(it->second[v + 2]);
-        }
+        SplitByCluster(it->second, sTriBake[it->first], &clusters);
         for (std::map<int, std::vector<Vertex> >::iterator c = clusters.begin(); c != clusters.end(); ++c)
         {
             if (c->second.empty())
             {
                 continue;
             }
-            batchOf(pTileKey, tileAlpha, (c->first >> 16) != 0, c->second);
+            batchOf(pTileKey, tileAlpha, c->first, c->second);
         }
         if (tileDebug && debugLines < 40)
         {
@@ -3216,8 +3579,13 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         gl.glGenBuffers(1, &sPackedVbo);
         gl.glBindBuffer(GL_ARRAY_BUFFER, sPackedVbo);
-        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size() * sizeof(Vertex)), &packed[0],
-                        GL_STATIC_DRAW);
+        // A sixteenth more room than the level takes, for the batches a patch makes longer.
+        sPackedEnd = static_cast<int>(packed.size());
+        sPackedCapacity = sPackedEnd + (sPackedEnd / 48 + 1024) * 3;
+        sPackedFree.clear();
+        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(static_cast<size_t>(sPackedCapacity) * sizeof(Vertex)),
+                        nullptr, GL_STATIC_DRAW);
+        gl.glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(packed.size() * sizeof(Vertex)), &packed[0]);
         SetupBatchVao(gl);
         if (getenv("REG2_3D_CULLAUDIT"))
         {
@@ -5333,6 +5701,34 @@ bool VulkanWorldReady()
     return sVulkanData || (sVulkanUploaded && sVulkanUploadedGeneration == sVulkanGeneration);
 }
 
+unsigned int VulkanPatchVersion()
+{
+    return sVulkanPatchVersion;
+}
+
+int VulkanVertexCapacity()
+{
+    return sPackedCapacity;
+}
+
+int VulkanPatchCount()
+{
+    return static_cast<int>(sVulkanPatches.size());
+}
+
+const VulkanVertex* VulkanPatchAt(int index, int* pFirst, int* pCount)
+{
+    const PackedPatch& patch = sVulkanPatches[static_cast<size_t>(index)];
+    *pFirst = patch.mFirst;
+    *pCount = static_cast<int>(patch.mVertices.size());
+    return reinterpret_cast<const VulkanVertex*>(patch.mVertices.data());
+}
+
+void ClearVulkanPatches()
+{
+    sVulkanPatches.clear();
+}
+
 void InvalidateVulkanUpload()
 {
     sVulkanUploaded = false;
@@ -5453,6 +5849,7 @@ bool VulkanBatchAt(int index, VulkanBatch* pOut)
     const bool haveVerts = static_cast<size_t>(index) < sBatchVerts.size() && !sBatchVerts[static_cast<size_t>(index)].empty();
     pOut->mVertices = haveVerts ? reinterpret_cast<const VulkanVertex*>(&sBatchVerts[static_cast<size_t>(index)][0])
                                 : nullptr;
+    pOut->mFirst = batch.mFirst;
     pOut->mVertexCount = batch.mVertexCount;
     std::map<const void*, int>::const_iterator tile = sVulkanTileIndex.find(sBatchTexture[static_cast<size_t>(index)]);
     pOut->mTexture = tile == sVulkanTileIndex.end() ? -1 : tile->second;

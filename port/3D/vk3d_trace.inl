@@ -41,7 +41,7 @@ struct TraceScene
     static const unsigned int kMostInstances = 16384;
     static const unsigned int kMostBent = 900000;       // triangles bent and built anew every frame
     // The world: its tiles as one array, which tile each triangle wears, the holed tiles' structures.
-    unsigned int mGeneration = ~0u, mTileGeneration = ~0u;
+    unsigned int mGeneration = ~0u, mTileGeneration = ~0u, mPatchVersion = 0;
     VkImage mTileImage = VK_NULL_HANDLE;
     VkDeviceMemory mTileMemory = VK_NULL_HANDLE;
     VkImageView mTileView = VK_NULL_HANDLE;
@@ -378,7 +378,8 @@ struct TraceScene
         {
             return false;
         }
-        if (mGeneration == PortWorld3D::VulkanGeneration() && mTileGeneration == sWorldCache.mGeneration)
+        if (mGeneration == PortWorld3D::VulkanGeneration() && mPatchVersion == PortWorld3D::VulkanPatchVersion() &&
+            mTileGeneration == sWorldCache.mGeneration)
         {
             return mTileView != VK_NULL_HANDLE;
         }
@@ -445,6 +446,7 @@ struct TraceScene
             return false;
         }
         mGeneration = PortWorld3D::VulkanGeneration();
+        mPatchVersion = PortWorld3D::VulkanPatchVersion();
         mTileGeneration = sWorldCache.mGeneration;
         return true;
     }

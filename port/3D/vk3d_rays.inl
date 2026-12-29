@@ -31,6 +31,7 @@ struct RayScene
     VkAccelerationStructureKHR mTop = VK_NULL_HANDLE;
     Buffer mStore[3], mScratch[3], mInstances;
     unsigned int mGeneration = ~0u;
+    unsigned int mPatchVersion = 0; // the patches of the bake it was built with (PortWorld3D::Patch)
     std::vector<uint32_t> mFirstTriangle[2]; // turn 1011: where each part's geometries begin in the vertex buffer
 
     bool Load()
@@ -169,13 +170,14 @@ struct RayScene
                 const std::vector<unsigned int>& first)
     {
         const unsigned int generation = PortWorld3D::VulkanGeneration();
-        if (mGeneration == generation)
+        if (mGeneration == generation && mPatchVersion == PortWorld3D::VulkanPatchVersion())
         {
             return mTop != VK_NULL_HANDLE; // built, or already found impossible for this bake
         }
         sVk.vkDeviceWaitIdle(sDevice);
         Destroy();
         mGeneration = generation;
+        mPatchVersion = PortWorld3D::VulkanPatchVersion();
         const VkDeviceAddress vertexAddress = AddressOf(vertices);
         std::vector<VkAccelerationStructureInstanceKHR> instances;
         unsigned int triangles = 0;

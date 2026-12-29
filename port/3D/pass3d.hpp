@@ -418,6 +418,10 @@ bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float 
 // textures): a generation that changes when the renderer re-bakes them, and the volume's RGBA8 texels. The Vulkan
 // cache reads again only when the generation moves.
 unsigned int AoVolumeGeneration();
+// How often they were worked out whole, and the part worked out again since the last call after blocks changed: x, y,
+// width and height in grid points, on every layer. False when there is none.
+int AoVolumeWholeGeneration();
+bool TakeAoVolumeChange(int pBox[4]);
 // Turn 295: the eye the top-down scene shader turns a surface's normal towards (kSceneFS's wn): the game's own
 // top-down camera (CurrentTopDownPose), not the shared core's fake uEye.
 void SetTopDownFaceEye(float x, float y, float z);
@@ -434,7 +438,7 @@ int TileTextureFilter();
 //   5 mDiagUpRightColour (= slope west)  6 mSlopeSouthColour (= tri-diag down-right)  7 mSlopeEastColour
 // False (all 1) when there is no map renderer yet.
 bool FaceShadeGroups(float pGroups[8]);
-bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3]);
+bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3], const int* pBox = nullptr);
 
 // The two std140 light tables exactly as UploadLight writes them into the GL blocks (DynLights, LampSlots), for the
 // Vulkan world pass's descriptor buffers.
