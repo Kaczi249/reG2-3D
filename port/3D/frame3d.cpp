@@ -466,6 +466,14 @@ int sView3DOn = -1;
 // behind the back, first person). Kept in the registry beside the 3D view (PortOptions3D::FppEnabled); REG2_3D_EYE
 // starts in it, `view eye` of the test API switches to it.
 bool sEyeView = getenv("REG2_3D_EYE") != nullptr;
+// The change between the views behind the back and from the eyes (turn 1062): the camera glides from the boom's end into
+// the head, and out of it again on the way up to the top-down view. sEyeDive is where it is, 0 the boom .. 1 the eye;
+// sEyeDiveDir runs it (1 in, -1 out, 0 at rest, where only sEyeView counts). REG2_3D_NOSWOOP makes it a cut.
+const float kEyeDiveSeconds = 0.35f;
+const float kEyeArriveSeconds = 0.22f; // then the arms and the weapon come up into the picture
+float sEyeDive;
+int sEyeDiveDir;
+float sEyeArrive = 1.0f;
 bool sToggleInit;
 // reG2-3D (turn 858): a ride in a train (a Train, a Train Cab, a flat wagon, a boxcar) is a top-down view — the trains
 // run on rails, mostly underground or overhead — so the camera keeps the game's own top-down view while the player is
@@ -1049,6 +1057,30 @@ bool RideInTrain()
     return pCar && pCar->IsTrainModel();
 }
 
+bool EyeViewNow();
+extern float sEyeHeadEased[3];
+
+// Starts the camera's way into the head (1), out of it (-1) or ends it at once (0). A change half way turns round there.
+void StartEyeDive(int dir)
+{
+    if (getenv("REG2_3D_NOSWOOP"))
+    {
+        dir = 0;
+    }
+    if (sEyeDiveDir == 0)
+    {
+        sEyeDive = dir < 0 ? 1.0f : 0.0f;
+        if (dir > 0)
+        {
+            // The head of a body that stands; the pose's own head takes over, eased, once the eye is in it.
+            sEyeHeadEased[0] = sEyeHeadEased[1] = 0.0f;
+            sEyeHeadEased[2] = 0.385f; // kEyeHeight
+        }
+    }
+    sEyeDiveDir = dir;
+    sEyeArrive = 1.0f;
+}
+
 // V switches the view. Read here rather than through the game's controls: it belongs to the port, and the game's key
 // state is the frontend's only.
 bool PollToggle()
@@ -1125,8 +1157,9 @@ bool PollToggle()
         }
         else if (sView3DOn && !sEyeView)
         {
-            // From behind the back into first person, a cut.
+            // From behind the back into first person: the camera glides into the head (sEyeDive).
             sEyeView = true;
+            StartEyeDive(1);
             PortOptions3D::SetFppEnabled(true);
             LogLine("[render3d] view: first person\n");
         }
@@ -1134,6 +1167,7 @@ bool PollToggle()
         {
             // The 3D view stays on for the dive back to the top-down pose; its end turns it off (see PresentTpp).
             sSwoopDir = -1;
+            StartEyeDive(EyeViewNow() || sEyeDiveDir > 0 ? -1 : 0);
             sEyeView = false;
             PortOptions3D::SetFppEnabled(false);
         }
@@ -2922,7 +2956,7 @@ const float kEyeNear = 0.015f;
 float sEyeForward = 0.0f;
 // The eyes of the first-person body from the followed sprite's own place, eased (BuildCamera), and where that body
 // was put against the sprite when it was added.
-float sEyeHeadEased[3];
+float sEyeHeadEased[3] = {0.0f, 0.0f, kEyeHeight}; // (declared above StartEyeDive)
 bool sEyeHeadReady;
 float sFpBodyAt[3];
 // How the first-person body stands against the eye: moved back and up, so the hands and the weapon come into the
@@ -2968,11 +3002,76 @@ float BodyPitch()
 
 bool EyeViewNow()
 {
-    if (!sEyeView || !sTppOn || sInTank || sTopDownAudit || sTopDownGamePose)
+    // On its way into the head the camera is still outside the body, which is drawn whole until it arrives.
+    if (!sEyeView || sEyeDiveDir > 0 || !sTppOn || sInTank || sTopDownAudit || sTopDownGamePose)
     {
         return false;
     }
     return !sInVehicle || sSeatEyeAge <= 2;
+}
+
+// The clock of the camera's way into the head and out of it (sEyeDive).
+void AdvanceEyeDive()
+{
+    if (sEyeArrive < 1.0f)
+    {
+        sEyeArrive = fminf(1.0f, sEyeArrive + sWalkDt / kEyeArriveSeconds);
+    }
+    // REG2_3D_EYEDIVEAT=<0..1>: holds the camera at that point of its way into the head, for a still; empty lets go.
+    if (const char* pAt = getenv("REG2_3D_EYEDIVEAT"))
+    {
+        if (*pAt)
+        {
+            sEyeDive = Clamp01(static_cast<float>(atof(pAt)));
+            sEyeDiveDir = 1;
+            return;
+        }
+    }
+    if (sEyeDiveDir == 0)
+    {
+        return;
+    }
+    if (sInTank || sTopDownAudit || sTopDownGamePose)
+    {
+        sEyeDiveDir = 0; // no eye view there: nothing to glide to
+        return;
+    }
+    if (sEyeDiveDir > 0 && sInVehicle && sSeatEyeAge > 2)
+    {
+        return; // the seat's eye is noted as the car is drawn (AddRiders); a car without one stays the chase view
+    }
+    sEyeDive += static_cast<float>(sEyeDiveDir) * sWalkDt / kEyeDiveSeconds;
+    if (sEyeDive >= 1.0f || sEyeDive <= 0.0f)
+    {
+        if (sEyeDiveDir > 0)
+        {
+            sEyeHeadReady = true; // eased on from here, not snapped to the pose
+            sEyeArrive = 0.0f;
+        }
+        sEyeDive = Clamp01(sEyeDive);
+        sEyeDiveDir = 0;
+    }
+}
+
+// The player's own body on the camera's way into his head: gone before the camera is in it, or the inside of the face
+// is what one sees.
+float EyeDiveBodyFade()
+{
+    if (sEyeDiveDir == 0)
+    {
+        return 1.0f;
+    }
+    const float k = Clamp01((0.68f - sEyeDive) / 0.22f);
+    return k * k * (3.0f - 2.0f * k);
+}
+
+float EyeTanHalfFov()
+{
+    // The first-person lens is wider than the boom's: 72 degrees top to bottom (104 across a 16:9 picture)
+    // against 60, so the gun is a smaller part of the picture and more of the street is in it.
+    // REG2_3D_FPFOV=<degrees> sets it.
+    static const float sEyeFov = getenv("REG2_3D_FPFOV") ? static_cast<float>(atof(getenv("REG2_3D_FPFOV"))) : 72.0f;
+    return tanf(sEyeFov * 0.5f * 3.14159265f / 180.0f);
 }
 
 bool FootView()
@@ -2980,8 +3079,48 @@ bool FootView()
     return sTppOn && !sInVehicle && !sInTank && !sTopDownAudit && !sApiCamera && !sTopDownGamePose;
 }
 
+// Where the character's eyes are: in his head on foot, over his seat in a vehicle.
+PortPass3D::Vec3 EyePosition(const PortPass3D::Vec3& focus, float viewYaw)
+{
+    PortPass3D::Vec3 at = focus;
+    if (sInVehicle)
+    {
+        // The driver's (or the passenger's) eyes in the cabin, turned with the car.
+        const float c = cosf(sFocusAngle), s = sinf(sFocusAngle);
+        at.mX = focus.mX + sSeatEye[0] * c + sSeatEye[1] * s;
+        at.mY = focus.mY - sSeatEye[0] * s + sSeatEye[1] * c;
+        at.mZ = focus.mZ - sFocusLift - kFocusHeight + sSeatEye[2];
+        // Looking down at his knees he leans towards the wheel, so the eye is over the chest and not in the collar.
+        const float lean = 0.035f * (1.0f - Clamp01((EyePitch() + 1.0f) / 0.5f));
+        at.mX += s * lean;
+        at.mY += c * lean;
+    }
+    else
+    {
+        // Looking down, the eye leans out over the chest, as a bowed head does: the collar stays out of the picture.
+        const float bowed = 1.0f - Clamp01((BodyPitch() + 0.70f) / 0.45f);
+        const float lean = sEyeForward + 0.05f * bowed;
+        PortPass3D::Vec3 eye = focus;
+        eye.mX += sEyeHeadEased[0] + sinf(viewYaw) * lean;
+        eye.mY += sEyeHeadEased[1] + cosf(viewYaw) * lean;
+        // The eye stays with the body: only the near plane's own room is kept from a wall, and it is kept for
+        // the eye itself, where the pose and the lean have put it (a running head is ahead of the feet). The
+        // boom's pivot radius (0.18) pulled the eye back out of the head of a player standing at a wall, behind
+        // his own shoulders.
+        if (!getenv("REG2_3D_NOCAMCOLLIDE"))
+        {
+            eye = OffTheWalls(eye, kEyeWallRadius);
+        }
+        at.mX = eye.mX;
+        at.mY = eye.mY;
+        at.mZ = focus.mZ - sFocusLift - kFocusHeight + sEyeHeadEased[2];
+    }
+    return at;
+}
+
 void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspect)
 {
+    const PortPass3D::Vec3 focusGiven = focus;
     // The pitch offset the boom's fit works with (see BestBoomPitch): kept across frames so the camera eases out of
     // and back into the player's own view, and dropped when the view snaps (a respawn or a scripted camera).
     static float sFitOffset;
@@ -3032,19 +3171,7 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
         // PLAN-VR stage 1: no boom: the eye stands in the character's head and looks where the player does. The focus
         // is kept off the walls as the boom's pivot is, so the near plane does not cut into one he leans on.
         BuildCameraBasis(viewYaw, sViewPitch, pCamera);
-        if (sInVehicle)
-        {
-            // The driver's (or the passenger's) eyes in the cabin, turned with the car.
-            const float c = cosf(sFocusAngle), s = sinf(sFocusAngle);
-            pCamera->mEye.mX = focus.mX + sSeatEye[0] * c + sSeatEye[1] * s;
-            pCamera->mEye.mY = focus.mY - sSeatEye[0] * s + sSeatEye[1] * c;
-            pCamera->mEye.mZ = focus.mZ - sFocusLift - kFocusHeight + sSeatEye[2];
-            // Looking down at his knees he leans towards the wheel, so the eye is over the chest and not in the collar.
-            const float lean = 0.035f * (1.0f - Clamp01((EyePitch() + 1.0f) / 0.5f));
-            pCamera->mEye.mX += s * lean;
-            pCamera->mEye.mY += c * lean;
-        }
-        else
+        if (!sInVehicle)
         {
             // In the body's own head as its pose has it (the lean of a run, the bob of a walk: PortModels3DDraw::
             // EyeHeadOffset, a frame old and eased), and just ahead of the face; standing upright until a pose is known.
@@ -3064,29 +3191,9 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
                 sEyeHeadEased[0] = sEyeHeadEased[1] = 0.0f;
                 sEyeHeadEased[2] = kEyeHeight;
             }
-            // Looking down, the eye leans out over the chest, as a bowed head does: the collar stays out of the picture.
-            const float bowed = 1.0f - Clamp01((BodyPitch() + 0.70f) / 0.45f);
-            const float lean = sEyeForward + 0.05f * bowed;
-            PortPass3D::Vec3 eye = focus;
-            eye.mX += sEyeHeadEased[0] + sinf(viewYaw) * lean;
-            eye.mY += sEyeHeadEased[1] + cosf(viewYaw) * lean;
-            // The eye stays with the body: only the near plane's own room is kept from a wall, and it is kept for
-            // the eye itself, where the pose and the lean have put it (a running head is ahead of the feet). The
-            // boom's pivot radius (0.18) pulled the eye back out of the head of a player standing at a wall, behind
-            // his own shoulders.
-            if (!getenv("REG2_3D_NOCAMCOLLIDE"))
-            {
-                eye = OffTheWalls(eye, kEyeWallRadius);
-            }
-            pCamera->mEye.mX = eye.mX;
-            pCamera->mEye.mY = eye.mY;
-            pCamera->mEye.mZ = focus.mZ - sFocusLift - kFocusHeight + sEyeHeadEased[2];
         }
-        // The first-person lens is wider than the boom's: 72 degrees top to bottom (104 across a 16:9 picture)
-        // against 60, so the gun is a smaller part of the picture and more of the street is in it.
-        // REG2_3D_FPFOV=<degrees> sets it.
-        static const float sEyeFov = getenv("REG2_3D_FPFOV") ? static_cast<float>(atof(getenv("REG2_3D_FPFOV"))) : 72.0f;
-        pCamera->mTanHalfFov = tanf(sEyeFov * 0.5f * 3.14159265f / 180.0f);
+        pCamera->mEye = EyePosition(focus, viewYaw);
+        pCamera->mTanHalfFov = EyeTanHalfFov();
         pCamera->mAspect = aspect;
         pCamera->mValid = true;
         // What is a hand's breadth from the eye is in the picture: the weapon, the wheel, the cabin's pillars.
@@ -3344,6 +3451,27 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
     pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f) / (1.0f + kAimFovNarrow * aimK); // turn 779: the aim camera's lens
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
+    if (sEyeDiveDir != 0 && sEyeDive > 0.0f && !sTopDownAudit && !sTopDownGamePose)
+    {
+        // Turn 1062: between the boom and the head. Along the boom's own line, which is clear, so no wall is crossed;
+        // it leaves and arrives gently. The lens and the look go with it.
+        const float k = sEyeDive * sEyeDive * (3.0f - 2.0f * sEyeDive);
+        const PortPass3D::Vec3 from = pCamera->mEye;
+        const PortPass3D::Vec3 to = EyePosition(focusGiven, viewYaw);
+        const PortPass3D::Vec3 look = pCamera->mFwd;
+        const PortPass3D::Vec3 eyeLook = CameraForward(viewYaw, sViewPitch);
+        const float x = look.mX + (eyeLook.mX - look.mX) * k;
+        const float y = look.mY + (eyeLook.mY - look.mY) * k;
+        const float z = look.mZ + (eyeLook.mZ - look.mZ) * k;
+        const float length = sqrtf(x * x + y * y + z * z);
+        if (length > 1e-3f)
+        {
+            BuildCameraBasis(atan2f(x, y), asinf(ClampTo(z / length, -1.0f, 1.0f)), pCamera);
+        }
+        pCamera->mEye = {from.mX + (to.mX - from.mX) * k, from.mY + (to.mY - from.mY) * k, from.mZ + (to.mZ - from.mZ) * k};
+        pCamera->mTanHalfFov += (EyeTanHalfFov() - pCamera->mTanHalfFov) * k;
+        pCamera->mNear += (kEyeNear - pCamera->mNear) * k;
+    }
 }
 
 // Reads the mouse and turns the view. Relative motion: the pointer never leaves the window. REG2_3D_NOMOUSE leaves
@@ -3352,6 +3480,10 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
 // else 0; stiff both ways (kAimCamIn / kAimCamOut), so the view snaps to the shoulder without swimming.
 static void PollAimCam()
 {
+    if (sEyeDiveDir > 0)
+    {
+        return; // first person aims all the time (TppAiming): no step over the shoulder on the way into the head
+    }
     // reG2-3D (turn 806): AIM VIEW off leaves the chase camera where it is while aiming
     const float target = TppAiming() && PortSettings::AimView() ? 1.0f : 0.0f;
     const float tau = target > sAimCam ? kAimCamIn : kAimCamOut;
@@ -8795,7 +8927,7 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
     PortModels3DDraw::AddCarTilt(car.mTilt[0], car.mTilt[1]);
     PortModels3DDraw::SetLastFade(car.mFade);
     PortModels3DDraw::SetLastRider(car.mHost);
-    if (isPlayer && sEyeView && sTppOn && car.mModel->mHasEye)
+    if (isPlayer && (sEyeView || sEyeDiveDir != 0) && sTppOn && car.mModel->mHasEye)
     {
         // PLAN-VR stage 1: the eye view sits here: the cabin's eye point moved from the driver's seat to this one,
         // through the car's lean as the seat above, for BuildCamera; the player's body is left out, the car stays.
@@ -8808,6 +8940,11 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         sSeatEye[1] = uy;
         sSeatEye[2] = car.mZ + (-ex * sr + uz * cr) - (sFocus[2] - sFocusLift - kFocusHeight);
         sSeatEyeAge = 0;
+        if (!EyeViewNow())
+        {
+            PortModels3DDraw::SetLastEyeFade(EyeDiveBodyFade());
+            return; // the camera is on its way in or out: the car is drawn whole
+        }
         // The driver's own body stays, without its head: the arms on the wheel and the knees under it.
         // REG2_3D_FPNODRIVER leaves it out, as turn 1023 began.
         static const bool sNoDriver = getenv("REG2_3D_FPNODRIVER") != nullptr;
@@ -10054,6 +10191,8 @@ bool HideSprite(void* pSprite)
                         fpZ = (sFpBodyUp * sArmedEase + sLong[1] * sLongEase + PortModels3DDraw::FpTune(4) * sThrowEase +
                                PortModels3DDraw::FpTune(7) * sFistEase) *
                               ahead * ahead * (3.0f - 2.0f * ahead);
+                        // Just arrived in the head (StartEyeDive): the arms and the weapon come up from below.
+                        fpZ -= 0.12f * (1.0f - sEyeArrive) * (1.0f - sEyeArrive);
                         // The eye keeps the head's place before that shift: the body rises against the eye.
                         sFpBodyAt[0] = sFpBodyAt[1] = 0.0f;
                         sFpBodyAt[2] = jumpZ - (sFocus[2] - sFocusLift - kFocusHeight);
@@ -10091,6 +10230,10 @@ bool HideSprite(void* pSprite)
                     if (!isPlayer)
                     {
                         PortModels3DDraw::SetLastFadeKey(p);
+                    }
+                    else if (!eyeBody)
+                    {
+                        PortModels3DDraw::SetLastEyeFade(EyeDiveBodyFade());
                     }
                 }
                 if (shadowModel)
@@ -11330,6 +11473,8 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         const bool eye = strncmp(pView, "eye", 3) == 0;
         const bool tpp = eye || strncmp(pView, "tpp", 3) == 0 || strncmp(pView, "3d", 2) == 0;
         sEyeView = eye;
+        sEyeDiveDir = 0;
+        sEyeArrive = 1.0f;
         // Switched at once: the dive belongs to the V key, a script wants the frame it asked for.
         sSwoop = 1.0f;
         sSwoopDir = 0;
@@ -12114,6 +12259,7 @@ void PresentTpp()
             sSwoopDir = 0;
         }
     }
+    AdvanceEyeDive();
     // The view change's camera dive: one clock for both directions, and the top-down view comes back when the
     // camera has climbed all the way up.
     if (sSwoopDir != 0)

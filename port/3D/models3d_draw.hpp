@@ -138,6 +138,7 @@ struct Instance
     bool mAlwaysDrawn;
     // PLAN-VR stage 1: the player's own body in the eye view: left out of the colour passes, its shadow stays.
     bool mEyeHidden = false;
+    float mEyeFade = 1.0f; // in the colour passes only: the player's body as the camera glides into its head
     // PLAN-VR stage 1: the car the eye view sits in: it and the people in it do not fade out of the eye's way.
     bool mEyeInside = false;
     // The first-person view's own body: drawn without its head in the colour passes (the eye is in it).
@@ -424,6 +425,8 @@ bool HasEmblem(int model);
 void SetLastFadeKey(const void* pKey);
 // PLAN-VR stage 1: the instance added last is the body the eye view looks out of (Instance::mEyeHidden).
 void SetLastEyeHidden();
+// How much of the instance added last is seen (Instance::mEyeFade); its shadow stays.
+void SetLastEyeFade(float fade);
 // PLAN-VR stage 1: the eye view sits in this instance (a car; Instance::mEyeInside).
 void SetEyeInside(int instance);
 // The instance added last is the first-person view's own body (Instance::mNoHead).

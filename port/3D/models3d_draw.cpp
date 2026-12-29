@@ -2646,6 +2646,14 @@ void SetLastFadeKey(const void* pKey)
     sInstances.back().mGhost = false;
 }
 
+void SetLastEyeFade(float fade)
+{
+    if (!sInstances.empty())
+    {
+        sInstances.back().mEyeFade = fade;
+    }
+}
+
 void SetLastEyeHidden()
 {
     if (!sInstances.empty())
@@ -11665,6 +11673,10 @@ void Draw(const GLFuncs& gl)
         if (instance.mEyeInside || (pHost && pHost->mEyeInside))
         {
             nearFade = 1.0f; // PLAN-VR stage 1: the cabin around the eye stays
+        }
+        if (colorPass)
+        {
+            nearFade *= instance.mEyeFade;
         }
         if (colorPass && instance.mEyeHidden)
         {

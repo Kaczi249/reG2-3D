@@ -48,10 +48,10 @@ log). The numbering is the original one: other entries refer to these numbers.
 40. **OPEN — upstream GitHub triage.** Triaged on 2026-12-29 (read only; "clean" is `git merge-tree`'s word, nothing
     was built): `reG2-project/reG2` has 66 open PRs and 45 open issues. In our `main`: 30 of the jochenparm series
     `#232`–`#262` (t652), all but `#251`, which was deferred there and still conflicts in five particle files; fork
-    PRs `#45`–`#59` (t705–t759). **To merge next, clean in this order:** `#266` (over 1000 sprites in view), `#267`
-    (the 51st patrol guard), `#268` (the start menu after a long minimise), `#263` (issue `#200`), `#180` (church
-    saves), `#181` (the tutorial phone after a load) — local refs `refs/triage/pr-<N>`, once the working tree is
-    committed. **Done by hand in turn 1061:** issues `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of
+    PRs `#45`–`#59` (t705–t759). **Merged on 2026-12-29:** `#266` (over 1000
+    sprites in view), `#267` (the 51st patrol guard), `#268` (the start menu after a long minimise), `#263` (issue `#200`),
+    `#180` (church saves), `#181` (the tutorial phone after a load); they build and the game starts, the fixed cases
+    themselves were not played. **Done by hand in turn 1061:** issues `#178`, `#285`, `#277`, `#278`, `#279`, `#284` and the crane part of
     `#179` (issue `#170`). `#219` (the phone after a replay) was looked at and left: `#243` has shortened the wait, and
     less would run the level's set-up commands faster and could change replays.
     **Later** (conflicts, or files open in other work): `#251`, `#274`, `#276`, `#282`, `#183`, `#196`. **The owner's
@@ -2895,3 +2895,19 @@ removed off the screen: 75 deaths with the mod menu's teleport, none without a b
 **Peds.** The long-haired rednecks wear a cap and braces, the Yakuza tattoos on the neck and the hands (test stand only).
 **MOD MENU.** RESET ALL CHEATS leaves BLOOD and EXPLODING SCORES at their options: with CHEATS off, BLOOD was cleared on every
 step. ENTER AS PASSENGER no longer makes him the driver.
+
+## Turn 1062 — the camera glides between the views behind the back and from the eyes; six upstream fixes merged
+
+- **Date:** 2026-12-29
+- **Area:** renderer, input, game code
+- **Files:** `port/3D/frame3d.cpp` (`StartEyeDive`, `AdvanceEyeDive`, `EyePosition`, `BuildCamera`),
+  `port/3D/models3d_draw.cpp` (`SetLastEyeFade`), `.gitignore`, `assets/atlases/wpn_*.rgba`
+- **Verified:** hidden runs. Stills along the way on foot (OpenGL) and in a car (Vulkan); a scripted V logged frame by frame:
+  the eye moves without a step both ways. **Not checked:** a car whose model has no cabin eye, a glide while running.
+
+**Problem.** V from behind the back into first person was a cut, and so was the way out of it.
+**Fix.** The camera runs in 0.35 s from the boom's end to the eyes, with the lens and the look; the player's body fades before
+the camera is in his head, then the arms and the weapon come up. On the way to the top-down view it leaves the head the same
+way while it climbs. `REG2_3D_NOSWOOP` keeps the cut, `REG2_3D_EYEDIVEAT=<0..1>` holds a point of the way.
+**Also.** Upstream PRs `#266`, `#267`, `#268`, `#263`, `#180`, `#181` (open item 40). The weapons' 13 material tiles were ignored by
+git, so a build from a clone drew plain weapons. A dead Elvis is silent (upstream `#170`; not checked by ear).
