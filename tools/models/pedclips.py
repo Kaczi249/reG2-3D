@@ -42,6 +42,12 @@ def K(head, pelvis, hr, hl, fr, fl, ground=0, **prior):
     return {"head": head, "pelvis": pelvis, "hr": hr, "hl": hl, "fr": fr, "fl": fl, "ground": ground, "prior": prior}
 
 
+def P(low=None, **pose):
+    """One key written as the pose itself (the FIELDS it names, the rest 0) where the sprite's frame is no guide; `low`
+    stands the lower foot that high over the road by moving the pelvis."""
+    return {"pose": pose, "low": low}
+
+
 SEAT = 0.14   # how high the cushion of the seated clips is over the body's own zero (frame3d.cpp kSeatHeight)
 RIDER = 0.95  # the scale a body is drawn at in a car (frame3d.cpp kRiderScale)
 
@@ -69,16 +75,27 @@ def turned(key):
 
 H = math.pi / 2.0
 CLIPS = {
-    # Jumping_5, frames 16..23: a long leap over the left leg, then the right, with the arms thrown against the legs.
+    # Jumping_5, frames 16..23. Authored, not solved: the sprite's frames are a leap seen from above, and the poses solved
+    # from them were a crouch with the back bent double and the hips turned up to 66 degrees, which is what the camera
+    # behind the body showed. A running leap instead: off the left foot with the right knee driven up, both knees tucked
+    # at the top, the legs let down and the landing taken on bent knees; the hips face the way the body goes all along.
     "Jump": [
-        K((0, 6, .372), (0, -1, .200), (-6, 7, .23), (6, 6, .23), (-3, 5, .06), (1, -8, .06), slean=-.45),
-        K((0, 6, .380), (0, 0, .215), (-6, 7, .24), (9, -1, .25), (-2, -4, .09), (2, 3, .09), slean=-.40),
-        K((1, 2, .392), (0, -1, .215), (-6, 6, .25), (10, -5, .27), (-2, -5, .11), (2, 8, .07), slean=-.10, syaw=.35),
-        K((1, 0, .392), (0, -1, .215), (-6, 3, .24), (9, -3, .27), (-3, 4, .10), (2, 5, .08), slean=-.05, syaw=.2),
-        K((1, -1, .392), (0, -2, .215), (-6, -1, .22), (8, 0, .24), (-3, 7, .10), (2, -3, .10)),
-        K((1, -1, .392), (0, -1, .215), (-7, -2, .22), (7, 4, .24), (-3, 10, .10), (2, -8, .12), syaw=-.2),
-        K((1, 0, .388), (0, 0, .210), (-7, -3, .22), (7, 6, .24), (-3, 10, .07), (2, -10, .10), syaw=-.3),
-        K((1, 2, .372), (0, 0, .192), (-7, -4, .21), (5, 7, .22), (-2, 9, .035), (2, -10, .055), syaw=-.3),
+        P(low=0.0, lean=-.10, slean=-.20, nlean=.15, lLlean=-.45, lLknee=.20, lLfoot=-.6, lRlean=.95, lRknee=1.30,
+          aLlean=.8, aLfold=1.5, aLroll=.10, aRlean=-.7, aRfold=1.0, aRroll=-.15),
+        P(lean=-.10, slean=-.15, nlean=.15, lLlean=-.60, lLknee=.55, lLfoot=-.5, lRlean=1.20, lRknee=1.50,
+          aLlean=1.1, aLfold=1.3, aLroll=.15, aRlean=-.5, aRfold=.9, aRroll=-.25),
+        P(lean=-.08, slean=-.12, nlean=.12, lLlean=-.50, lLknee=.95, lLfoot=-.4, lRlean=1.25, lRknee=1.40,
+          aLlean=1.2, aLfold=1.1, aLroll=.35, aRlean=-.1, aRfold=.9, aRroll=-.50),
+        P(lean=-.08, slean=-.15, nlean=.12, lLlean=.25, lLknee=1.35, lLfoot=-.3, lRlean=1.10, lRknee=1.30,
+          aLlean=.9, aLfold=1.0, aLroll=.60, aRlean=.4, aRfold=.9, aRroll=-.65),
+        P(lean=-.10, slean=-.25, nlean=.18, lLlean=.95, lLknee=1.50, lLfoot=-.2, lRlean=1.00, lRknee=1.45, lRfoot=-.2,
+          aLlean=.6, aLfold=1.1, aLroll=.65, aRlean=.6, aRfold=1.1, aRroll=-.65),
+        P(lean=-.10, slean=-.22, nlean=.18, lLlean=.85, lLknee=1.20, lRlean=.90, lRknee=1.15,
+          aLlean=.35, aLfold=1.1, aLroll=.60, aRlean=.35, aRfold=1.1, aRroll=-.60),
+        P(lean=-.08, slean=-.15, nlean=.12, lLlean=.45, lLknee=.50, lLfoot=.1, lRlean=.65, lRknee=.65, lRfoot=.1,
+          aLlean=.15, aLfold=.9, aLroll=.50, aRlean=.15, aRfold=.9, aRroll=-.50),
+        P(low=0.0, lean=-.15, slean=-.30, nlean=.25, lLlean=.55, lLknee=.85, lLfoot=-.15, lRlean=.75, lRknee=1.00,
+          lRfoot=-.10, aLlean=.5, aLfold=.9, aLroll=.30, aRlean=.5, aRfold=.9, aRroll=-.30),
     ],
     # Entering_Car_6, 24..27: turned to the car, the left hand opens the door. 32..35: into the seat, legs forward.
     "EnterDoor": [
@@ -303,6 +320,14 @@ def residual(v, key, last, parent, offset):
 
 def solve(key, last, parent, offset):
     """The best of a start from the key before and a start from the standing body."""
+    if "pose" in key:
+        v = np.zeros(len(FIELDS))
+        for n, x in key["pose"].items():
+            v[F[n]] = x
+        if key["low"] is not None:
+            p = points(v, parent, offset)
+            v[F["ty"]] += key["low"] - min(p[n][1] - CLEAR[n] for n in ("toeR", "toeL", "soleR", "soleL"))
+        return v
     fresh = np.zeros(len(FIELDS))
     fresh[[F["aLfold"], F["aRfold"], F["lLknee"], F["lRknee"]]] = 0.4
     spread = fresh.copy()
@@ -371,6 +396,8 @@ def check(solved):
     worst = 0.0
     for clip, poses in solved.items():
         for i, v in enumerate(poses):
+            if "pose" in CLIPS[clip][i]:
+                continue  # written as a pose: there is no frame to be off
             p = points(v, parent, offset)
             err = {n: math.hypot(p[n][0] / PX - CLIPS[clip][i][n][0], -p[n][2] / PX - CLIPS[clip][i][n][1])
                    for n in WEIGHT}

@@ -63,7 +63,8 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_mask", "ped_balaclava", "ped_lab", "ped_lab_sign", "ped_lab_dial", "ped_loony_red", "ped_loony_white",
              "ped_loony_head_band", "ped_loony_head_wire", "ped_loony_head_eye", "ped_loony_head_pupil",
              "ped_krishna_mark", "ped_krishna_paper", "ped_krishna_ink", "ped_zaibatsu", "ped_zaibatsu_z", "ped_plaid"] + \
-            ["ped_mask_f%d" % i for i in range(FACE_COUNT)] + ["ped_balaclava_f%d" % i for i in range(FACE_COUNT)]
+            ["ped_mask_f%d" % i for i in range(FACE_COUNT)] + ["ped_balaclava_f%d" % i for i in range(FACE_COUNT)] + \
+            ["ped_cap", "ped_cap_peak", "ped_braces", "ped_braces_clip", "ped_tattoo_ink", "ped_tattoo_blue", "ped_tattoo_red"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP, HAIR_RECEDE) = range(11, 21)
@@ -194,6 +195,9 @@ MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_loony_head_eye": (0.84, 0.84, 0.82), "ped_loony_head_pupil": (0.02, 0.02, 0.025),
                  "ped_krishna_mark": (0.86, 0.82, 0.74), "ped_krishna_paper": (0.80, 0.74, 0.62), "ped_krishna_ink": (0.42, 0.13, 0.05),
                  "ped_zaibatsu": (0.030, 0.030, 0.034), "ped_zaibatsu_z": (0.88, 0.70, 0.10),
+                 "ped_cap": (0.16, 0.11, 0.08), "ped_cap_peak": (0.085, 0.090, 0.100),
+                 "ped_braces": (0.045, 0.095, 0.270), "ped_braces_clip": (0.200, 0.130, 0.075),
+                 "ped_tattoo_ink": (0.090, 0.110, 0.150), "ped_tattoo_blue": (0.150, 0.280, 0.440), "ped_tattoo_red": (0.500, 0.130, 0.080),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(FACE_COUNT)},
                  **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(FACE_COUNT)},
@@ -1000,13 +1004,14 @@ JAWS = [
      (-0.0190, 0.545, 0.645, -0.248),
      (-0.0170, 0.58, 0.68, -0.22),
      (-0.0145, 0.63, 0.76, -0.18)],
-    # the hero's: the square face with a heavier jaw and a broad chin (the official render)
-    [(-0.0302, 0.41, 0.36, -0.455),
-     (-0.0254, 0.60, 0.575, -0.385),
-     (-0.0214, 0.70, 0.655, -0.272),
-     (-0.0190, 0.712, 0.680, -0.213),
-     (-0.0170, 0.716, 0.715, -0.18),
-     (-0.0145, 0.708, 0.765, -0.15)],
+    # the hero's: between the official render's slab of a jaw (0.41 / 0.60 / 0.70 / 0.712 / 0.716 / 0.708 wide) and the
+    # actor of the game's film (turn 1058): a strong square jaw that stays inside the cheekbones, a firm chin
+    [(-0.0306, 0.285, 0.330, -0.468),
+     (-0.0258, 0.450, 0.540, -0.392),
+     (-0.0214, 0.572, 0.636, -0.282),
+     (-0.0190, 0.612, 0.668, -0.222),
+     (-0.0170, 0.645, 0.706, -0.188),
+     (-0.0145, 0.680, 0.765, -0.154)],
 ]
 
 
@@ -1096,9 +1101,11 @@ FACE_TRAITS = [
          fold=1.2, ridge=1.15, brow=(0.0, 0.0, 1.15)),
     dict(bridge=1.10, nose_w=1.12, nose_len=1.06, tip=1.15, lips=0.95, cheek=0.9, hollow=1.2, chin=1.4, mouth=0.255,
          lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
-    # the hero (8): the glare of the official render
-    dict(bridge=1.22, nose_w=1.18, nose_len=1.01, tip=1.04, lips=0.72, cheek=1.6, hollow=1.0, chin=1.5, mouth=0.270,
-         lids=0.66, tilt=0.030, droop=1.0, fold=2.6, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.28)),
+    # the hero (8): half way from the glare of the official render (lids 0.66, droop 1.0, fold 2.6, frown 1.0, ridge 1.9,
+    # brow 0.046) to the film's actor (turn 1058): the brows still low and drawn together, the eyes open, a closed
+    # straight mouth, a straight nose
+    dict(bridge=1.15, nose_w=1.03, nose_len=1.02, tip=1.02, lips=0.95, cheek=1.25, hollow=1.0, chin=1.2, mouth=0.245,
+         lids=0.84, tilt=0.016, droop=0.25, fold=0.6, frown=0.55, ridge=1.5, brow=(0.030, 0.006, 1.32)),
 ]
 FACE_DEFAULTS = dict(lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0))
 for _t in FACE_TRAITS:
@@ -2041,28 +2048,35 @@ for _i, _q in enumerate(scalp_roots(135, _MOP_EDGE, seed=23)):
     hair_strand(HAIR_MOP, _q, _mop_flow, 0.80, 0.23, (0.03, 0.15, 0.105), segments=5, seed=_i, under=3, edge=_MOP_EDGE,
                 over=0.03, thick=0.065, ear=0.13)
 
-# 9 — the hero's cut: cropped hair combed back from a hairline that has climbed at the temples
-_RECEDE_EDGE = hairline_curve([(0.00, 0.0190), (0.26, 0.0196), (0.50, 0.0226), (0.74, 0.0240), (0.94, 0.0206),
-                               (1.10, 0.0130), (1.24, 0.0018), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0064),
+# 9 — the hero's cut. Turn 1058: no longer the receding hairline of the official render but the film actor's short
+# tousled crop: a full, level hairline, short sides, and the top standing up in uneven tufts, highest over the forehead
+_RECEDE_EDGE = hairline_curve([(0.00, 0.0184), (0.30, 0.0185), (0.55, 0.0184), (0.78, 0.0174), (0.96, 0.0142),
+                               (1.10, 0.0090), (1.24, 0.0014), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0064),
                                (1.98, 0.0010), (2.32, -0.0110), (math.pi, -0.0150)])
-smooth_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.014, k_top=1.040, out=0.0004, top=0.0352, sides=52, rows=12, clearance=0.0005,
-           shade=0.80)
+smooth_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.016, k_top=1.050, out=0.0004, top=0.0356, sides=52, rows=12, clearance=0.0005,
+           shade=0.72)
 
 
 def _recede_flow(q):
+    # the sides and the back lie down and back; the top grows up and a little forward at the front, back at the crown
     w = max(step(0.45, 0.85, q.y), step(-0.30, -0.55, q.z) * step(0.30, 0.50, q.y))
-    return Vector((0.10 * q.x, -1.0, 0.45)) * (1.0 - w) + Vector((0.35 * q.x, 0.05, 1.0)) * w
+    return Vector((0.10 * q.x, -1.0, 0.45)) * (1.0 - w) + Vector((0.30 * q.x, 0.30, 0.55 - 0.9 * step(0.0, -0.6, q.z))) * w
 
 
-# cropped to a few millimetres: many short fine locks, and a fringe of finer ones all along the hairline
-for _i, _q in enumerate(scalp_roots(330, _RECEDE_EDGE, margin=0.02, seed=29)):
-    _top = step(0.55, 0.9, _q.y)
-    hair_strand(HAIR_RECEDE, _q, _recede_flow, 0.17 + 0.07 * _top, 0.085, (0.0, 0.020 + 0.026 * _top, 0.012), segments=2,
+# a crop: short fine locks on the sides, longer ones on top whose tips stand off the scalp (the tufts), and a fringe of
+# finer ones all along the hairline
+for _i, _q in enumerate(scalp_roots(360, _RECEDE_EDGE, margin=0.02, seed=29)):
+    _top = step(0.50, 0.88, _q.y)
+    _fore = _top * step(0.10, -0.55, _q.z)      # the front of the top: the highest tufts
+    _tuft = (0.55 + 0.9 * _jitter(_i, 21)) * _top
+    hair_strand(HAIR_RECEDE, _q, _recede_flow, 0.17 + 0.13 * _top + 0.10 * _fore, 0.085 - 0.020 * _top,
+                (0.0, 0.020 + 0.040 * _tuft + 0.030 * _fore, 0.012 + 0.075 * _tuft + 0.060 * _fore), segments=3 if _top > 0.3 else 2,
                 seed=_i, edge=_RECEDE_EDGE, over=0.0, thick=0.022)
 for _i in range(84):
     _a = -1.90 + 3.80 * _i / 83.0
     _r = Vector((math.sin(_a) * 0.8, _RECEDE_EDGE(_a) / s - 0.010 + 0.022 * _jitter(_i, 3), -math.cos(_a) * 0.9))
-    hair_strand(HAIR_RECEDE, _r, _recede_flow if abs(_a) < 0.95 else (lambda q: Vector((0.0, 1.0, 0.35))), 0.15, 0.052,
+    hair_strand(HAIR_RECEDE, _r, _recede_flow if abs(_a) < 0.95 else (lambda q: Vector((0.0, 1.0, 0.35))),
+                0.15 if abs(_a) < 0.95 else 0.07, 0.052,
                 (-0.004, 0.018, 0.012), segments=2, seed=300 + _i, thick=0.016)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
@@ -2118,7 +2132,9 @@ def build_beard(style, face_id):
             if d > 0.02:         # uneven like hair, not a moulded shell
                 d *= 0.86 + 0.28 * _jitter(r * 53 + c, style)
             dl.append(d)
-            pl.append(q + n * (d * s))
+            # (stubble never dips under the skin: its edge cut the cheek in a ragged line from the ear to the mouth;
+            # it ends where its shade has faded to the skin's instead)
+            pl.append(q + n * ((max(0.0016, d) if style == 4 else d) * s))
         depth.append(dl)
         raised.append(pl)
     vs = {}
@@ -4186,6 +4202,246 @@ for _sx in (1.0, -1.0):
     checks(_os_sleeves, _sx * _sh[0], 0.032, _os_cuff + 0.0030, _sh[1] - 0.0100, 0.0092, 10)
 
 
+# --- the rest of the concept art's rednecks and Yakuza: a cap over the long hair and braces over the open shirt; ink on the
+# neck and the hands that come out of the suit (the render's man is tattooed all over, the sprite's wears his jacket)
+class HeadShell:
+    """How far the head and a haircut reach from the middle of the skull, by (angle, elevation); smoothed."""
+    def __init__(self, materials, centre):
+        self.tree, self.centre = over(materials), centre
+
+    def reach(self, a, e):
+        d = Vector((math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)))
+        hit = self.tree.ray_cast(self.centre + d * 3.0 * s, -d, 3.0 * s)
+        return (hit[0] - self.centre).length if hit[0] is not None else 0.0
+
+
+CAP, CAP_PEAK = MATERIALS.index("ped_cap"), MATERIALS.index("ped_cap_peak")
+_cap_c = Vector((0.0, h0 + 0.25 * s, 0.03 * s))
+_cap_shell = HeadShell({HAIR_LONG, SKIN}, _cap_c)
+_cap_n, _cap_m = 48, 9
+
+
+def cap_rim(a):
+    """The elevation of the cap's lower edge: over the brow, over the ears, down on the nape."""
+    return 0.34 - 0.24 * step(0.55, 1.45, abs(a)) - 0.22 * step(1.75, 2.70, abs(a))
+
+
+_cap_r = []
+for _r in range(_cap_m + 1):
+    _line = []
+    for _c in range(_cap_n):
+        _a = -math.pi + 2.0 * math.pi * _c / _cap_n
+        _e0 = cap_rim(_a)
+        _e = _e0 + (math.pi * 0.5 - _e0) * _r / _cap_m
+        _line.append(max(_cap_shell.reach(_a + _da, min(1.57, _e + _de)) for _da in (-0.09, 0.0, 0.09) for _de in (-0.05, 0.0, 0.07)))
+    _cap_r.append(_line)
+for _pass in range(3):                                      # cloth spans the hollows between the locks
+    _cap_r = [[max(_cap_r[_r][_c], 0.25 * (_cap_r[_r][_c - 1] + _cap_r[_r][(_c + 1) % _cap_n] + _cap_r[max(0, _r - 1)][_c] + _cap_r[min(_cap_m, _r + 1)][_c]))
+               for _c in range(_cap_n)] for _r in range(_cap_m + 1)]
+_cap_rows, _cap_vs = [], []
+for _r in range(-1, _cap_m):
+    _line = []
+    for _c in range(_cap_n):
+        _a = -math.pi + 2.0 * math.pi * _c / _cap_n
+        _k = max(0, _r)
+        _e0 = cap_rim(_a)
+        _e = _e0 + (math.pi * 0.5 - _e0) * _k / _cap_m
+        _rad = _cap_r[_k][_c] + (0.030 if _r >= 0 else -0.045) * s + 0.045 * s * bell(_e, 0.85, 0.40) * step(1.9, 0.4, abs(_a))     # the stiff front panel
+        _line.append(_cap_c + Vector((math.sin(_a) * math.cos(_e), math.sin(_e), -math.cos(_a) * math.cos(_e))) * _rad)
+    _cap_rows.append(_line)
+    _cap_vs.append([vert(q, "Head") for q in _line])
+    if _r <= 0:
+        for _v in _cap_vs[-1]:
+            shade_of[_v] = 0.72
+grid_faces(_cap_rows, _cap_vs, lambda r, c: CAP_PEAK if r < 2 else CAP)
+_cap_top = _cap_c + Vector((0.0, max(_cap_r[_cap_m]) + 0.030 * s, 0.0))
+_cap_tip = vert(_cap_top, "Head")
+for _c in range(_cap_n):
+    face([_cap_tip, _cap_vs[-1][_c], _cap_vs[-1][(_c + 1) % _cap_n]], CAP, Vector((0.0, 1.0, 0.0)))
+sphere(_cap_top, 0.052 * s, CAP_PEAK, "Head", rings=4, sides=10, scale=(1.0, 0.55, 1.0))
+for _c in range(0, _cap_n, 8):                              # its six panels
+    seam([_cap_rows[_r][_c] + (_cap_rows[_r][_c] - _cap_c).normalized() * 0.0001 for _r in range(1, len(_cap_rows))] + [_cap_top], CAP, "Head")
+
+
+def peak_point(u, v, under):
+    """The peak: u -1..1 across, v 0..1 from the cap's edge to its own; bent down at the sides, the tip up a little."""
+    a = u * 0.98
+    c = (a + math.pi) / (2.0 * math.pi) * _cap_n
+    i = int(c) % _cap_n
+    q = _cap_rows[1][i].lerp(_cap_rows[1][(i + 1) % _cap_n], c - int(c))
+    out = 0.78 * s * math.sqrt(max(0.0, 1.0 - abs(u) ** 2.6)) * v
+    drop = (0.10 * v - 0.13 * v * v + 0.20 * u * u * v) * s
+    thick = (0.040 - 0.020 * v) * s
+    return q + Vector((0.18 * out * u, -drop + (-thick if under else 0.0) + 0.010 * s, -out + (0.020 * s if v == 0.0 else 0.0)))
+
+
+_pk_u, _pk_v = 20, 6
+_pk = {(k, i, j): peak_point(-1.0 + 2.0 * i / _pk_u, j / _pk_v, k) for k in (0, 1) for i in range(_pk_u + 1) for j in range(_pk_v + 1)}
+_pkv = {key: vert(q, "Head") for key, q in _pk.items()}
+
+
+def peak_face(keys, out):
+    ring = list(dict.fromkeys(_pkv[k] for k in keys))
+    if len(ring) > 2:
+        face(ring, CAP_PEAK, out)
+
+
+for _i in range(_pk_u):
+    for _j in range(_pk_v):
+        for _k, _up in ((0, 1.0), (1, -1.0)):
+            peak_face([(_k, _i, _j), (_k, _i + 1, _j), (_k, _i + 1, _j + 1), (_k, _i, _j + 1)], Vector((0.0, _up, 0.0)))
+    peak_face([(0, _i, _pk_v), (0, _i + 1, _pk_v), (1, _i + 1, _pk_v), (1, _i, _pk_v)], Vector((0.0, 0.0, -1.0)))
+
+# the braces: up the front of the open shirt, over the shoulders beside the collar and together on the back, fixed under its
+# hem; every point takes the cloth's own weights, so they bend with it
+BRACES, BRACES_CLIP = MATERIALS.index("ped_braces"), MATERIALS.index("ped_braces_clip")
+_br_skin = ClothSkin({OVERSHIRT, SLEEVE_OVERSHIRT})
+
+
+def cloth_hit(q, d, lift, reach=0.10):
+    """The point of the shirt under `q` against the direction `d`, and its weights."""
+    h, _n, i, _dist = _br_skin.tree.ray_cast(q + d * reach, -d, reach * 1.2)
+    if h is None:
+        return None
+    out, total = {}, 0.0
+    for v in _br_skin.faces[i].verts:
+        w = 1.0 / ((_br_skin.points[_br_skin.index[v]] - h).length + 1e-5)
+        total += w
+        for name, k in vert_weights[v].items():
+            out[name] = out.get(name, 0.0) + k * w
+    return h + d * lift, four(out)
+
+
+_br_y0, _br_top = _os_hem + 0.0012, torso[1] + 0.0500
+_br_front = ramp(((_br_y0, 0.0190 * girth), (_br_top, 0.0315 * girth)))
+_br_cross = torso[1] + 0.0060                               # where the two meet on the back
+_br_back = ramp(((_br_cross, 0.0), (_br_top, 0.0315 * girth)))
+_br_half = 0.0031
+for _sx in (1.0, -1.0):
+    _way = []
+    for _k in range(26):
+        _y = _br_y0 + (_br_top - _br_y0) * _k / 25.0
+        _way.append((_br_front(_y), _y, Vector((0.0, 0.0, -1.0))))
+    for _k in range(1, 20):
+        _t = math.pi * _k / 20.0
+        _way.append((0.0315 * girth, _br_top, Vector((0.0, math.sin(_t), -math.cos(_t)))))
+    for _k in range(26):
+        _y = _br_top - (_br_top - (_br_y0 if _sx > 0.0 else _br_cross)) * _k / 25.0
+        _way.append((_br_back(_y), _y, Vector((0.0, 0.0, 1.0))))
+    _rows = []
+    for _x, _y, _d in _way:
+        _row = [cloth_hit(Vector((_sx * _x + _o * _br_half, _y, 0.0)), _d, _l) for _o, _l in ((-1.0, 0.0004), (-0.80, 0.0017), (0.0, 0.0019), (0.80, 0.0017), (1.0, 0.0004))]
+        if None not in _row:
+            _rows.append((_row, _d))
+    _vs = [[vert(q, w) for q, w in row] for row, _d in _rows]
+    for (_va, _vb, (_ra, _da)) in zip(_vs, _vs[1:], _rows):
+        for _k in range(4):
+            SHADE_FREE.add(face([_va[_k], _va[_k + 1], _vb[_k + 1], _vb[_k]], BRACES, _da))
+    for _row, _d in (_rows[0],) + ((_rows[-1],) if _sx > 0.0 else ()):                  # the clip that holds it at the hem
+        _q, _w = _row[2]
+        box(_q + _d * 0.0004 + Vector((0.0, 0.0030, 0.0)), (0.0074, 0.0066, 0.0020), BRACES_CLIP, _w)
+    for _i in (15,):                                        # and the buckle it is let out with
+        _q, _w = _rows[_i][0][2]
+        box(_q + _rows[_i][1] * 0.0003, (0.0078, 0.0056, 0.0016), BRACES_CLIP, _w)
+
+_q, _w = cloth_hit(Vector((0.0, _br_cross + 0.0010, 0.0)), Vector((0.0, 0.0, 1.0)), 0.0012)
+box(_q, (0.0120, 0.0125, 0.0030), BRACES_CLIP, _w)           # the leather that joins them
+
+# the ink: the scales and waves of a Yakuza's tattoo, in the skin's own shape a hair over it
+TATTOO = {n: MATERIALS.index("ped_tattoo_" + n) for n in ("ink", "blue", "red")}
+
+
+def irezumi(u, v, size):
+    """What is drawn at (u, v): rows of scales, each a dark arc round a blue or a red field, with bare skin between."""
+    row = math.floor(v / (size * 0.55))
+    best = None
+    for r in (row + 1, row, row - 1):                       # an upper scale lies over the one beneath it
+        c = (math.floor(u / size - 0.5 * (r % 2) + 0.5) + 0.5 * (r % 2)) * size
+        d = math.hypot(u - c, v - r * size * 0.55) / (0.5 * size)
+        if d < 1.04 and v >= r * size * 0.55 - 1e-9:
+            best = (d, r, round(c / size * 2.0))
+            break
+    if best is None:
+        return "ink"
+    d, r, c = best
+    if d > 0.80:
+        return "ink"
+    kind = (r + 2 * (c // 2)) % 4
+    if kind == 0:                                           # a field of colour, bare scales with a curl, and so on
+        return "red" if d < 0.62 else None
+    if kind == 2:
+        return "blue" if d < 0.66 else None
+    return "ink" if 0.34 < d < 0.50 else None
+
+
+_tn, _tm = 132, 36
+_t_low, _t_high = torso[1] + 0.0780, _neck[-1][0]
+_t_radius = ramp([(q.y, r) for q, r in _neck_rings] + [(_neck[-1][0], _neck[-1][1] * neck_girth)])
+_t_edge = lambda a: _t_low + (_t_high - _t_low) * (0.55 * step(0.45, 1.5, abs(a)) + 0.20 + 0.20 * abs(math.sin(2.5 * a)) * step(0.4, 1.0, abs(a)))     # open at the throat
+_t_grid = {}
+
+
+def neck_ink(k, r):
+    k %= _tn
+    if (k, r) not in _t_grid:
+        a, y = -math.pi + 2.0 * math.pi * k / _tn, _t_low + (_t_high - _t_low) * r / _tm
+        rad = _t_radius(y) + 0.00030
+        _t_grid[(k, r)] = vert(Vector((math.sin(a) * rad, y, -math.cos(a) * rad)), neck_weights(y))
+    return _t_grid[(k, r)]
+
+
+for _k in range(_tn):
+    for _r in range(_tm):
+        _a = -math.pi + 2.0 * math.pi * (_k + 0.5) / _tn
+        _y = _t_low + (_t_high - _t_low) * (_r + 0.5) / _tm
+        _what = irezumi(_a * 0.0165, _y, 2.0 * math.pi * 0.0165 / 10.0) if _y < _t_edge(_a) else None
+        if _what:
+            face([neck_ink(_k, _r), neck_ink(_k + 1, _r), neck_ink(_k + 1, _r + 1), neck_ink(_k, _r + 1)], TATTOO[_what],
+                 Vector((math.sin(_a), 0.0, -math.cos(_a))))
+
+_ink_n = np.zeros_like(HAND_P)
+for _k in range(4):
+    _a, _b, _c = (HAND_P[HAND_F[:, (_k + _d) % 4]] for _d in (3, 0, 1))
+    np.add.at(_ink_n, HAND_F[:, _k], np.cross(_c - _b, _a - _b))
+_ink_n /= np.maximum(np.linalg.norm(_ink_n, axis=1, keepdims=True), 1e-12)
+_ink_p = HAND_P + _ink_n * 0.00022
+_ink_of = {n: [] for n in TATTOO}
+_ink_mid = {}
+_ink_points, _ink_w, _ink_shade = [q for q in _ink_p], [w for w in HAND_W], [k for k in HAND_SHADE]
+
+
+def ink_mid(ids):
+    """The point between some of the hand's own, with what it carries: the pattern is finer than the hand's faces."""
+    key = tuple(sorted(int(i) for i in ids))
+    if key not in _ink_mid:
+        _ink_mid[key] = len(_ink_points)
+        _ink_points.append(_ink_p[list(key)].mean(0))
+        _ink_w.append(HAND_W[list(key)].mean(0))
+        _ink_shade.append(HAND_SHADE[list(key)].mean())
+    return _ink_mid[key]
+
+
+for _q in HAND_F[HAND_KEEP]:
+    _nx, _m = _ink_n[_q].mean(0)[0], ink_mid(_q)
+    _e = [ink_mid((_q[_k], _q[(_k + 1) % 4])) for _k in range(4)]
+    for _k in range(4):
+        _cell = [int(_q[_k]), _e[_k], _m, _e[_k - 1]]
+        _x, _y, _z = np.mean([_ink_points[_i] for _i in _cell], axis=0)
+        _low = -0.0170 - 0.0050 * abs(math.sin(_z * 420.0))         # the back of the hand, in tongues to the knuckles, and the wrist
+        if _y < _low or (_nx < 0.20 and _y < 0.0040):
+            continue
+        _what = irezumi(_z if _y < 0.0040 else math.atan2(_z, _x) * 0.0085, _y, 0.0098)
+        if _what:
+            _ink_of[_what].append(_cell)
+_ink_points, _ink_shade = np.array(_ink_points), np.array(_ink_shade)
+HAND_W = np.array(_ink_w)                                   # hand_faces() reads the weights from here
+for side, sign in ((".L", 1.0), (".R", -1.0)):
+    wr = p("Hand" + side)
+    arm_w = arm_weights(side)
+    for _what, _quads in _ink_of.items():
+        hand_faces(_ink_points, np.array(_quads), TATTOO[_what], _ink_shade)
+
+
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the chest: its hem and its chest edge are rolled in
 # onto the shirt, so the whole surface is visible against the shirt (the old hem ring and collar line were hidden
@@ -4601,6 +4857,20 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         for _k in range(_mq_sides):
             _j = (_k + 1) % _mq_sides
             face([_cv, _vs[_k], _vs[_j]], MANNEQUIN, Vector((0.0, _sign, 0.0)))
+
+# ---- the head's size ---------------------------------------------------------------------------------------------
+# The head was built 64 mm high on a 404 mm body, a head to 6.3 where a grown man is one to 7.5, and its chin hung 12 mm
+# under the neck joint, level with the shoulders and below the top of every collar: seen from behind, which is how the
+# game shows the body, a ball stood on the jacket with no neck under it. Everything that is the head — the skull, the
+# faces, the ears, the hair, the beards, what is worn on it — is drawn in to HEAD_SCALE about the crown, so the body
+# keeps its height, the chin rises 9 mm off the collar and the neck that was inside the jaw shows. A vertex follows by
+# its Head weight, so what hangs from the head onto the shoulders (long hair) stays on them.
+HEAD_SCALE = 0.86
+_crown = Vector((0.0, 0.0, head[1] + 0.0337))        # Blender axes: up is z
+for _v in bm.verts:
+    _w = vert_weights.get(_v, {}).get("Head", 0.0)
+    if _w > 0.0:
+        _v.co = _crown + (_v.co - _crown) * (1.0 + (HEAD_SCALE - 1.0) * _w)
 
 # ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
 # The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles

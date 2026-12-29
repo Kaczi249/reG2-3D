@@ -109,6 +109,12 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
                            ("ped_krishna", KRISHNA), ("ped_zaibatsu", ZAIBATSU), ("ped_plaid", PLAID)):
         if _garment in name:
             return (outfit & _bit) != 0
+    if "ped_cap" in name:                       # the redneck's, over the long hair only
+        return hair == 1 and (outfit & PLAID) != 0
+    if "ped_braces" in name:
+        return (outfit & PLAID) != 0
+    if "ped_tattoo" in name:                    # the Yakuza's: the suit without the Zaibatsu's Z
+        return (outfit & (SUIT | ZAIBATSU)) == SUIT
     if "ped_brow" in name and outfit & LAB:
         return False
     if "ped_sleeve_long" in name:
@@ -264,7 +270,7 @@ WEAPON_MOTION = ((0.45, 0.75, 0.030, 0.30), (0.34, 0.36, 0.026, 0.44), (0.16, 0.
 # the lips — {twist, roll, lean, elbow, wrist, wrist_yaw}, the same layout as the two-hand hold — solved so the tip
 # of the cigarette in the hand sits on the mouth (the white paper + ember are part of the ped model, weighted to
 # Hand.R; tools/models/blender/build_ped.py).
-SMOKE_POSE = (-1.074, 0.038, 0.746, 2.393, -0.213, -0.09)
+SMOKE_POSE = (-1.130, 0.182, 0.865, 2.364, -0.213, -0.066)
 # The cigarette's tip in the right hand's rest frame: the hand joint's own rest position less the offset the
 # builder puts the tube at (build_ped.py: wr[0] + 0.0052, wr[1] - 0.0410, -0.0052).
 CIGARETTE_TIP_OFFSET = (0.0052, -0.0410, -0.0052)
@@ -767,11 +773,11 @@ def joint_anim_vault(name, t, phase=0.0, amp=0.0, run=0.0):
     elif "Shoulder" in name:
         out = twist_roll_lean(0.0, 0.0, 0.10)
     elif name.startswith(FINGER_NAMES):
-        out = finger_pose(name, 0.5, left)
+        out = finger_pose(name, 0.9 if left else 0.5, left)
     elif "ForeArm" in name:
-        out = rot_x((0.15 if left else 0.85))
+        out = rot_x((0.25 if left else 0.85))
     elif "Hand" in name:
-        out = rot_x((0.55 if left else -0.20))
+        out = rot_x((-0.75 if left else -0.10))
     elif "Pelvis" in name:
         out = twist_roll_lean(0.0, -0.16, -0.60)
         out[1, 3] += 0.160
