@@ -25,6 +25,7 @@ namespace
 // The 3D menu rows (settings.cpp: kView3D, kRenderer3D) store their values here.
 const char* const kViewKey = "port_view_3d";
 const char* const kRendererKey = "port_3d_renderer";
+const char* const kPathKey = "port_3d_path_tracing";
 
 // A measurement switch (REG2_3D_VULKAN, REG2_3D_VULKANFRAME), read once as the switches that used to own these
 // decisions did: -1 unset, 0 off, 1 on.
@@ -204,6 +205,29 @@ void VulkanFailed()
     sStateValid = false;
 }
 
+bool PathTracing()
+{
+    if (const char* pEnv = getenv("REG2_3D_PATHTRACE"))
+    {
+        return atoi(pEnv) != 0;
+    }
+#if defined(__ANDROID__)
+    return false;
+#elif defined(GTA2_PORT_SDL)
+    static bool sValue;
+    static unsigned sReadAt; // the registry's generation + 1 when read, 0 not yet
+    const unsigned at = port_RegistryGeneration() + 1;
+    if (sReadAt != at)
+    {
+        sReadAt = at;
+        sValue = gRegistry.Get_Screen_Setting(kPathKey, 0) != 0;
+    }
+    return sValue;
+#else
+    return gRegistry.Get_Screen_Setting(kPathKey, 0) != 0;
+#endif
+}
+
 bool VulkanRetain()
 {
     EnsureState();
@@ -236,5 +260,16 @@ const wchar_t* RendererHelp()
 {
     return Renderer() != 0 ? L"VULKAN RENDERS THE 3D VIEW AND THE TOP-DOWN SHADOWS"
                            : L"OPENGL RENDERS THE 3D VIEW AND THE TOP-DOWN SHADOWS";
+}
+
+const wchar_t* PathTracingHelp()
+{
+#if defined(REG2_VK3D)
+    if (VulkanRenderer() && !PortVk3D::PathTracingAvailable())
+    {
+        return L"THIS GRAPHICS CARD OR ITS DRIVER CANNOT TRACE RAYS";
+    }
+#endif
+    return L"LIGHT, SHADOWS AND REFLECTIONS BY TRACED RAYS. NEEDS A FAST GRAPHICS CARD";
 }
 } // namespace PortOptions3D

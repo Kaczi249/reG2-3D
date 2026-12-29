@@ -31,6 +31,7 @@ struct RayScene
     VkAccelerationStructureKHR mTop = VK_NULL_HANDLE;
     Buffer mStore[3], mScratch[3], mInstances;
     unsigned int mGeneration = ~0u;
+    std::vector<uint32_t> mFirstTriangle[2]; // turn 1011: where each part's geometries begin in the vertex buffer
 
     bool Load()
     {
@@ -183,6 +184,7 @@ struct RayScene
             std::vector<VkAccelerationStructureGeometryKHR> geometry;
             std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
             unsigned int end = ~0u;
+            mFirstTriangle[part].clear();
             for (size_t i = 0; i < batches.size(); i++)
             {
                 const PortWorld3D::VulkanBatch& batch = batches[i];
@@ -209,6 +211,7 @@ struct RayScene
                     g.geometry.triangles.vertexStride = sizeof(PortWorld3D::VulkanVertex);
                     g.geometry.triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
                     geometry.push_back(g);
+                    mFirstTriangle[part].push_back(first[i] / 3);
                     VkAccelerationStructureBuildRangeInfoKHR range = {};
                     range.primitiveCount = count;
                     ranges.push_back(range);

@@ -1479,6 +1479,77 @@ ground)` to the muzzle (`0.14 fwd, 0.25 up`) and along the barrel direction. Hid
 - **Checked:** the commit builds; 153 models load without a failure; the game starts and draws in OpenGL and Vulkan, both
   views. The models and clips were not looked over one by one here, and some of that work is still going on.
 
+## Turn 1009 — flat windows, finer joints, whole lit panes
+
+- **Area:** shaders, world, lighting
+- **MODERN lighting only**, OpenGL and Vulkan from one source; no game file is changed.
+- **Windows and doors lie flat** in the plane of their wall. The relief had read curtains, bars and the soft shadows
+  painted round every window as heights: wavy frames, swollen glass. `PortTileHeight::Masonry` now tells wall from window
+  by the picture's broad tone and unrest and lets only the wall have relief; the share is in B of the tile's normal map
+  (Z follows from X and Y). It works by tone, not by outline: a very dark ledge or a sign goes flat as well.
+- **Joints** are lines of up to four texels (eight), about 1.6 texels deep at the default parallax; a wall's face is
+  exactly in the wall's plane (it stood off it by the depth of the joints, which showed at every tile's edge at a slant).
+- **Glass** has no grain and takes a little of the sky where it is seen aslant.
+- **Lit panes at night** are whole upright rectangles, their bars left out, and only where the wall has a window: the
+  ragged lower edges and the small lights between windows are gone.
+- **Checked:** the same street-level pictures on all three maps before and after, both renderers, by day and by night,
+  the view from above, classic lighting against turn 1006, GPU time against turn 1006 (at most 0.2 ms more, as after
+  turn 1007). **Not checked:** Windows and Android builds, NVIDIA/Intel, shimmer in motion.
+
+## Turn 1010 — water: a wind sea, light off it apart from light under it, foam at the quays
+
+- **Date:** 2026-12-28
+- **Area:** renderer
+- **Files:** `port/3D/shader/core.glsl`, `port/3D/shader/world_frag_main.glsl`, `port/3D/scene_shader.cpp`
+- **Verified:** three maps, day / low sun / night / rain, the real top-down view, OpenGL and Vulkan alike; the 2560x1440
+  frame's sky+world stage -0.07 … +0.18 ms against turn 1009 (Vulkan)
+
+**Problem.** The tile's drawing showed as a grid on open water. The reflection was handed to `Shade` with the surface's
+colour and lit a second time, so it was dull by day and nearly gone at night, lamps on the quay included. The waves were
+round noise without crests, and nothing marked where the water met a wall.
+**Fix.**
+- `WaterSpecularPixels`: the page is the sum of 90 waves in a fan round the wind, drawn together towards the crests. RG
+  slope, B a lace of foam, A height. `SceneWaterSurface` counts on its RMS slope (0.30) and height (0.36).
+- `SceneWaterSurface` (core.glsl): four layers of the page, each turned its own way. What the pixel's footprint blurs out
+  of the slope goes into the roughness, which widens the glint, softens the mirror and lowers the Fresnel term far away.
+  It returns the light from under the surface; `mirror` (sky and planar mirror) is added after `Shade` as it is.
+  `SceneWater` keeps the old signature for the 2D renderer (`gl_renderer.cpp`).
+- The sea keeps the tile's mean colour (its smallest mip); the drawing is a 40 % detail that fades with distance.
+- `SceneWaterMirror`: seven reads along the screen's height, bent by the slope as the eye sees it (it was bent by the
+  world's axes, whichever way the camera looked).
+- Foam at quays: the AO side volume in the block over the water says how near a wall is. No new texture or binding.
+
+**Measured.** main frame, sky+world ms, before -> after: low 1.78 -> 1.71, high 1.04 -> 1.13, straight down 0.98 -> 1.06,
+night 1.43 -> 1.61. `REG2_3D_VKGPU` prints the small mirror pass as a frame of its own: keep the two apart when averaging.
+Classic lighting does not run any of it; its pictures differ by no more than two runs of one binary (the animated tile).
+Not checked: Windows and Android builds, NVIDIA/Intel.
+
+## Turn 1011 — PATH TRACING, an option of the Vulkan renderer, off by default
+
+- **Date:** 2026-12-28
+- **Area:** renderer
+- **Files:** `port/3D/vk3d_trace.inl`, `port/3D/vulkan3d/trace_*.glsl`, `port/3D/vk3d.cpp`, `port/3D/shader/lighting.glsl`,
+  `port/3D/shader/world_frag_main.glsl`, `port/3D/shader/models*.frag.glsl`, `port/3D/options3d.cpp`, `port/src/settings.cpp`
+- **Verified:** three maps, day / low sun / night / rain, behind-the-back and top-down; switched in the pause menu and at
+  run time; off: the pictures differ from turn 1009's by no more than two runs of one binary, GPU time the same
+
+**What it is.** GRAPHICS > LIGHTING > PATH TRACING. Off (the default) the frame is the raster one: none of the option's
+images, pipelines or acceleration structures exist until it is first switched on. It is greyed out without VULKAN and
+MODERN LIGHTING, says so when the card has no ray queries, and turns itself off for the run if something fails.
+**How.**
+- The raster pass still finds the surfaces. Its `_path` programs (the same sources with `REG2_PATH`) draw only what is
+  not light on a surface, and leave the surface's colour, normal and mirror share in two more attachments.
+- `trace_rt.comp`: a ray at the sun's disc, one at a lamp picked by its share of the light, a path of two bounces that
+  asks for the sun and a lamp at every hit, and a mirror ray for glass, varnish and wet ground.
+- `trace_blur.comp`: gathers over the frames (reprojected, bounded by what the neighbours see now), five smoothing steps,
+  and the light laid on the picture. Sun and lamp shadows are smoothed apart from the bounced light and stay sharp.
+- Cars and people are in the scene: rigid parts by their matrix, bent ones through `trace_skin.vert` every frame.
+- Not traced: water, sky, and the top-down view's sprite cards, which keep their raster light.
+- A corner gets back some of the depth the square root takes out of it, and an enclosed yard a floor of skylight:
+  without it the start alley was too dark to play in.
+
+**Measured.** 2560x1440, RX 9070 XT, whole frame: off 3.4-4.2 ms, on 8.7-12.8 ms.
+**Not checked:** Windows and Android builds, NVIDIA/Intel, the Vulkan validation layer (not installed here).
 ## Turn 1011 — MENU STYLE: the main menu, the options and the pause menu rebuilt in one layout; the old menus kept as CLASSIC
 
 - **Area:** menus (`port/src/menu_shell.cpp/.hpp`, `port/src/menu_modern.inl`, `menu.cpp`, `pause_menu.cpp`,

@@ -74,6 +74,8 @@ enum Id
     kShaders3D,
     kView3D,
     kRenderer3D,
+    // reG2-3D (turn 1011): PATH TRACING, light by traced rays in the VULKAN renderer (off by default)
+    kPathTracing,
     // reG2-3D: the HUD's style, the original GTA2 one or the GTA San Andreas one (port/src/hud_sa.cpp)
     kHudStyle,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT with a stamina bar and JUMP ASSIST (port/src/playextras.cpp)

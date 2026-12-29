@@ -106,9 +106,27 @@ inline void Find(const unsigned int* pPixels, std::vector<unsigned char>* pOut)
                 continue;
             }
             patches[kind - 1]++;
-            for (int at : patch)
+            // Turn 1009: the whole pane, straight-edged, with the dirt and the flowerpots painted on it. Only a row or a
+            // column that is dark most of its length is left out: a bar, or the frame.
+            const auto barred = [&](int from, int step, int length) {
+                int shut = 0;
+                for (int k = 0; k < length; k++)
+                {
+                    shut += mask[from + k * step] ? 0 : 1;
+                }
+                return shut * 10 > length * 7;
+            };
+            for (int y = y0; y <= y1; y++)
             {
-                (*pOut)[at] = std::max((*pOut)[at], static_cast<unsigned char>(kind));
+                const bool rowBarred = barred(y * kSize + x0, 1, w);
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (!rowBarred && !barred(y0 * kSize + x, kSize, h))
+                    {
+                        unsigned char& out = (*pOut)[y * kSize + x];
+                        out = std::max(out, static_cast<unsigned char>(kind));
+                    }
+                }
             }
         }
     }

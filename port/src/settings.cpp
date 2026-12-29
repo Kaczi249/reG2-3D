@@ -104,8 +104,9 @@ const Id kGraphicsSettings[] = {kLightingGroup, kShaders3D, kShadows, kHeadlight
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #else
 // reG2-3D (turn 806): PRESET is MODE on the GAME page now
+// reG2-3D (turn 1011): PATH TRACING after MODERN LIGHTING, which it needs along with the VULKAN renderer
 const Id kGraphicsSettings[] = {kRenderer3D,
-                                kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
+                                kLightingGroup, kShaders3D, kPathTracing, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 #endif
 // reG2-3D: on the web the page owns full screen, there are no display modes, the frames follow the browser's and
@@ -185,7 +186,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
                                        L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): MODERN LIGHTING (SHADERS), RENDERER and 3D VIEW
-                                       L"MODERN LIGHTING", L"3D VIEW", L"RENDERER",
+                                       L"MODERN LIGHTING", L"3D VIEW", L"RENDERER", L"PATH TRACING",
                                        // reG2-3D: HUD STYLE
                                        L"HUD STYLE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
@@ -1046,6 +1047,18 @@ const Translation kTranslations[] = {
       L"IN DER 3D-ANSICHT HINTER DER FIGUR BEGINNEN (V WECHSELT DIE ANSICHT IM SPIEL)",
       L"INIZIA NELLA VISTA 3D DIETRO IL PERSONAGGIO (V CAMBIA VISTA IN GIOCO)",
       L"EMPEZAR EN LA VISTA 3D DETRÁS DEL PERSONAJE (V CAMBIA LA VISTA EN EL JUEGO)"}},
+    // reG2-3D (turn 1011): PATH TRACING and its helps
+    {L"PATH TRACING", NULL, "r2_591", {L"PATH TRACING", L"PATH TRACING", L"PATH TRACING", L"PATH TRACING"}},
+    {L"LIGHT, SHADOWS AND REFLECTIONS BY TRACED RAYS. NEEDS A FAST GRAPHICS CARD", NULL, "r2_592",
+     {L"LUMIÈRE, OMBRES ET REFLETS PAR LANCER DE RAYONS. DEMANDE UNE CARTE GRAPHIQUE RAPIDE",
+      L"LICHT, SCHATTEN UND SPIEGELUNGEN MIT VERFOLGTEN STRAHLEN. BRAUCHT EINE SCHNELLE GRAFIKKARTE",
+      L"LUCE, OMBRE E RIFLESSI CON RAGGI TRACCIATI. SERVE UNA SCHEDA GRAFICA VELOCE",
+      L"LUZ, SOMBRAS Y REFLEJOS CON RAYOS TRAZADOS. NECESITA UNA TARJETA GRÁFICA RÁPIDA"}},
+    {L"THIS GRAPHICS CARD OR ITS DRIVER CANNOT TRACE RAYS", NULL, "r2_593",
+     {L"CETTE CARTE GRAPHIQUE OU SON PILOTE NE GÈRE PAS LE LANCER DE RAYONS",
+      L"DIESE GRAFIKKARTE ODER IHR TREIBER KANN KEINE STRAHLEN VERFOLGEN",
+      L"QUESTA SCHEDA GRAFICA O IL SUO DRIVER NON SUPPORTA IL RAY TRACING",
+      L"ESTA TARJETA GRÁFICA O SU CONTROLADOR NO ADMITE EL TRAZADO DE RAYOS"}},
     {L"VULKAN RENDERS THE 3D VIEW AND THE TOP-DOWN SHADOWS", NULL, "r2_512",
      {L"VULKAN AFFICHE LA VUE 3D ET LES OMBRES DE LA VUE DE DESSUS",
       L"VULKAN ZEICHNET DIE 3D-ANSICHT UND DIE SCHATTEN DER DRAUFSICHT",
@@ -1435,6 +1448,8 @@ const char* ScreenName(Id id)
             return "port_view_3d";
         case kRenderer3D:
             return "port_3d_renderer";
+        case kPathTracing:
+            return "port_3d_path_tracing";
         // reG2-3D: HUD STYLE
         case kHudStyle:
             return "port_hud_style";
@@ -2393,6 +2408,11 @@ f32 SafeArea()
 Id Requirement(Id id)
 {
 #if defined(GTA2_PORT_SDL)
+    // reG2-3D (turn 1011): the rays are the VULKAN renderer's, and they replace a part of MODERN LIGHTING
+    if (id == kPathTracing)
+    {
+        return Screen(kShaders3D) != 0 ? kRenderer3D : kShaders3D;
+    }
     // reG2-3D: the lights need MODERN LIGHTING (it brings the per-pixel pass the old PIXEL LIGHTING option turned on)
     if (id == kHeadlights || id == kLightEffects)
     {
@@ -2957,6 +2977,8 @@ const wchar_t* Help(Id id)
             return PortOptions3D::View3DHelp();
         case kRenderer3D:
             return PortOptions3D::RendererHelp();
+        case kPathTracing:
+            return PortOptions3D::PathTracingHelp();
         case kCrosshair:
             return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
         // reG2-3D (turn 779): the reticle's own look

@@ -260,6 +260,14 @@ layout(location = 0) out vec4 oColour;
 // Turn 339: the second colour attachment (R32_SFLOAT) carries gl_FragCoord.z, the depth the post pass samples.
 layout(location = 1) out vec4 oSceneDepth;
 #define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); } while (false)
+#ifdef REG2_PATH
+// Turn 1011: the colour and the normal the traced light needs (attachments 2 and 3, PATH TRACING only).
+layout(location = 2) out vec4 oPathArt;
+layout(location = 3) out vec4 oPathN;
+#undef REG2_OUT_COLOUR
+#define REG2_PATH_LIT 1
+#define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); oPathArt = vec4(gPathArt * (gPathKeep * gFogKeep), oColour.a); oPathN = vec4(gPathN, gPathMirror * gFogKeep); } while (false)
+#endif
 #include "shader/core.glsl"
 #include "shader/lighting.glsl"
 #endif
@@ -779,6 +787,11 @@ void main()
     vec3 cenv = StreetMirror(cr);
 // Dents and soot take the shine off with the paint.
     float gloss = (1.0 - 0.55 * dented) * clamp(vDent.y, 0.25, 1.0) * (1.0 - coatDirt);
+#ifdef REG2_PATH_LIT
+    gPathMirror = clamp(cfres * 0.75, 0.0, 0.45) * gloss;
+    gPathKeep = 1.0 - gPathMirror;
+    cenv = vec3(0.0);
+#endif
     lit = mix(lit, cenv, clamp(cfres * 0.75, 0.0, 0.45) * gloss);
 // The sun: a small hard glint with a faint halo of the varnish round it.
     float s = max(dot(cr, uSunDir), 0.0);
@@ -839,6 +852,10 @@ void main()
     float gndv = max(dot(gn, gview), 0.0);
     float gfres = 0.04 + 0.96 * pow(1.0 - gndv, 5.0);
     vec3 genv = StreetMirror(grefl);
+#ifdef REG2_PATH_LIT
+    gPathMirror = min(0.16 + 0.84 * gfres, 1.0);
+    genv = vec3(0.0);
+#endif
     genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * gSunReach * 1.80;
     glassSheen = (genv * (0.16 + 0.84 * gfres) + gCoatLamps * 0.8) * gInside;
     lit += glassSheen;
@@ -876,6 +893,11 @@ void main()
     vec3 lamp = uGlowColour * ((0.62 + 0.32 * g) * SceneEmit);
     lit = mix(lit, max(lit, lamp), g);
   }
+#ifdef REG2_PATH_LIT
+  // What the body lights itself with takes its share of the traced light's place, and so does a lamp's lens.
+  gPathKeep *= (1.0 - uSelfLit * (0.45 + 0.55 * clamp(dot(uAmbientLight, vec3(0.30, 0.59, 0.11)), 0.0, 1.0))) *
+               (1.0 - clamp(uGlow, 0.0, 1.0));
+#endif
   float seen = uFade;
 #if !defined(REG2_LOW)
 // A clear window (uGlass 1..2, models3d_draw.cpp): the pane is a thin smoked film and what it mirrors. The pass blends by

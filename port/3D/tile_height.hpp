@@ -1,9 +1,10 @@
 // Turn 1006: a wall tile's height from its picture. The luminance itself made pillows: a stone lit in the middle rose in
 // the middle, and a lit window stood out of its wall. This looks for what the picture draws dark and thin, the joints,
-// the frames, the gaps between boards, and cuts those into faces that stay flat; a window pane lies back in the wall.
+// the gaps between boards, and cuts those into faces that stay flat. Turn 1009: a window is flat altogether.
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace PortTileHeight
@@ -60,9 +61,37 @@ inline std::vector<float> Mean(const std::vector<float>& field, int radius)
     return from;
 }
 
-// `luma` is the tile with its neighbours' texels around it (kPadded squared), `panes` PortTilePanes' mask of the tile.
-// *pOut gets kSize squared heights; only their differences mean something (Build centres them).
-inline void Shape(const std::vector<float>& luma, const std::vector<unsigned char>& panes, bool road, std::vector<float>* pOut)
+// Turn 1009: how much of each texel is wall (1) and how much a window, a door, a sign (0). The picture says it by its
+// broad tone: a window is darker than its wall or lit, and full of bars, frames and curtains, while masonry keeps to one
+// tone between fine lines. It says nothing of the window's exact outline, so the change from one to the other is soft.
+inline std::vector<float> Masonry(const std::vector<float>& luma)
+{
+    std::vector<float> square(luma.size()), sorted(luma);
+    for (size_t i = 0; i < luma.size(); i++)
+    {
+        square[i] = luma[i] * luma[i];
+    }
+    const std::vector<float> mean = Mean(luma, 3), power = Mean(square, 3);
+    std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+    const float wall = std::max(sorted[sorted.size() / 2], 0.02f);
+    std::vector<float> result(luma.size());
+    for (size_t i = 0; i < result.size(); i++)
+    {
+        const float tone = std::fabs(std::log2(std::max(mean[i], 0.004f) / wall));
+        const float unrest = std::sqrt(std::max(power[i] - mean[i] * mean[i], 0.0f)) / std::max(mean[i], 0.05f);
+        const float off = std::max((tone - 0.32f) / 0.38f, (unrest - 0.27f) / 0.20f);
+        result[i] = 1.0f - std::min(std::max(off, 0.0f), 1.0f);
+    }
+    // A bright curtain or a pale bar in the middle of a window has the wall's tone: what is ringed by window is window.
+    Spread(&result, 3, false);
+    Spread(&result, 2, true);
+    return Mean(result, 1);
+}
+
+// `luma` is the tile with its neighbours' texels around it (kPadded squared).
+// *pOut gets kSize squared heights; only their differences mean something (Build centres them). *pWall gets Masonry's
+// kSize squared share of wall, all 1 on a road.
+inline void Shape(const std::vector<float>& luma, bool road, std::vector<float>* pOut, std::vector<float>* pWall)
 {
     // Turn 1007: paint lies flat on a road. What is lighter than the road itself is taken down to it, so that a marking
     // neither rises nor leaves a trench between two lines; the cracks, the manholes and the drains are left.
@@ -75,17 +104,19 @@ inline void Shape(const std::vector<float>& luma, const std::vector<unsigned cha
         {
             flat[i] = std::min(luma[i], top);
         }
-        Shape(flat, panes, false, pOut);
+        Shape(flat, false, pOut, pWall);
+        std::fill(pWall->begin(), pWall->end(), 1.0f);
         return;
     }
     // Thin bright lines are highlights and lettering: painted, not raised.
     std::vector<float> plain(luma);
     Spread(&plain, 1, false);
     Spread(&plain, 1, true);
-    // The faces, with everything dark and up to eight texels wide filled in; what was filled in is the joints.
+    // The faces, with everything dark and up to four texels wide filled in; what was filled in is the joints. What is wider
+    // is a painted shadow (turn 1009: eight texels took the soft shade round every window for a trench).
     std::vector<float> face(plain);
-    Spread(&face, 4, true);
-    Spread(&face, 4, false);
+    Spread(&face, 2, true);
+    Spread(&face, 2, false);
     std::vector<float> inner(static_cast<size_t>(kSize) * kSize), depth(inner.size());
     for (int y = 0; y < kSize; y++)
     {
@@ -101,7 +132,7 @@ inline void Shape(const std::vector<float>& luma, const std::vector<unsigned cha
     const float deep = std::max(sorted[sorted.size() * 92 / 100], 0.12f);
     sorted = inner;
     std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
-    const float wall = 0.30f * sorted[sorted.size() / 2];
+    const float plane = sorted[sorted.size() / 2];
     for (size_t i = 0; i < inner.size(); i++)
     {
         const float cut = std::min(std::max((depth[i] / deep - 0.30f) / 0.55f, 0.0f), 1.0f);
@@ -162,19 +193,16 @@ inline void Shape(const std::vector<float>& luma, const std::vector<unsigned cha
             rough[i] = loose * std::min(std::max(1.1f * (fine[from] - wide[from]), -0.10f), 0.10f);
         }
     }
-    // The panes with their ragged edges and the curtains' gaps closed, so that a window is one straight-sided recess.
-    std::vector<float> glass(luma.size(), 0.0f);
-    for (int i = 0; i < kSize * kSize; i++)
-    {
-        glass[static_cast<size_t>(i / kSize + kPad) * kPadded + (i % kSize + kPad)] = panes[static_cast<size_t>(i)] ? 1.0f : 0.0f;
-    }
-    Spread(&glass, 4, true);
-    Spread(&glass, 4, false);
+    // Turn 1009: a window lies flat in the plane of its wall. Its depth is painted on it, and a relief of its own only bent
+    // the frames and swelled the glass. The joints are fingers deep, not a forearm.
+    const std::vector<float> masonry = Masonry(luma);
     pOut->resize(inner.size());
+    pWall->resize(inner.size());
     for (size_t i = 0; i < inner.size(); i++)
     {
-        const bool pane = glass[(i / kSize + kPad) * kPadded + (i % kSize + kPad)] > 0.5f;
-        (*pOut)[i] = pane ? wall - 0.50f : 0.30f * inner[i] - 0.42f * depth[i] + rough[i];
+        const float own = masonry[(i / kSize + kPad) * kPadded + (i % kSize + kPad)];
+        (*pWall)[i] = own;
+        (*pOut)[i] = own * (0.14f * (inner[i] - plane) - 0.26f * depth[i] + rough[i]);
     }
 }
 } // namespace PortTileHeight

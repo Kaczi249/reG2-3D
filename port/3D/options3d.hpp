@@ -37,10 +37,15 @@ bool VulkanRetain();
 // again or the game starts anew. The setting itself is left alone.
 void VulkanFailed();
 
+// PATH TRACING (GRAPHICS page, turn 1011): off by default. The option as saved (REG2_3D_PATHTRACE overrides it); the
+// backend draws with rays only where the device has them and MODERN LIGHTING is on.
+bool PathTracing();
+
 // Called by PortSettings::ApplyRenderOptions at start-up and whenever an option changes, with MODERN LIGHTING's value.
 void Apply(bool modernLighting);
 
 const wchar_t* ShaderHelp();
 const wchar_t* View3DHelp();
 const wchar_t* RendererHelp();
+const wchar_t* PathTracingHelp();
 } // namespace PortOptions3D

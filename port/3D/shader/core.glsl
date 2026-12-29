@@ -53,7 +53,7 @@ uniform float uLightExtent;
 uniform vec3 uLightCentre;
 uniform sampler2D uShadowMap;
 uniform float uShadowTexel;
-// The water specular map (PortScene::WaterSpecularMap): RG ripple normal, B specular intensity, A crest mask.
+// The wave map (PortScene::WaterSpecularMap): RG slope, B the lace of foam, A height.
 uniform sampler2D uWaterSpecMap;
 // The planar reflection of the world in the water plane (the 3D pass renders it from the mirrored camera; alpha
 // is the coverage so a pixel with no world behind it falls back to the analytic sky reflection). uReflectionOn is
@@ -314,130 +314,137 @@ vec2 SceneRainRings(vec2 p, float time, out float ringLight)
   return ringN;
 }
 
-// Water (turn 831): the tile's own art stays, three slow crossing swells and four warped layers of the isotropic
-// ripple map turn the normal (closed wavelets instead of directional sine trains, which read as diagonal stripes
-// across the whole surface), a moving grid of tiny facets over the wave tilts it again for the sun's glitter, the
-// specular map modulates the sun's glint per texel, crests break into foam that kills the mirror under it, a
-// backlit crest takes a little turquoise scatter, and a Schlick Fresnel pulls the sky (the environment cube map
-// where the pass has one), the planar mirror pass and the foam into the surface. While it rains (uRain, turn 573)
-// a grid of rings where the drops land tilts the normal around each rim. Returns the lit colour of the surface
-// (the caller still runs it through the fog). `time` is the pass's clock in seconds; the waves and the map are in
-// world cells, the same scale in both views. `specTint` and `shininess` come out of the specular map so the
-// caller's SceneSpecular lobe is strong and tight on the glinting cells, soft and dim elsewhere.
-vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNormal, out float specTint,
-                out float shininess)
+// The mirror under a wavy surface: `warp` bends it, `smear` (screen heights) is how far the waves too small or too far
+// to be drawn pull it out, up and down the screen as a real sea does. Seven reads, closer together near the middle.
+vec3 SceneWaterMirror(vec3 skyRefl, vec2 warp, float smear)
 {
+  if (uReflectionOn < 0.5) { return skyRefl; }
+  vec2 uv = REG2_FRAGCOORD.xy / max(uScreenSize, vec2(1.0)) + warp;
+  vec4 sum = vec4(0.0);
+  float weights = 0.0;
+  for (int i = -3; i <= 3; i++)
+  {
+    float t = float(i) / 3.0;
+    float w = exp(-2.2 * t * t);
+    vec2 at = uv + vec2((mod(float(i), 2.0) - 0.5) * 0.0016, t * abs(t) * smear + t * 0.0022);
+    vec4 s = texture(uReflectionTex, clamp(at, vec2(0.002), vec2(0.998)));
+    sum += vec4(s.rgb * s.a, s.a) * w;
+    weights += w;
+  }
+  float cover = clamp(sum.a / weights, 0.0, 1.0);
+  return mix(skyRefl, sum.a > 1e-4 ? sum.rgb / sum.a : skyRefl, cover);
+}
+
+// One layer of the wave map: `turn` is the cosine and sine its page is turned by, so no two layers repeat together.
+// XY the slope in the world, Z the height, W the lace of foam.
+vec4 SceneWaveLayer(vec2 p, vec2 turn, float page, float run)
+{
+  vec2 q = vec2(dot(p, turn), dot(p, vec2(-turn.y, turn.x))) / page;
+  vec4 m = texture(uWaterSpecMap, q - vec2(run / page, 0.0));
+  vec2 s = m.rg * 2.0 - 1.0;
+  return vec4(s.x * turn - s.y * vec2(turn.y, -turn.x), m.a * 2.0 - 1.0, m.b);
+}
+
+// Water (turn 1010): four layers of a wave map (WaterSpecularPixels: a wind sea with sharp crests) add up to a slope;
+// what the distance blurs out of them goes into the roughness, so the far sea is a soft sheen and does not shimmer.
+// The light under the surface and the light off it are two things: the return value is the first (the caller lights it,
+// with its shadows), `mirror` the second (the sky, the planar mirror), which is light already and is added as it is.
+//   art      the tile's own picture here, artMean the mean of the whole tile: the sea keeps the tile's colour, while its
+//            drawing, the same in every cell, fades into it
+//   shore    0 open water .. 1 against a quay or a wall
+//   foot     how many cells of water the pixel spans
+// `time` is the pass's clock in seconds, lengths are in world cells. In the rain (uRain) rings tilt the slope too.
+vec3 SceneWaterSurface(vec3 art, vec3 artMean, float shore, float foot, vec3 world, float time,
+                       out vec3 outNormal, out float specTint, out float shininess, out vec3 mirror)
+{
+  mirror = vec3(0.0);
 #if defined(REG2_LOW)
-  outNormal = normalize(normal);
+  outNormal = vec3(0.0, 0.0, 1.0);
   specTint = 0.0;
   shininess = 1.0;
   return art;
 #else
+  vec3 toEye = uEye - world;
+  float dist = length(toEye);
+  vec3 viewW = toEye / max(dist, 1e-4);
+  bool fromAbove = uReflectionOn < 0.5;
+  float wind = 1.0 + 0.45 * clamp(uRain, 0.0, 1.0);
+  // The crests stand above the plane: the big waves are read where the eye meets them.
   vec2 p = world.xy;
-  vec3 n = normalize(normal);
-  // Three slow crossing swells: the large undulation only, too long and too broad to band the surface.
-  float ph1 = dot(p, vec2(0.71, 0.70)) * 0.62 + time * 0.44;
-  float ph2 = dot(p, vec2(-0.62, 0.78)) * 0.86 - time * 0.57;
-  float ph3 = dot(p, vec2(0.93, -0.36)) * 1.17 + time * 0.73;
-  float hs = 0.040 * sin(ph1) + 0.028 * sin(ph2) + 0.016 * sin(ph3);
-  vec2 gs = 0.040 * 0.62 * cos(ph1) * vec2(0.71, 0.70) + 0.028 * 0.86 * cos(ph2) * vec2(-0.62, 0.78) +
-            0.016 * 1.17 * cos(ph3) * vec2(0.93, -0.36);
-  // Four drifting layers of the tileable ripple map at different scales; each layer is slid in its own direction
-  // and bent by the previous layer's normal, so crests meet and break into a choppy sheet rather than running in
-  // parallel lines. The fourth (turn 831) adds the fine wavelets under the crests.
-  vec4 w1 = texture(uWaterSpecMap, p * 0.105 + time * vec2(0.012, 0.007));
-  vec2 uv2 = p * 0.245 + vec2(0.37, 0.61) - time * vec2(0.021, 0.012);
-  uv2 += (w1.rg - 0.5) * 0.075;
-  vec4 w2 = texture(uWaterSpecMap, uv2);
-  vec2 uv3 = p * 0.56 + vec2(0.13, 0.29) + time * vec2(0.034, -0.022);
-  uv3 += (w2.rg - 0.5) * 0.060;
-  vec4 w3 = texture(uWaterSpecMap, uv3);
-  vec2 uv4 = p * 1.21 + vec2(0.71, 0.43) - time * vec2(0.058, 0.039);
-  uv4 += (w3.rg - 0.5) * 0.050;
-  vec4 w4 = texture(uWaterSpecMap, uv4);
-  vec2 micro = (w1.rg * 2.0 - 1.0) * 0.80 + (w2.rg * 2.0 - 1.0) * 0.62 + (w3.rg * 2.0 - 1.0) * 0.42 +
-               (w4.rg * 2.0 - 1.0) * 0.24;
-  outNormal = normalize(n + vec3(-gs.x * 0.40, -gs.y * 0.40, 0.0) + vec3(micro.x * 0.44, micro.y * 0.44, 0.0));
-  // Rain rings (turn 574): the falling rain (uRain) raises a grid of expanding rings where the drops land — each
-  // slot has its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal so the
-  // sky reflection, the mirror and the sun glint bend round it. Without rain the loop is skipped entirely.
+  vec4 big = SceneWaveLayer(p, vec2(0.940, 0.342), 12.5, time * 0.42);
+  p += viewW.xy / max(viewW.z, 0.30) * (big.z * 0.10 * wind);
+  vec4 a = SceneWaveLayer(p, vec2(0.940, 0.342), 12.5, time * 0.42);
+  vec4 b = SceneWaveLayer(p, vec2(0.755, -0.656), 7.1, time * 0.34);
+  vec4 c = SceneWaveLayer(p + a.xy * 0.10, vec2(0.259, 0.966), 2.9, time * 0.19);
+  vec4 d = SceneWaveLayer(p + b.xy * 0.06, vec2(-0.407, -0.914), 1.13, time * 0.10);
+  // Water in the lee of a wall is calmer.
+  float calm = 1.0 - 0.45 * shore;
+  vec4 amp = vec4(0.29, 0.31, 0.34, 0.31) * (wind * calm);
+  vec2 slope = a.xy * amp.x + b.xy * amp.y + c.xy * amp.z + d.xy * amp.w;
+  float height = clamp((a.z * 0.55 + b.z * 0.35 + c.z * 0.12) * calm, -1.0, 1.0);
+  // The slope variance a pixel cannot show: each layer's own share, once the pixel spans a good part of its waves.
+  vec4 lost = clamp(foot * vec4(0.9, 1.6, 4.5, 11.0), 0.0, 1.0);
+  float rough = 0.0042 + dot(amp * amp * 0.045, lost);
   float ringLight;
-  vec2 ringN = SceneRainRings(p, time, ringLight);
-  outNormal = normalize(outNormal + vec3(ringN, 0.0));
-  // Crest height from the same noise layers plus the slow swell: organic patches rather than stripe fronts.
-  float hn = clamp((w1.a + w2.a * 0.8 + w3.a * 0.6 + w4.a * 0.4) / 2.8 * 2.0 - 1.0 + hs / 0.16, -1.0, 1.0);
-  float crest = hn * 0.5 + 0.5;
-  // Foam (turn 831): broken whitecaps where the crest is high and the fine noise agrees, plus flecks on the
-  // breaking tops. Foam is diffuse and pale, and it hides the mirror under it.
-  float foam = smoothstep(0.80, 1.00, crest + (w2.b - 0.5) * 0.46 + (w3.b - 0.5) * 0.38 + (w4.a - 0.5) * 0.24);
-  foam *= smoothstep(0.48, 0.88, w3.a * 0.55 + w4.a * 0.45);
-  float foamSpeck = smoothstep(0.88, 1.00, w4.b * 0.6 + w3.b * 0.4) * smoothstep(0.60, 0.92, crest);
-  foam = clamp(foam + 0.18 * foamSpeck, 0.0, 1.0);
-  // Sun glitter (turn 831): a high-frequency tilting of the normal by a moving world-space grid of tiny facets,
-  // strongest on the crests. The sharp lobe of SceneSpecular turns those facets into a shimmering path of glints
-  // across the water instead of one smooth sheen.
-  {
-    vec2 gp = p * 8.5 + vec2(time * 0.42, -time * 0.33);
-    vec2 gi = floor(gp);
-    vec2 gh = SceneWaterHash(gi);
-    vec2 gh2 = SceneWaterHash(gi + vec2(37.0, 19.0));
-    vec2 tilt = (gh - 0.5) * (0.55 + 0.45 * sin(time * 2.1 + gh2.x * 6.2832));
-    outNormal = normalize(outNormal + vec3(tilt * (0.075 * (0.25 + 0.75 * crest)), 0.0));
-  }
-  // The specular map value: the map's own bright cells plus the tile's bright pixels (the game drew whitecaps
-  // there, and a painted crest should glint more than open dark water).
-  float artLuma = dot(art, vec3(0.299, 0.587, 0.114));
-  float specMap = clamp(0.30 + 0.50 * w2.b + 0.25 * (w3.b - 0.5) + 0.18 * (w4.b - 0.5) + 0.30 * smoothstep(0.35, 0.85, artLuma),
-                        0.0, 1.15) * (1.0 - 0.55 * foam);
-  // The tile's art stays (a touch bluer), with deeper troughs and lighter crests; foam is mixed in as pale,
-  // slightly blue-white caps, and only the rain rings get the bright lip.
-  vec3 deep = vec3(0.045, 0.115, 0.155);
-  vec3 shallow = vec3(0.150, 0.300, 0.330);
-  vec3 colour = art * vec3(0.86, 0.94, 1.00) * (0.93 + 0.12 * hn);
-  colour = mix(colour, deep, clamp(0.20 + 0.16 * (0.5 - 0.5 * hn), 0.0, 1.0));
-  colour += shallow * (0.03 + 0.07 * max(hn, 0.0));
-  vec3 foamCol = vec3(0.64, 0.72, 0.74) * (0.75 + 0.25 * clamp(hn * 2.0, 0.0, 1.0));
-  colour = mix(colour, foamCol, foam * 0.46);
-  colour += vec3(0.055, 0.065, 0.070) * clamp(ringLight, 0.0, 1.0); // the bright lip of a rain ring
-  // Schlick Fresnel and the sky reflection: the environment cube map where the pass has one (its own horizon,
-  // zenith, sun/moon disc and the street below the horizon, blurred by the frame's roughness through the mip
-  // chain), otherwise the analytic horizon/zenith gradient as before — the top-down view, the models and sprites.
-  vec3 viewW = normalize(uEye - world);
-  outNormal = SceneBentNormal(outNormal, viewW);
+  slope -= SceneRainRings(world.xy, time, ringLight) * 0.55;
+  outNormal = SceneBentNormal(normalize(vec3(-slope, 1.0)), viewW);
+
+  // Foam: a wash that comes and goes along the walls, and caps where a crest is high in the wind.
+  float lace = b.w * 0.45 + c.w * 0.55;
+  float wash = shore * 0.80 + 0.10 * sin(time * 0.9 + (a.z + b.z) * 3.0 + dot(world.xy, vec2(0.7, 0.5))) * smoothstep(0.1, 0.5, shore);
+  float foam = smoothstep(0.60, 1.10, wash + (lace - 0.45) * 0.95);
+  foam = max(foam, smoothstep(0.62, 1.0, height + (lace - 0.5) * 0.7) * (0.30 + 0.5 * uRain));
+  foam *= 0.85;
+
+  // Under the surface: the tile's colour, deep in the troughs, the sun through the thin tops of the waves.
+  vec3 body = artMean + (art - artMean) * (0.40 / (1.0 + foot * 14.0));
+  body = mix(body * vec3(0.44, 0.49, 0.64), body * vec3(0.86, 0.88, 1.04) + vec3(0.004, 0.014, 0.018), 0.42 + 0.36 * height);
+  body += artMean * vec3(0.22, 0.30, 0.26) * (shore * 0.55);
+  float towards = clamp(dot(viewW.xy, -uSunDir.xy) * 0.5 + 0.5, 0.0, 1.0);
+  body += vec3(0.020, 0.105, 0.085) * (towards * towards * max(height + 0.15, 0.0) * uSunStrength);
+  body = mix(body, vec3(0.66, 0.74, 0.76), foam);
+  body += vec3(0.055, 0.065, 0.070) * clamp(ringLight, 0.0, 1.0);
+
+  // Off the surface: Schlick over a rough sea (a wave hides its own steepest faces, so the far water never becomes a
+  // perfect mirror).
   float ndv = max(dot(outNormal, viewW), 0.0);
-  float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-// Without a planar mirror (the top-down view: uReflectionOn 0) the analytic sky is the only reflection the surface
-// has, and the top-down camera looks at the water from well above, where Schlick's Fresnel is a few percent: the
-// swell showed no sky on it at all there. Lifted to where the reflection reads, the ripples are visible from above.
-  if (uReflectionOn < 0.5) { fres = max(fres, 0.30); }
+  float sigma = sqrt(rough);
+  float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0 * exp(-1.6 * sigma)) / (1.0 + 9.0 * sigma * sqrt(sigma));
   vec3 refl = reflect(-viewW, outNormal);
-#if defined(REG2_ENV_CUBE)
-  vec3 skyRefl = SceneEnv(refl, 0.6 + 2.2 * (1.0 - crest) + 1.2 * foam);
-  if (uReflectionOn < 0.5)
+  if (fromAbove)
   {
-    // Seen from straight above (the top-down view: no mirror) the cube's zenith is a dull colour and the ripples
-    // vanish into it; the top-down view keeps the analytic horizon lift that made them read from above.
-    vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
-    vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
-    skyRefl = mix(horizon, zenith, clamp(refl.z * 0.90, 0.0, 1.0));
+    // From straight above water reflects a few percent: the waves are given a share of the sky to be seen by, and
+    // reach further down it than their slope does.
+    fres = max(fres, 0.17);
+    refl = reflect(-viewW, normalize(vec3(-slope * 2.4, 1.0)));
   }
+  refl.z = abs(refl.z) + 0.02; // what a wave throws downwards meets the next wave, and goes up from it
+  refl = normalize(refl);
+#if defined(REG2_ENV_CUBE)
+  vec3 sky = SceneEnv(refl, 0.8 + 10.0 * sigma);
 #else
-  vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
-  vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
-  vec3 skyRefl = mix(horizon, zenith, clamp(refl.z * 0.90, 0.0, 1.0));
+  vec3 sky = mix(uSkyColour, uSkyColour * vec3(0.55, 0.68, 0.90), clamp(refl.z, 0.0, 1.0));
 #endif
-  // Turn 831: a backlit crest scatters the sun's light through the wave top — the turquoise of shallow water.
-  vec3 backLit = normalize(vec3(-uSunDir.x, -uSunDir.y, 0.35 + uSunDir.z));
-  float sss = pow(clamp(dot(viewW, -backLit) * 0.5 + 0.5, 0.0, 1.0), 3.0) * max(hn, 0.0);
-  colour += vec3(0.06, 0.17, 0.15) * sss * (0.35 + 0.65 * uSunStrength) * uModern;
-  // The world reflected by the mirror pass (SceneMirrorReflection): the target is the scene seen from the camera
-  // mirrored through the water plane, sampled at the pixel's own screen position with the wave normal bending it.
-  vec3 reflection = SceneMirrorReflection(skyRefl, vec2(outNormal.x, outNormal.y) * (0.030 + 0.022 * fres));
-  colour = mix(colour, reflection, clamp(0.10 + fres * 0.82, 0.0, 0.90) * (1.0 - 0.60 * foam));
-  specTint = (0.12 + 0.20 * specMap) * (1.0 - 0.5 * foam);
-  shininess = mix(36.0, 140.0, clamp(specMap, 0.0, 1.0));
-  return colour;
+  // The slope as the screen sees it: across the view, and along it.
+  vec2 along = normalize(viewW.xy + vec2(1e-4, 0.0));
+  vec2 seen = vec2(dot(slope, vec2(-along.y, along.x)), dot(slope, along));
+  mirror = SceneWaterMirror(sky, vec2(seen.x * 0.045, seen.y * 0.085), 0.012 + 0.22 * sigma);
+  float share = clamp(fres, 0.0, 0.92) * (1.0 - 0.85 * foam);
+  mirror *= share;
+  // The sun's, the moon's and the lamps' own glints: tight where the waves are drawn, wide where they are not.
+  shininess = clamp(1.6 / rough, 24.0, 420.0);
+  specTint = (0.10 + 0.45 * fres) * (1.0 - 0.8 * foam);
+  return body * (1.0 - share);
 #endif
+}
+
+// The same for a pass with no light of its own to add (the classic renderer's top-down picture).
+vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNormal, out float specTint,
+                out float shininess)
+{
+  vec3 mirror;
+  vec3 body = SceneWaterSurface(art, art, 0.0, 0.02, world, time, outNormal, specTint, shininess, mirror);
+  return body + mirror;
 }
 
 // The fog is a volume the ray walks through, not a distance ramp: the same in every pass, so a model and the
@@ -473,6 +480,9 @@ float SceneFogNoise(vec3 p)
                 mix(SceneFogHash(i + vec3(0.0, 1.0, 1.0)), SceneFogHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
   return mix(a, b, f.z);
 }
+#ifdef REG2_PATH
+float gFogKeep = 1.0; // turn 1011: what the fog leaves of the surface's own light
+#endif
 vec3 SceneFog(vec3 colour, vec3 world)
 {
   vec3 ray = world - uEye;
@@ -530,6 +540,9 @@ vec3 SceneFog(vec3 colour, vec3 world)
     }
   }
   vec3 outColour = colour * exp(-tau) + acc;
+#ifdef REG2_PATH
+  gFogKeep = exp(-tau) + 0.40 * tau;
+#endif
 #ifndef REG2_VK_UNIFORMS
   // The GL far cut (WorldFarCut, a phone's reach): the Vulkan frame block has no such uniform and draws no cut.
   if (uFogFar > 0.0)

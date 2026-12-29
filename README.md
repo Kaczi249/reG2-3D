@@ -41,6 +41,7 @@ missions, physics and timing. Press **V** to switch between the classic top-down
 | **GAME** > **WORLD** | **TIME OF DAY**, **WEATHER** | Day/night cycle settings; **WEATHER** turns the weather simulation on or off. |
 | **GRAPHICS** | **PRESET**, **RENDERER** | **CLASSIC** or **ENHANCED** graphics; **VULKAN** or **OPENGL** renderer, switching live. |
 | **GRAPHICS** | **MODERN LIGHTING**, **SHADOWS**, **CAR HEADLIGHTS**, **LIGHT EFFECTS** | Modern sun/moon lighting and shadows, or the classic look. |
+| **GRAPHICS** | **PATH TRACING** | Off by default. Light, shadows and reflections by traced rays; needs the VULKAN renderer and a fast graphics card with ray tracing. |
 | **CAMERA** | **CHASE CAMERA**, **CAMERA DISTANCE**, **DISTANCE AT SPEED**, **LOOK AHEAD** | The 3D camera follows your heading, pulls back and looks ahead with speed. |
 | **DISPLAY** > **HUD** | **HUD STYLE** | **CLASSIC** (the original GTA2 HUD) or **NEW** (GTA San Andreas style). |
 | **SOUND** | **3D SOUND**, **RADIO DIAL**, **RADIO TUNING**, **MIXTAPE SOURCE**, **MIXTAPE ORDER** | Spatial sound, the car radio's dial and your own music. |

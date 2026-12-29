@@ -867,6 +867,8 @@ void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect
 
 #include "vk3d_rays.inl"
 #include "vk3d_gather.inl"
+bool sTraceAvailable; // turn 1011: PATH TRACING: the device can do it (ray queries, vertex stages that write)
+bool sTraceFailed;    // and it could not after all: the frames go on without
 
 // One sampled RGBA8 texture of the world pass, with its staging buffer (freed after the upload was submitted).
 struct WorldTexture
@@ -2090,6 +2092,7 @@ bool Init()
         VkPhysicalDeviceFeatures features = {};
         sAnisoAvailable = supported.samplerAnisotropy == VK_TRUE;
         features.samplerAnisotropy = sAnisoAvailable ? VK_TRUE : VK_FALSE;
+        features.vertexPipelineStoresAndAtomics = supported.vertexPipelineStoresAndAtomics; // turn 1011: the traced bodies
         features.independentBlend = supported.independentBlend; // the scene depth beside the colour is never blended
         // Turn 321/334: the shared frame needs an external-memory export — VK_KHR_external_memory_fd on Linux (with
         // VK_EXT_external_memory_dma_buf, the handle type GL/EGL imports; the opaque fd stays the fallback),
@@ -2206,6 +2209,7 @@ bool Init()
         sSharesGlDevice = !sGlUuidKnown || GlUuidMatches(getInstanceProcAddr, devices[d]);
 #if defined(REG2_VK_RAYS)
         sRaysAvailable = sRaysAvailable && sRayScene.Load();
+        sTraceAvailable = sRaysAvailable && features.vertexPipelineStoresAndAtomics && features.independentBlend;
 #endif
         sQueueFamily = family;
         sExternalMemoryFd = externalMemoryFd;
@@ -2320,6 +2324,7 @@ const SharedFrame* SharedFrameFor(int width, int height)
 }
 
 void DestroyShotMeshes();
+void DestroyTracedScene();
 void DestroyModelTextureCache();
 void DestroyShotEntries();
 // Turn 479: waits for a deferred submission (WorldParams::mDeferWait) and frees its upload staging.
@@ -2334,7 +2339,9 @@ void Shutdown()
         DestroyShotEntries();
         DestroyReflectTarget();
 #if defined(REG2_VK_RAYS)
+        if (sRaysAvailable) { DestroyTracedScene(); }
         if (sRaysAvailable) { sRayScene.Destroy(); }
+        sTraceAvailable = sTraceFailed = false;
         sRaysAvailable = false;
 #endif
         DestroyWorldCache();
@@ -2639,6 +2646,8 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
     FreeMemory(imageMemory);
     return ok;
 }
+struct TracePass; // vk3d_trace.inl
+void DestroyTracePass(TracePass* pPass);
 namespace
 {
 // The per-batch push block of the world pipeline: the same four floats world.vert.glsl / world.frag.glsl declare.
@@ -2803,6 +2812,8 @@ struct WorldObjects
     VkBuffer mPostParamsBuffer = VK_NULL_HANDLE;
     GpuMemory mPostParamsMemory = VK_NULL_HANDLE;
     VkDescriptorSet mPostSet = VK_NULL_HANDLE;
+    bool mTraced = false; // turn 1011: PATH TRACING: this shot's light comes from traced rays
+    TracePass* mpTrace = nullptr;
     GatherPass mGather; // turn 1004: the light gather ahead of the post pass
     // Turn 331: a WorldObjects lives in the shot cache (WorldShotEntry) and is reused by every shot of the same
     // configuration; only its contents change. The host buffers grow (EnsureBuffer) instead of being recreated, the
@@ -2833,6 +2844,7 @@ struct WorldObjects
         }
         sVk.vkDeviceWaitIdle(sDevice);
         mGather.Destroy();
+        DestroyTracePass(mpTrace);
         if (mShotPool)
         {
             sVk.vkDestroyDescriptorPool(sDevice, mShotPool, nullptr);
@@ -3024,6 +3036,32 @@ bool CreateTileSampler(int filter, VkSampler* pSampler, bool clamp = false)
 }
 
 
+// Turn 1011: the two extra pictures of a traced shot (PATH TRACING): 2 the surface's colour, 3 its normal and mirror. An
+// opaque draw writes them, a fading one mixes the colour in as it does the picture, a sprite only covers what is behind.
+enum TraceCover { kTraceOpaque, kTraceFading, kTraceCovers, kTraceNothing };
+void TraceAttachments(VkPipelineColorBlendAttachmentState* pBlend, TraceCover cover)
+{
+    const VkColorComponentFlags all =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    pBlend[2].colorWriteMask = pBlend[3].colorWriteMask = cover == kTraceNothing ? 0u : all;
+    if (cover == kTraceFading || cover == kTraceCovers)
+    {
+        pBlend[2].blendEnable = VK_TRUE;
+        pBlend[2].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        pBlend[2].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        pBlend[2].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        pBlend[2].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    }
+    if (cover == kTraceCovers)
+    {
+        // The normal stays, the mirror (its alpha) is covered.
+        pBlend[3].colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
+        pBlend[3].blendEnable = VK_TRUE;
+        pBlend[3].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        pBlend[3].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    }
+}
+
 VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
                               bool cutOut, unsigned int colourCount = 2, bool lampBias = false)
 {
@@ -3088,11 +3126,12 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     depthStencil.depthTestEnable = VK_TRUE;
     depthStencil.depthWriteEnable = VK_TRUE;
     depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
-    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    VkPipelineColorBlendAttachmentState blendAttachments[4] = {};
     blendAttachments[0].colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z); written straight, no blend.
     blendAttachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+    TraceAttachments(blendAttachments, kTraceOpaque);
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     // Two in the world pass (colour + scene depth), none in the depth-only shadow passes.
@@ -3225,10 +3264,11 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
     blendAttachment.colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    VkPipelineColorBlendAttachmentState blendAttachments[4] = {};
     blendAttachments[0] = blendAttachment;
     // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z), written straight, no blend.
     blendAttachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+    TraceAttachments(blendAttachments, kTraceFading);
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     blend.attachmentCount = colourCount;
@@ -3325,11 +3365,12 @@ VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout,
     blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
     blendAttachment.colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    VkPipelineColorBlendAttachmentState blendAttachments[4] = {};
     blendAttachments[0] = blendAttachment;
     // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z); only a depth-writing quad (the sprite
     // cards) writes it, the flames and effect quads leave the depth behind them alone like they do in GL.
     blendAttachments[1].colorWriteMask = depthWrite ? VK_COLOR_COMPONENT_R_BIT : 0u;
+    TraceAttachments(blendAttachments, additive ? kTraceNothing : kTraceCovers);
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     blend.attachmentCount = colourCount;
@@ -3363,7 +3404,8 @@ VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout,
 }
 
 VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert,
-                                 VkShaderModule frag)
+                                 VkShaderModule frag,
+                                 unsigned int colourCount = 2)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -3400,12 +3442,12 @@ VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layou
     depthStencil.depthTestEnable = VK_TRUE;
     depthStencil.depthWriteEnable = VK_FALSE;
     depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
-    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    VkPipelineColorBlendAttachmentState blendAttachments[4] = {};
     blendAttachments[0].colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = 2;
+    blend.attachmentCount = colourCount;
     blend.pAttachments = blendAttachments;
     const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
@@ -3517,6 +3559,7 @@ struct ShotMeshBuffers
     VkBuffer mIndex = VK_NULL_HANDLE;
     GpuMemory mIndexMemory = VK_NULL_HANDLE;
     unsigned int mIndexCount = 0;
+    unsigned int mVertexCount = 0;
 };
 // Turn 689: hashed by (model, mesh) — a tree keyed by std::pair was walked once for every model draw and every
 // caster in every shot (the build's modelblocks and caster models steps).
@@ -3595,10 +3638,17 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
     indices.insert(indices.end(), src.mFarIdx.begin(), src.mFarIdx.end());
     const unsigned int indexBytes = static_cast<unsigned int>(indices.size() * sizeof(unsigned int));
     // Turn 670: the meshes are read every frame — device-local host visible (the BAR) when the device has one.
-    if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &slot.mVertex, &slot.mVertexMemory,
+    VkBufferUsageFlags traced = 0;
+#if defined(REG2_VK_RAYS)
+    if (sTraceAvailable) // turn 1011: the ray scene is built from the same buffers
+    {
+        traced = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    }
+#endif
+    if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | traced, &slot.mVertex, &slot.mVertexMemory,
                           kHostDeviceLocal) ||
         !UploadBuffer(slot.mVertex, slot.mVertexMemory, &vertices[0], vertexBytes) ||
-        !CreateHostBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &slot.mIndex, &slot.mIndexMemory,
+        !CreateHostBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | traced, &slot.mIndex, &slot.mIndexMemory,
                           kHostDeviceLocal) ||
         !UploadBuffer(slot.mIndex, slot.mIndexMemory, &indices[0], indexBytes))
     {
@@ -3610,8 +3660,11 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
         return nullptr;
     }
     slot.mIndexCount = static_cast<unsigned int>(src.mIdx.size());
+    slot.mVertexCount = static_cast<unsigned int>(vertexCount);
     return &slot;
 }
+
+#include "vk3d_trace.inl"
 
 // Turn 315: one Vulkan image per captured texture (the GL path's own uploads: car sheets, sprites, rim/end/class
 // strips), kept with the device and re-uploaded only when the registry entry's version changes. Every shot used to
@@ -4419,7 +4472,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         else if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height),
                           colourFormat,
                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                              (params.mWithPost ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u),
+                              (params.mWithPost ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u) |
+                              (o.mTraced ? VK_IMAGE_USAGE_STORAGE_BIT : 0u),
                               VK_IMAGE_ASPECT_COLOR_BIT, &o.mColour, &o.mColourMemory, &o.mColourView))
         {
             Log("world targets failed");
@@ -4447,8 +4501,19 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("world scene depth target failed");
             return false;
         }
+#if defined(REG2_VK_RAYS)
+        if (o.mTraced)
+        {
+            o.mpTrace = new TracePass();
+            if (!o.mpTrace->Create(width, height))
+            {
+                Log("path tracing: its pictures or programs failed");
+                return false;
+            }
+        }
+#endif
 
-        VkAttachmentDescription attachments[3] = {};
+        VkAttachmentDescription attachments[5] = {};
         attachments[0].format = colourFormat;
         attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -4474,7 +4539,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         attachments[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        VkAttachmentReference colourRefs[2] = {};
+        for (int i = 3; i < 5; i++)
+        {
+            attachments[i] = attachments[1];
+            attachments[i].format = i == 3 ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT;
+        }
+        VkAttachmentReference colourRefs[4] = {};
+        for (uint32_t i = 2; i < 4; i++)
+        {
+            colourRefs[i] = {i + 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        }
         colourRefs[0].attachment = 0;
         colourRefs[0].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         colourRefs[1].attachment = 1;
@@ -4484,7 +4558,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         VkSubpassDescription subpass = {};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount = 2;
+        subpass.colorAttachmentCount = o.mTraced ? 4 : 2;
         subpass.pColorAttachments = colourRefs;
         subpass.pDepthStencilAttachment = &depthRef;
         VkSubpassDependency dependencies[2] = {};
@@ -4503,7 +4577,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
         VkRenderPassCreateInfo passInfo = {};
         passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        passInfo.attachmentCount = 3;
+        passInfo.attachmentCount = o.mTraced ? 5 : 3;
         passInfo.pAttachments = attachments;
         passInfo.subpassCount = 1;
         passInfo.pSubpasses = &subpass;
@@ -4517,8 +4591,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         VkFramebufferCreateInfo framebufferInfo = {};
         framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         framebufferInfo.renderPass = o.mRenderPass;
-        framebufferInfo.attachmentCount = 3;
-        VkImageView views[3] = {o.mColourView, o.mSceneDepthView, o.mDepthView};
+        framebufferInfo.attachmentCount = passInfo.attachmentCount;
+        VkImageView views[5] = {o.mColourView, o.mSceneDepthView, o.mDepthView};
+#if defined(REG2_VK_RAYS)
+        if (o.mTraced)
+        {
+            views[3] = o.mpTrace->mArtView;
+            views[4] = o.mpTrace->mNormalView;
+        }
+#endif
         framebufferInfo.pAttachments = views;
         framebufferInfo.width = static_cast<unsigned int>(width);
         framebufferInfo.height = static_cast<unsigned int>(height);
@@ -4682,7 +4763,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     if (!reuse)
     {
         o.mVert = ShaderModule("world.vert", kWorldVertSpv);
-        o.mFrag = ShaderModule("world.frag", kWorldFragSpv);
+        o.mFrag = o.mTraced ? ShaderModule("world_path.frag", kWorldPathFragSpv) : ShaderModule("world.frag", kWorldFragSpv);
         o.mSkyVert = ShaderModule("sky.vert", kSkyVertSpv);
         o.mSkyFrag = ShaderModule("sky.frag", kSkyFragSpv);
         if (!o.mVert || !o.mFrag || !o.mSkyVert || !o.mSkyFrag)
@@ -4690,9 +4771,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("world shader module failed");
             return false;
         }
-        o.mWorldOpaque = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, false);
-        o.mWorldCutOut = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, true);
-        o.mSkyPipeline = BuildWorldSkyPipeline(o.mRenderPass, o.mSkyLayout, o.mSkyVert, o.mSkyFrag);
+        const unsigned int targets = o.mTraced ? 4u : 2u;
+        o.mWorldOpaque = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, false, targets);
+        o.mWorldCutOut = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, true, targets);
+        o.mSkyPipeline = BuildWorldSkyPipeline(o.mRenderPass, o.mSkyLayout, o.mSkyVert, o.mSkyFrag, targets);
         if (!o.mWorldOpaque || !o.mWorldCutOut || !o.mSkyPipeline)
         {
             Log("world pipeline failed");
@@ -4969,13 +5051,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 return false;
             }
             o.mModelVert = ShaderModule("model.vert", kModelVertSpv);
-            o.mModelFrag = ShaderModule("model.frag", kModelFragSpv);
+            const unsigned int targets = o.mTraced ? 4u : 2u;
+            o.mModelFrag = o.mTraced ? ShaderModule("model_path.frag", kModelPathFragSpv) : ShaderModule("model.frag", kModelFragSpv);
             if (!o.mModelVert || !o.mModelFrag)
             {
                 Log("model shader module failed");
                 return false;
             }
-            o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag);
+            o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag, targets);
             if (!o.mModelPipeline)
             {
                 Log("model pipeline failed");
@@ -4996,7 +5079,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 }
             }
             o.mSpriteVert = ShaderModule("sprite.vert", kSpriteVertSpv);
-            o.mSpriteFrag = ShaderModule("sprite.frag", kSpriteFragSpv);
+            o.mSpriteFrag = o.mTraced ? ShaderModule("sprite_path.frag", kSpritePathFragSpv) : ShaderModule("sprite.frag", kSpriteFragSpv);
             if (!o.mSpriteVert || !o.mSpriteFrag)
             {
                 Log("sprite shader module failed");
@@ -5015,15 +5098,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             // 0: sprite cards (alpha, depth write + test); 1/2: effect quads alpha with and without the depth test;
             // 3/4: flames and additive effect quads with and without the depth test.
             o.mSpritePipelines[0] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                        false, true, true);
+                                                        false, true, true, targets);
             o.mSpritePipelines[1] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                        false, false, true);
+                                                        false, false, true, targets);
             o.mSpritePipelines[2] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                        false, false, false);
+                                                        false, false, false, targets);
             o.mSpritePipelines[3] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                        true, false, true);
+                                                        true, false, true, targets);
             o.mSpritePipelines[4] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
-                                                        true, false, false);
+                                                        true, false, false, targets);
             if (!o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
                 !o.mSpritePipelines[3] || !o.mSpritePipelines[4])
             {
@@ -7205,7 +7288,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
     gpuStamp(1);
-    VkClearValue clear[3] = {};
+    VkClearValue clear[5] = {}; // the traced light's two pictures start at nothing
     if (params.mReflectionMode)
     {
         // The GL reflection target is cleared to transparent black: alpha 0 tells the water shader there is no
@@ -7230,7 +7313,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     passBegin.framebuffer = o.mFramebuffer;
     passBegin.renderArea.extent.width = static_cast<unsigned int>(width);
     passBegin.renderArea.extent.height = static_cast<unsigned int>(height);
-    passBegin.clearValueCount = 3;
+    passBegin.clearValueCount = o.mTraced ? 5 : 3;
     passBegin.pClearValues = clear;
     sVk.vkCmdBeginRenderPass(o.mCommands, &passBegin, VK_SUBPASS_CONTENTS_INLINE);
     VkViewport viewport = {};
@@ -7441,14 +7524,42 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // finished picture into its own target.
         const VkPipelineStageFlags readers =
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, readers,
-                      VK_ACCESS_SHADER_READ_BIT);
         CmdTransition(o.mCommands, o.mSceneDepth, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                       readers, VK_ACCESS_SHADER_READ_BIT);
+        bool traced = false;
+#if defined(REG2_VK_RAYS)
+        if (o.mTraced)
+        {
+            // Turn 1011: PATH TRACING: the light onto the picture, which so far holds only what is not light on a surface.
+            TracePass::Inputs in = {};
+            in.mFrame = o.mFrameBuffer;
+            in.mDyn = o.mDynBuffer;
+            in.mLamps = o.mLampBuffer;
+            in.mVertices = o.mVertexBuffer;
+            in.mNearest = o.mPostDepthSampler;
+            in.mDepth = {o.mPostDepthSampler, o.mSceneDepthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            in.mAoSides = {sAoCache.mSampler, sAoCache.mHasVolumes ? sAoCache.mSides.mView : sAoCache.mDummy.mView,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            in.mAoUp = {sAoCache.mSampler, sAoCache.mHasVolumes ? sAoCache.mUp.mView : sAoCache.mDummy.mView,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            in.mColour = o.mColour;
+            in.mColourView = o.mColourView;
+            traced = o.mpTrace->Record(o.mCommands, in, params.mFrame, params.mGather[1][2] > 0.5f);
+            if (!traced)
+            {
+                Log("path tracing: the ray scene failed, the option is off for this run");
+                sTraceFailed = true;
+            }
+        }
+#endif
+        if (!traced)
+        {
+            CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, readers, VK_ACCESS_SHADER_READ_BIT);
+        }
         if (params.mWithGather && o.mGather.Ready())
         {
             GatherPass::Inputs in;
@@ -7463,7 +7574,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             bool rays = false;
 #if defined(REG2_VK_RAYS)
-            if (o.mGather.mPipeline[2] && params.mGather[0][0] + params.mGather[0][1] > 0.0f &&
+            if (!traced && o.mGather.mPipeline[2] && params.mGather[0][0] + params.mGather[0][1] > 0.0f &&
                 params.mGather[1][3] > 0.0f &&
                 sRayScene.Ensure(o.mCommands, o.mVertexBuffer, sWorldBatches.mBatches, sWorldBatches.mFirst))
             {
@@ -7472,7 +7583,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
 #endif
             o.mGather.Write(in, o.mPostDepthSampler);
-            o.mGather.Record(o.mCommands, params.mGather, rays);
+            // The traced light has the occlusion and the bounce in it; the shafts, the glow and the bloom stay.
+            float rows[PortPass3D::kGatherRows][4];
+            memcpy(rows, params.mGather, sizeof(rows));
+            if (traced) { rows[0][0] = rows[0][1] = 0.0f; }
+            o.mGather.Record(o.mCommands, rows, rays);
         }
         gpuStamp(6);
         VkClearValue postClear = {};
@@ -7736,6 +7851,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
 
 // The shot cache's front door: the configuration key, the epoch check that drops the entries when a borrowed cache
 // was rebuilt, then the body with the cached objects of that configuration.
+bool PathTracingAvailable()
+{
+    return sTraceAvailable && !sTraceFailed;
+}
+
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath,
                std::vector<unsigned char>* pPixels)
 {
@@ -7781,9 +7901,12 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         DestroyShotEntries();
         sShotEpoch = epoch;
     }
+    // Turn 1011: PATH TRACING, a shot of its own beside the plain one: switched off it leaves nothing behind in the frame.
+    const bool traced = params.mPathTracing && params.mWithPost && params.mHdr && params.mWithModels && !params.mReflectionMode &&
+                        !params.mShadowOnly && PathTracingAvailable();
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "%dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
-             width, height, params.mWithPost ? 1 : 0, params.mHdr ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
+    snprintf(keyText, sizeof(keyText), "rt%d %dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+             traced ? 1 : 0, width, height, params.mWithPost ? 1 : 0, params.mHdr ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
              params.mWithModels ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0, nearSize, lampAtlasUsed ? 1 : 0,
              lampSize, static_cast<unsigned int>(params.mDynLights.size()),
              static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0,
@@ -7796,6 +7919,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEntries[key] = pEntry;
     }
     const bool reuse = pEntry->mBuilt;
+    pEntry->mObjects.mTraced = traced;
     if (getenv("REG2_3D_VULKANFRAMEDBG"))
     {
         fprintf(stderr, "[vk3d] shot %s reuse %d epoch %s\n", key.c_str(), reuse ? 1 : 0, epoch.c_str());
@@ -7804,6 +7928,12 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         sShotEntries.erase(key);
         delete pEntry;
+        if (traced && !sTraceFailed)
+        {
+            // Most likely its memory: the frame is drawn the plain way, and the option stays off for this run.
+            sTraceFailed = true;
+            return WorldShot(params, width, height, pPngPath, pPixels);
+        }
         return false;
     }
     pEntry->mBuilt = true;

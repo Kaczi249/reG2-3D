@@ -203,6 +203,14 @@ float gModelSky = 0.85;
 float gStreetFill = 0.0;
 // Turn 1033: how much of a car's headlights gets here: little into a closed cabin, past the seats and the posts.
 float gHeadlampShare = 1.0;
+#ifdef REG2_PATH_LIT
+// Turn 1011: PATH TRACING. The surface leaves its colour and its normal for the traced light (vulkan3d/trace_rt.comp.glsl)
+// and draws only what is not the light on it: the glints, what shines by itself, the fog.
+vec3 gPathArt = vec3(0.0), gPathN = vec3(0.0, 0.0, 1.0);
+float gPathKeep = 1.0;   // the share of the lit surface left under a coat or a glow
+float gPathMirror = 0.0; // how much of a traced reflection lies on it
+float gPathNook = 1.0;   // the occlusion of the tile's own relief, too fine for the rays
+#endif
 
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
@@ -447,6 +455,14 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   {
     colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
   }
+#ifdef REG2_PATH_LIT
+  if (gSkyLit > 0.5)
+  {
+    gPathArt = art * gPathNook;
+    gPathN = n;
+    colour = vec3(0.0);
+  }
+#endif
 #if !defined(REG2_LOW)
   // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
   colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
@@ -468,7 +484,12 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
       float ndvEnv = clamp(dot(n, viewDir), 0.0, 1.0);
       float fresEnv = 0.04 + 0.96 * pow(1.0 - ndvEnv, 5.0);
       vec3 env = SceneEnv(reflect(-viewDir, n), (1.0 - gloss) * 4.5);
-      colour += env * (fresEnv * (0.25 + 0.75 * gloss) * strength * 0.75);
+      float mirrored = fresEnv * (0.25 + 0.75 * gloss) * strength * 0.75;
+#ifdef REG2_PATH_LIT
+      gPathMirror = mirrored * smoothstep(0.012, 0.035, mirrored);
+      mirrored -= gPathMirror;
+#endif
+      colour += env * mirrored;
     }
   }
 #endif

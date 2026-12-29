@@ -29,89 +29,143 @@ const char* CoreGlsl()
     return kCoreGlsl;
 }
 
-// The tileable water specular map's pixels: R/G a ripple normal, B the specular intensity, A a crest mask.
+// The wave map's pixels, one tileable page: R/G the slope, B the lace of foam, A the height. Turn 1010: a wind sea, the
+// sum of waves running within a fan round +X (single sine trains lay stripes across the water; ninety with their own
+// directions do not), drawn together towards the crests, which makes those sharp and the troughs long. Nothing here
+// comes from the game's art.
 void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels)
 {
-    // Turn 831: 256 texels and a fifth octave (73 waves a page) — the 128 map's finest wavelets went soft at the
-    // water's own sampling scales, which is what left the surface looking like smooth plastic under the glint.
-    const int size = 256;
-    // A tileable height field built from isotropic value noise (periodic over the page), not from directional sine
-    // trains: sine harmonics lay parallel crest lines across the whole surface and read as diagonal stripes, while
-    // layered noise gives closed, disordered wavelets that look like a choppy sheet instead. The derivative is the
-    // ripple normal, a high-octave noise mask is the sparkle, and the low-octave field is the crest. Nothing here
-    // comes from the game's art: the tile's bright pixels enter the specular value in SceneWater instead.
-    const auto rand01 = [](int ix, int iy, unsigned int seed) -> double
+    const int size = 256, mask = size - 1, texels = size * size;
+    unsigned int seed = 20101u;
+    const auto random = [&seed]() -> float
     {
-        unsigned int h = static_cast<unsigned int>(ix) * 374761393u + static_cast<unsigned int>(iy) * 668265263u +
-                         seed * 2246822519u;
-        h = (h ^ (h >> 13)) * 1274126177u;
-        h ^= h >> 16;
-        return static_cast<double>(h & 0xFFFFFFu) / static_cast<double>(0xFFFFFFu);
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / 16777216.0f;
     };
-    const auto noiseAt = [&rand01](double u, double v, int freq, unsigned int seed) -> double
+    float wave[size];
+    for (int i = 0; i < size; i++)
     {
-        const double x = u * freq, y = v * freq;
-        int xi = static_cast<int>(floor(x)), yi = static_cast<int>(floor(y));
-        double fx = x - xi, fy = y - yi;
-        const int x0 = ((xi % freq) + freq) % freq;
-        const int y0 = ((yi % freq) + freq) % freq;
-        const int x1 = (x0 + 1) % freq;
-        const int y1 = (y0 + 1) % freq;
-        fx = fx * fx * (3.0 - 2.0 * fx);
-        fy = fy * fy * (3.0 - 2.0 * fy);
-        const double a = rand01(x0, y0, seed) * (1.0 - fx) + rand01(x1, y0, seed) * fx;
-        const double b = rand01(x0, y1, seed) * (1.0 - fx) + rand01(x1, y1, seed) * fx;
-        return (a * (1.0 - fy) + b * fy) - 0.5;
-    };
-    const double freqs[5] = {5.0, 11.0, 23.0, 41.0, 73.0};
-    const double amps[5] = {1.00, 0.56, 0.32, 0.18, 0.10};
-    const double ampSum = 2.16;
-    std::vector<float> height(static_cast<size_t>(size) * size);
-    for (int y = 0; y < size; y++)
+        wave[i] = sinf(6.2831853f * i / size);
+    }
+    std::vector<float> height(texels), pullX(texels), pullY(texels);
+    const int kOctaves = 5, kWaves = 18;
+    for (int w = 0; w < kOctaves * kWaves; w++)
     {
-        for (int x = 0; x < size; x++)
+        const int octave = w / kWaves;
+        const float number = 2.5f * powf(2.0f, octave + (w % kWaves + random()) / kWaves);
+        const float angle = (random() + random() + random() - 1.5f) * (0.95f + 0.22f * octave);
+        const int kx = static_cast<int>(lroundf(number * cosf(angle))), ky = static_cast<int>(lroundf(number * sinf(angle)));
+        const float k = sqrtf(static_cast<float>(kx * kx + ky * ky));
+        const int phase = static_cast<int>(random() * size);
+        if (k < 1.0f)
         {
-            const double u = (x + 0.5) / size;
-            const double v = (y + 0.5) / size;
-            double h = 0.0;
-            for (int o = 0; o < 5; o++)
+            continue;
+        }
+        const float slope = powf(0.88f, static_cast<float>(octave));
+        const float amp = slope / k;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
             {
-                h += amps[o] * noiseAt(u, v, static_cast<int>(freqs[o]), 101u + static_cast<unsigned int>(o) * 37u);
+                const int at = kx * x + ky * y + phase;
+                const float s = wave[at & mask] * amp, c = wave[(at + size / 4) & mask] * amp;
+                height[y * size + x] += c;
+                pullX[y * size + x] -= s * kx / k;
+                pullY[y * size + x] -= s * ky / k;
             }
-            height[static_cast<size_t>(y) * size + x] = static_cast<float>(h / ampSum);
         }
     }
-    std::vector<unsigned char> pixels(static_cast<size_t>(size) * size * 4u);
+    const auto read = [](const std::vector<float>& field, float x, float y) -> float
+    {
+        const float fx = floorf(x), fy = floorf(y);
+        const int x0 = static_cast<int>(fx) & (size - 1), y0 = static_cast<int>(fy) & (size - 1);
+        const int x1 = (x0 + 1) & (size - 1), y1 = (y0 + 1) & (size - 1);
+        const float tx = x - fx, ty = y - fy;
+        return (field[y0 * size + x0] * (1 - tx) + field[y0 * size + x1] * tx) * (1 - ty) +
+               (field[y1 * size + x0] * (1 - tx) + field[y1 * size + x1] * tx) * ty;
+    };
+    // Every point of the water swings towards the crest: the point seen at (x, y) came from a little way off.
+    std::vector<float> sea(texels);
+    const float kPull = 0.085f * size / 6.2831853f;
     for (int y = 0; y < size; y++)
     {
         for (int x = 0; x < size; x++)
         {
-            const int xm = (x + size - 1) % size;
-            const int xp = (x + 1) % size;
-            const int ym = (y + size - 1) % size;
-            const int yp = (y + 1) % size;
-            const float dx = (height[static_cast<size_t>(y) * size + xp] - height[static_cast<size_t>(y) * size + xm]) * 0.5f;
-            const float dy = (height[static_cast<size_t>(yp) * size + x] - height[static_cast<size_t>(ym) * size + x]) * 0.5f;
-            float nx = -dx * 11.0f;
-            float ny = -dy * 11.0f;
-            const float len = std::sqrt(nx * nx + ny * ny + 1.0f);
-            nx /= len;
-            ny /= len;
-            const double u = (x + 0.5) / size;
-            const double v = (y + 0.5) / size;
-            const double body = 0.5 + 1.4 * noiseAt(u, v, 3, 9001u);
-            double ridge = 0.5 + 1.8 * noiseAt(u, v, 29, 7007u);
-            ridge = ridge < 0.0 ? 0.0 : (ridge > 1.0 ? 1.0 : ridge);
-            ridge = ridge * ridge * (3.0 - 2.0 * ridge);
-            const double spec = 0.32 + 0.45 * body + 0.55 * ridge;
-            const float specClamped = static_cast<float>(spec < 0.0 ? 0.0 : (spec > 1.0 ? 1.0 : spec));
-            const float h = height[static_cast<size_t>(y) * size + x];
-            const float crest = 0.5f + h * 1.1f;
-            unsigned char* p = &pixels[(static_cast<size_t>(y) * size + x) * 4u];
-            p[0] = static_cast<unsigned char>((nx * 0.5f + 0.5f) * 255.0f + 0.5f);
-            p[1] = static_cast<unsigned char>((ny * 0.5f + 0.5f) * 255.0f + 0.5f);
-            p[2] = static_cast<unsigned char>(specClamped * 255.0f + 0.5f);
-            p[3] = static_cast<unsigned char>((crest < 0.0f ? 0.0f : (crest > 1.0f ? 1.0f : crest)) * 255.0f + 0.5f);
+            float fromX = static_cast<float>(x), fromY = static_cast<float>(y);
+            for (int i = 0; i < 4; i++)
+            {
+                const float dx = read(pullX, fromX, fromY), dy = read(pullY, fromX, fromY);
+                fromX = 0.4f * fromX + 0.6f * (x - kPull * dx);
+                fromY = 0.4f * fromY + 0.6f * (y - kPull * dy);
+            }
+            sea[y * size + x] = read(height, fromX, fromY);
+        }
+    }
+    std::vector<float> slopeX(texels), slopeY(texels);
+    double sumHeight = 0.0, sumHeight2 = 0.0, sumSlope2 = 0.0;
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const int at = y * size + x;
+            slopeX[at] = (sea[y * size + ((x + 1) & mask)] - sea[y * size + ((x - 1) & mask)]) * 0.5f;
+            slopeY[at] = (sea[((y + 1) & mask) * size + x] - sea[((y - 1) & mask) * size + x]) * 0.5f;
+            sumHeight += sea[at];
+            sumHeight2 += sea[at] * sea[at];
+            sumSlope2 += slopeX[at] * slopeX[at] + slopeY[at] * slopeY[at];
+        }
+    }
+    // SceneWaterSurface counts on these: an RMS slope of 0.30 (both axes) and an RMS height of 0.36, of 1.
+    const float mean = static_cast<float>(sumHeight / texels);
+    const float heightScale = 0.36f / sqrtf(static_cast<float>(sumHeight2 / texels) - mean * mean);
+    const float slopeScale = 0.30f / sqrtf(static_cast<float>(sumSlope2 / texels));
+    const int kCells = 17;
+    float pointX[kCells * kCells], pointY[kCells * kCells];
+    for (int i = 0; i < kCells * kCells; i++)
+    {
+        pointX[i] = random();
+        pointY[i] = random();
+    }
+    const auto byte = [](float v) -> unsigned char
+    {
+        v = v * 0.5f + 0.5f;
+        return static_cast<unsigned char>((v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)) * 255.0f + 0.5f);
+    };
+    std::vector<unsigned char> pixels(static_cast<size_t>(texels) * 4u);
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            // Foam is a net round bubbles of clear water: bright where the two nearest points are equally far.
+            const int at = y * size + x;
+            const float u = static_cast<float>(x) * kCells / size + slopeX[at] * slopeScale * 0.5f;
+            const float v = static_cast<float>(y) * kCells / size + slopeY[at] * slopeScale * 0.5f;
+            const int cu = static_cast<int>(floorf(u)), cv = static_cast<int>(floorf(v));
+            float near1 = 9.0f, near2 = 9.0f;
+            for (int j = -1; j <= 1; j++)
+            {
+                for (int i = -1; i <= 1; i++)
+                {
+                    const int cell = (cv + j + kCells) % kCells * kCells + (cu + i + kCells) % kCells;
+                    const float dx = cu + i + pointX[cell] - u, dy = cv + j + pointY[cell] - v;
+                    const float away = sqrtf(dx * dx + dy * dy);
+                    if (away < near1)
+                    {
+                        near2 = near1;
+                        near1 = away;
+                    }
+                    else if (away < near2)
+                    {
+                        near2 = away;
+                    }
+                }
+            }
+            const float net = 1.0f - (near2 - near1) * 1.9f;
+            unsigned char* p = &pixels[static_cast<size_t>(at) * 4u];
+            p[0] = byte(slopeX[at] * slopeScale);
+            p[1] = byte(slopeY[at] * slopeScale);
+            p[2] = byte((net < 0.0f ? 0.0f : net) * 2.0f - 1.0f);
+            p[3] = byte((sea[at] - mean) * heightScale);
         }
     }
     if (pSize)

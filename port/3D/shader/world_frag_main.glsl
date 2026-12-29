@@ -11,6 +11,12 @@ vec2 TileTextureUv(vec2 uv)
 {
   return (uv * 64.0 + 8.0) / 80.0;
 }
+// Turn 1009: B is the share of wall in the texel (1) against window (0); the normal's Z is what X and Y leave of it.
+vec3 ReliefNormal(vec4 relief)
+{
+  vec2 xy = relief.xy * 2.0 - 1.0;
+  return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+}
 #if defined(REG2_RELIEF_RAYS)
 // Turn 1006: the point of the tile's relief this pixel sees, for the walk to it and from it to the lights. All zero
 // (gReliefNear) far away, on water and where the relief is off.
@@ -128,12 +134,16 @@ void main()
 // The baked ambient occlusion from the surface's own normal, before the water's ripples turn it: the top-down
 // view's AO (SceneOcclusion in the shared lighting), so a wall reads as dark in both views.
   float ao = SceneOcclusion(n, vWorld);
+#ifdef REG2_PATH_LIT
+  float aoBaked = ao;
+#endif
   vec3 geoN = dot(n, uEye - vWorld) < 0.0 ? -n : n;
 // Turn 859: how far the relief turns the face's normal (0 on a flat tile, up to ~0.3 on a bumpy one). The specular
 // map's gloss is scaled down by it below — specular anti-aliasing: a shininess-96 glint on normals that wander
 // per texel is sub-pixel sparkle that flickers as the camera moves, while the same tile's broad, widened sheen
 // keeps its brightness.
   float bumpDev = 0.0;
+  float glass = 0.0, windowed = 1.0; // smooth glass, and where a lit room may show
   vec3 lieN = geoN; // the face water lies on: the tread of a step
 // Turn 543: relief from the tile's normal map (uTileNrm; the map's border heights were made equal to those of the
 // tiles the map puts next to it, so the bumps of neighbours line up) and an optional parallax slide of the art and
@@ -160,7 +170,7 @@ void main()
         B /= blen;
         vec2 tileUv = TileTextureUv(vUv);
         vec4 relief = texture(uTileNrm, tileUv);
-        vec3 nt = relief.rgb * 2.0 - 1.0;
+        vec3 nt = ReliefNormal(relief);
         float texels = max(length(duvx), length(duvy)) * 64.0;
         float fade = 1.0 - smoothstep(1.5, 5.0, texels);
         // Turn 1006: the eye's ray walks down through the relief and stops where it meets it, so a stone hides the joint
@@ -214,7 +224,7 @@ void main()
           lieN = stepN;
           gStep = vec4(drawn, there, height, rise / run);
           gFacetLean = mix(1.1, 0.25, drawn);
-          relief = vec4(0.5, 0.5, 1.0, 0.5);
+          relief = vec4(128.0 / 255.0, 128.0 / 255.0, 1.0, 0.5);
           nt = vec3(0.0, 0.0, 1.0);
         }
 #endif
@@ -226,7 +236,7 @@ void main()
           gReliefT = T; gReliefB = B; gReliefN = geoN;
           gReliefLod = max(log2(texels), 0.0);
           gReliefDepth = uParallax * underfoot;
-          vec2 slope = Vt.xy / max(Vt.z, 0.30) * (gReliefDepth * gReliefNear / 80.0);
+          vec2 slope = Vt.xy / max(Vt.z, 0.42) * (gReliefDepth * gReliefNear / 80.0);
           int steps = int(mix(16.0, 6.0, clamp(Vt.z, 0.0, 1.0)));
           float drop = 0.90 / float(steps), h = 0.95, was = 0.0, over = h - ReliefAt(tileUv + slope * (h - 0.5));
           for (int i = 0; i < steps && over > 0.0; i++)
@@ -241,7 +251,7 @@ void main()
           gReliefHeight = ReliefAt(artUv);
           vec2 gx = duvx * 0.8, gy = duvy * 0.8;
           relief = textureGrad(uTileNrm, artUv, gx, gy);
-          nt = relief.rgb * 2.0 - 1.0;
+          nt = ReliefNormal(relief);
           art = textureGrad(uTile, artUv, gx, gy).rgb;
         }
         // Close up, where a texel covers many pixels: a sharper filter, and the grain of the material the texel is too
@@ -252,21 +262,19 @@ void main()
           art = mix(art, TileArtNear(artUv), close);
           vec3 at = (T * (artUv.x - tileUv.x) + B * (artUv.y - tileUv.y)) * 1.25 + vWorld;
           float grain = SceneFogNoise(at * 150.0) * 0.6 + SceneFogNoise(at * 390.0) * 0.4 - 0.5;
-#if defined(REG2_TILE_SPEC)
-          grain *= texture(uTileSpec, artUv).a;
-#endif
+          grain *= relief.b; // glass has no grain
           art *= 1.0 + grain * 0.26 * close;
           // Turn 1007: and the grain is rough: a light from the side catches it.
           float here = SceneFogNoise(at * 90.0);
           vec2 tilt = vec2(SceneFogNoise((at + T * 0.006) * 90.0), SceneFogNoise((at + B * 0.006) * 90.0)) - here;
-#if defined(REG2_TILE_SPEC)
-          tilt *= texture(uTileSpec, artUv).a;
-#endif
-          nt.xy -= tilt * 0.42 * close;
+          nt.xy -= tilt * (0.42 * close * relief.b);
         }
+        // Turn 1009: what is flat in a wall is mostly window: smooth, with the sky in it where it is seen aslant.
+        windowed = smoothstep(0.3, 0.7, 1.0 - relief.b);
+        glass = uAlphaTest < 0.5 ? (1.0 - relief.b) * (1.0 - smoothstep(0.15, 0.35, abs(geoN.z))) * fade : 0.0;
         nt.xy *= uBumpStrength * fade * mix(1.0, underfoot, 0.6);
         // What lies in a joint or between two tufts sees less of the sky.
-        ao *= 1.0 - 0.40 * fade * clamp((0.47 - relief.a) * 3.0, 0.0, 1.0);
+        ao *= 1.0 - 0.30 * fade * clamp((0.47 - relief.a) * 3.0, 0.0, 1.0);
         vec3 pn = normalize(stepN * max(nt.z, 0.15) + T * nt.x + B * nt.y);
         if (gStep.x <= 0.0 && dot(pn, geoN) < 0.25)
         {
@@ -309,6 +317,8 @@ void main()
     // A bumpy tile's per-pixel normals turned a shininess-96 lobe into sub-pixel glints that sparkled and flickered
     // as the camera moved; the widened lobe keeps the sheen and drops the sparkle. Flat glossy tiles stay sharp.
     shininess = mix(10.0, 96.0, specTex.g * (1.0 - clamp(bumpDev * 6.0, 0.0, 0.88)));
+    specTint = max(specTint, 0.050 * glass);
+    shininess = mix(shininess, 90.0, glass);
   }
 #endif
 // Turn 1005: the light the artist painted, and the light that ought to be there.
@@ -332,7 +342,7 @@ void main()
       vec3 h = fract(cell * vec3(0.1031, 0.1030, 0.0973));
       h += dot(h, h.yzx + 33.33);
       float home = fract((h.x + h.y) * h.z);
-      float pane = (1.0 - texture(uTileSpec, artUv).a) * step(home, 0.42) * uNight;
+      float pane = (1.0 - texture(uTileSpec, artUv).a) * step(home, 0.42) * uNight * windowed;
       vec3 room = mix(vec3(1.0, 0.70, 0.36), vec3(0.78, 0.86, 1.0), step(0.34, home)) * (0.34 + 0.4 * home);
       paneGlow = max(room, art * 1.3) * pane;
     }
@@ -374,19 +384,31 @@ void main()
     specTint = mix(specTint, specTint * 2.3 + 0.05, wetUp);
   }
   art *= mix(1.0, 0.80, wet * (1.0 - wetUp)); // walls and undersides dampen a little too
-  // Water (modern lighting only, like the top-down pass): the tile's art stays, directional wave trains turn
-  // the normal, the specular map modulates the sun's glint and a Fresnel term pulls the sky into it at grazing
-  // angles — the one surface the map has that reflects. In classic mode (uModern 0) the tile is left flat.
+  // Water (modern lighting only): SceneWaterSurface in the shared core. Classic lighting leaves the tile flat.
+  vec3 waterMirror = vec3(0.0);
   if (uWater > 0.5 && uModern > 0.5)
   {
-// The ripple, the Fresnel and the glint are SceneWater in the shared core (port/renderer/scene_shader.cpp).
+    float shore = 0.0;
+#if !defined(REG2_LOW)
+    // How solid the map is half a cell away, to any side, in the block over the water. The water's own block counts for
+    // a sixth of it.
+    if (InOcclusionVolume(vWorld))
+    {
+      vec4 sides = textureLod(uAoSides, (vec3(vWorld.xy, vWorld.z + 0.5) * 2.0 + 0.5) / uAoGrid, 0.0);
+      shore = clamp(max(max(sides.r, sides.g), max(sides.b, sides.a)) * 1.5 - 0.27, 0.0, 1.0);
+    }
+#endif
     vec3 waterN;
-    art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
+    art = SceneWaterSurface(art, textureLod(uTile, vec2(0.5), 8.0).rgb, shore, 0.7 * length(fwidth(vWorld.xy)), vWorld, uTime,
+                            waterN, specTint, shininess, waterMirror);
     n = waterN;
     gSkyLit = 0.0;
   }
+#ifdef REG2_PATH_LIT
+  gPathNook = clamp(ao / max(aoBaked, 0.05), 0.0, 1.0);
+#endif
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
-  lit = max(lit, paneGlow * SceneEmit);
+  lit = max(lit, paneGlow * SceneEmit) + waterMirror;
 #if !defined(REG2_LOW)
   if (puddle > 0.001)
   {
@@ -415,6 +437,10 @@ void main()
 #endif
       refl = SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045 + (poolN.xy - eyeN.xy) * 0.12);
     }
+#ifdef REG2_PATH_LIT
+    gPathMirror += puddle * fres * wetUp * 0.75;
+    refl = vec3(0.0);
+#endif
     lit += (refl + vec3(0.30) * rims * pool * (0.2 + dot(refl, vec3(0.333)))) * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);
   }
 #endif

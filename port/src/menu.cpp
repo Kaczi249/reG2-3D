@@ -1466,7 +1466,10 @@ void DrawRequirement(const Item& item, f32 x, f32 y, bool centre = false)
     const wchar_t* pName = requirement == PortSettings::kLighting ? L"DAY-NIGHT CYCLE"
                                                                   : (requirement == PortSettings::kControls
                                                                          ? (id == PortSettings::kMouseAim ? L"CLASSIC" : L"TWIN STICK")
-                                                                         : PortSettings::Name(requirement));
+                                                                         // reG2-3D (turn 1011): PATH TRACING needs VULKAN
+                                                                         : (requirement == PortSettings::kRenderer3D
+                                                                                ? L"VULKAN"
+                                                                                : PortSettings::Name(requirement)));
     PortSettings::Format(text, GTA2_COUNTOF(text), Translate(L"NEEDS %ls"), Translate(pName));
     // reG2-3D (docs-3d/UPSTREAM-3D.md): centre when the pause page is centred.
     Text(text, centre ? (640 - Width(text, MenuFont())) / 2 : x, y, MenuFont());
