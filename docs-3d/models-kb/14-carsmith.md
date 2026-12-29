@@ -105,6 +105,8 @@ A boat tail (Romero 0, Stinger 46) is a `cone`: the cabin runs out to a point at
 on either side of it. `rs_vee` lets the two panes follow the cone; `rs_end` is the row where the glass ends when the slope
 runs on behind it as sheet metal. `boot_h` stays at `valley_r` and `boot_crown` at 0, or a groove or a keel shows behind the
 point. Such a car has no row in `roof.json`: `trace.py` skips it, and its `cab` and `roof` columns count.
+Where one curve does not follow the sprite, `cone_rows` gives the cone's foot point by point; `side_windows` then places the
+panes, `roof_wf` with `roof_from` widens the roof over the windscreen only, and `head_bow` straightens the windscreen's head.
 
 The third number of `rs`, the bow of the rear screen, also bends the sheet metal behind it. With a large bow and a short boot
 (Bulwark 10 had 8) the whole tail curved away from the bumper, and `belly.fill` closed the gap with a flat dark plate.

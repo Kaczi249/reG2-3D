@@ -2997,6 +2997,19 @@ frames reached 102 ms.
 ambient occlusion again.
 **Left.** A fallback still costs 0.4-0.5 s. `glworld` and `glmodels` give a black picture in OpenGL mode, as they did before.
 
+## Turn 1082 — the Stinger's windows lie where its sprite draws them
+
+- **Date:** 2026-12-29
+- **Area:** cars
+- **Files:** `tools/models/carsmith/styles.py` (row 46; `cone_rows`, `head_bow`, `roof_from`), `hull.py`, `assets/models/cars/car_046.glb`
+- **Verified:** `compare.py`; in the game from above beside its own sprite, Vulkan and OpenGL; `cabincheck.py` 0 flagged, `pixelcheck.py`
+  unchanged; seven other cars rebuild byte for byte. **Not checked:** the windscreen from the driver's seat, doors open, damaged.
+
+**Problem.** The owner: the Stinger's windows do not match its sprite. The rear side windows were too wide and too long, the two rear
+panes too wide, and the windscreen's upper edge bowed deep into the roof.
+**Fix.** The cabin's foot follows points read off the sprite, so the rear side window lies against the rear pane as one dark patch.
+The rear panes are as wide as the sprite's. The windscreen has blunt corners and a flatter head.
+
 ## Turn 1070 — every text of OPTIONS in eleven languages; long texts stay inside the menu's frame
 
 - **Date:** 2026-12-29

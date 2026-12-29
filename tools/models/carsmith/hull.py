@@ -215,6 +215,9 @@ class Hull(object):
         if st["cone"]:          # the cabin runs out to a point at the foot of the rear screen, seen from above
             t = np.clip((z - st["cone"][0]) / (zt - st["cone"][0]), 0, 1)
             G = np.where(z > st["cone"][0], np.maximum(cw * (1 - t ** st["cone"][1]), st["cone"][2]), G)
+            if st["cone_rows"]:         # ... along the points read off the sprite
+                q = np.array(st["cone_rows"])
+                G = np.where(z > q[0, 0], pchip(q[:, 0], q[:, 1], np.clip(z, q[0, 0], q[-1, 0])), G)
             G = gauss(G, .010 / dz)
         cap = W - st["shoulder"]
         G = np.minimum(G, cap)
@@ -222,7 +225,7 @@ class Hull(object):
             G = self._glass_house(z, G, cap, dz)
         self.G = Curve(z, G)
         Rk = knots([(a, 0.0), (zc, 0.0), (zh, 1.0), (zr, 1.0), (zt, 0.0), (b, 0.0)])
-        roofw = knots([(a, st["roof_wf"]), (zh, st["roof_wf"]), (zp, rw), (zr, st["roof_wr"]), (b, st["roof_wr"])])
+        roofw = knots([(a, st["roof_wf"]), (zh, st["roof_wf"]), (st["z"](st["roof_from"]) if st["roof_from"] else zp, rw), (zr, st["roof_wr"]), (b, st["roof_wr"])])
         if plan is not None:    # ... and the roof rail: one shallow arc through the traced rows
             # The two ends of the lit patch are the rounded corners of the roof, which the bow of the screens draws:
             # followed row by row they pinched the roof in front of both screens.
@@ -404,7 +407,7 @@ class Hull(object):
         wf = np.where(z < self.zc, smoothstep(self.zc - reach_f, self.zc, z), 1 - smoothstep(self.zh, self.zh + reach_f * 1.2, z))
         reach_r = max(0.05, 2.0 * abs(st["rbow"]))
         wr = np.where(z < self.zr, smoothstep(self.zr - reach_r, self.zr, z), 1 - smoothstep(self.zt, self.zt + reach_r, z))
-        top_f = st["bow"] * (1 - 0.25 * np.clip((z - self.zc) / max(self.zh - self.zc, 1e-3), 0, 1))
+        top_f = st["bow"] * (1 - st["head_bow"] * np.clip((z - self.zc) / max(self.zh - self.zc, 1e-3), 0, 1))
         zz = zz + s * (wf * top_f)[:, None] - s * (wr * st["rbow"])[:, None]
         # The height of a bowed point is still its station's; only the bonnet and boot under it move along.
         # The ends: the front follows the sprite's own front edge, then rolls down into a face.

@@ -17,6 +17,10 @@ see out of from the driver's seat (the first-person view) get a longer one, at t
 lamp_x, tail_x = art columns of a headlight's and a brake light's centre from the centre line, for a car whose lamps
 should not stand where the game lights them (lamps.json); 0 = where the family puts them.
 cone = (row where the cabin starts to narrow towards the back, how full the curve is, half width of its tip), or None.
+cone_rows = ((row, half width), ...) of the cone's foot where one curve does not follow the sprite.
+head_bow = share of the windscreen's bow that is gone at its upper edge (1 = the edge runs straight across).
+roof_from = row from which the roof has its own width, when it is `roof_wf` wide over the windscreen.
+side_windows = ((row, row), ...): the panes of a side from the front, instead of those the doors give.
 rs_end = row where the glass of a rear screen ends when the slope runs on behind it as sheet metal (a boat tail), or None.
 Everything ending in _h, and belt/valley/fend/sill, is a share of the car's height H above the road; H, radii and
 offsets are cells. Change a number here, rebuild that car, look at it: tools/models/carsmith/preview.py.
@@ -36,14 +40,14 @@ BASE = dict(
     fend_nose=.50, fend_f=.575, fend_m=.585, fend_r=.585, fend_tail=.50, fend_round=.026, waist=.42, tuck=.016, shoulder_exp=.72,
     valley_round=.6, shoulder=.012, fender_sweep=.0, flank_smooth=.008, flank_flat=0.0,
     # plan
-    roof_wf=None, roof_wr=None, cab_wr=None, straight=(.95, .90, .97), boot_w=None, boot_wt=None, nose_curve=1.0, tail_curve=1.0, tail_from_sprite=True,
+    roof_wf=None, roof_from=None, roof_wr=None, cab_wr=None, straight=(.95, .90, .97), boot_w=None, boot_wt=None, nose_curve=1.0, tail_curve=1.0, tail_from_sprite=True,
     tumble_exp=1.15, glass_lean=.95, wall_bulge=.002, hood_exp=2.6, roof_exp=3.2, bow_exp=2.0, foot_crease=.10, cowl_crease=True, roof_fill=0,
     # ends
     nose_in=.024, nose_d=.034, nose_exp=.58, nose_c=.27, nose_tuck=.05, nose_lean=.05, end_reach=.16,
     tail_in=.024, tail_d=.034, tail_exp=.58, tail_c=.28, tail_tuck=.05, tail_lean=.05,
     # parts
     wheel=.066, tyre=.040, rim="cap", arch=1.13, lip=.0045, lip_mat=None, skirt=False,
-    glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rear_flat=.45, cone=None, rs_end=None,
+    glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rear_flat=.45, cone=None, cone_rows=None, rs_end=None, head_bow=.25,
     side_sill=.015, rail=.018, pillar=.021, quarter=True, door_top=True, win_ease=.012, calm=1.2, canvas=0, side_open=None, seat_rows=None, rear_bumper=True,
     grille=None, lamps=("round", .015, .50, .74), tails=("round", .010, .47, .80), bumper=("car_chrome", .235, .032, .013), guards=2,
     spear=None, strips=(), mirrors=True, plate=True, win_r=.006, gull=None, door_swing=None, fold=False, rail_line=None, panes=0, win_doors=9, quarter_min=.085, tail_glass=None, exhaust=1, wipers=True, interior=True, extras=(), kit=("hinges", "cap", "cowl"), lamp_size=1.22, grille_size=1.15,
@@ -151,7 +155,9 @@ CARS = {
             fend_f=.60),
     45: car("sport", (36.7, 44, 8), (88, 93, 11), 21.7, 17, (13, 21), H=.275, tails=("twin", .009, .47, .74), grille=MOUTH(.07, .32, .42, 3),
             lamps=("twin", .012, .48, .72), glass_frame="car_chrome"),
-    46: car("sport", (44, 55, 11), (83, 118, 0), 21, 15.5, (12, 21), split_rear=.036, rs_vee=True, rs_end=97.5, cone=(82, 1.5, 1.6), H=.265, lamps=("slim", .016, .47, .72),
+    46: car("sport", (44, 56.5, 11), (83, 118, 0), 21, 15.5, (12, 21), split_rear=.050, rs_vee=True, rs_end=97.5, cone=(82, 1.5, 1.6),
+            cone_rows=((77, 21), (84, 18.6), (90, 17.5), (94, 16), (97, 14), (104, 10.5), (110, 7), (114, 4.5), (118, 1.8)),
+            head_bow=.7, roof_wf=18, roof_from=62, roof_wr=12.8, side_windows=((60.5, 78), (84, 95.5)), H=.265, lamps=("slim", .016, .47, .72),
             # (a boat tail: the roof runs on between the two panes and out to a point above the bumper)
             boot_h=.60, tail_h=.54, boot_crown=0, tail_curve=.5),
     47: car("sport", (29, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, nostrils=(14, 9), mid_louvre=(91, 101, 16), wing=(118, 126), bumper=None,
@@ -269,6 +275,7 @@ def resolve(spec):
     st["roof_wr"] = st["roof_w"] * st["straight"][1] if st["roof_wr"] is None else st["roof_wr"] * cx
     if st["cone"]:
         st["cone"] = z(st["cone"][0]), st["cone"][1], st["cone"][2] * cx
+        st["cone_rows"] = [(z(r), v * cx) for r, v in st["cone_rows"] or ()]
     st["boot_w"] = st["cab_w"] * .92 if st["boot_w"] is None else st["boot_w"] * cx
     st["boot_wt"] = st["cab_w"] * .72 if st["boot_wt"] is None else st["boot_wt"] * cx
     t = spec["table"]
