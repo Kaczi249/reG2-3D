@@ -17,6 +17,8 @@ namespace PortDriving
 {
 // The option is MODERN, in a game it applies to (compat/src/pad.cpp: the stick's whole travel steers then).
 bool Modern();
+// A level starts: nothing is carried over from the last one.
+void Start();
 // One step of the MODERN handling, in place of UpdateSteeringAngle, ApplyInputsAndIntegratePhysics,
 // StabilizeVelocityAtSpeed and EnforceGearSensitiveMaxSpeed. False: this car's step is the original's.
 bool Step(CarPhysics* pPhysics);

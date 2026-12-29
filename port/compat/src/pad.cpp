@@ -741,8 +741,16 @@ float port_WalkPush(bool back)
     return push < 1.0f ? push : 1.0f;
 }
 
+bool PortReplaying(); // port/src/game_hooks.cpp
+
 void port_PadVehicleInput(float* pForward, float* pBackward, float* pSteer)
 {
+    // reG2-3D: a replay has the controls alone, not how far they were pushed: the pad of who watches it is not in it
+    if (PortReplaying())
+    {
+        *pForward = *pBackward = *pSteer = 1.0f;
+        return;
+    }
     *pForward = sCarForward;
     *pBackward = sCarBackward;
     *pSteer = sCarSteer;

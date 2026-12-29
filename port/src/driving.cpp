@@ -18,8 +18,7 @@
 #include "CarPhysics.hpp"
 #include "Player.hpp"
 #include "car_surface_type_more.hpp"
-#include "saves.hpp"
-#include "settings.hpp"
+#include "playextras.hpp"
 #include "winmain.hpp"
 #include <math.h>
 #include <stdio.h>
@@ -155,7 +154,12 @@ Fix16 Skid(f32 slip, Fix16 threshold)
 
 bool Modern()
 {
-    return PortSettings::ModernHandling() && !IsNetworkGame() && !PortSaves::Replaying();
+    return PortPlayExtras::ModernHandling(); // in a replay, as it was recorded
+}
+
+void Start()
+{
+    sCarried = Carried{};
 }
 
 bool Step(CarPhysics* p)

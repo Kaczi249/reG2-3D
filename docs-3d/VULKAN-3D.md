@@ -994,6 +994,21 @@ entry point); with `EGL_NO_CONTEXT` EGL_BAD_MATCH (0x3009). The exported fd is a
 59.0 vs 59.1 measured with the fallback active. Next probe if the driver ever takes it: a linear image in host-visible
 memory, or the DRM modifier via `VK_EXT_image_drm_format_modifier` plus libdrm (two AMD GPUs on this machine).
 
+## The validation layer (turn 1086)
+
+It reports nothing on bil and ste, day and night. To run it without installing anything, the Android emulator's copy will do:
+
+```sh
+VK_ADD_LAYER_PATH="$PWD/build/tools/android-sdk/emulator/lib64/vulkan/layers" \
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_DUPLICATE_MESSAGE_LIMIT=2 release/release-linux/reG23D
+```
+
+What it asks for, and is easy to break again: a caster's descriptor set names the dummy texture where its shader declares
+the shadow maps and the soft-particle depth (`writeTexturePassSet`); `ShotShadowCache::mLaidOut` puts every map into the
+sampled layout before the first shot; the clearing and the loading shadow pass have the same dependency; and the shared frame
+is created with `VK_EXT_image_drm_format_modifier` and the linear modifier, because plain linear tiling cannot be a dma-buf by
+the standard. A device without the extension gets the plain linear image.
+
 ## What "the GL capture loop" still is, and why it stays for 0.2.0
 
 In a Vulkan frame OpenGL draws nothing of the 3D view any more: no world pass (`world 0.00`), no far shadow pass, no

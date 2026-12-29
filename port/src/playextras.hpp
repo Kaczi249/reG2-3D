@@ -19,11 +19,23 @@ namespace PortPlayExtras
 // (port/patches/InputRecorder_67F8B0.cpp.patch), a network game's commands the bit (port/net/core/protocol.hpp).
 // The 3D view's and TWIN STICK's walk is not in the word at all, its pace neither.
 const u32 kWalkInput = 0x400000;
+// The other things of the port that move the player or his car, for a replay's records (single player: they are off in a
+// network game): the SPRINT key, and whether JUMP ASSIST and VEHICLE HANDLING: MODERN are on.
+const u32 kSprintInput = 0x800000;
+const u32 kJumpAssistInput = 0x1000000;
+const u32 kModernInput = 0x2000000;
+const u32 kExtraInputs = kWalkInput | kSprintInput | kJumpAssistInput | kModernInput;
 // The pad now: kWalkInput if the stick that holds FORWARD or BACKWARD in <controls> is only part of its way, else 0.
 u32 StickWalk(u32 controls);
+// The player's extra inputs now, with the game's <controls>, of the pad, the keys and the options.
+u32 LiveInputs(u32 controls);
+// The input recorder, every step: this step's extra inputs, the player's or the replay's. Gives those of the input word.
+u32 SetStep(u32 extras);
+// VEHICLE HANDLING: MODERN drives this step.
+bool ModernHandling();
 // Player::SetInputs: takes the bit out of the word (the game never sees it) and keeps it for this step.
 u32 TakeWalk(const Player* pPlayer, u32 inputs);
-// A level starts: the stamina is full.
+// A level starts: the stamina is full, and no car is driven yet.
 void Start();
 // Char::Update, at its entry (before the step along the state): sets the player's speed for this step.
 void BeforeCharUpdate(Char* pChar);

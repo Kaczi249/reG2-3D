@@ -2,54 +2,58 @@ input_init_replay(), the start of a replay and of the menu's demo, used the inpu
 was on a null object. get_input_bits() read the inputs of the record before the last one as an offset from mInputMasks,
 past the end of that array.
 
-ANALOGUE WALK (port/src/playextras.hpp) with the CLASSIC controls: the walk's bit goes into the input word, and its changes
-into the records, in the same record as the step's other changes (playback takes one a step). A flag in the header, which
-the original leaves 0, says that a file has them. Without it a replay recorded at a walk was played at a run.
+ANALOGUE WALK with the CLASSIC controls, SPRINT, JUMP ASSIST and VEHICLE HANDLING: MODERN (port/src/playextras.hpp): their
+bits go into the records as they change, in the same record as the step's other changes (playback takes one a step). A
+flag in the header, which the original leaves 0, says that a file has them. Without them a replay was played at a run, with
+no sprint and with the original's handling, and went out of step.
 
 --- a/Source/InputRecorder_67F8B0.cpp
 +++ b/Source/InputRecorder_67F8B0.cpp
-@@ -18,12 +18,20 @@
+@@ -18,12 +18,21 @@
  #if defined(GTA2_PORT)
  #include "../port/src/net_hooks.hpp" // gPortServer
  #include "winmain.hpp" // bStartNetworkGame
-+#include "../port/src/playextras.hpp" // kWalkInput
++#include "../port/src/playextras.hpp" // kExtraInputs
  
  bool port_ControlHeld(int control); // compat/src/pad.cpp
  #endif
  
  #define ATTRACT_COUNT 3
  
-+// ANALOGUE WALK in a recording: a record with kWalkInput turns the walk on or off, as its controls' bits do theirs. Only a
-+// file whose header says so (kWalkFlag '1') has them: an older one, the original's and the demos play as they were made.
-+static const s32 kWalkFlag = 31; // ReplayHeader::mFlags, the first the original leaves 0
-+static bool sWalkRecorded; // the replay playing has them
-+static bool sWalks; // the word's kWalkInput now, from the stick or the replay
-+static bool sWalkChanged; // in this step: the record to save says so
++// The port's own controls in a recording (PortPlayExtras::kExtraInputs): a record with one's bit turns it on or off, as
++// the original's controls' bits do theirs. Only a file whose header says so (kExtraFlag) has them, '1' ANALOGUE WALK
++// alone, '2' all of them: an older one, the original's and the demos play as they were made.
++static const s32 kExtraFlag = 31; // ReplayHeader::mFlags, the first the original leaves 0
++static u32 sExtrasRecorded; // those the replay playing has
++static u32 sExtras; // those on now, from the player or the replay
++static u32 sExtrasChanged; // in this step: the record to save has them
 +
  extern DIDATAFORMAT gInputDeviceFormat_601A6C;
  
  EXTERN_GLOBAL_ARRAY(wchar_t, tmpBuff, 640);
-@@ -820,6 +828,7 @@
+@@ -820,6 +829,7 @@
      header.mFlags[28] = bDo_police_1 ? '1' : '0';
      header.mFlags[29] = bDo_police_2 ? '1' : '0';
      header.mFlags[30] = bDo_police_3 ? '1' : '0';
-+    header.mFlags[kWalkFlag] = '1';
++    header.mFlags[kExtraFlag] = '2';
  
      size_t header_size = sizeof(header);
      File::AppendBufferToFile("test\\replay.rep", &header, &header_size);
-@@ -831,6 +840,7 @@
+@@ -831,6 +841,9 @@
      u32 header_size = sizeof(ReplayHeader);
      ReplayHeader header;
      File::Global_Read(&header, header_size);
-+    sWalkRecorded = header.mFlags[kWalkFlag] == '1';
++    sExtrasRecorded = header.mFlags[kExtraFlag] == '2' ? PortPlayExtras::kExtraInputs
++        : header.mFlags[kExtraFlag] == '1'             ? PortPlayExtras::kWalkInput
++                                                       : 0;
  
      if (!bIgnore_replay_header)
      {
-@@ -935,7 +945,12 @@
+@@ -935,7 +948,12 @@
      this->mInputMasks[10] = input_bit::Special2;
      this->mInputMasks[11] = input_bit::Special3;
      this->mInputBits = 0;
-+    sWalks = sWalkChanged = false;
++    sExtras = sExtrasChanged = 0;
      this->mReplayState = Attract_3;
 +    if (!gInputDevices) // only input_init_live made one, and Shutdown deletes it
 +    {
@@ -58,22 +62,19 @@ the original leaves 0, says that a file has them. Without it a replay recorded a
      gInputDevices->input_devices_init(hInstance);
      memset(this->mRecBuff, 0, sizeof(this->mRecBuff));
      this->mRecBufIdx = 0;
-@@ -975,6 +990,7 @@
+@@ -975,6 +993,7 @@
      mInputMasks[10] = input_bit::Special2;
      mInputMasks[11] = input_bit::Special3;
      mInputBits = 0;
-+    sWalks = sWalkChanged = false;
++    sExtras = sExtrasChanged = 0;
      mReplayState = Live_0;
  
      gInputDevices = new InputDevices();
-@@ -1081,6 +1097,10 @@
+@@ -1081,6 +1100,7 @@
              if (static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
              {
                  inputs = mRecBuff[mRecBufIdx].mInputs;
-+                if (sWalkRecorded && (inputs & PortPlayExtras::kWalkInput))
-+                {
-+                    sWalks = !sWalks;
-+                }
++                sExtras ^= inputs & sExtrasRecorded;
                  mRecBufIdx++;
                  if (mRecBufIdx >= static_cast<u32>(mUsedRecsCount))
                  {
@@ -86,18 +87,15 @@ the original leaves 0, says that a file has them. Without it a replay recorded a
                  }
                  InputRecorder_67F8B0::modify_inputs(inputs);
              }
-@@ -1127,6 +1147,10 @@
+@@ -1127,6 +1147,7 @@
              if (static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
              {
                  inputs = mRecBuff[mRecBufIdx].mInputs;
-+                if (sWalkRecorded && (inputs & PortPlayExtras::kWalkInput))
-+                {
-+                    sWalks = !sWalks;
-+                }
++                sExtras ^= inputs & sExtrasRecorded;
                  mRecBufIdx++;
                  if (mRecBufIdx >= static_cast<u32>(mUsedRecsCount))
                  {
-@@ -1139,7 +1163,7 @@
+@@ -1139,7 +1160,7 @@
                  }
                  else
                  {
@@ -106,21 +104,30 @@ the original leaves 0, says that a file has them. Without it a replay recorded a
                  }
                  InputRecorder_67F8B0::modify_inputs(inputs);
              }
-@@ -1167,6 +1191,8 @@
+@@ -1167,6 +1188,9 @@
                  if (!gGame_0x40->IsPaused())
                  {
                      gInputDevices->read_input_device(reinterpret_cast<s32*>(control_status), true);
-+                    sWalkChanged = (PortPlayExtras::StickWalk(*control_status) != 0) != sWalks;
-+                    sWalks = sWalks != sWalkChanged;
++                    const u32 extras = PortPlayExtras::LiveInputs(*control_status);
++                    sExtrasChanged = extras ^ sExtras;
++                    sExtras = extras;
                      InputRecorder_67F8B0::save_replay_inputs(*control_status, saved_input);
                  }
                  else
-@@ -1198,14 +1224,14 @@
+@@ -1184,6 +1208,7 @@
+             {
+                 // Port: without the window's focus nothing is held: the player walked, drove or fired on by himself. The
+                 // bits stay for its return, which drops those let go meanwhile (flush_keyboard_and_gamepad).
++                PortPlayExtras::SetStep(PortPlayExtras::LiveInputs(0) & ~PortPlayExtras::kSprintInput);
+                 return 0;
+             }
+ #endif
+@@ -1198,14 +1223,14 @@
              gWarningLog.Write(gTmpBuffer);
          }
      }
 -    return *control_status;
-+    return (*control_status & ~PortPlayExtras::kWalkInput) | (sWalks ? PortPlayExtras::kWalkInput : 0);
++    return (*control_status & ~PortPlayExtras::kExtraInputs) | PortPlayExtras::SetStep(sExtras);
  }
  
  MATCH_FUNC(0x4ced00)
@@ -128,8 +135,8 @@ the original leaves 0, says that a file has them. Without it a replay recorded a
  {
 -    u32 calc_inputs = 0;
 -    if (input_old != input_new)
-+    u32 calc_inputs = sWalkChanged ? PortPlayExtras::kWalkInput : 0;
-+    if (input_old != input_new || sWalkChanged)
++    u32 calc_inputs = sExtrasChanged;
++    if (input_old != input_new || sExtrasChanged)
      {
          if ((input_new & 1) != (input_old & 1))
          {

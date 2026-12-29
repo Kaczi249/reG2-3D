@@ -37,9 +37,8 @@ log). The numbering is the original one: other entries refer to these numbers.
     the desktop and its picture reaches OpenGL without a read-back (turn 538). OpenGL stays: it is the fallback of the
     start guard (turns 1028, 1030) and the renderer of the phones. The shadow passes share one walk over the models since
     turn 1077. **Left:** the mirror, the colour pass and the far sun map still walk by themselves (VULKAN-3D.md, "What "the GL
-    capture loop" still is"); the validation layer reports a wrong image layout of the shadow map (`imageLayout-00344`,
-    `09600`), render passes that do not match (`00904`, `02684`) and two external-memory messages (`00990`, `09860`); the
-    pictures of the two renderers are further apart than the limits of that section allow, also before turn 1077.
+    capture loop" still is"); the pictures of the two renderers are further apart than the limits of that
+    section allow, also before turn 1077. The validation layer is quiet since turn 1086.
 
 22. **OPEN — Android device checks, on a real phone.** FRAME LIMIT, RENDER SCALE and 30 frames a second in the pause menu are in
     (turn 1061); the phone picks a display mode that fits the limit (turn 1073). **Left:** the heat, the battery and the
@@ -63,9 +62,9 @@ log). The numbering is the original one: other entries refer to these numbers.
     switch ANALOGUE WALK (`port_analog_walk`, on by default, t1050). CLASSIC controls in the
     top-down view take the pace too (turn 1061), and there it is in replays and network games (turn 1076). **Left:**
     (1) the 3D view and TWIN STICK / HYBRID: a walk's direction and pace are in no recording, so a replay made there goes
-    out of step or is empty (`Read failure in file: test\replay.rep`). (2) SPRINT (on by default), JUMP ASSIST and MODERN
-    HANDLING are off in playback, so a recording made with them goes out of step (1.7, 1.0 and 23 blocks in a short
-    test): the header has to say that they were on, and SPRINT needs a bit for its key.
+    out of step or is empty (`Read failure in file: test\replay.rep`). (2) How far a trigger or the stick is pushed in a
+    vehicle is not recorded either: a drive with ANALOGUE pedals or steering is played with full ones. SPRINT, JUMP ASSIST
+    and MODERN handling are in the recordings since turn 1086.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -3286,3 +3285,23 @@ the car's body (it was over the roof) and LOOK AHEAD leads by 0.5 cells instead 
 **Measured.** Speed (cells a step) after 1 s and 3 s of gas, before -> after: Romero 0.131, 0.216 -> 0.088, 0.171; Cop Car
 0.242, 0.386 -> 0.151, 0.309; Bus 0.109, 0.191 -> 0.074, 0.149 (ORIGINAL: 0.101, 0.176; 0.175, 0.374; 0.089, 0.164).
 Meteor at full speed into a full-lock bend: largest slip angle 73 -> 27 degrees.
+
+## Turn 1086 — replays keep SPRINT, JUMP ASSIST and MODERN handling; Vulkan passes its validation layer
+
+- **Date:** 2026-12-29
+- **Area:** input, renderer
+- **Files:** `port/patches/InputRecorder_67F8B0.cpp.patch`, `port/src/playextras.cpp`, `port/src/playextras.hpp`,
+  `port/src/driving.cpp`, `port/src/driving.hpp`, `port/compat/src/pad.cpp`, `port/3D/vk3d.cpp`, `port/3D/frame3d.cpp`,
+  `port/src/options_menu.cpp`, `port/README.md`, `docs-3d/REFERENCE-3D.md`, `docs-3d/VULKAN-3D.md`
+- **Verified:** recordings made with scripted keys and played back in a new process, hidden, bil, CLASSIC controls. On foot with
+  sprints and two assisted jumps: the same place and facing at the end. In a car, MODERN three times and ORIGINAL once: all
+  424 to 437 steps of the drive log the same. A file with no flag, or the walk's old one, plays with the original's handling.
+  Validation layer 1.4.350 on bil and ste, day and night. **Not verified:** a recording made with a pad; Windows; another GPU
+  than the RX 9070 XT.
+
+**Problem.** Playback had SPRINT, JUMP ASSIST and MODERN handling off, so a recording made with them went out of step. The
+validation layer had six kinds of messages. 15 changed places in two upstream files had no reG2-3D marker.
+**Fix.** The three are bits of the replay's records, beside ANALOGUE WALK's; the header's flag is '2' for such files. In Vulkan
+the casters of a shadow pass no longer name the shadow maps they are drawn into, every map has its layout from the start, the
+two shadow render passes match, and the shared frame is a linear image by its DRM modifier (where the device has none: as before).
+**Measured.** Validation messages in the two runs: 6 kinds -> none.

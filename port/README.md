@@ -478,6 +478,7 @@ The releases are 64-bit:
   The app is signed ad hoc, not notarized: the first start needs a right click, Open (or
   `xattr -dr com.apple.quarantine reG2.app`). Not tested on a Mac yet.
 
+<!-- reG2-3D (turn 1084): the default version is the release tag's -->
 The file names carry no version, so `releases/latest/download/<name>` always gives the newest. The version
 is CMake's `GTA2_VERSION` (by default the last release's tag, `0.1.3` on it and `0.1.3-dev` after it; `build.sh` and `flatpak.sh` take `$GTA2_VERSION`, a tag
 such as `v0.2.0` in CI): the start menu's corner, the Windows file version, the macOS bundle's, and the

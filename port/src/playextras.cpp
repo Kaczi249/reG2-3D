@@ -5,6 +5,7 @@
 #include "Ped.hpp"
 #include "Player.hpp"
 #include "char.hpp"
+#include "driving.hpp"
 #include "enums.hpp"
 #include "input_bits.hpp"
 #include "minimap.hpp" // reG2-3D (turn 843): the brief's band, which the stamina bar stands above
@@ -51,6 +52,7 @@ f32 sDelay;
 f32 sBarHold;
 bool sSprinting;
 bool sWalks[MAX_PLAYERS]; // this step's kWalkInput, by player
+u32 sStep; // this step's extra inputs, from the input recorder (single player)
 
 // The stick's place between a walk (0 or less) and a run (1 or more).
 f32 WalkToRun(f32 travel)
@@ -149,6 +151,29 @@ u32 StickWalk(u32 controls)
 #endif
 }
 
+u32 LiveInputs(u32 controls)
+{
+    u32 extras = StickWalk(controls);
+    if (!IsNetworkGame())
+    {
+        extras |= PortSettings::Sprint() && SprintHeld() ? kSprintInput : 0;
+        extras |= PortSettings::JumpAssist() ? kJumpAssistInput : 0;
+        extras |= PortSettings::ModernHandling() ? kModernInput : 0;
+    }
+    return extras;
+}
+
+u32 SetStep(u32 extras)
+{
+    sStep = extras;
+    return extras & kWalkInput;
+}
+
+bool ModernHandling()
+{
+    return !IsNetworkGame() && (sStep & kModernInput);
+}
+
 u32 TakeWalk(const Player* pPlayer, u32 inputs)
 {
     if (pPlayer->mPlayerIdx < MAX_PLAYERS)
@@ -161,6 +186,8 @@ u32 TakeWalk(const Player* pPlayer, u32 inputs)
 void Start()
 {
     memset(sWalks, 0, sizeof(sWalks));
+    sStep = 0;
+    PortDriving::Start();
     sStamina = 1.0f;
     sLocked = false;
     sDelay = 0.0f;
@@ -187,7 +214,7 @@ void BeforeCharUpdate(Char* pChar)
     }
     f32 scale = 1.0f;
     f32 pace = 1.0f; // of the run alone: the walk speed is what the game's own errands go at
-    const bool single = !IsNetworkGame() && !PortSaves::Replaying();
+    const bool single = !IsNetworkGame();
     const bool onFoot = OnFoot(pPed);
     const bool jumping = gGame_0x40->mLocalPlayer->mJumping || pChar->mCharState == Char_B4_state::Jumping_15;
     const bool moving = pChar->mVelocity.mValue > 0;
@@ -196,7 +223,7 @@ void BeforeCharUpdate(Char* pChar)
     const bool walks = pPlayer->mPlayerIdx < MAX_PLAYERS && sWalks[pPlayer->mPlayerIdx];
     if (single)
     {
-        const bool pressed = PortSettings::Sprint() && !jumping && onFoot && SprintHeld();
+        const bool pressed = (sStep & kSprintInput) && !jumping && onFoot;
         if (sLocked && !pressed && sStamina >= 1.0f)
         {
             sLocked = false;
@@ -238,7 +265,7 @@ void BeforeCharUpdate(Char* pChar)
         {
             scale = kSprintFactor;
         }
-        if (jumping && PortSettings::JumpAssist())
+        if (jumping && (sStep & kJumpAssistInput))
         {
             scale *= kJumpAssistFactor;
         }
@@ -249,7 +276,7 @@ void BeforeCharUpdate(Char* pChar)
         // reG2-3D (turn 1045): ANALOGUE WALK. Not in a sprint or a jump. The game takes the walk's sprite frames at
         // this pace by itself (Char::CheckCollisionsAndUpdateAnim: a run is whatever is faster than a walk), the 3D
         // body goes by the ground it covers.
-        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0 && PortSettings::AnalogWalk())
+        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0 && (walks || (PortSettings::AnalogWalk() && !PortSaves::Replaying())))
         {
             f32 t = walks ? 0.0f : WalkToRun(PortTwinStick::MoveAmount());
             // reG2-3D (turn 1050): in the top-down view the player is a sprite (also when the 3D pipeline draws it),
@@ -279,7 +306,7 @@ void BeforeCharUpdate(Char* pChar)
 Fix16 JumpSpeed(Char* pChar, Fix16 velocity)
 {
     Ped* pPed = NULL;
-    if (!pChar || !IsLocalPlayerChar(pChar, &pPed) || IsNetworkGame() || PortSaves::Replaying() || !PortSettings::JumpAssist())
+    if (!pChar || !IsLocalPlayerChar(pChar, &pPed) || IsNetworkGame() || !(sStep & kJumpAssistInput))
     {
         return velocity;
     }

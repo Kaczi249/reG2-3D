@@ -13758,9 +13758,11 @@ void PresentTpp()
         float x = 0.0f, y = 0.0f, deg = 0.0f;
         int carInfo = 1;
         const int got = sscanf(pNewCar, "%f,%f,%f,%d", &x, &y, &deg, &carInfo);
+        // On a step, not a frame: a replay (turn 1086) then has the car as its recording had it.
+        const u32 kCarStep = 60;
         // Waits for the camera to come near the spot (the run teleports the player there), so the car is not swept
         // away with the level start before anyone is there to see it.
-        if (!sSpawnedCar && gCarManager_6C && gMap_0x370 && *pNewCar && got >= 2 && sCarFrames > 60 &&
+        if (!sSpawnedCar && gCarManager_6C && gMap_0x370 && *pNewCar && got >= 2 && sCarFrames > 60 && PortFrameLoop::StepCount() >= kCarStep &&
             focus.mX > x - 25.0f && focus.mX < x + 25.0f && focus.mY > y - 25.0f && focus.mY < y + 25.0f)
         {
             sSpawnedCar = true;

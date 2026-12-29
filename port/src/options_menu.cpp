@@ -88,12 +88,13 @@ s32 VersionNumber(const char* pText)
     return x >= 0 && y >= 0 && z >= 0 ? x * 1000000 + y * 1000 + z : 0;
 }
 
-// The latest release's version number, or one of these. sFetchHour is the hour (since 1970) it is fetched in.
+// reG2-3D (turn 1084): the latest release's version number, or one of these. sFetchHour is the hour (since 1970) it is
+// fetched in.
 const s32 kNotChecked = 0;
 const s32 kFetching = -1;
 const s32 kFetchFailed = -2;
 SDL_AtomicInt sLatest;
-s32 sFetchHour = -1;
+s32 sFetchHour = -1; // reG2-3D (turn 1084)
 
 // The response's body, at most 64 KB (GitHub's answer is about 10 KB).
 struct UpdateBody
@@ -123,7 +124,7 @@ int SDLCALL FetchLatest(void*)
     UpdateBody* pBody = static_cast<UpdateBody*>(SDL_calloc(1, sizeof(UpdateBody)));
     if (!pBody)
     {
-        SDL_SetAtomicInt(&sLatest, kFetchFailed);
+        SDL_SetAtomicInt(&sLatest, kFetchFailed); // reG2-3D (turn 1084)
         return 0;
     }
     // GitHub's API refuses requests without a User-Agent.
@@ -145,7 +146,7 @@ int SDLCALL FetchLatest(void*)
         pTag = pTag ? SDL_strstr(pTag + 10, "\"v") : NULL;
     }
     const s32 latest = pTag ? VersionNumber(pTag + 2) : 0;
-    SDL_SetAtomicInt(&sLatest, latest ? latest : kFetchFailed);
+    SDL_SetAtomicInt(&sLatest, latest ? latest : kFetchFailed); // reG2-3D (turn 1084)
     // A response must be complete before it is closed: one still running is left to end on its own, with its body.
     if (!pResponse || naettComplete(pResponse))
     {
@@ -166,21 +167,21 @@ int SDLCALL FetchLatest(void*)
 // hour are kept in the registry; a check that failed is not, so the next start menu asks again.
 void StartUpdateCheck()
 {
-    if (!PortSettings::UpdateCheck() || SDL_GetAtomicInt(&sLatest) == kFetching)
+    if (!PortSettings::UpdateCheck() || SDL_GetAtomicInt(&sLatest) == kFetching) // reG2-3D (turn 1084)
     {
         return;
     }
     SDL_Time now = 0;
     SDL_GetCurrentTime(&now);
-    const s32 hour = static_cast<s32>(now / (3600 * SDL_NS_PER_SECOND));
+    const s32 hour = static_cast<s32>(now / (3600 * SDL_NS_PER_SECOND)); // reG2-3D (turn 1084)
     const s32 kept = gRegistry.Get_Screen_Setting("update_latest", 0);
     if (kept > 0 && gRegistry.Get_Screen_Setting("update_hour", 0) == hour)
     {
-        SDL_SetAtomicInt(&sLatest, kept);
+        SDL_SetAtomicInt(&sLatest, kept); // reG2-3D (turn 1084)
     }
     else
     {
-        SDL_SetAtomicInt(&sLatest, kFetching);
+        SDL_SetAtomicInt(&sLatest, kFetching); // reG2-3D (turn 1084)
         sFetchHour = hour;
 #if defined(SDL_PLATFORM_ANDROID)
         // naett's Android client is Java's, reached through the app's VM.
@@ -188,14 +189,14 @@ void StartUpdateCheck()
         JNIEnv* pEnv = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
         if (!pEnv || pEnv->GetJavaVM(&pVm) != JNI_OK || !pVm)
         {
-            SDL_SetAtomicInt(&sLatest, kFetchFailed);
+            SDL_SetAtomicInt(&sLatest, kFetchFailed); // reG2-3D (turn 1084)
             return;
         }
         naettInit(pVm);
 #else
         naettInit(NULL);
 #endif
-        SDL_Thread* pThread = SDL_CreateThread(FetchLatest, "update check", NULL);
+        SDL_Thread* pThread = SDL_CreateThread(FetchLatest, "update check", NULL); // reG2-3D (turn 1084)
         if (!pThread)
         {
             SDL_SetAtomicInt(&sLatest, kFetchFailed);
@@ -204,8 +205,8 @@ void StartUpdateCheck()
     }
 }
 
-// sLatest for the start menu, which calls this on every frame: a finished check is kept in the registry, and one starts
-// when CHECK FOR UPDATES has just been turned on. kNotChecked while the option is off.
+// reG2-3D (turn 1084): sLatest for the start menu, which calls this on every frame: a finished check is kept in the
+// registry, and one starts when CHECK FOR UPDATES has just been turned on. kNotChecked while the option is off.
 s32 LatestRelease()
 {
     if (!PortSettings::UpdateCheck())
@@ -229,7 +230,7 @@ s32 LatestRelease()
 // A newer release's version number, else 0.
 s32 NewerRelease()
 {
-    const s32 latest = LatestRelease();
+    const s32 latest = LatestRelease(); // reG2-3D (turn 1084)
     return latest > VersionNumber(GTA2_VERSION) ? latest : 0;
 }
 #endif
@@ -710,7 +711,7 @@ void DrawUpdateAt(wchar_t* pVersion, s16 font, s32 x, s32 y)
     const s32 newer = NewerRelease();
     if (latest == kNotChecked || latest == kFetching)
     {
-        return;
+        return; // reG2-3D (turn 1084)
     }
     wchar_t wide[128];
     s32 length = 0;

@@ -3776,7 +3776,7 @@ and the slanted quad).
 | `REG2_3D_TESTBUSH=1` | creates a `bush_11` object in front of the camera — checking the bush-to-model replacement |
 | `REG2_3D_TESTPHONE=1` | creates a `blue_phone_not_ringing_163` object in front of the camera — checking the booth model and that the handset does not glow in the non-ringing state |
 | `REG2_3D_TESTOBJ=<idx>[,<idx>…]` | creates those game objects in a row in front of the camera (up to 8) — checking a prop model where its own level does not have it in the pool, e.g. `REG2_3D_TESTOBJ=142,150,21` |
-| `REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]` | turn 615: spawns a game car at that cell (`CarManager::SpawnCarAtCorrectZ`) once the camera is within 25 cells of it, and sets the player's enter-car objective on it — a car put on a chosen spot (a ramp) and driven in a hidden run: `tp 192.5 54.5`, `key 0x1C`, `key 0xC8`; facing in degrees (0 south, 90 east), car model 1 by default |
+| `REG2_3D_TESTNEWCAR=<x>,<y>[,<degrees>[,<carInfo>]]` | turn 615 (from step 60 on since turn 1086, so a replay has it on the same step): spawns a game car at that cell (`CarManager::SpawnCarAtCorrectZ`) once the camera is within 25 cells of it, and sets the player's enter-car objective on it — a car put on a chosen spot (a ramp) and driven in a hidden run: `tp 192.5 54.5`, `key 0x1C`, `key 0xC8`; facing in degrees (0 south, 90 east), car model 1 by default |
 | `REG2_3D_TESTCARFIRE=<frame>` | turn 754: sets the player's own car alight at that frame — a `car_fire_4` explosion attached to the car as `Car::SpawnFire` makes (without the fire brigade's dispatch) — so a hidden run can watch a burning car on a ramp |
 | `REG2_3D_TESTFIRE=<frame>[,<cells>]` | turn 921: a burning fire (`explosion_type::fire_3`) `<cells>` ahead of the camera focus on the ground at that frame and every 600 after — a fire to watch the 3D views' heat shimmer over without a car to burn; logs `[testfire] spawned fire at x y z` |
 | `REG2_3D_TESTGANG=<1..7>` | turn 898: hangs that gang's badge over the car `REG2_3D_TESTNEWCAR` spawns (`Car::AttachGangIcon`, objects 287..293), as a gang mission's target car carries it — the badge shows on the roof as a decal only, no model is placed over the car |
@@ -7269,7 +7269,7 @@ out until released and full. A 80×6 stamina bar appears while it is not full (g
 red while locked out) and stays 1.5 s after sprinting stops — bottom centre since turn 843 (it was at the top centre,
 where it met the pickup text), standing above the brief's band while a brief shows, the same in the classic and the
 new HUD (`PortMinimap::BriefBandTop`). **JUMP ASSIST** (`port_jump_assist`, default off)
-multiplies the player's jump velocity in `Char::DoJump` by 1.15. Both off in network games and replays; Left Shift
+multiplies the player's jump velocity in `Char::DoJump` by 1.15. Both off in network games; a replay has them as they were recorded (turn 1086). Left Shift
 stops acting as "look further" while sprinting on foot.
 
 
@@ -7386,7 +7386,8 @@ in MODERN.
 - **Unchanged in both**: collisions, damage, slopes, skid marks and squeal (fed through `mFrontSkid` / `mRearSkid`), the
   engine's sound.
 - **Still the original's with MODERN on**: traffic and police, a cab with its trailer, trains, a car in the air, in water
-  or spinning on oil, replays and network games (`Applies`, `Modern`).
+  or spinning on oil, and network games (`Applies`, `Modern`). A replay is driven as it was recorded (turn 1086), but with
+  full pedals and steering: how far a trigger or the stick was pushed is not in it.
 - `REG2_3D_DRIVEDBG=1` logs a line per step of the player's car, for either handling: position, speed along and across
   the car, turn, wheels, inputs, skids.
 
@@ -7720,8 +7721,8 @@ shows as soon as the menu closes.
 stick still presses the game's FORWARD or BACKWARD key, and `port_WalkPush` (`compat/src/pad.cpp`) gives how far it is
 pushed; under two thirds he walks, past that he runs, and a key always runs. With these controls the walk is a bit of
 the input word (`PortPlayExtras::kWalkInput`, 0x400000, above the original's 22 bits; `Player::SetInputs` takes it out):
-a replay's records carry its changes, and `mFlags[31]` = '1' in the replay's header says so (without it the bit is not
-read, so older files play as before), and a network game's commands carry it once every client has announced it
+a replay's records carry its changes, and `mFlags[31]` = '1' or '2' in the replay's header says so (without it the bit is not
+read, so older files play as before; '2', since turn 1086: SPRINT, JUMP ASSIST and MODERN handling too, `kExtraInputs`), and a network game's commands carry it once every client has announced it
 (`port/docs/netcode.md`, "Wire format"). The 3D view's and TWIN STICK's walk (its direction, not only its pace) is
 still in no recording. On a phone the CLASSIC controls' touch stick passes the thumb's travel on.
 

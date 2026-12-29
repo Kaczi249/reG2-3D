@@ -157,6 +157,8 @@ PFN_vkGetMemoryFdKHR sVkGetMemoryFd = nullptr;
 bool sExternalMemoryFd = false;
 // VK_EXT_external_memory_dma_buf as well: the export then hands GL a dma-buf (what EGL imports), not an opaque fd.
 bool sExternalMemoryDmaBuf = false;
+// Turn 1086: a linear image can say so by its DRM modifier, the one way the standard has to share it as a dma-buf.
+bool sDrmModifier = false;
 #if defined(_WIN32)
 // Turn 334: VK_KHR_external_memory_win32 — the export then hands GL an opaque HANDLE (GL_EXT_memory_object_win32).
 bool sExternalMemoryWin32 = false;
@@ -407,7 +409,27 @@ bool EnsureSharedFrame(int width, int height)
     info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (sVk.vkCreateImage(sDevice, &info, nullptr, &sSharedFrame.mImage) != VK_SUCCESS)
+#if !defined(_WIN32)
+    const uint64_t linear = 0; // DRM_FORMAT_MOD_LINEAR, what the EGL import is told
+    VkImageDrmFormatModifierListCreateInfoEXT modifiers = {};
+    modifiers.sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT;
+    modifiers.drmFormatModifierCount = 1;
+    modifiers.pDrmFormatModifiers = &linear;
+    bool byModifier = sDrmModifier && sExternalMemoryDmaBuf;
+    if (byModifier)
+    {
+        externalInfo.pNext = &modifiers;
+        info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
+        byModifier = sVk.vkCreateImage(sDevice, &info, nullptr, &sSharedFrame.mImage) == VK_SUCCESS;
+        if (!byModifier)
+        {
+            sSharedFrame.mImage = VK_NULL_HANDLE;
+            externalInfo.pNext = nullptr;
+            info.tiling = VK_IMAGE_TILING_LINEAR;
+        }
+    }
+#endif
+    if (!sSharedFrame.mImage && sVk.vkCreateImage(sDevice, &info, nullptr, &sSharedFrame.mImage) != VK_SUCCESS)
     {
         Log("shared frame image failed (linear external image refused)");
         DestroySharedFrame();
@@ -486,7 +508,7 @@ bool EnsureSharedFrame(int width, int height)
     {
         // Turn 538: the linear image's own layout for the EGL dma-buf import (pitch and offset), logged with the size.
         VkImageSubresource subresource = {};
-        subresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        subresource.aspectMask = byModifier ? VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT : VK_IMAGE_ASPECT_COLOR_BIT;
         VkSubresourceLayout layout = {};
         if (sVk.vkGetImageSubresourceLayout)
         {
@@ -510,7 +532,7 @@ bool EnsureSharedFrame(int width, int height)
     }
     fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, pitch %llu offset %llu, fd %d (%s)\n", width, height,
             sSharedFrame.mSize, sSharedFrame.mPitch, sSharedFrame.mOffset, fd,
-            sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
+            byModifier ? "dma-buf, linear by its modifier" : sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
     return true;
 #endif
 }
@@ -1677,6 +1699,8 @@ struct ShotShadowCache
     bool mFarFresh = false;
     bool mNearFresh = false;
     bool mLampFresh[16] = {};
+    // Turn 1086: every map is in the sampled layout between shots, also one that nothing was drawn into yet.
+    bool mLaidOut = false;
     unsigned long long mFarKey = 0;
     unsigned long long mNearKey = 0;
     unsigned long long mLampKey[16] = {};
@@ -1892,10 +1916,13 @@ bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
         VkSubpassDependency shadowDependency = {};
         shadowDependency.srcSubpass = VK_SUBPASS_EXTERNAL;
         shadowDependency.dstSubpass = 0;
-        shadowDependency.srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        // The loading pass's too (turn 1086): with one of its own it would not match the pipelines and framebuffers.
+        shadowDependency.srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        shadowDependency.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         shadowDependency.dstStageMask =
             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        shadowDependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        shadowDependency.dstAccessMask =
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         VkRenderPassCreateInfo shadowPassInfo = {};
         shadowPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
         shadowPassInfo.attachmentCount = 1;
@@ -1933,9 +1960,6 @@ bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
             return false;
         }
         shadowAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-        shadowDependency.srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        shadowDependency.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        shadowDependency.dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
         const bool loadPass =
             sVk.vkCreateRenderPass(sDevice, &shadowPassInfo, nullptr, &sShadowCache.mLoadRenderPass) == VK_SUCCESS;
         auto makeLevel = [&](int size, VkImage* pImage, GpuMemory* pMemory, VkImageView* pView,
@@ -2180,6 +2204,8 @@ bool Init()
         // neither keeps the readback.
         bool externalMemoryFd = false;
         bool externalMemoryDmaBuf = false;
+        bool drmModifier = false;
+        bool formatList = false;
 #if defined(_WIN32)
         bool externalMemoryWin32 = false;
 #endif
@@ -2202,6 +2228,10 @@ bool Init()
                         {
                             externalMemoryDmaBuf = true;
                         }
+                        drmModifier = drmModifier ||
+                            strcmp(exts[e].extensionName, VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME) == 0;
+                        formatList = formatList ||
+                            strcmp(exts[e].extensionName, VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME) == 0;
 #if defined(_WIN32)
                         if (strcmp(exts[e].extensionName, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME) == 0)
                         {
@@ -2210,6 +2240,12 @@ bool Init()
 #endif
                     }
                 }
+            }
+            drmModifier = drmModifier && formatList && externalMemoryFd && externalMemoryDmaBuf;
+            if (drmModifier)
+            {
+                enabledExtensions.push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
+                enabledExtensions.push_back(VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME);
             }
             if (externalMemoryFd)
             {
@@ -2294,6 +2330,7 @@ bool Init()
         sQueueFamily = family;
         sExternalMemoryFd = externalMemoryFd;
         sExternalMemoryDmaBuf = externalMemoryDmaBuf && externalMemoryFd;
+        sDrmModifier = drmModifier;
         if (externalMemoryFd)
         {
             sVkGetMemoryFd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(sVk.vkGetDeviceProcAddr(sDevice, "vkGetMemoryFdKHR"));
@@ -6328,21 +6365,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             sheetInfo = {sampler, o.mModelTextures[static_cast<size_t>(textureIndex)].mView,
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
-        VkDescriptorImageInfo farInfo = {o.mShadowSampler, o.mFarView ? o.mFarView : o.mDummy.mView,
-                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkDescriptorImageInfo nearInfo = {o.mShadowSampler, o.mNearView ? o.mNearView : o.mDummy.mView,
-                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkDescriptorImageInfo lampShadowInfo = {o.mShadowSampler,
-                                                o.mLampShadowView ? o.mLampShadowView : o.mDummy.mView,
-                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        // The casters are drawn into the shadow maps, which their shader declares and does not read (turn 1086).
+        const VkDescriptorImageInfo farInfo = {o.mShadowSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo nearInfo = farInfo;
+        const VkDescriptorImageInfo lampShadowInfo = farInfo;
         VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo dummyInfo = {o.mShadowSampler, o.mDummy.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        // Turn 593: a caster sprite draw uses the sprite shader, which declares the soft-particle depth at binding
-        // 14: the previous-depth image when the shot has one, the dummy otherwise.
-        VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
-                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        // Turn 593: a caster sprite draw uses the sprite shader, which declares the soft-particle depth at binding 14:
+        // not read either (turn 1086: the image has no layout yet when a shot's first shadow pass runs).
+        const VkDescriptorImageInfo softInfo = farInfo;
         // Turn 717: binding 15 is the shot's bone blocks, shared by every caster set (a skinned caster picks its
         // pose's block with the second dynamic offset).
         const VkDescriptorBufferInfo passBoneInfo = {o.mModelBoneBuffer, 0,
@@ -6601,6 +6634,20 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     sVk.vkResetCommandBuffer(o.mCommands, 0);
     sVk.vkBeginCommandBuffer(o.mCommands, &beginInfo);
+    if (sShadowCache.mValid && !sShadowCache.mLaidOut)
+    {
+        // Turn 1086: the shaders name every map, also one that no light has been drawn into yet.
+        for (VkImage map : {sShadowCache.mFarImage, sShadowCache.mNearImage, sShadowCache.mLampImage})
+        {
+            if (map)
+            {
+                CmdTransition(o.mCommands, map, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                              VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
+            }
+        }
+        sShadowCache.mLaidOut = true;
+    }
     // Turn 479: REG2_3D_VKGPU=1 — GPU timestamps around the stages of the shot (a no-op without the switch).
     // 0 start, 1 after the shadow passes, 2 after sky+world, 3 after models+sprite cards, 4 after the post pass,
     // 5 after the readback copy, 6 between the light gather and the post pass itself.
