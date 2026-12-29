@@ -185,7 +185,51 @@ bool port_AudioFocusLost()
     return sAudioFocusLost;
 }
 
+// reG2-3D: the rate the screen runs at, from Java's main thread at each change of it; 0 before the first report.
+static std::atomic<float> sRefreshHz;
+
+static void JNICALL RefreshRate(JNIEnv*, jclass, jfloat hz)
+{
+    sRefreshHz = hz;
+}
+
+float port_ScreenRefreshHz()
+{
+    return sRefreshHz;
+}
+
+// reG2-3D: FRAME LIMIT handed to GameActivity.setFrameLimit, which asks the system for a display mode that suits it.
+void port_PreferRefreshFor(unsigned limit)
+{
+    static int sAsked = -1;
+    if (sAsked == static_cast<int>(limit))
+    {
+        return;
+    }
+    JNIEnv* pEnv = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!pEnv || !activity)
+    {
+        return;
+    }
+    sAsked = static_cast<int>(limit);
+    jclass activityClass = pEnv->GetObjectClass(activity);
+    const jmethodID method = pEnv->GetMethodID(activityClass, "setFrameLimit", "(I)V");
+    if (method)
+    {
+        pEnv->CallVoidMethod(activity, method, static_cast<jint>(limit));
+    }
+    if (pEnv->ExceptionCheck())
+    {
+        pEnv->ExceptionClear();
+        SDL_Log("Refresh rate: setFrameLimit failed");
+    }
+    pEnv->DeleteLocalRef(activityClass);
+    pEnv->DeleteLocalRef(activity);
+}
+
 // GameActivity.nativeAudioFocus: SDL loads the game with dlopen, so Java finds the method only once registered here.
+// reG2-3D: and nativeRefreshRate.
 static void RegisterAudioFocus()
 {
     JNIEnv* pEnv = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
@@ -200,6 +244,13 @@ static void RegisterAudioFocus()
     {
         pEnv->ExceptionClear();
         SDL_Log("Audio focus: nativeAudioFocus not registered");
+    }
+    // reG2-3D: the screen's rate, see RefreshRate
+    const JNINativeMethod refresh = {"nativeRefreshRate", "(F)V", reinterpret_cast<void*>(RefreshRate)};
+    if (pEnv->RegisterNatives(activityClass, &refresh, 1) != JNI_OK)
+    {
+        pEnv->ExceptionClear();
+        SDL_Log("Refresh rate: nativeRefreshRate not registered");
     }
     pEnv->DeleteLocalRef(activityClass);
     pEnv->DeleteLocalRef(activity);

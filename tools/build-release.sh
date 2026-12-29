@@ -11,7 +11,7 @@
 #                                                                                system's, or jdk21 here without one
 #                              gradle-home, dl                                   Gradle's cache and the downloaded sources
 #
-#   tools/build-release.sh linux|linux-portable|windows|android|all
+#   tools/build-release.sh linux|linux-portable|windows|android|android-debug|all
 #
 # linux is for this machine: it takes the C library, SDL3, libarchive and libunshield of the system it was built on and
 # starts on no older one. linux-portable is the one to publish: port/packaging/ci.sh in a Debian container (podman or
@@ -196,11 +196,15 @@ build_android() {
     export PATH
     # --no-daemon: a daemon left by another checkout that shares gradle-home keeps that checkout's SDK path, and javac then
     # finds no android.* packages once the checkout is gone.
+    # android-debug: the debug APK alone, for an emulator: no release build, no signing files.
     (cd "$FORK/port/android" && ./gradlew --no-daemon -I "$FORK/tools/android/android-build-dir.gradle" \
-        -Preg2.deps="$TOOLS/deps-android" assembleDebug assembleRelease)
+        -Preg2.deps="$TOOLS/deps-android" $1)
     mkdir -p "$FORK/release/release-android"
     cp "$FORK/build/build-android/_app/outputs/apk/debug/app-debug.apk" \
        "$FORK/release/release-android/reG2-android-debug.apk"
+    if [ "$1" = assembleDebug ]; then
+        return 0
+    fi
     # A keystore (port/android/keystore.properties, tools/android/android-sign.sh keygen) or the REG2_KEYSTORE variables make
     # Gradle sign the release; without them the APK is the unsigned one.
     if [ -f "$FORK/build/build-android/_app/outputs/apk/release/app-release.apk" ]; then
@@ -216,18 +220,19 @@ case "$TARGET" in
     linux) build_linux ;;
     linux-portable) build_linux_portable ;;
     windows) build_windows ;;
-    android) build_android ;;
+    android) build_android "assembleDebug assembleRelease" ;;
+    android-debug) build_android assembleDebug ;;
     all)
         if host_is_windows; then
             build_windows
         else
             build_linux
             build_windows
-            build_android
+            build_android "assembleDebug assembleRelease"
         fi
         ;;
     *)
-        echo "usage: tools/build-release.sh linux|linux-portable|windows|android|all" >&2
+        echo "usage: tools/build-release.sh linux|linux-portable|windows|android|android-debug|all" >&2
         exit 2
         ;;
 esac

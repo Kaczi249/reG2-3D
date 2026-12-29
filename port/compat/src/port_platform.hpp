@@ -74,6 +74,10 @@ void port_GameAway();
 // Android: the sound's focus lost to a call or another app's audio (GameActivity), and the mixer paused meanwhile.
 bool port_AudioFocusLost();
 void port_PauseAudio(bool pause);
+// reG2-3D: Android: the rate the screen runs at (0: not known yet), and FRAME LIMIT told to GameActivity, which picks the
+// display mode by it.
+float port_ScreenRefreshHz();
+void port_PreferRefreshFor(unsigned limit);
 // reG2-3D (turn 763): holds the mix silent and frozen (the loading screen), and lets it on with a short ramp in.
 void port_HoldAudio(bool hold);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): stops the mixer and closes its device stream before the process exits (miles.cpp).

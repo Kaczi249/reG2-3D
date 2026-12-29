@@ -162,6 +162,13 @@ unsigned long long port_SwapRefreshNs()
     {
         return 0;
     }
+#if defined(__ANDROID__)
+    // reG2-3D: SDL keeps the rate of the surface's last change of size, not of the display mode's (GameActivity)
+    if (port_ScreenRefreshHz() > 0.0f)
+    {
+        return static_cast<unsigned long long>(1e9 / port_ScreenRefreshHz() + 0.5);
+    }
+#endif
     const SDL_DisplayMode* pMode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(pWindow));
     return pMode && pMode->refresh_rate > 0.0f ? static_cast<unsigned long long>(1e9 / pMode->refresh_rate + 0.5) : 0;
 }

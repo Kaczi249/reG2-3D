@@ -1401,6 +1401,7 @@ tools/build-release.sh linux      # tools/build3d.sh: for this machine only, it 
 tools/build-release.sh linux-portable  # the one to publish: port/packaging/ci.sh linux64 in a Debian container (podman or docker)
 tools/build-release.sh windows    # llvm-mingw cross build (port/toolchain-mingw64-clang.cmake)
 tools/build-release.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
+tools/build-release.sh android-debug  # the debug APK alone (an emulator: REG2_ANDROID_ABIS=x86_64), no release build
 tools/build-release.sh all
 ```
 
@@ -5438,7 +5439,6 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.4** since turn 694): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size. Since turn 694 Android adapts the scale at run time between 0.2 (`REG2_3D_RENDERSCALE_MIN`) and 0.5 from the frame period, dropping straight to the minimum on a very slow device; setting `REG2_3D_RENDERSCALE` pins the scale and turns the adaptation off (`REG2_3D_ADAPT=0/1` forces it off/on). The menu's RENDER SCALE (50 / 75 / 100 %, `port_render_scale`) pins it the same way; this switch wins over the menu |
 | `REG2_3D_RENDERSCALE_START=<0.25..1>`, `REG2_3D_RENDERSCALE_MAX=<0.15..1>` | turn 1047: where the adaptation starts and its upper limit (0.5 on a phone before); unlike `REG2_3D_RENDERSCALE` they leave the adaptation on. Set by the device's tier |
 | `REG2_3D_PHONERULES=1` | a phone's frame rate rules on a desktop, for test runs (on Android always): the FRAME LIMIT row has 30 / 60 / SCREEN with 60 as the default, a paused game draws 30 frames a second, a limited frame is not presented again on the refreshes in between, waits are slept to the end, and RENDER SCALE has its AUTO. See "Frame limit and RENDER SCALE" |
-| `REG2_3D_AGENTPISTOLS=1` | the special agent holds two pistols instead of the silenced SMG's shape (`HeldShape`); off, not yet seen in play |
 | `REG2_3D_EYEDIVEAT=<0..1>` | holds the camera at that point of its glide from behind the back into first person (turn 1062); empty lets go |
 | `REG2_3D_REFRESHHZ=<hz>` | the frame loop takes the screen for one of this refresh rate (with VSYNC on). For hidden test runs, whose swaps wait for no screen: `120` with `REG2_3D_PHONERULES=1` paces like a 120 Hz phone |
 | `REG2_3D_TIER=low\|medium\|high\|ultra\|auto\|off` | turn 1047 (`port/3D/device_tier.cpp`): the quality tier. A phone measures itself at the first start (`[tier] measured ...` in the log) and the tier sets every quality switch of this table that is not set already; `auto` measures again now (on a desktop too, which has no tier otherwise), `off` leaves the build's defaults. `REG2_3D_TIER_REF="<screens/s>,<k draws/s>"` replaces the reference scores the thresholds are multiples of |

@@ -48,6 +48,9 @@ void port_PresentAgain();
 // reG2-3D (GitHub #63): video_port.cpp
 bool port_WindowOutOfSight();
 void port_SleepNs(unsigned long long ns);
+#if defined(__ANDROID__)
+void port_PreferRefreshFor(unsigned limit); // reG2-3D: main.cpp
+#endif
 // reG2-3D (GitHub #214): the in-game zoom keys read the keyboard and stay out of the frontend.
 bool port_DikHeld(DWORD dik);
 bool port_FrontendActive();
@@ -428,6 +431,10 @@ void ApplySettings()
         PortSettings::ApplyRenderOptions();
     }
     UpdateLimit(); // reG2-3D
+#if defined(__ANDROID__)
+    // reG2-3D: the setting, not the limit in force: a pause does not switch the screen
+    port_PreferRefreshFor(sMaxFps);
+#endif
 }
 
 void Reset()

@@ -1887,6 +1887,8 @@ struct MuzzleSlot
     float mP[3];
     float mD[3];
     int mSeq;
+    float mLeft[3]; // the left hand's gun, of a body that holds the paired pistols
+    bool mPaired;
 };
 MuzzleSlot sMuzzles[64];
 int sMuzzleNext;
@@ -1894,7 +1896,20 @@ int sMuzzleSeq;
 } // namespace
 
 static void EyeTiltPoint(const Instance& instance, float p[3], bool direction);
-void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int weaponModel)
+
+// The left fist's gun of the paired pistols: the model is authored for the right hand, so the left takes its mirror
+// image about the body's centre line, one negated basis column of the hand's own matrix.
+static void PairedHandMatrix(const float leftHand[16], float out[16])
+{
+    memcpy(out, leftHand, 16 * sizeof(float));
+    for (int i = 0; i < 4; i++)
+    {
+        out[i] = -out[i];
+    }
+}
+
+// `leftMatrix`: the left hand's gun (PairedHandMatrix), null for a body with one weapon.
+void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], const float* leftMatrix, int weaponModel)
 {
     if (!instance.mSource || weaponModel < 0)
     {
@@ -1909,20 +1924,22 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
     WeaponMuzzlePoint(weaponModel, pWeapon, muzzle);
     // The weapon rides the hand joint's own matrix (models.vert.glsl uAttachMatrix * aPos), then the instance
     // transform: glTF's Y up becomes the level's Z up and the whole turns by the instance angle about it.
-    const float px = handMatrix[0] * muzzle[0] + handMatrix[4] * muzzle[1] + handMatrix[8] * muzzle[2] + handMatrix[12];
-    const float py = handMatrix[1] * muzzle[0] + handMatrix[5] * muzzle[1] + handMatrix[9] * muzzle[2] + handMatrix[13];
-    const float pz = handMatrix[2] * muzzle[0] + handMatrix[6] * muzzle[1] + handMatrix[10] * muzzle[2] + handMatrix[14];
-    float sx = px * instance.mScale;
-    float sy = -pz * instance.mScale;
-    float sz = py * instance.mScale;
-    if (instance.mEyeTilt != 0.0f)
+    const float c = cosf(instance.mAngle);
+    const float s = sinf(instance.mAngle);
+    const auto place = [&](const float* m, float out[3])
     {
-        float at[3] = {sx, sy, sz};
-        EyeTiltPoint(instance, at, false);
-        sx = at[0];
-        sy = at[1];
-        sz = at[2];
-    }
+        const float px = m[0] * muzzle[0] + m[4] * muzzle[1] + m[8] * muzzle[2] + m[12];
+        const float py = m[1] * muzzle[0] + m[5] * muzzle[1] + m[9] * muzzle[2] + m[13];
+        const float pz = m[2] * muzzle[0] + m[6] * muzzle[1] + m[10] * muzzle[2] + m[14];
+        float at[3] = {px * instance.mScale, -pz * instance.mScale, py * instance.mScale};
+        if (instance.mEyeTilt != 0.0f)
+        {
+            EyeTiltPoint(instance, at, false);
+        }
+        out[0] = at[0] * c + at[1] * s + instance.mX;
+        out[1] = -at[0] * s + at[1] * c + instance.mY;
+        out[2] = at[2] + instance.mZ;
+    };
     // The barrel points down the hanging arm in every weapon model's own frame (build_weapon.py: the muzzle is the
     // model's furthest vertex along -Y, the grip at the fist), so the barrel's direction is that axis through the
     // hand's matrix — the same transform as the muzzle point, without the translation.
@@ -1940,8 +1957,6 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
         dsy = dir[1];
         dsz = dir[2];
     }
-    const float c = cosf(instance.mAngle);
-    const float s = sinf(instance.mAngle);
     float dirX = dsx * c + dsy * s;
     float dirY = -dsx * s + dsy * c;
     float dirZ = dsz;
@@ -1967,16 +1982,19 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int w
         sMuzzleNext = (sMuzzleNext + 1) % 64;
         pSlot->mKey = instance.mSource;
     }
-    pSlot->mP[0] = sx * c + sy * s + instance.mX;
-    pSlot->mP[1] = -sx * s + sy * c + instance.mY;
-    pSlot->mP[2] = sz + instance.mZ;
+    place(handMatrix, pSlot->mP);
+    pSlot->mPaired = leftMatrix != nullptr;
+    if (leftMatrix)
+    {
+        place(leftMatrix, pSlot->mLeft);
+    }
     pSlot->mD[0] = dirX;
     pSlot->mD[1] = dirY;
     pSlot->mD[2] = dirZ;
     pSlot->mSeq = sMuzzleSeq;
 }
 
-bool PedMuzzle(const void* pSource, float out[3])
+bool PedMuzzle(const void* pSource, float out[3], bool left)
 {
     if (!pSource)
     {
@@ -1987,9 +2005,10 @@ bool PedMuzzle(const void* pSource, float out[3])
         // A body not drawn for a few frames (off screen, gone) has no muzzle to give.
         if (sMuzzles[i].mKey == pSource && sMuzzleSeq - sMuzzles[i].mSeq <= 3)
         {
-            out[0] = sMuzzles[i].mP[0];
-            out[1] = sMuzzles[i].mP[1];
-            out[2] = sMuzzles[i].mP[2];
+            const float* pAt = left && sMuzzles[i].mPaired ? sMuzzles[i].mLeft : sMuzzles[i].mP;
+            out[0] = pAt[0];
+            out[1] = pAt[1];
+            out[2] = pAt[2];
             return true;
         }
     }
@@ -12005,7 +12024,9 @@ void Draw(const GLFuncs& gl)
                 const int muzzleModel = PortModels3D::FindWeapon(instance.mWeaponModel);
                 if (muzzleModel >= 0)
                 {
-                    PedMuzzleRecord(instance, pose.mHand, muzzleModel);
+                    float left[16];
+                    PairedHandMatrix(pose.mLeftHand, left);
+                    PedMuzzleRecord(instance, pose.mHand, instance.mWeaponModel == 10 ? left : nullptr, muzzleModel);
                 }
             }
         }
@@ -12690,16 +12711,10 @@ void Draw(const GLFuncs& gl)
                     const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
                     ModelUniform1f(gl, uAttach, 1.0f);
                     // weapon_type 10 (the paired pistols) is the same model in both fists: the right hand takes it
-                    // as it is, the left its mirror image about the body's centre line (the model is authored for
-                    // the right hand). The mirror is one negated basis column of the left hand's own matrix; the
-                    // shader's mat3 carries the normals through it and nothing in the model pass is culled, so
-                    // the reversed winding does not tell.
+                    // as it is, the left its mirror image (PairedHandMatrix). The shader's mat3 carries the normals
+                    // through it and nothing in the model pass is culled, so the reversed winding does not tell.
                     float pairedAttach[16];
-                    memcpy(pairedAttach, pPose->mLeftHand, sizeof(pairedAttach));
-                    pairedAttach[0] = -pairedAttach[0];
-                    pairedAttach[1] = -pairedAttach[1];
-                    pairedAttach[2] = -pairedAttach[2];
-                    pairedAttach[3] = -pairedAttach[3];
+                    PairedHandMatrix(pPose->mLeftHand, pairedAttach);
                     const int weaponHands = instance.mWeaponModel == 10 ? 2 : 1;
                     for (int weaponHand = 0; weaponHand < weaponHands; weaponHand++)
                     {

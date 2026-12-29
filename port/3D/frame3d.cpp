@@ -5799,9 +5799,45 @@ int PedLookRemap(const Ped* pPed)
 // stand for the silenced machine pistol the game gives him. Only the picture; the weapon stays the game's.
 int HeldShape(int type, unsigned int outfit)
 {
-    // Off until it has been seen on an agent in play: REG2_3D_AGENTPISTOLS=1 turns it on.
-    static const bool sOn = getenv("REG2_3D_AGENTPISTOLS") != NULL;
-    return sOn && type == weapon_type::silence_smg && (outfit & PortModels3DDraw::kPedLongCoat) ? weapon_type::dual_pistol : type;
+    return type == weapon_type::silence_smg && (outfit & PortModels3DDraw::kPedLongCoat) ? weapon_type::dual_pistol : type;
+}
+
+// A body whose one-barrelled weapon is drawn as two pistols (HeldShape) fires them in turn: every new muzzle flash is at
+// the other hand. One table for the bodies, one for the flashes, which keep their hand while they last.
+struct GunHand
+{
+    const void* mKey;
+    int mLastFrame;
+    int mPicture; // of a flash: the particle's picture, which only counts up
+    bool mLeft;
+};
+GunHand sTwoGuns[kKeptStates];
+GunHand sFlashHands[kKeptStates];
+
+// Is this flash at the left hand? `pFlash` the particle's sprite, `pShooter` the body's.
+bool FlashAtLeft(const void* pFlash, const void* pShooter, int picture)
+{
+    GunHand* pGuns = nullptr;
+    for (GunHand& guns : sTwoGuns)
+    {
+        if (pShooter && guns.mKey == pShooter && sFrameCounter - guns.mLastFrame <= 3)
+        {
+            pGuns = &guns;
+        }
+    }
+    if (!pGuns)
+    {
+        return false;
+    }
+    GunHand& flash = KeptState(sFlashHands, pFlash);
+    if (!flash.mLastFrame || sFrameCounter - flash.mLastFrame > 2 || picture < flash.mPicture)
+    {
+        pGuns->mLeft = !pGuns->mLeft;
+        flash.mLeft = pGuns->mLeft;
+    }
+    flash.mLastFrame = sFrameCounter;
+    flash.mPicture = picture;
+    return flash.mLeft;
 }
 
 void ReadPedLook(Sprite* pSprite, PedLook* pLook)
@@ -8065,7 +8101,8 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
                         continue;
                     }
                     float muzzle[3];
-                    if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle))
+                    if (pPart->mpSprite &&
+                        PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle, FlashAtLeft(p, pPart->mpSprite, particleFrame)))
                     {
                         fx = muzzle[0];
                         fy = muzzle[1];
@@ -9963,6 +10000,10 @@ bool HideSprite(void* pSprite)
                     {
                         const int gameType = pPed->mSelectedWeapon->GetWeaponType();
                         const int type = HeldShape(gameType, look.mOutfit);
+                        if (type != gameType)
+                        {
+                            KeptState(sTwoGuns, p).mLastFrame = sFrameCounter;
+                        }
                         const bool throwable = type == weapon_type::molotov || type == weapon_type::grenade;
                         const bool paired = type == weapon_type::dual_pistol;
                         const bool twoHanded = type == weapon_type::smg || type == weapon_type::silence_smg ||

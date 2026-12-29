@@ -372,7 +372,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
 // under the sprite. False when that body was not drawn holding a weapon this frame (or at all).
-bool PedMuzzle(const void* pSource, float out[3]);
+// `left`: the gun in the left hand, for a body that holds the paired pistols (else the one it has).
+bool PedMuzzle(const void* pSource, float out[3], bool left = false);
 // Frames since the body's muzzle was recorded; -1: never (REG2_3D_TRACERDBG's line).
 int PedMuzzleAge(const void* pSource);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
