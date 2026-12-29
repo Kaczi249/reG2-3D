@@ -59,6 +59,7 @@ class Server
         uint32_t peer = 0;
         std::string name;
         bool bot = false; // a bot client's (its hello): it plays but doesn't vote; kept with the name of one that left
+        bool walk = false; // reG2-3D: its client knows kWalkBit
         uint32_t token = 0; // the welcome's: a reconnect shows it to have this slot back as it was
         uint32_t joined = 0; // mJoins at its welcome
         uint32_t leftTick = 0; // the tick its connection went (a map change keeps the slot of one that may come back)
@@ -106,6 +107,8 @@ class Server
     void OnReceive(const TransportEvent& e);
     void AnswerPing(const TransportEvent& e); // the pong at once, and the ping it reports kept for the others
     void SendPings();
+    bool WalkAllowed() const; // reG2-3D: kWalkBit is taken: every client in the game knows it
+    bool mWalkSent = true; // reG2-3D: what the last pings said of it
     void OnHello(uint32_t peer, BitReader& r);
     std::string Refusal(const Hello& hello, bool read) const; // why a hello's client can't play here ("": it can)
     bool KeptForReturn(const Slot& s) const;

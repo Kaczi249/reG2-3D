@@ -47,7 +47,6 @@ void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha);
 // reG2-3D (turn 779): the GTA III-style crosshair, one of the RETICLE setting's two looks.
 void port_DrawGta3Reticle(f32 x, f32 y, f32 size, f32 alpha);
 bool port_LookFurther();
-float port_WalkPush(bool back); // reG2-3D: ANALOGUE WALK with CLASSIC controls
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
 unsigned long long port_MouseMovedFrame();
 unsigned long long port_FrameCount();
@@ -797,12 +796,6 @@ void PedControls(Player* pPlayer, Ped* pPed)
     {
         // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM with CLASSIC controls (P1.1)
         ClassicMouseAim(pPlayer, pPed);
-        // reG2-3D: ANALOGUE WALK with the CLASSIC controls: the game's FORWARD and BACKWARD are keys, their travel is
-        // the stick's
-        if (pPed && pPed == ControlledPed() && !pPed->get_car() && (pPlayer->mNowForwardPressed || pPlayer->mNowDownPressed))
-        {
-            sMoveAmount = port_WalkPush(!pPlayer->mNowForwardPressed);
-        }
         return;
     }
     Char* pChar = pPed->mGameObject;
@@ -900,6 +893,12 @@ void PedControls(Player* pPlayer, Ped* pPed)
 f32 MoveAmount()
 {
     return sMoveAmount;
+}
+
+bool ClassicWalk() // reG2-3D
+{
+    const Ped* pPed = ControlledPed();
+    return pPed && pPed->mGameObject && !pPed->get_car() && pPed != OnFootPed();
 }
 
 bool Walk(Char* pChar, Ang16* pFacing)

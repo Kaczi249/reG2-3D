@@ -367,6 +367,33 @@ void TestMessages()
         CHECK(back[i].tick == cmds[i].tick && back[i].buttons == cmds[i].buttons && back[i].typed == cmds[i].typed);
     }
 
+    // reG2-3D: ANALOGUE WALK's bit at the end of the commands, the pings and the hello: the bytes before it are those of a
+    // build without it, and a message without it reads as none
+    net::InputCmd walks[3] = {{7, 1, 0}, {8, 1 | net::kWalkBit, 0}, {9, 2 | net::kWalkBit, 0}}, runs[3] = {{7, 1, 0}, {8, 1, 0}, {9, 2, 0}};
+    for (int n = 1; n <= 3; n++)
+    {
+        net::BitWriter ww, rw;
+        net::WriteCommands(ww, 5, walks, n);
+        net::WriteCommands(rw, 5, runs, n);
+        net::BitReader wr(ww.Data().data(), ww.ByteCount()), rr(rw.Data().data(), rw.ByteCount());
+        CHECK(wr.Bits(8) == net::kMsgCommands && net::ReadCommands(wr, &ack, back, net::kMaxCmdsPerPacket) == n);
+        for (int i = 0; i < n; i++)
+        {
+            CHECK(back[i].tick == walks[i].tick && back[i].buttons == walks[i].buttons);
+        }
+        CHECK(rr.Bits(8) == net::kMsgCommands && net::ReadCommands(rr, &ack, back, net::kMaxCmdsPerPacket) == n);
+        for (int i = 0; i < n; i++)
+        {
+            CHECK(back[i].buttons == runs[i].buttons);
+        }
+    }
+    CHECK(!pgot.walk);
+    pings.walk = true;
+    net::BitWriter pw2;
+    net::WritePings(pw2, pings);
+    net::BitReader pr2(pw2.Data().data(), pw2.ByteCount());
+    CHECK(pr2.Bits(8) == net::kMsgPings && net::ReadPings(pr2, pgot) && pgot.walk && pgot.ms[1] == 37);
+
     net::SnapshotHeader h = {5000, 4990, 4998}, hb;
     h.forwarded.count[1] = 3;
     h.forwarded.controls[1][0] = 0x101;
@@ -382,13 +409,46 @@ void TestMessages()
     CHECK(hb.forwarded.count[0] == 0 && hb.forwarded.count[1] == 3 && hb.forwarded.count[5] == 1);
     CHECK(hb.forwarded.controls[1][0] == 0x101 && hb.forwarded.controls[1][1] == 0x101 && hb.forwarded.controls[1][2] == 0xFFF);
     CHECK(hb.forwarded.controls[5][0] == 0x020);
+    // reG2-3D: their walk, behind a delta with and without its check; without any, not a bit more
+    CHECK(!net::AnyForwardedWalk(hb.forwarded));
+    for (int checked = 0; checked < 2; checked++)
+    {
+        net::Schema one;
+        one.types.push_back({"thing", {{"a", 8, false}}});
+        net::Snapshot empty, things;
+        for (uint32_t id = 1; id <= 30; id++) // a check of them is longer than the walk's bits
+        {
+            net::EntityState e = {};
+            e.id = id;
+            things.entities.push_back(e);
+        }
+        net::SnapshotHeader walk = h, got;
+        walk.forwarded.controls[1][1] |= net::kWalkBit;
+        walk.forwarded.controls[5][0] |= net::kWalkBit;
+        for (const net::SnapshotHeader* from : {&h, &walk})
+        {
+            net::BitWriter fw;
+            net::WriteSnapshotHeader(fw, *from);
+            net::WriteDelta(fw, one, empty, things, checked != 0);
+            const size_t before = fw.BitCount();
+            net::WriteForwardedWalk(fw, from->forwarded, checked != 0);
+            CHECK(from == &walk ? fw.BitCount() - before <= net::kForwardedWalkBits : fw.BitCount() == before);
+            net::BitReader fr(fw.Data().data(), fw.ByteCount());
+            net::Snapshot snap;
+            net::DeltaCheck check;
+            CHECK(fr.Bits(8) == net::kMsgSnapshot && net::ReadSnapshotHeader(fr, got) && net::ReadDelta(fr, one, empty, snap, &check));
+            net::ReadForwardedWalk(fr, got.forwarded);
+            CHECK(!fr.Overflow() && got.forwarded.controls[1][0] == from->forwarded.controls[1][0] &&
+                  got.forwarded.controls[1][1] == from->forwarded.controls[1][1] && got.forwarded.controls[5][0] == from->forwarded.controls[5][0]);
+        }
+    }
 
     // Every slot with inputs, the last one too
     net::SnapshotHeader all = {7000, 7000, 6999}, allb;
     for (int i = 0; i < net::kMaxForwardSlots; i++)
     {
         all.forwarded.count[i] = 1;
-        all.forwarded.controls[i][0] = (uint16_t)(0x100 + i);
+        all.forwarded.controls[i][0] = 0x100 + i;
     }
     net::BitWriter aw;
     net::WriteSnapshotHeader(aw, all);

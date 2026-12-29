@@ -6,6 +6,7 @@
 #include "Player.hpp"
 #include "char.hpp"
 #include "enums.hpp"
+#include "input_bits.hpp"
 #include "minimap.hpp" // reG2-3D (turn 843): the brief's band, which the stamina bar stands above
 #include "settings.hpp"
 #include "twin_stick.hpp"
@@ -18,6 +19,8 @@
 #if defined(GTA2_PORT_SDL)
 // The SPRINT binding's state (compat/src/pad.cpp).
 bool port_SprintHeld();
+// The travel, 0..1, of the stick that holds FORWARD or BACKWARD; 1 if a key or a button does (compat/src/pad.cpp).
+float port_WalkPush(bool back);
 #endif
 
 namespace PortPlayExtras
@@ -37,6 +40,7 @@ const f32 kStepSeconds = 1.0f / 30.3f;
 // kRunStick on he runs as the game has him, and between the two the pace follows the stick.
 const f32 kWalkStick = 0.45f;
 const f32 kRunStick = 0.90f;
+const s32 kPlayerRun = 0x400; // raw Fix16: a new body's mRunOrJumpSpeed (char.cpp), 1/16 of a block a step
 
 bool sCaptured;
 s32 sBaseRun; // raw Fix16: what the player's mRunOrJumpSpeed and mWalkSpeed are without SPRINT / JUMP ASSIST
@@ -46,6 +50,39 @@ bool sLocked; // ran dry: needs the key released and the bar full again
 f32 sDelay;
 f32 sBarHold;
 bool sSprinting;
+bool sWalks[MAX_PLAYERS]; // this step's kWalkInput, by player
+
+// The stick's place between a walk (0 or less) and a run (1 or more).
+f32 WalkToRun(f32 travel)
+{
+    return (travel - kWalkStick) / (kRunStick - kWalkStick);
+}
+
+bool OnFoot(const Ped* pPed)
+{
+    const s32 state = pPed->mPedState1;
+    return state == ped_state_1::walking_0 || state == ped_state_1::standing_still_7 || state == ped_state_1::flee_or_running_1;
+}
+
+// A network game's other players, on the server and on each client alike: their kWalkInput comes with their commands and
+// with the controls the server forwards. The speed is part of the world a client rolls back: nothing is kept here.
+void OtherPlayerWalk(Char* pChar)
+{
+    Ped* pPed = pChar->mpPed;
+    const Player* pPlayer = pPed ? pPed->mPlayer : NULL;
+    if (!pPlayer || pPlayer == gGame_0x40->mLocalPlayer || pPlayer->mPlayerIdx >= MAX_PLAYERS || pPlayer->mPlayerPed != pPed)
+    {
+        return;
+    }
+    if (sWalks[pPlayer->mPlayerIdx] && OnFoot(pPed) && !pPlayer->mJumping && pChar->mCharState != Char_B4_state::Jumping_15)
+    {
+        pChar->mRunOrJumpSpeed = pPed->mWalkSpeed;
+    }
+    else if (pChar->mRunOrJumpSpeed == pPed->mWalkSpeed) // only the walk makes it that
+    {
+        pChar->mRunOrJumpSpeed.mValue = kPlayerRun;
+    }
+}
 
 bool IsLocalPlayerChar(const Char* pChar, Ped** ppPed)
 {
@@ -83,8 +120,47 @@ void Fill(f32 x, f32 y, f32 w, f32 h, s32 colour)
 }
 } // namespace
 
+u32 StickWalk(u32 controls)
+{
+#if defined(GTA2_PORT_SDL)
+    if (!(controls & (input_bit::Forward | input_bit::Backward)) || !PortSettings::AnalogWalk() || !gGame_0x40 ||
+        !gGame_0x40->mLocalPlayer)
+    {
+        return 0;
+    }
+    if (IsNetworkGame())
+    {
+        // Every network player has the CLASSIC controls; a client drops the bit where the server can't take it.
+        const Ped* pPed = gGame_0x40->mLocalPlayer->mPlayerPed;
+        if (!pPed || pPed->mCar)
+        {
+            return 0;
+        }
+    }
+    else if (!PortTwinStick::ClassicWalk())
+    {
+        return 0;
+    }
+    // In the top-down view the player is a sprite with the game's walk and run frames alone: the pace is one of the two,
+    // changing at the middle of the band.
+    return WalkToRun(port_WalkPush(!(controls & input_bit::Forward))) < 0.5f ? kWalkInput : 0;
+#else
+    return 0;
+#endif
+}
+
+u32 TakeWalk(const Player* pPlayer, u32 inputs)
+{
+    if (pPlayer->mPlayerIdx < MAX_PLAYERS)
+    {
+        sWalks[pPlayer->mPlayerIdx] = (inputs & kWalkInput) != 0;
+    }
+    return inputs & ~kWalkInput;
+}
+
 void Start()
 {
+    memset(sWalks, 0, sizeof(sWalks));
     sStamina = 1.0f;
     sLocked = false;
     sDelay = 0.0f;
@@ -95,6 +171,10 @@ void Start()
 void BeforeCharUpdate(Char* pChar)
 {
     Ped* pPed = NULL;
+    if (pChar && IsNetworkGame() && gGame_0x40)
+    {
+        OtherPlayerWalk(pChar);
+    }
     if (!pChar || !IsLocalPlayerChar(pChar, &pPed))
     {
         return;
@@ -108,11 +188,12 @@ void BeforeCharUpdate(Char* pChar)
     f32 scale = 1.0f;
     f32 pace = 1.0f; // of the run alone: the walk speed is what the game's own errands go at
     const bool single = !IsNetworkGame() && !PortSaves::Replaying();
-    const s32 state = pPed->mPedState1;
-    const bool onFoot = state == ped_state_1::walking_0 || state == ped_state_1::standing_still_7 ||
-        state == ped_state_1::flee_or_running_1;
+    const bool onFoot = OnFoot(pPed);
     const bool jumping = gGame_0x40->mLocalPlayer->mJumping || pChar->mCharState == Char_B4_state::Jumping_15;
     const bool moving = pChar->mVelocity.mValue > 0;
+    // ANALOGUE WALK in the input word: the CLASSIC controls, live, in a replay and in a network game alike
+    const Player* pPlayer = gGame_0x40->mLocalPlayer;
+    const bool walks = pPlayer->mPlayerIdx < MAX_PLAYERS && sWalks[pPlayer->mPlayerIdx];
     if (single)
     {
         const bool pressed = PortSettings::Sprint() && !jumping && onFoot && SprintHeld();
@@ -165,13 +246,12 @@ void BeforeCharUpdate(Char* pChar)
         {
             scale = 1.0f;
         }
-        // reG2-3D (turn 1045): ANALOGUE WALK. Not in a sprint or a jump, and as SPRINT only in a single player's game:
-        // the pace is part of the simulation. The game takes the walk's sprite frames at this pace by itself
-        // (Char::CheckCollisionsAndUpdateAnim: a run is whatever is faster than a walk), the 3D body goes by the ground
-        // it covers.
+        // reG2-3D (turn 1045): ANALOGUE WALK. Not in a sprint or a jump. The game takes the walk's sprite frames at
+        // this pace by itself (Char::CheckCollisionsAndUpdateAnim: a run is whatever is faster than a walk), the 3D
+        // body goes by the ground it covers.
         if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0 && PortSettings::AnalogWalk())
         {
-            f32 t = (PortTwinStick::MoveAmount() - kWalkStick) / (kRunStick - kWalkStick);
+            f32 t = walks ? 0.0f : WalkToRun(PortTwinStick::MoveAmount());
             // reG2-3D (turn 1050): in the top-down view the player is a sprite (also when the 3D pipeline draws it),
             // with only the game's walk and run frames, and run frames at a slow run slide over the ground: the pace
             // is one of the two there, changing at the middle of the band. The 3D view's body blends the two gaits,
@@ -187,6 +267,10 @@ void BeforeCharUpdate(Char* pChar)
     else
     {
         sSprinting = false;
+        if (walks && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0)
+        {
+            pace = static_cast<f32>(sBaseWalk) / static_cast<f32>(sBaseRun);
+        }
     }
     pChar->mRunOrJumpSpeed.mValue = static_cast<s32>((static_cast<long long>(sBaseRun) * static_cast<long long>(scale * pace * 100.0f + 0.5f)) / 100);
     pPed->mWalkSpeed.mValue = static_cast<s32>((static_cast<long long>(sBaseWalk) * static_cast<long long>(scale * 100.0f + 0.5f)) / 100);

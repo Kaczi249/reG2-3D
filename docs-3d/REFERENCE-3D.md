@@ -7681,7 +7681,12 @@ path); TWIN STICK's aim in the top-down view is not a pitch and stays as it is.
 
 **ANALOGUE WALK** (`port_analog_walk`, GAME > PLAYER) also works with the CLASSIC controls in the top-down view: the
 stick still presses the game's FORWARD or BACKWARD key, and `port_WalkPush` (`compat/src/pad.cpp`) gives how far it is
-pushed; under two thirds he walks, past that he runs, and a key always runs. Single player only, as before.
+pushed; under two thirds he walks, past that he runs, and a key always runs. With these controls the walk is a bit of
+the input word (`PortPlayExtras::kWalkInput`, 0x400000, above the original's 22 bits; `Player::SetInputs` takes it out):
+a replay's records carry its changes, and `mFlags[31]` = '1' in the replay's header says so (without it the bit is not
+read, so older files play as before), and a network game's commands carry it once every client has announced it
+(`port/docs/netcode.md`, "Wire format"). The 3D view's and TWIN STICK's walk (its direction, not only its pace) is
+still in no recording. On a phone the CLASSIC controls' touch stick passes the thumb's travel on.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
 LIGHTING option turned on (`ApplyRenderOptions` gives its value to `port_SetRenderOptions` too); the PIXEL LIGHTING row

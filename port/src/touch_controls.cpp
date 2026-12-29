@@ -1721,10 +1721,15 @@ void Update()
         if (i == 0 && sMode == kClassic)
         {
             // reG2-3D (turn 911): the left stick axes carry CLASSIC's pointing stick (the movement controls are bound
-            // to the stick by default: the ped turns with left / right and walks with up).
+            // to the stick by default: the ped turns with left / right and walks with up). Pushed as far as the thumb
+            // has the ring's stick, for ANALOGUE WALK (port_WalkPush takes both axes together), and past the dead zone.
             const u32 walk = sSticks[0].mOn ? WalkToward(sSticks[0].mDx, sSticks[0].mDy) : 0;
-            axes[SDL_GAMEPAD_AXIS_LEFTX] = (walk & kRight) ? 32767 : ((walk & kLeft) ? -32767 : 0);
-            axes[SDL_GAMEPAD_AXIS_LEFTY] = (walk & kUp) ? -32767 : ((walk & kDown) ? 32767 : 0);
+            // reG2-3D: the thumb's travel, not all of it
+            const bool both = (walk & (kLeft | kRight)) && (walk & (kUp | kDown));
+            const f32 travel = sqrtf(sSticks[0].mDx * sSticks[0].mDx + sSticks[0].mDy * sSticks[0].mDy) * (both ? 0.7072f : 1.0f);
+            const s32 push = static_cast<s32>(SDL_clamp(fmaxf(travel, PortSettings::SteerDead() * 0.01f + 0.02f), 0.0f, 1.0f) * 32767);
+            axes[SDL_GAMEPAD_AXIS_LEFTX] = (walk & kRight) ? push : ((walk & kLeft) ? -push : 0);
+            axes[SDL_GAMEPAD_AXIS_LEFTY] = (walk & kUp) ? -push : ((walk & kDown) ? push : 0);
         }
         else if (sSticks[i].mOn)
         {

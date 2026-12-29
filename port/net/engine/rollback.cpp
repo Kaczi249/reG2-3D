@@ -18,6 +18,8 @@
 #include "Source/SoundObject.hpp"
 #include "Source/TagGame.hpp"
 #include "port/src/net_hooks.hpp"
+#include "port/src/playextras.hpp" // reG2-3D: kWalkInput
+#include "port/net/core/protocol.hpp" // reG2-3D: kWalkBit
 #include <algorithm>
 #include <stddef.h>
 #include <string.h>
@@ -176,6 +178,8 @@ void net::engine::ResimStepStart()
     PortInterp::SnapshotResim();
 }
 
+static_assert(net::kWalkBit == PortPlayExtras::kWalkInput, "the command's bit is the input word's"); // reG2-3D
+
 void net::engine::ResimTick(const uint32_t* buttons, int count)
 {
     Game* g = gGame_0x40;
@@ -193,7 +197,8 @@ void net::engine::ResimTick(const uint32_t* buttons, int count)
         Player* p = g->mPlayers[i];
         if (p && p->mInUse)
         {
-            p->SetInputs(buttons[i] & 0xFFF); // the controls only: key events (chat) happen once, not per resim
+            // the controls only: key events (chat) happen once, not per resim
+            p->SetInputs(buttons[i] & (0xFFF | PortPlayExtras::kWalkInput)); // reG2-3D: ANALOGUE WALK is one of them
         }
     }
     ProtectPlayers();
