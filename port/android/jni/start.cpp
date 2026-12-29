@@ -44,7 +44,7 @@ void* PumpLog(void*)
                 start = i + 1;
             }
         }
-        memmove(line, line + start, used - start);
+        memmove(line, line + start, used - start); // reG2-3D
         used -= start;
     }
     return NULL;
