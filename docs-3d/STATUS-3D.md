@@ -4002,3 +4002,15 @@ and bars like the usual HUD's, simpler; the camera that went into the roof on ra
 **Now** see "Virtual reality" and "Lamp shadows that stay still" in `REFERENCE-3D.md`.
 **The flicker's main cause** was a lamp under a bridge that shone through the deck. In a night drive over one the brightness that goes and comes back between frames fell from 2.05 to 1.03 (Vulkan) and from 2.23 to 1.25 (OpenGL),
 the rest being the street that goes by. By day, standing, walking and turning the head, no flicker was found on either renderer.
+
+## Turn 1126 — render performance and quality audit: measured baselines and an ordered plan
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `docs-3d/RENDER-PERF.md`, `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/status/INDEX.md`
+- **Verified:** hidden runs at 2560x1440, bil 44.5,102, `REG2_3D_PROF=2 REG2_3D_VKGPU=1`: RX 9070 XT Vulkan FULL raster GPU 2.6 ms (gather 0.94-0.96), path tracing on 26.7-31.6 ms a frame (30-38 fps); Radeon 610M OpenGL HIGH 0.75 GPU 25.1-25.9 ms (world 16.2-16.7; `REG2_3D_BUMP=0` 17.17), Vulkan HIGH 0.75 GPU 36-41 ms (shadows 8.4, post 5.5); fixed-camera diffs: gather full/lite mean 0.71/255 and 1.57 % of pixels > 8, bump on/off 4.1/255 and 11.7 %, path tracing/raster 12.0/255 and 62.3 %
+
+**Asked for by the owner:** look through the repo and code, search the web for the best optimisation techniques for this renderer — the best frame at the best picture.
+**What the page holds.** `RENDER-PERF.md` has the measured pass-by-pass baselines for both GPUs and both renderers, the switches already optimal, the external guidance with its links (AMD RDNA guide, NVIDIA RTX and Vulkan best practices, Khronos hybrid ray tracing, Vulkan MDI/descriptor indexing, Intel TAA, Arm TAA, FSR 2/3, ReSTIR GI), and the plan in measured order.
+**The findings.** Path tracing (on in the registry) is 4-5x the raster frame: full-size trace plus seven full-size blur dispatches and 130-152 re-built bent meshes a frame — half-size and time-amortised tracing first. On the 610M the world pass is 16.5 ms and its relief/parallax block is 7.2 ms of it, though the shader already fades relief to zero far away — early-out per draw keeps the picture. On the RX the light gather is 0.94 ms of 2.6 ms and `GATHERLITE` is 0.39 ms at 0.7/255 difference — temporal reuse, not dropping the rays. There is no TAA (FXAA lives in the post pass, off below ULTRA), so HIGH and phones have no AA: TAA/TAAU is the quality and fill lever. Vulkan is 44 % slower than OpenGL on the 610M (shadows 8.4 vs 2.3, post 5.5 vs 0); keep the auto choice on OpenGL until that gap is closed.
+**Measured.** No renderer code changed; the numbers are in `RENDER-PERF.md`.

@@ -102,6 +102,7 @@ Each working turn ends with a section `## Turn <N> — <title>` appended to [STA
 | [STATUS-3D.md](STATUS-3D.md), `status/` | open items and the work log |
 | [UPSTREAM-3D.md](UPSTREAM-3D.md) | the register of changes in upstream files, how the fork is kept in git |
 | [VULKAN-3D.md](VULKAN-3D.md) | the Vulkan backend |
+| [RENDER-PERF.md](RENDER-PERF.md) | render performance and quality audit, industry guidance, and the ordered plan |
 | [models-kb/](models-kb/README.md) | the models knowledge base |
 | [CARS-PLAN.md](CARS-PLAN.md) | the car models' plan and journal (Polish; the journal describes the removed Blender builder) |
 | [PLAN-MENU.md](PLAN-MENU.md) | the new menus: done and to do |

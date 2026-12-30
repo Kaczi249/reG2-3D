@@ -1,0 +1,282 @@
+# Render performance and quality — audit and plan (turn 1126)
+
+What the renderer costs today, what the industry's current guidance says applies to it, and the order in which to
+attack it — for the best frame at the best picture. Measured on 2026-12-31, hidden runs, 2560×1440 (the registry's
+full display mode; screenshots are 2560×1440 and the shared frame reports 1920×1080 at scale 0.75), level `bil`,
+start street (44.5, 102), day hour 12 and night hour 22.
+
+Both GPUs on this machine were measured: the discrete RX 9070 XT (Vulkan, FULL) and the integrated Radeon 610M
+(`DRI_PRIME=1`, HIGH, render scale 0.75) on OpenGL and Vulkan.
+
+## How it was measured
+
+```
+GAME_DIR=/tmp/reg2perf   # data/ and player/ linked, own registry with skip_frontend, map bil
+REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 \
+REG2_3D_PROF=2 REG2_3D_PROFFRAMES=120 [REG2_3D_VKGPU=1] reG23D > log 2>&1
+```
+
+`[gpuprof]` = OpenGL GPU time per pass; `[gpuprof] vulkan` = Vulkan stage timestamps; `[prof] period` = frame period
+and CPU pass times; switches flipped with the test API's `env`; pictures compared with PIL (mean |Δ| per channel over
+255, and the share of pixels whose largest channel difference is over 8).
+
+## Measured baselines
+
+### RX 9070 XT — Vulkan, FULL, 2560×1440, raster
+
+| stage | day (ms) | night (ms) |
+|---|---|---|
+| shadows (near + far + lamps) | 0.60 | 1.35 |
+| world + sky | 0.65 | 0.85 |
+| models | 0.24–0.33 | 0.36 |
+| **light gather** | **0.94–0.96** | **1.15** |
+| post | 0.11–0.12 | 0.10 |
+| copy | 0.04–0.05 | 0.04 |
+| GPU total | ~2.6 | ~3.8 |
+| frame period | 6.95 (144 Hz cap) | 6.38 (cap; busy machine) |
+
+CPU side (day): 3D passes 2.2–2.8 ms (near shadow 0.55–0.65, models 0.42–0.64, compose 1.0–1.4), the game's own draw
+~1.6 ms — the frame is GPU-bound at 144 Hz on this card.
+
+Gather toggles (day, same camera):
+
+| switch | gather (ms) | picture vs full gather |
+|---|---|---|
+| full (default FULL) | 0.94–0.96 | — |
+| `REG2_3D_GATHERLITE=1` (10 taps, no rays) | **0.39** | mean 0.71 / 0.69 / 0.57, **1.57 %** of pixels > 8 |
+| gather off | 0.03 | mean 3.98 / 3.54 / 3.09, 4.94 % > 8 |
+
+The hardware ray-query part of the gather (4 rays + up to 6 lamp rays per half-size pixel) is ~0.55 ms of a 2.6 ms
+frame; the screen-space samples it replaces cost another ~0.12 ms. `REG2_3D_RAYS` flipped at run time changed
+nothing (the device is created with or without the extensions); `GATHERLITE` is what skips the rays.
+
+### RX 9070 XT — Vulkan, PATH TRACING on (the registry has `port_3d_path_tracing = 1`)
+
+| how it was switched on | frame period | fps | trace part |
+|---|---|---|---|
+| option on at start | **26.7–31.6 ms** | 30–38 | `[prof] post` 22.3–26.6 ms; `[gpuprof] vulkan gather` 10.6–11.5 ms |
+| `env REG2_3D_PATHTRACE 1` in a running raster game | 16.0 ms | 62 | post 11.6, gather 10.2 |
+| raster (off) | 6.95 ms | 144 | gather 0.94 |
+
+Picture against raster: mean 12.0 / 9.9 / 7.6, 62.3 % of pixels > 8 — it is a different renderer, not a filter.
+Changing `REG2_3D_RENDERSCALE` at run time did not lower the trace cost (`gather` 11.5 ms at scale 0.5): the trace
+target keeps the size it was created with.
+
+Why starting with the option on costs ~10 ms more than flipping it on later is not yet explained (the trace scene is
+built at boot, with 130–152 bent skinned meshes and 334–421k bent triangles rebuilt per frame; see the log's
+`[vk3d] traced scene:` lines). Worth one measurement before anything is rewritten.
+
+### Radeon 610M — OpenGL, HIGH, render scale 0.75, 2560×1440, day
+
+| pass | ms |
+|---|---|
+| **world** | **16.2–16.7** |
+| models | 3.8–4.8 |
+| near shadow | 2.2–2.3 |
+| far shadow | 0.1 |
+| sky | 0.3 |
+| compose | 1.8 |
+| GPU total | 25.1–25.9 |
+| frame period | ~28 ms (fps ~35) |
+
+Clean A/B on the world pass (each switch alone, five seconds each):
+
+| switch | world (ms) | passes (ms) | picture |
+|---|---|---|---|
+| default (HIGH) | 16.2–16.7 | 25.1–25.9 | — |
+| `REG2_3D_BUMP=0` (no relief/parallax) | **9.03** | **17.17** | mean 4.18 / 4.07 / 3.56, **11.7 %** > 8 |
+| `REG2_3D_SHADOWS=0` | 14.77 | 23.28 | no shadow taps |
+| `REG2_3D_DEPTHFIRST=0` | 17.99 | 26.94 | off (depth-first is worth 1.8 ms) |
+| `REG2_3D_CLOUDSHADOW=0` | 16.65 | 25.65 | no change (already a map) |
+| `REG2_3D_TILESPEC=0` at run time | 16.73 | 25.06 | no change (compile-time switch) |
+| `REG2_3D_RENDERSCALE=0.5` | 10.38 | ~20 | lower resolution |
+
+On an integrated GPU the world fragment shader is 2/3 of the frame, and its relief/parallax block is nearly half of
+that. The picture difference of turning it off is why it stays on — but see "P0 — relief early-out" below: the
+shader already fades the relief out at distance and still pays for the code on every pixel.
+
+### Radeon 610M — Vulkan, HIGH, render scale 0.75, 2560×1440, day
+
+| stage | ms |
+|---|---|
+| **shadows** | **8.34–8.52** |
+| world + sky | 17.59–17.60 |
+| models | 3.38–4.07 |
+| gather | 0.47 |
+| **post** | **5.49** |
+| copy | 0.49 |
+| GPU total | ~36 |
+| frame period | 41.2 ms (fps 24) |
+
+The shared frame works here too (EGL image import of the 1920×1080 image). Vulkan is 44 % slower than OpenGL at the
+same tier and scale on this GPU: world, sky and models match OpenGL; **shadows (+6.1 ms) and the `post` stage
+(+5.5 ms, though POST is off at HIGH)** are the whole gap. The `post` stamp likely covers the cross-API wait or a
+full-frame copy into the linear shared image — it has to be split before the backend can be called equal. Until then
+the auto tier keeps OpenGL on integrated GPUs (as turn 1089 measured).
+
+## What is already optimal — keep it
+
+- Depth prepass of the opaque world (worth 1.8 ms on the 610M), front-to-back world draws.
+- Static level shadow maps plus 32×32 dynamic caster tiles; one caster gathering for near + lamps; solid depth-only
+  pipelines for casters without holes; sun-step keys (far map redrawn only when the sun actually moves).
+- PCF: 12-tap Vogel (6 on phones), early-out after the first half when it agrees, `textureGather` smooth taps.
+- Half-size light gather, half-size sun rays, cloud map, sky/clouds at a third of the picture.
+- Model coarse LOD tiers, effect budgets, model streaming on all cores, shader binary cache, prewarm.
+- Draw merging of contiguous world batches (record of a 2560×1440 shot is 0.2–0.3 ms on the RX).
+- Occlusion culling off (measured 0–6 % of batches for 0.01–0.05 ms — turn 1000).
+- One-frame-late wait (`PresentTpp`) and frame submission without waiting.
+
+## What the industry guidance says (and where it applies here)
+
+| source | point that matters here |
+|---|---|
+| [AMD GPUOpen — RDNA Performance Guide](https://gpuopen.com/learn/rdna-performance-guide/) | keep allocations static, barriers minimal and exact; read-only resources enable compression; avoid storage usage on render targets; use non-linear layouts |
+| [NVIDIA — Tips and Tricks: Ray Tracing Best Practices](https://developer.nvidia.com/blog/rtx-best-practices/) | AS build/update under 2 ms; mark geometry `OPAQUE`; move AS management to an async compute queue; denoising is part of the effect; increase rays/denoiser quality with the setting, keep shading simple |
+| [NVIDIA — Best Practices: Using NVIDIA RTX Ray Tracing](https://developer.nvidia.com/blog/best-practices-using-nvidia-rtx-ray-tracing/) | cull TLAS instances and use LOD; reuse/update dynamic BLAS instead of rebuilding; update only visible objects, skip distant small ones; small payloads; terminate rays on first hit |
+| [Khronos — Vulkan Ray Tracing Best Practices for Hybrid Rendering](https://www.khronos.org/blog/vulkan-ray-tracing-best-practices-for-hybrid-rendering) | hybrid raster + RT sharing scene descriptors; TLAS rebuild vs refit rules |
+| [Vulkanised 2025 — NVIDIA, execution reordering for RT](https://www.vulkan.org/user/pages/09.events/vulkanised-2025/T49-Eric-Werness-NVIDIA.pdf) | rays from nearby pixels diverge; reordering/incoherence is a major RT cost (VK_EXT_ray_tracing_invocation_reorder on RDNA 3+/Xe2) |
+| [Vulkanised 2025 — LunarG, writing a Vulkan renderer in 2025](https://www.vulkan.org/user/pages/09.events/vulkanised-2025/T41-Charles-Giessen-LunarG.pdf) | descriptor indexing, buffer device address and `VK_EXT_descriptor_buffer` are the modern baseline; descriptor-buffer hardware can also be a fast path |
+| [Vulkan docs — Multi-Draw Indirect](https://docs.vulkan.org/tutorial/latest/Advanced_Vulkan_Compute/07_GPU_Driven_Pipelines/04_multi_draw_indirect_mdi.html), [Descriptor indexing](https://docs.vulkan.org/samples/latest/samples/extensions/descriptor_indexing/README.html) | GPU-driven culling + one indirect draw per pass; bindless materials; only useful once CPU submission is the bottleneck |
+| [NVIDIA — Vulkan Dos and Don'ts](https://developer.nvidia.com/blog/vulkan-dos-donts/) | minimise pipeline binds, sort/group draws, no tiny command buffers |
+| [Intel — GameTechDev TAA (MiniEngine)](https://github.com/GameTechDev/TAA) | TAA as a post process: Halton sub-pixel jitter, history reprojection, **variance clipping** (the anti-ghosting core), fp16; 0.9–3.6 ms at 1080p on Iris Xe-class integrated GPUs |
+| [Arm — TAA for deferred shading on mobile](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/temporal-anti-aliasing) | on mobile the variance-clipping gamma trades stability against ghosting; luma modulation for validity |
+| [AMD GPUOpen — FSR 2](https://gpuopen.com/fidelityfx-super-resolution-2/), [FSR 3](https://gpuopen.com/fidelityfx-super-resolution-3/) | temporal upscaling, replaces TAA, supports dynamic resolution scaling; FSR 2: DX12 + Vulkan; FSR 3.1.6: Vulkan at feature parity with DX12; no ML hardware needed |
+| [Microsoft — Cascaded Shadow Maps](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps) | PCF vs variance shadow maps; cascade filtering pitfalls (larger kernels already in place here) |
+| [ReSTIR GI (Bitterli et al., SIGGRAPH 2021)](https://research.nvidia.com/publication/2021-06_ReSTIR-GI:-Path) | temporal resampling of GI paths: reuse last frame's paths instead of tracing every pixel every frame |
+| [AMD GPUOpen — mesh shader best practices](https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices) | meshlets only pay off with GPU-driven culling and a supporting cache hierarchy — not a first move here |
+
+## Findings and plan
+
+Ordered by measured gain per unit of risk. Each item names the code it touches.
+
+### P0 — PATH TRACING: amortise in time and space (the registry has it ON)
+
+Current: 26–31 ms a frame at 2560×1440 (30–38 fps) against 6.95 ms (144 fps) raster. The trace target is full size,
+and the denoiser is `trace_rt` plus **seven full-size dispatches** (`trace_blur`, steps 0..6: temporal gather, five
+à-trous passes, composite; `vk3d_trace.inl` `Record` loops `step = -1..6`). The temporal history already reaches 40
+frames (`trace_blur.comp.glsl` `Past()`). Rays therefore do not need to be redrawn at every pixel every frame.
+
+1. **Trace at half resolution and let the existing à-trous pass upscale.** Ray count and the five smoothing passes
+   drop 4×. Depth/normal already sit in `iPlace`/`iRawB`, so the upsample can stay edge-aware. Expected: the 10–26 ms
+   trace part down to ~3–7 ms (100+ fps) at almost the same denoised picture. Run the blur steps at the reduced size;
+   keep the final lay-on at full size.
+2. **Amortise across frames (checkerboard or 1-in-N pixel updates).** `Past()` already accumulates up to 40 frames
+   and clamps the history by the 5×5 neighbourhood's variance, the same mechanism ReSTIR-style temporal reuse and TAA
+   use. Trace 1/2 or 1/4 of the half-size pixels a frame in a rotating pattern; the temporal pass fills the rest.
+   Expected another 2–4× off the trace stage.
+3. **Light lookup per bounce.** `trace_rt.comp.glsl` `Lamps()` walks every dynamic light by group spheres for every
+   path vertex. The raster shaders and `GatherLampShade` already use the slab grid (`LightSlabs`/`LightWord` in
+   `lighting.glsl`); use it here, and skip lamps beyond the cluster.
+4. **Skinned meshes: update, do not rebuild.** Every frame `Record()` computes new bent vertices and builds fresh
+   BLASes: log shows 130–152 bent meshes, 334–421k triangles at the start street. NVIDIA's guidance is an update of
+   the dynamic BLAS ("bending but not breaking" is the good case) plus instance culling; and the TLAS build can run
+   on an async compute queue if a second queue is added in `Init()` (currently one queue).
+5. **One measurement first:** why is the option-on-at-start frame (26–32 ms) ~10 ms slower than enabling it through
+   `env` in a running raster game (16 ms)? If the trace scene at boot differs from the one built later, fixing that
+   is free.
+6. `REG2_3D_PATHBOUNCES=1` (default 2) is already the knob to measure bounce scaling before changing the default.
+
+### P0 — relief/parallax early-out per draw (quality-preserving; iGPU and phones)
+
+On the 610M the world pass is 16.5 ms and removing relief/parallax takes it to 9.0 ms (−44 % of the world, −8 ms of
+a 25 ms frame; 30 % faster frame). The shader already fades the relief to zero as a tile's texel grows past one pixel
+(`fade = 1 − smoothstep(1.5, 5.0, texels)` in `world_frag_main.glsl`) — but it still computes the tangent frame,
+the parallax walk, the relief shadow walk (6 taps) and the extra texture reads for every pixel of every batch, then
+multiplies by a fade that is 0 on most of the screen.
+
+- Split the world draws by distance (batch bounding sphere vs the relief range) and give the far set a push
+  constant / uniform `uRelief=0` that branches around the whole block — uniform across the draw, so the GPU skips
+  it. The near set keeps today's pixels; the far set is already flat after the fade, so the picture should be
+  identical (verify with the fixed-camera diff).
+- Alternative if a split is awkward: two world pipelines (relief / flat) chosen per merged draw run; both backends
+  already build world pipelines with `WORLD_DEPTH_*` variants.
+- Expected: most of the 7.2 ms on the 610M and the same share on phones (where HIGH also runs `REG2_3D_BUMP=1`);
+  no visible change beyond the fade seam.
+
+### P1 — light gather: temporal reuse instead of 0.55 ms of rays every frame
+
+The gather is the largest Vulkan stage on the RX (0.95 of 2.6 ms, 36 %). `GATHERLITE` (10 taps, no rays) costs
+0.39 ms and changes the fixed-camera picture by mean 0.7/255 on 1.6 % of pixels, so the rays buy little visible.
+Rather than dropping them (best-quality requirement):
+
+- Reproject last frame's half-size gather (`uSurfaceImage`/`uAirImage` + tile-blurred results) with the camera
+  matrices already in the frame block, and trace rays on a subset (half or a quarter of pixels), letting the 4×4
+  tile blur and temporal blend fill in. Expected ~0.4–0.5 ms saved at equal or better noise.
+- Make `GATHERLITE` respect `REG2_3D_RAYS=1` at run time (today rays are decided at device creation), so the two
+  paths can be A/B'd in one process with the API's `env`.
+- Keep the ray set at 4 (plus ≤ 6 lamp rays) — the cost is dominated by traversal and the per-hit skylight path,
+  not ray count, so halving taps is not the lever; amortising pixels over frames is.
+
+### P1 — temporal anti-aliasing (and temporal upscaling)
+
+Today the only 3D AA is FXAA inside the post pass, and the post pass is off below ULTRA
+(`REG2_3D_POST=0` for LOW/MEDIUM/HIGH): HIGH tiers and all phones run the 3D view with **no anti-aliasing at all**,
+only the unsharp mask on the render-scale upscale (`present.frag.glsl`). The render-scale controller already trades
+resolution for frame time (0.75 → 0.5 on the 610M takes the world from 16.5 to 10.4 ms), but bilinear + sharpen
+loses detail.
+
+- Add a TAA pass (GL + Vulkan, also GLES 3.x): sub-pixel Halton jitter in the projection, history reprojection,
+  neighbourhood **variance clipping** in YCoCg or with luma modulation (ghosting control), fp16 where available.
+  The camera-only motion vector is already computed in `post.frag.glsl` (depth + previous camera); moving cars and
+  people need a per-object velocity (previous model matrix in `models.vert.glsl`, a second target or a velocity from
+  the previous instance transform). Intel's implementation is 0.9–3.6 ms at 1080p on integrated GPUs; in this
+  renderer a single full-size 5-tap resolve should be ~0.3–0.8 ms on the RX.
+- With TAA, the adaptive render scale can step down (e.g. 0.67) and be reconstructed to the full frame: ~45 % fewer
+  shaded pixels at better than current FXAA quality. This is the largest quality+performance lever for phones and
+  integrated GPUs after the relief early-out.
+- On desktop Vulkan, FSR 3.1 upscaling (Vulkan parity with DX12, temporal, DRS supported, open source) is the
+  drop-in option for the same slot once velocity is available; FSR 1 (spatial EASU/RCAS) is the GLES-friendly
+  fallback instead of bilinear + unsharp.
+
+### P1 — Vulkan on integrated GPUs: close the 44 % gap or keep it off
+
+610M, identical tier and scale: OpenGL 25 ms, Vulkan 36–41 ms. World/sky/models match; Vulkan's shadows
+(8.4 vs 2.3) and `post` stage (5.5 vs 0) carry the gap.
+
+- Instrument the Vulkan-only frame (no GL composite) to separate real pass time from cross-API wait; the stamp
+  placement around `mPostPipeline` when POST is off is likely measuring the wait.
+- `CompositeVulkanFrame` waits with `vkQueueWaitIdle`; use a fence or external semaphore (GL has
+  `GL_EXT_semaphore_fd`) so the CPU never blocks on the whole queue, and check the linear shared image's copy
+  (14.7 MB × 2 at 2560×1440) against a compressed/tiled path.
+- Until this is closed, the automatic choice on integrated GPUs must stay OpenGL (turn 1089's measurement already
+  picked OpenGL HIGH at scale 0.75; turn 1118 caps integrated GPUs at HIGH).
+
+### P2 — vertex and texture bandwidth (mobile heat/battery, integrated memory)
+
+- World vertex is 36 B (`VulkanVertex`: 3+3+2 floats + shade) and the model vertex is 64 B (pos, normal, uv,
+  `vec4` joints, `vec4` weights). Packing: octahedral normal (2×i16 or 4 B), UV as 2×u16 (4 B), joints and weights
+  as 4×u8 each (8 B) → model ~28–32 B; world ~20–24 B (shade folded into a byte attribute). Halves vertex fetch in
+  the colour pass and every shadow pass, on all GPUs.
+- Textures are uploaded as raw RGBA8 (`assets/models` is 183 MB on disk). BC7 on desktop and ETC2/ASTC on Android
+  cut VRAM and bandwidth 4–6×; the phone battery/heat issue is #63. The car sheets are resampled at run time, so
+  compress the stored texture and keep the upscaled runtime sheet as it is.
+
+### P2 — quality upgrades (when the frame has room)
+
+- Contact-hardening shadows: tap radius from the blocker depth (PCSS-style) in `ShadowTaps`; same tap count, better
+  read on long shadows.
+- Tonemap: the current `PostFilmShoulder` is a hue-preserving shoulder; AgX or ACES is the modern reference,
+  optional and switchable.
+- Temporal reprojection for sky/clouds and for the gather's air (fog shafts, lamps in haze) — same mechanism as TAA.
+- Tile anisotropic filtering: they already follow the game's filter option; check AF on the tile sampler against
+  the linear mip path on the 610M.
+
+### P2 — Vulkan submission architecture (defer until GPU work is addressed)
+
+CPU record is 0.2–0.3 ms a shot on the RX, so bindless descriptor indexing, `VK_EXT_descriptor_buffer`, MDI/indirect
+culling and mesh shaders would buy little on desktop today. They matter on weak CPUs and would be the base for
+GPU-driven culling on Android — but Android runs GLES today, so nothing there benefits until/unless the phone moves
+to Vulkan. Do not start here.
+
+## Suggested order
+
+1. P0 relief early-out — biggest quality-preserving gain on integrated GPUs and phones.
+2. P0 path tracing half-res + temporal amortisation (and the boot-vs-toggle discrepancy).
+3. P1 gather temporal reuse (keep the rays).
+4. P1 TAA (and TAAU / FSR 3.1 on desktop Vulkan).
+5. P1 Vulkan-iGPU handoff diagnosis; keep GL auto choice until fixed.
+6. P2 vertex/texture packing, then the quality upgrades.
+
+Every step is checked the same way: hidden run at 2560×1440, `REG2_3D_PROF=2 REG2_3D_PROFFRAMES=120`
+(+`REG2_3D_VKGPU=1`), fixed-camera screenshots compared with PIL (mean and % > 8), day hour 12 and night hour 22,
+OpenGL and Vulkan, RX 9070 XT and 610M (`DRI_PRIME=1`).
