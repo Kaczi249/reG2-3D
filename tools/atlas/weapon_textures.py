@@ -186,7 +186,7 @@ def check(t):
     worn = smooth(t.cloud(16), .2, 1.6)
     top = np.minimum(tri, .80 - .22 * worn)
     t.h = top * .42 + t.noise(.2) * .003
-    t.paint((72, 58, 46), (top - .5) * .35 + t.cloud(14) * .04)
+    t.paint((96, 66, 42), (top - .5) * .35 + t.cloud(14) * .04)
     t.rough = .70 - worn * smooth(tri, .5, .8) * .24
     t.cover((38, 38, 32), (1 - smooth(tri, .04, .26)) * .5, .92)
 
@@ -281,12 +281,12 @@ def wood(t):
     late = smooth(f, .25, .92) * (1 - smooth(f, .94, 1.0))
     fibre, pore = t.noise(.35, .5, 40), smooth(t.noise(.28, .35, 26), 1.7, 2.6)
     t.h = -pore * .05 + fibre * .003 - late * .006
-    t.paint((112, 72, 44), -late * .34 + fibre * .06 + t.cloud(60) * .06, t.cloud(45) * .03 + late * .04)
+    t.paint((84, 53, 32), -late * .34 + fibre * .06 + t.cloud(60) * .06, t.cloud(45) * .03 + late * .04)
     t.cover((40, 24, 15), pore * .75)
     t.rough = .42 + pore * .35 + fibre * .02 + t.cloud(30) * .04
     s = t.scratches(12, 6, .08)
     t.h -= s * .02
-    t.cover((150, 110, 76), s * .4, .6)
+    t.cover((122, 88, 60), s * .4, .6)
 
 
 def brass(t):

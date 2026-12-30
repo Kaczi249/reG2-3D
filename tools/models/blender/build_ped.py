@@ -65,7 +65,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_krishna_mark", "ped_krishna_paper", "ped_krishna_ink", "ped_zaibatsu", "ped_zaibatsu_z", "ped_plaid"] + \
             ["ped_mask_f%d" % i for i in range(FACE_COUNT)] + ["ped_balaclava_f%d" % i for i in range(FACE_COUNT)] + \
             ["ped_cap", "ped_cap_peak", "ped_braces", "ped_braces_clip", "ped_tattoo_ink", "ped_tattoo_blue", "ped_tattoo_red"] + \
-            ["ped_gilet", "ped_gilet_skin", "ped_gilet_zip", "ped_gilet_strap"]
+            ["ped_gilet", "ped_gilet_skin", "ped_gilet_zip", "ped_gilet_strap", "ped_helmet_glass", "ped_fingers"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP, HAIR_RECEDE, HAIR_SWEPT) = range(11, 22)
@@ -158,6 +158,8 @@ MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_helmet": (0.13, 0.15, 0.18),
                  "ped_helmet_visor": (0.86, 0.66, 0.18),
                  "ped_helmet_badge": (0.80, 0.78, 0.70),
+                 "ped_helmet_glass": (0.030, 0.034, 0.042),
+                 "ped_fingers": (0.075, 0.078, 0.085),
                  "ped_vest_stripe": (0.80, 0.82, 0.84),
                  "ped_vest_pad": (0.85, 0.63, 0.21),
                  "ped_vest_badge": (0.82, 0.84, 0.82),
@@ -288,7 +290,7 @@ MATERIAL_PBR = {
     "ped_bomber_zip": (0.80, 0.30), "ped_coat_trim": (0.80, 0.28),
     "ped_shoes": (0.0, 0.42), "ped_shoes_boot": (0.0, 0.42), "ped_shoes_low": (0.0, 0.42),
     "ped_buckle": (0.85, 0.24), "ped_zip": (0.82, 0.26), "ped_watch_face": (0.80, 0.20),
-    "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30), "ped_vest_badge": (0.80, 0.30),
+    "ped_helmet_visor": (0.05, 0.42), "ped_helmet_glass": (0.0, 0.08), "ped_helmet_badge": (0.80, 0.30), "ped_vest_badge": (0.80, 0.30),
     "ped_longcoat": (0.0, 0.34), "ped_sleeve_longcoat": (0.0, 0.34), "ped_glasses_lens": (0.0, 0.08), "ped_glasses": (0.6, 0.30),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
     "ped_mannequin": (0.0, 0.55),
@@ -2331,8 +2333,8 @@ for _fi in range(len(FACE_TABLES)):
 # (ped_helmet) is the look's layer — the renderer draws it only for the looks that wear one and then leaves the hair
 # styles out (models3d_draw.cpp, kPedHelmet) — and its colour is the helmet slot (8: the shirt in dark leather on
 # a sampled look, the uniform's navy on the blue police).
-HELMET_EDGE = hairline(0.0128, 0.0052, -0.0030, -0.0110, front_a=0.50, temple_a=0.95, side_a=1.45)
-HELMET_TOP = 0.0392
+HELMET_EDGE = hairline(0.0128, 0.0052, -0.0125, -0.0165, front_a=0.50, temple_a=0.86, side_a=1.30)
+HELMET_TOP = 0.0412
 # (t along the dome, section scale, metres off the skull): t < 0 is the rim lip below the edge. A pot helmet is
 # widest at the rim and rolls in over the crown.
 # Turn 889: the flare was a sun hat's. The rim row stood 11 mm proud of the skull at the sides (1.230) and the
@@ -2341,7 +2343,25 @@ HELMET_TOP = 0.0392
 # (8.5 mm proud at the sides), the peak is 3.6 mm with no drop, and the front rim sits at 11.15 mm (2.4 mm
 # above the brow strip's top).
 HELMET_ROWS = ((-0.22, 1.180, 0.0032), (-0.06, 1.200, 0.0040), (0.08, 1.185, 0.0028),
-               (0.28, 1.180, 0.0022), (0.52, 1.200, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018))
+               (0.28, 1.180, 0.0022), (0.45, 1.195, 0.0022), (0.58, 1.195, 0.0022), (0.71, 1.195, 0.0022), (0.83, 1.195, 0.0022),
+               (0.93, 1.195, 0.0022), (0.985, 1.195, 0.0022))
+HELMET_DOME = 0.45      # from here up the pot is a dome of its own: the skull has a flat top, and a pot along it a knob
+
+
+def helmet_swell(a, t):
+    """How much further the pot stands off (metres): a peak over the brow and a shell over each ear, as in the police
+    sketches (ConceptArt-GTA2-Sketch-Cop1..3)."""
+    aa = abs(((a + math.pi) % (2.0 * math.pi)) - math.pi)
+    low = max(0.0, 1.0 - max(t, 0.0) * 2.5)
+    return (0.0066 * max(0.0, math.cos(aa)) ** 4 * low, 0.0040 * math.exp(-((aa - 1.62) / 0.42) ** 2) * low ** 0.7)
+
+
+def helmet_skull(a, t):
+    """(half width, half depth, middle) of what the pot stands on at (a, t), and the dome's share of its reach there."""
+    edge = HELMET_EDGE(a)
+    hx, hz, zc = skull_at_widest(edge + (HELMET_TOP - edge) * min(max(t, 0.0), HELMET_DOME) + (t * 0.0075 if t < 0.0 else 0.0))
+    up = min(max((t - HELMET_DOME) / (1.0 - HELMET_DOME), 0.0), 1.0)
+    return hx, hz, zc, math.sqrt(max(1.0 - up ** 2.3, 0.0))
 
 
 def helmet_section(t):
@@ -2363,13 +2383,14 @@ def helmet_point_y(a, y, lift=0.0):
     edge = HELMET_EDGE(a)
     t = (y - edge) / (HELMET_TOP - edge)
     kk, out = helmet_section(t)
-    hx, hz, zc = skull_at_widest(y)
-    peak = 0.0036 * max(0.0, math.cos(a)) ** 5 * max(0.0, 1.0 - t * 2.5)
-    return Vector((math.sin(a) * (hx * kk + out + lift), h0 + y,
-                   zc - math.cos(a) * (hz * kk + out + lift) - peak))
+    hx, hz, zc, dome = helmet_skull(a, t)
+    peak, shell = helmet_swell(a, t)
+    out += shell
+    return Vector((math.sin(a) * ((hx * kk + out) * dome + lift), h0 + y,
+                   zc - math.cos(a) * ((hz * kk + out) * dome + lift) - peak))
 
 
-def helmet(material, sides=24):
+def helmet(material, sides=36):
     edge = HELMET_EDGE
     top = HELMET_TOP
     rows = HELMET_ROWS
@@ -2379,10 +2400,10 @@ def helmet(material, sides=24):
         for sidx in range(sides):
             a = 2.0 * math.pi * sidx / sides
             y = edge(a) + (top - edge(a)) * max(t, 0.0) + (t * 0.0075 if t < 0.0 else 0.0)
-            hx, hz, zc = skull_at_widest(y)
-            peak = 0.0036 * max(0.0, math.cos(a)) ** 5 * max(0.0, 1.0 - t * 2.5)
-            pts.append(Vector((math.sin(a) * (hx * kk + out), h0 + y,
-                               zc - math.cos(a) * (hz * kk + out) - peak)))
+            hx, hz, zc, dome = helmet_skull(a, t)
+            peak, shell = helmet_swell(a, t)
+            pts.append(Vector((math.sin(a) * (hx * kk + out + shell) * dome, h0 + y,
+                               zc - math.cos(a) * (hz * kk + out + shell) * dome - peak)))
         ring_pts.append(pts)
         ring_vs.append([vert(gp, "Head") for gp in pts])
     for r in range(len(rows) - 1):
@@ -2407,7 +2428,7 @@ def helmet(material, sides=24):
              Vector((ring_pts[0][sidx].x, -1.0, ring_pts[0][sidx].z)))
     top_pts = ring_pts[-1]
     cz = sum(p.z for p in top_pts) / len(top_pts)
-    centre = vert(Vector((0.0, h0 + top + 0.0006, cz)), "Head")
+    centre = vert(Vector((0.0, h0 + top + 0.0003, cz)), "Head")
     for sidx in range(sides):
         j = (sidx + 1) % sides
         face([centre, ring_vs[-1][sidx], ring_vs[-1][j]], material, Vector((0.0, 1.0, 0.0)))
@@ -2438,11 +2459,46 @@ def helmet_lens(material, a0, a1, y0, y1, lift, bulge, stations):
         face([ring[0], ring[1], ring[2]], material, Vector((math.cos(a), 0.0, math.sin(a))) * sign)
 
 
-# The goggles band and the shield badge of the police helmet (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT3 close-up,
-# the Police Chase and ElectroGun renders): a wide amber visor across the front of the dome just over the rim, and
-# the small badge on the forehead above it. The band wraps 74 degrees either side of the front, the badge spans 9 mm.
-helmet_lens(HELMET_VISOR, -1.30, 1.30, 0.0150, 0.0215, 0.0010, 0.0009, 25)
-helmet_lens(HELMET_BADGE, -0.15, 0.15, 0.0250, 0.0310, 0.0005, 0.0008, 7)
+HELMET_GLASS = MATERIALS.index("ped_helmet_glass")
+
+
+def goggle(side, centre=0.43, wide=0.335, tall=0.0050, y0=0.0212, sides=26):
+    """One eye of the goggles pushed up on the pot: a glass in a thick padded frame. Rings about its middle, each
+    (share of the opening, metres off the pot, material of the band up to it)."""
+    rings = ((0.55, 0.0036, HELMET_GLASS), (1.00, 0.0030, HELMET_GLASS), (1.03, 0.0056, HELMET_VISOR),
+             (1.20, 0.0060, HELMET_VISOR), (1.36, 0.0042, HELMET_VISOR), (1.42, 0.0002, HELMET_VISOR))
+
+    def at(share, th, lift):
+        c, s = math.cos(th), math.sin(th)
+        round_ = (abs(c) ** 3.0 + abs(s) ** 3.0) ** (-1.0 / 3.0)
+        frame = max(0.0, share - 1.0)       # the frame is as thick above the glass as beside it
+        a = side * centre + c * round_ * (wide * min(share, 1.0) + frame * 0.235)
+        return helmet_point_y(a, y0 + s * round_ * (tall * min(share, 1.0) + frame * 0.0056), lift), a
+
+    middle, a_mid = at(0.0, 0.0, 0.0037)
+    hub, last = vert(middle, "Head"), None
+    out = Vector((math.sin(a_mid), 0.15, -math.cos(a_mid)))
+    for n, (share, lift, material) in enumerate(rings):
+        pts = [at(share, 2.0 * math.pi * k / sides, lift)[0] for k in range(sides)]
+        ring = [vert(p, "Head") for p in pts]
+        for k in range(sides):
+            j = (k + 1) % sides
+            if last is None:
+                face([hub, ring[k], ring[j]], material, out)
+            else:
+                # the wall round the glass looks inwards, the frame's outer slope outwards
+                away = ((pts[k] + pts[j]) * 0.5 - middle).normalized()
+                face([last[k], last[j], ring[j], ring[k]], material,
+                     out if n in (1, 3) else (-away if n == 2 else away + out * (1.0 if n == 4 else 0.3)))
+        last = ring
+
+
+# The goggles, their strap and the shield badge of the police helmet (ConceptArt-GTA2-Sketch-Cop1/2/3, the SWAT3
+# close-up, the Police Chase and ElectroGun renders).
+goggle(-1.0)
+goggle(1.0)
+helmet_lens(HELMET_GLASS, 0.88, 2.0 * math.pi - 0.88, 0.0180, 0.0235, 0.0009, 0.0002, 41)
+helmet_lens(HELMET_BADGE, -0.15, 0.15, 0.0292, 0.0345, 0.0005, 0.0008, 7)
 
 # The belt: a band at the waistband, and only just proud of the shirt above it and the trousers below it. Its buckle
 # is the one piece of brass on the figure. The belt itself is the gear colour, not the hair's (the belt used to be
@@ -3083,6 +3139,19 @@ def _wrist_skin():
     rim = [(a, b) for a, b in edges if (b, a) not in edges]
     points = sorted({a for e in rim for a in e})
     angle = np.arctan2(HAND_P[points, 0], HAND_P[points, 2])
+    # Two points of the edge that lie next to each other may come out the wrong way round by their angles, and the strip of skin
+    # over them was turned inside out: a dark slit up the wrist. Along the edge the angle only goes one way.
+    after, where, order = dict(rim), {i: k for k, i in enumerate(points)}, [rim[0][0]]
+    while after[order[-1]] != order[0]:
+        order.append(after[order[-1]])
+    order = [where[i] for i in order]
+    turn = np.unwrap(angle[order])
+    way = 1.0 if turn[-1] > turn[0] else -1.0
+    start = int(np.argmin(way * turn))
+    order, turn = order[start:] + order[:start], np.concatenate([turn[start:], turn[:start] + way * 2.0 * np.pi]) * way
+    for k in range(1, len(turn)):
+        turn[k] = max(turn[k], turn[k - 1] + 0.004)
+    angle[order] = turn * way
     below, faces, rings = {i: i for i in points}, [], []
     for up, thick, broad in WRIST_SKIN:
         ring = np.stack([np.sin(angle) * thick * girth, np.full(len(points), up), np.cos(angle) * broad * girth], 1)
@@ -3272,6 +3341,9 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
               (Vector((cig_x, wr[1] - 0.0410, cig_z)), 0.00080)], EMBER, "Hand.R", sides=8, cap=(False, True))
     # Fingerless gloves: a shell of leather over the palm and the first half of the fingers' first phalanx.
     hand_faces(HAND_GLOVE, HAND_F[HAND_GLOVED], GLOVES)
+    # The rest of the glove, for a look whose fingers are covered too (the SWAT of ConceptArts-GTA2-Sketch-SWAT2).
+    _covered = HAND_KEEP & ~HAND_GLOVED & (HAND_F < len(HAND_GLOVE)).all(1)
+    hand_faces(HAND_GLOVE, HAND_F[_covered], MATERIALS.index("ped_fingers"))
 
 
 # The trousers' tailoring: the fly, the slanted mouths of the front pockets, two patch pockets on the seat and the

@@ -163,7 +163,9 @@ not by `build_weapon.py`. Build to a scratch folder and look before installing:
 
 - In the concept render sheet (`02-renders/ConceptArt-GTA2-Weapons.png`) only the ElectroGun is teal, and the teal is
   its own lamps' light on dark steel: lit pixels average (31, 170, 199). The pistol and the machine guns are dark
-  olive steel with walnut grips and no cyan. So no receiver was repainted.
+  olive steel with walnut grips and no cyan. So no receiver was repainted. Since turn 1122 the grips and the shotgun's
+  pump are that walnut (`WOOD`, `wpn_wood`, 84, 53, 32, with the wood tile; the grips' ribs `CHECK` 96, 66, 42). The steel
+  stays neutral: a weapon in the hand is not green. The baton's and the silenced gun's rings stay rubber (`GRIP`).
 - `wpn_coil` is that cyan now, (48, 196, 240), was lavender (176, 196, 255); `PickupGlow()` tints the coil's glow
   (0.28, 0.84, 1.00), was blue-white (0.62, 0.86, 1.00). This shows on the shocker, the baton, the launcher's scope
   lens and their street pickups.

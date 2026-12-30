@@ -74,7 +74,7 @@ everything else is keyed on the name:
   `ped_skin_arm`, `ped_sleeve_jacket`, `ped_sleeve_rolled`, `ped_jacket`, `ped_zip`, `ped_vest`, `ped_vest_strap`,
   `ped_vest_pouch`, `ped_collar`, `ped_placket`, `ped_button`, `ped_collar_crew`, `ped_watch`, `ped_watch_face`,
   `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves`, `ped_shoes_low`, `ped_shoes_boot`, `ped_pants_pocket`,
-  `ped_helmet`, `ped_cig`, `ped_ember`, and the leg wear `ped_pants_long`, `ped_pants_short`, `ped_skin_leg`,
+  `ped_helmet`, `ped_helmet_visor`, `ped_helmet_glass`, `ped_fingers`, `ped_cig`, `ped_ember`, and the leg wear `ped_pants_long`, `ped_pants_short`, `ped_skin_leg`,
   `ped_shoes_tall` (`ped_pants` itself is only the hips). Turn 1039, "the wear of the concept art": `ped_longcoat`,
   `ped_suit`, `ped_tie`, `ped_glasses`, `ped_mask`, `ped_lab`, `ped_balaclava`, `ped_loony_*`, `ped_krishna_*`,
   `ped_zaibatsu*`, `ped_plaid`. On a letter or a sign, +x is on the right seen from the front.

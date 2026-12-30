@@ -16,7 +16,9 @@ BODY = colour("wpn_blued", 52, 56, 62)
 LIGHT = colour("wpn_metal", 132, 134, 138)
 DARK = colour("wpn_dark", 24, 24, 26)
 GRIP = colour("wpn_grip", 38, 36, 34)
-CHECK = colour("wpn_grip_check", 72, 58, 46)
+CHECK = colour("wpn_grip_check", 96, 66, 42)
+# The grips and the shotgun's pump are oiled walnut, as the renders draw them; the sprites show neither from above.
+WOOD = colour("wpn_wood", 84, 53, 32)
 TUBE = colour("wpn_tank", 118, 108, 88)
 HOSE = colour("wpn_hose", 70, 70, 74)
 # The lit parts are the cyan of the ElectroGun in the concept render sheet (ConceptArt-GTA2-Weapons.png: its lit
@@ -33,7 +35,7 @@ GREEN = [colour("pck_g_dark", 20, 62, 34), colour("pck_g_mid", 38, 104, 58), col
          colour("pck_g_bright", 118, 196, 134)]
 RUST = [colour("wpn_orange_dark", 78, 34, 14), colour("wpn_orange_mid", 142, 68, 32), colour("wpn_orange", 186, 98, 50),
         colour("wpn_orange_light", 226, 148, 92)]
-SHADE = {DARK: 0, GRIP: 0, BODY: 1, OLIVE: 1, CHECK: 2, TUBE: 2, BOTTLE: 1, LIGHT: 3, HOSE: 3, RAG: 3}
+SHADE = {DARK: 0, GRIP: 0, WOOD: 0, BODY: 1, OLIVE: 1, CHECK: 2, TUBE: 2, BOTTLE: 1, LIGHT: 3, HOSE: 3, RAG: 3}
 
 
 class Gun(object):
@@ -88,7 +90,7 @@ class Gun(object):
                          (0, 19.2 + dr, 25.5 + dc), (0, 18.4 + dr, 27 + dc)], .62, 10)
         self.line(LIGHT, [(0, 14.6 + dr, 23.4 + dc), (0, 16.2 + dr, 23.3 + dc), (0, 17.8 + dr, 22.4 + dc)], .5, 8)
         # the raked grip with its chequered cheeks
-        self.side(GRIP, kit.soft(q((25.8, 13.8), (31.6, 13.8), (31.6, 16), (35, 21.4), (38.2, 25.4), (37.6, 28.4), (33.6, 30), (30.4, 30),
+        self.side(WOOD, kit.soft(q((25.8, 13.8), (31.6, 13.8), (31.6, 16), (35, 21.4), (38.2, 25.4), (37.6, 28.4), (33.6, 30), (30.4, 30),
                                    (27.4, 23.4)), (.2, .2, 1, 3, 1.6, 1.2, 1, .9, 3)), 2.9, 1.1)
         cheek = q((28.6, 16.6), (30.8, 16.6), (34, 21.8), (36.6, 25.4), (36.2, 27.2), (32, 27.4), (29.2, 22.4))
         self.flanks(DARK, kit.soft(cheek, .5), 2.85, .22)
@@ -246,7 +248,7 @@ def shotgun():
     prof = [(0, 28), (3.0, 28)]
     for k in range(5):                                                                            # the ribbed pump
         prof += [(3.7, 28.5 + k * 3.1), (3.7, 30.6 + k * 3.1), (3.0, 30.8 + k * 3.1), (3.0, 31.4 + k * 3.1)]
-    g.tube(GRIP, 12.6, prof + [(0, 43.6)], 18, sy=1.05)
+    g.tube(WOOD, 12.6, prof + [(0, 43.6)], 18, sy=1.05)
     g.action(38.6, 52.6, .8, 14.4, 3.4)
     g.rear(36, -1, sight=False)
     return g.m

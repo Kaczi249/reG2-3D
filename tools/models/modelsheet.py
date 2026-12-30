@@ -60,6 +60,8 @@ MATERIAL_COLOURS = {
     "ped_seam": (0.16, 0.11, 0.08),
     "ped_helmet": (0.13, 0.15, 0.18),
     "ped_helmet_visor": (0.86, 0.66, 0.18),
+    "ped_helmet_glass": (0.03, 0.03, 0.04),
+    "ped_fingers": (0.09, 0.09, 0.10),
     "ped_helmet_badge": (0.80, 0.78, 0.70),
     "ped_vest_stripe": (0.80, 0.82, 0.84),
     "ped_vest_pad": (0.85, 0.63, 0.21),

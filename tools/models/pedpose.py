@@ -97,6 +97,8 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
         return False
     if "ped_helmet" in name:
         return bool(outfit & HELMET)
+    if "ped_fingers" in name:
+        return bool(outfit & BALACLAVA)
     if "ped_cig" in name or "ped_ember" in name:
         return bool(outfit & SMOKING)
     if name.startswith("ped_hair_"):
