@@ -183,6 +183,8 @@ enum Id
     kVrWheelTurn,
     // reG2-3D (PLAN-VR, turn 1119): where the picture of what is looked at shows
     kVrLookedAt,
+    // reG2-3D (PLAN-VR, turn 1124): where the headset sees the game from
+    kVrView,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -477,6 +479,8 @@ s32 VrWheelTurn(); // degrees from the middle to the stop
 s32 VrRumble();  // percent
 s32 VrHudSize(); // percent
 s32 VrHudAway(); // tenths of a metre
+s32 VrView(); // the headset's view: 0 from the eyes, 1 behind the back, 2 from above
+void SetVrView(s32 view);
 s32 VrLookedAt(); // the picture of what is looked at: 0 at the thing, 1 on the wrist, 2 off
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (pad_layout.hpp): 0 AUTO (the pad at hand), 1 XBOX,
 // 2 PLAYSTATION, 3 NINTENDO.

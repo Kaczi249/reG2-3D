@@ -203,8 +203,9 @@ void Block(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom, u32 colour
     port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, 6);
 }
 
-// The gangs' respect: each one's sign and right of it five steps of 20, green and rising while they like him, red and
-// falling while they hate him, so that the shape tells it too. The step he is on is filled as far as he has come.
+// The gangs' respect as the HUD has it (DrawGangRespectSa), made simple for the wrist: the gang's emblem and a tube in its
+// own colour, whose blocks light up from the middle, one for each 20 of respect: to the right, to the plus, while they
+// like him, and to the left, to the minus, while they hate him.
 void DrawGangs(const Canvas& c, Player* pPlayer, f32 y, f32 size)
 {
     s32 count = 0;
@@ -212,10 +213,16 @@ void DrawGangs(const Canvas& c, Player* pPlayer, f32 y, f32 size)
     {
         count += pGang->mArrowColour >= 1 && pGang->mArrowColour <= 7 ? 1 : 0;
     }
-    const f32 kPitch = 232.0f, kSign = 74.0f, kWide = 20.0f, kStep = 25.0f, kFoot = 34.0f; // at size 1
-    size = count ? fminf(size, kPanelW / (kPitch * static_cast<f32>(count))) : size;
+    if (!count)
+    {
+        return;
+    }
+    EnsureGangColours();
+    const f32 kPitch = 232.0f, kSign = 62.0f, kTubeLeft = -46.0f, kTubeWide = 152.0f, kHalf = 17.0f; // at size 1
+    const f32 kBlock = 9.0f, kBlockPitch = 12.5f, kBlockHalf = 10.0f, kEnd = 12.5f;
+    size = fminf(size, kPanelW / (kPitch * static_cast<f32>(count)));
     s32 i = 0;
-    for (Gang* pGang = count ? gGangPool_CA8->FirstGang() : NULL; pGang; pGang = gGangPool_CA8->NextGang())
+    for (Gang* pGang = gGangPool_CA8->FirstGang(); pGang; pGang = gGangPool_CA8->NextGang())
     {
         if (pGang->mArrowColour < 1 || pGang->mArrowColour > 7)
         {
@@ -223,21 +230,29 @@ void DrawGangs(const Canvas& c, Player* pPlayer, f32 y, f32 size)
         }
         const f32 middle = kDialX + (static_cast<f32>(i++) - static_cast<f32>(count - 1) * 0.5f) * kPitch * size;
         const s32 respect = static_cast<s8>(pGang->GetRespectForPlayer(pPlayer->get_idx()));
-        const f32 steps = fminf(fabsf(static_cast<f32>(respect)) / 20.0f, 5.0f);
-        Shade(c, middle, y, 124 * size, 66 * size, 0.75f);
-        DrawSprite(c, static_cast<s16>(pGang->mArrowColour + 63), middle - 66 * size, y, kSign * size, palette_types_enum::sprites_2, 0);
-        for (s32 k = 0; k < 5; k++)
+        const GangColours& colour = sGangColours[pGang->mArrowColour - 1];
+        Shade(c, middle, y, 124 * size, 48 * size, 0.6f);
+        DrawSprite(c, static_cast<s16>(pGang->mArrowColour + 63), middle - 80 * size, y, kSign * size, palette_types_enum::sprites_2, 0);
+        const f32 left = middle + kTubeLeft * size, right = left + kTubeWide * size, half = kHalf * size, rim = 3.0f * size;
+        DrawRoundedFill(c, left - rim, y - half - rim, right + rim, y + half + rim, half + rim, PortMinimap::Rgba(0, 0, 0, 0.9f));
+        DrawRoundedFill(c, left, y - half, right, y + half, half, GangShade(colour, 0.36f));
+        const f32 centre = (left + right) * 0.5f;
+        for (s32 k = -4; k <= 4; k++)
         {
-            const f32 left = middle + (-20.0f + kStep * static_cast<f32>(k)) * size, right = left + kWide * size;
-            const f32 tall = (24.0f + 11.0f * static_cast<f32>(respect < 0 ? 4 - k : k)) * size, foot = y + kFoot * size;
-            const f32 full = fminf(fmaxf(steps - static_cast<f32>(k), 0.0f), 1.0f), rim = 2.5f * size;
-            Block(c, left - rim, foot - tall - rim, right + rim, foot + rim, PortMinimap::Rgba(0.02f, 0.02f, 0.03f, 0.85f));
-            Block(c, left, foot - tall, right, foot, PortMinimap::Rgba(1, 1, 1, 0.20f));
-            if (full > 0.0f)
-            {
-                Block(c, left, foot - tall * full, right, foot, respect > 0 ? PortMinimap::Rgba(0.30f, 0.95f, 0.35f, 1) : PortMinimap::Rgba(1.0f, 0.24f, 0.20f, 1));
-            }
+            const bool lit = k == 0 || (k > 0 ? respect >= k * 20 : respect <= k * 20);
+            const f32 x = centre + static_cast<f32>(k) * kBlockPitch * size;
+            DrawRoundedFill(c, x - kBlock * 0.5f * size, y - kBlockHalf * size, x + kBlock * 0.5f * size, y + kBlockHalf * size, 2.5f * size,
+                            GangShade(colour, lit ? 1.15f : 0.20f));
         }
+        // The two ends' signs; the one they lean to is bright.
+        const bool likes = respect >= 20, hates = respect <= -20;
+        const f32 arm = 6.0f * size, thick = 1.6f * size;
+        const u32 minus = PortMinimap::Rgba(1, 1, 1, hates ? 1.0f : 0.35f), plus = PortMinimap::Rgba(1, 1, 1, likes ? 1.0f : 0.35f);
+        const f32 low = left + kEnd * size, high = right - kEnd * size;
+        Block(c, low - arm, y - thick, low + arm, y + thick, minus);
+        Block(c, high - arm, y - thick, high + arm, y + thick, plus);
+        Block(c, high - thick, y - arm, high + thick, y - thick, plus);
+        Block(c, high - thick, y + thick, high + thick, y + arm, plus);
     }
 }
 

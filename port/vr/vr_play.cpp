@@ -15,6 +15,7 @@
 #include "Weapon.hpp"
 #include "driving.hpp"
 #include "enums.hpp"
+#include "../3D/frame3d.hpp"
 #include "input_bits.hpp"
 #include "models3d_draw.hpp"
 #include "modmenu.hpp"
@@ -70,11 +71,30 @@ const bool sDbg = getenv("REG2_VR_DEBUG") != nullptr;
 
 Rig sRig;
 bool sHaveRig;
+bool sPutAway;           // seen from outside: draw or put away, for the next step
+int sPutAwayWeapon = -1; // what was put away
 unsigned sSeen;          // the headset's frame the edges below were read from
 bool sGrip[2], sGripNew[2], sGripOff[2];
 bool sTrigger[2];        // past the point a gun fires at
-bool sButtonB, sButtonX, sMenuDown;
+bool sButtonB, sMenuDown;
 Uint64 sMenuSince, sStartUntil, sPulseUntil[kControls];
+int sView; // PortVRPlay::View
+// A button with two uses: a tap, told as it is let go, and a hold, told while it is still down.
+struct TapHold
+{
+    bool mDown = false;
+    Uint64 mSince = 0; // 0 once the hold was told, or when it was not pressed in the game
+    bool mTap = false, mHeld = false;
+    void Update(bool down, bool may, Uint64 now)
+    {
+        mTap = !down && mDown && mSince && may;
+        mSince = !may ? 0 : (down && !mDown ? now : mSince);
+        mHeld = down && mSince && now - mSince >= 450;
+        mSince = mHeld ? 0 : mSince;
+        mDown = down;
+    }
+};
+TapHold sTapX, sTapY;
 bool sStale[kControls];  // held since before it meant anything (Control)
 bool sSprint;            // a click of the left stick, till the stick is let go
 Fingers sFingers[2];
@@ -163,8 +183,7 @@ bool sAttackWas;
 Cabin sCabin;
 int sCabinAge = 1000;
 bool sInCar, sHorn;
-bool sAtDoor;            // the hand holds the inside handle
-float sDoorFrom;
+bool sAtDoor;            // the hand is at the inside handle
 float sDark, sHoldDark, sVignette, sBoardFor;
 int sAway; // Scene::mAway, last frame's
 
@@ -194,7 +213,7 @@ bool ReadHands(Rig* pRig)
 // A network game's weapons go by the game's own key presses alone, so there every weapon stays in the hand it is in.
 bool OneGun()
 {
-    return PortSettings::VrCarry() == 0 && !IsNetworkGame();
+    return PortSettings::VrCarry() == 0 && !IsNetworkGame() && sView == kViewEyes;
 }
 
 Player* Local()
@@ -232,7 +251,7 @@ bool IsThrown(int weapon)
 // The hand itself throws. In a network game only key presses reach the others, so there the game's own throw stays.
 bool HandThrows(int weapon)
 {
-    return IsThrown(weapon) && !IsNetworkGame();
+    return IsThrown(weapon) && !IsNetworkGame() && sView == kViewEyes;
 }
 
 bool IsBlow(int weapon)
@@ -242,7 +261,7 @@ bool IsBlow(int weapon)
 
 ReloadMode Reload()
 {
-    return static_cast<ReloadMode>(PortSettings::VrReload());
+    return sView == kViewEyes ? static_cast<ReloadMode>(PortSettings::VrReload()) : kReloadAuto;
 }
 
 void Pulse(int control)
@@ -639,10 +658,27 @@ void Poll(float dt)
     }
     sMenuDown = menu;
     // Read in the menus too: a button that closed one is not a press in the game.
-    const bool b = sRig.mHand[1].mSecondary, x = sRig.mHand[0].mPrimary;
-    const bool bNew = b && !sButtonB, xNew = x && !sButtonX;
+    const bool b = sRig.mHand[1].mSecondary, bNew = b && !sButtonB;
     sButtonB = b;
-    sButtonX = x;
+    // SteamVR keeps the left controller's menu button for its own dashboard, so X held is the pause as well; Y held is the
+    // next view. What they do in the game they do as they are let go.
+    const bool game = !InMenu();
+    sTapX.Update(sRig.mHand[0].mPrimary, game, now);
+    sTapY.Update(sRig.mHand[0].mSecondary, game, now);
+    if (sTapX.mHeld)
+    {
+        sStartUntil = now + 120;
+        Buzz(0, 0.5f, 0.05f);
+    }
+    if (sTapY.mHeld)
+    {
+        PortFrame3D::RequestViewToggle();
+        Buzz(0, 0.5f, 0.05f);
+    }
+    if (sTapY.mTap)
+    {
+        Pulse(kEnterExit);
+    }
     if (InMenu())
     {
         sPinTrigger = sPinGrip = false;
@@ -665,6 +701,18 @@ void Poll(float dt)
     sPieWas = pie;
     if (sInCar)
     {
+        if (sTapX.mTap)
+        {
+            Pulse(kNextStation);
+        }
+        return;
+    }
+    if (sView != kViewEyes)
+    {
+        if (sTapX.mTap)
+        {
+            sPutAway = true;
+        }
         return;
     }
     // What the hand does out of the car: it opens a door, reaches for a weapon, changes the magazine, strikes.
@@ -673,7 +721,7 @@ void Poll(float dt)
         PressEject();
     }
     WorkMagazine();
-    if (xNew && OneGun())
+    if (sTapX.mTap && OneGun())
     {
         sCarryAsk = kAskEither;
     }
@@ -743,7 +791,8 @@ void Poll(float dt)
 
 void Shade(const Scene& scene, bool turning)
 {
-    const bool cut = sHoldDark > 0.0f || (scene.mSitting && sBoardFor < 1.6f);
+    const bool inside = sView == kViewEyes;
+    const bool cut = sHoldDark > 0.0f || (inside && scene.mSitting && sBoardFor < 1.6f);
     sHoldDark = fmaxf(sHoldDark - scene.mDt, 0.0f);
     sBoardFor = scene.mBoarding ? sBoardFor + scene.mDt : 0.0f;
     const float dark = cut ? 1.0f : (scene.mBlocked && !scene.mInCar ? 0.9f : 0.0f);
@@ -752,11 +801,11 @@ void Shade(const Scene& scene, bool turning)
     float edge = 0.0f;
     if (const int comfort = PortSettings::VrComfort())
     {
-        edge = scene.mBoarding ? 0.75f : (turning ? 0.65f : (!scene.mInCar && scene.mWalking && sSprint ? 0.40f : 0.0f));
+        edge = inside && scene.mBoarding ? 0.75f : (turning ? 0.65f : (inside && !scene.mInCar && scene.mWalking && sSprint ? 0.40f : 0.0f));
         if (comfort == 2)
         {
             // Strong: whenever the picture moves without the head.
-            edge = !scene.mInCar && scene.mWalking && !sRoom.Walking() ? fmaxf(edge, 0.55f) : edge * 1.3f;
+            edge = sView != kViewAbove && !scene.mInCar && scene.mWalking && !sRoom.Walking() ? fmaxf(edge, 0.55f) : edge * 1.3f;
             edge = fminf(edge, 0.9f);
         }
     }
@@ -940,7 +989,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     {
         const Vec off = Sub(sRig.mHand[hand].mGrip.mAt, hub);
         at[hand] = {Dot(off, right), Dot(off, up), Dot(off, axis)};
-        hold[hand] = sRig.mHand[hand].mOn && sGrip[hand] && sCabin.mDriver && PortSettings::VrSteer() == 0 && !(sAtBrake && hand == (sCabin.mSeatSide > 0.0f ? 1 : 0)) && sLever.Hand() != hand && !(hand == 1 && sAtGun) && !(hand == (sCabin.mSeatSide > 0.0f ? 0 : 1) && sAtDoor);
+        hold[hand] = sRig.mHand[hand].mOn && sGrip[hand] && sCabin.mDriver && PortSettings::VrSteer() == 0 && !(sAtBrake && hand == (sCabin.mSeatSide > 0.0f ? 1 : 0)) && sLever.Hand() != hand && !(hand == 1 && sAtGun);
     }
     // The gunner's handle: the right hand takes it, and the trigger fires in place of the gas.
     const Vec trigger = FromLevel(Of(sCabin.mTrigger));
@@ -1030,27 +1079,30 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     {
         Dashboard(at, right);
     }
-    // The inside handle: beside the seat, on the door's side. Taken and pushed outwards it opens the door.
+    // The inside handle: beside the seat, on the door's side. A tick says that the hand is at it; taken, it opens the door
+    // and he gets out. A hand that reaches for the rim and misses it is not at the door.
     const int side = sCabin.mSeatSide > 0.0f ? 0 : 1;
     const float out = (side ? 1.0f : -1.0f);
     const Vec fromHead = Sub(sRig.mHand[side].mGrip.mAt, sRig.mHead.mAt);
     const float beside = Dot(fromHead, right) * out;
-    if (sGripNew[side] && !sSteer.Held(side) && !(side == 1 && sAtGun) && sLever.Hand() != side && beside > 0.24f && fromHead.y < -0.15f && fromHead.y > -0.75f)
+    const float rim = sqrtf(at[side].x * at[side].x + at[side].y * at[side].y) - radius;
+    const bool offRim = !sCabin.mDriver || rim > 0.11f || fabsf(at[side].z) > 0.16f;
+    const bool busy = sSteer.Held(side) || (side == 1 && sAtGun) || sLever.Hand() == side || InMenu();
+    const bool atDoor = sRig.mHand[side].mOn && !busy && offRim && beside > (sAtDoor ? 0.24f : 0.27f) && fromHead.y < -0.15f && fromHead.y > -0.75f;
+    if (atDoor && sGripNew[side])
     {
-        sAtDoor = true;
-        sDoorFrom = beside;
-        Buzz(side, 0.4f, 0.04f);
-    }
-    if (sAtDoor && !sGrip[side])
-    {
-        sAtDoor = false;
-    }
-    if (sAtDoor && beside - sDoorFrom > 0.07f)
-    {
-        sAtDoor = false;
         Pulse(kEnterExit);
         Buzz(side, 0.8f, 0.10f);
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] the %s hand opens the door from inside\n", side ? "right" : "left");
+        }
     }
+    else if (atDoor && !sAtDoor && !sGrip[side])
+    {
+        Buzz(side, 0.3f, 0.03f);
+    }
+    sAtDoor = atDoor;
 }
 
 // A gun fired from one hand that the other can close round as well.
@@ -1191,7 +1243,7 @@ void Steer(const Scene& scene)
         sFeel.Reset();
         return;
     }
-    if (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f)
+    if (sView == kViewEyes && (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f))
     {
         sFeel.Update(-sSteer.Steer(), 1.6f, scene.mDt);
         return;
@@ -1202,20 +1254,100 @@ void Steer(const Scene& scene)
 }
 } // namespace
 
+namespace
+{
+// What the hands were at, let go: he gets in or out, or he is seen from elsewhere.
+void LetGo()
+{
+    sSteer.Reset();
+    sRimEase[0] = sRimEase[1] = 0.0f;
+    sLever.Reset();
+    sLeverEase[0] = sLeverEase[1] = 0.0f;
+    sAtDoor = sHorn = sTwoHands = sAtRadio = sRadioHeld = sAtBrake = sBrake = sAtGun = false;
+    sShownOk[0] = sShownOk[1] = sGrab[0] = sGrab[1] = sHaveWas = false;
+    sTouch[0] = sTouch[1] = kFree;
+    sBodyYaw = YawOf(sRig.mHead.mTurn);
+    sMagazine.Drop();
+    sPulling = false;
+    sFalling.mModel = -1;
+}
+
+// The frame's part from outside (VIEW behind the back and from above): the right stick turns the view behind him, and the
+// player may lean about over the street, but not walk away from his place.
+float Outside(const Scene& scene)
+{
+    const bool behind = sView == kViewBehind;
+    float turn = 0.0f;
+    bool turning = false;
+    if (behind && !InMenu() && !PieOpen())
+    {
+        static const int kSnap[3] = {30, 45, 0};
+        const int snap = kSnap[PortSettings::VrTurn()];
+        const Controller& right = sRig.mHand[1];
+        turn = sTurn.Update(fabsf(right.mStick[0]) > fabsf(right.mStick[1]) ? right.mStick[0] : 0.0f, snap, scene.mDt,
+                            1.2f * static_cast<float>(PortSettings::VrTurnSpeed()));
+        turning = snap == 0 && turn != 0.0f;
+    }
+    const Vec middle = Leash({0.0f, 0.0f, 0.0f}, sRig.mHead.mAt, behind ? 0.30f : 0.55f);
+    if (middle.x != 0.0f || middle.z != 0.0f)
+    {
+        MoveOrigin(middle, 0.0f);
+        ReadHands(&sRig);
+    }
+    sPendingTurn = 0.0f;
+    sRoomPush = {};
+    sHaveWas = false;
+    sBarred = false;
+    for (int hand = 0; hand < 2; hand++)
+    {
+        SetWrist(hand, Pose(), 0.0f, 0.0f);
+    }
+    SetTag(Pose(), 0.0f, 0.0f);
+    Steer(scene);
+    Shade(scene, turning);
+    return turn;
+}
+} // namespace
+
 float BeginFrame(const Scene& scene)
 {
     if (!Running())
     {
         return 0.0f;
     }
-    SetHud(1.9f * PortSettings::VrHudSize() * 0.01f, PortSettings::VrHudAway() * 0.1f);
+    // From outside the character is in the middle: the HUD hangs wider, round him.
+    SetHud((scene.mView == kViewEyes ? 1.9f : 2.7f) * PortSettings::VrHudSize() * 0.01f, PortSettings::VrHudAway() * 0.1f);
     SetBuzz(PortSettings::VrRumble() * 0.01f);
-    SetHeight(PortSettings::VrHeight() * 0.01f);
+    SetHeight(scene.mView == kViewEyes ? PortSettings::VrHeight() * 0.01f : 0.0f);
     Poll(scene.mDt);
     sCabinAge += sCabinAge < 1000 ? 1 : 0;
     if (!sHaveRig)
     {
         return 0.0f;
+    }
+    if (scene.mView != sView)
+    {
+        // From one view to another behind a blink. What the player looks at now is straight ahead of him in the new one.
+        sView = scene.mView;
+        sDark = 1.0f;
+        sHoldDark = 0.12f;
+        Recentre(true);
+        ReadHands(&sRig);
+        LetGo();
+        sBlowSteps = sThrowSteps = 0;
+        sDraw = -2;
+        sThrowStow = sPinTrigger = sPinGrip = sPutAway = false;
+        sPutAwayWeapon = -1;
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] view %d\n", sView);
+        }
+    }
+    if (sView != kViewEyes && scene.mAway != sAway)
+    {
+        // Seen from outside he stays where he is; the picture still takes the colour.
+        sAway = scene.mAway;
+        SetMood(sAway == 2 ? 0.02f : 0.42f, 0.02f, sAway == 2 ? 0.38f : 0.02f, sAway ? 0.40f : 0.0f);
     }
     if (scene.mAway != sAway)
     {
@@ -1227,11 +1359,21 @@ float BeginFrame(const Scene& scene)
         ReadHands(&sRig);
         SetMood(sAway == 2 ? 0.02f : 0.42f, 0.02f, sAway == 2 ? 0.38f : 0.02f, sAway ? 0.62f : 0.0f);
     }
-    if (sAway)
+    if (sAway && sView == kViewEyes)
     {
         SetHud(4.4f * PortSettings::VrHudSize() * 0.01f, PortSettings::VrHudAway() * 0.1f + 0.7f);
         Shade(scene, false);
         return 0.0f;
+    }
+    if (sView != kViewEyes)
+    {
+        if (scene.mInCar != sInCar)
+        {
+            sInCar = scene.mInCar;
+            sStale[kAttack] = sStale[kAim] = !sInCar;
+            LetGo();
+        }
+        return Outside(scene);
     }
     if (scene.mInCar != sInCar)
     {
@@ -1244,17 +1386,7 @@ float BeginFrame(const Scene& scene)
         ReadHands(&sRig);
         sDark = 1.0f;
         sHoldDark = 0.14f;
-        sSteer.Reset();
-        sRimEase[0] = sRimEase[1] = 0.0f;
-        sLever.Reset();
-        sLeverEase[0] = sLeverEase[1] = 0.0f;
-        sAtDoor = sHorn = sTwoHands = sAtRadio = sRadioHeld = sAtBrake = sBrake = sAtGun = false;
-        sShownOk[0] = sShownOk[1] = sGrab[0] = sGrab[1] = sHaveWas = false;
-        sTouch[0] = sTouch[1] = kFree;
-        sBodyYaw = YawOf(sRig.mHead.mTurn);
-        sMagazine.Drop();
-        sPulling = false;
-        sFalling.mModel = -1;
+        LetGo();
         if (sDbg)
         {
             fprintf(stderr, "[vr] %s\n", sInCar ? "in the car: the seat is under the head" : "on foot");
@@ -1731,15 +1863,33 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
 
 float WalkYaw()
 {
-    if (!sHaveRig || !Running())
+    if (!sHaveRig || !Running() || sView == kViewAbove)
     {
-        return 0.0f;
+        return 0.0f; // from above up the stick is up the map
     }
-    if (sInCar)
+    if (sInCar || sView != kViewEyes)
     {
         return YawOf(sRig.mHead.mTurn); // nobody walks there: it is where the roof gun turns to
     }
     return PortSettings::VrMoveHand() && sRig.mHand[0].mOn ? YawOf(sRig.mHand[0].mAim.mTurn) : YawOf(sRig.mHead.mTurn);
+}
+
+bool AimStick(float out[2])
+{
+    out[0] = out[1] = 0.0f;
+    if (!sHaveRig || !Running() || sView != kViewAbove || InMenu() || PieOpen())
+    {
+        return false;
+    }
+    const float *pAim = sRig.mHand[1].mStick, *pWalk = sRig.mHand[0].mStick;
+    const bool aims = pAim[0] * pAim[0] + pAim[1] * pAim[1] > 0.16f;
+    const float* pWay = aims ? pAim : (!sInCar && pWalk[0] * pWalk[0] + pWalk[1] * pWalk[1] > 0.09f ? pWalk : nullptr);
+    if (pWay)
+    {
+        out[0] = pWay[0];
+        out[1] = pWay[1];
+    }
+    return aims;
 }
 
 bool Playing()
@@ -1773,6 +1923,17 @@ bool Skips()
            (port_MovieShowing() || (gFrontend && (gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO || gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS)));
 }
 
+namespace
+{
+// X and Y still held from the game as a menu comes up are not presses in it.
+bool sOldX, sOldY;
+void HoldOver(const Rig& rig, bool menu)
+{
+    sOldX = rig.mHand[0].mPrimary && (!menu || sOldX);
+    sOldY = rig.mHand[0].mSecondary && (!menu || sOldY);
+}
+} // namespace
+
 bool Button(int button)
 {
     Rig rig;
@@ -1781,6 +1942,7 @@ bool Button(int button)
         return false;
     }
     const bool menu = InMenu();
+    HoldOver(rig, menu);
     if (button == SDL_GAMEPAD_BUTTON_START)
     {
         return SDL_GetTicks() < sStartUntil || (menu && !port_GameRunning() && rig.mHand[0].mMenu);
@@ -1808,9 +1970,9 @@ bool Button(int button)
         case SDL_GAMEPAD_BUTTON_EAST:
             return rig.mHand[1].mSecondary;
         case SDL_GAMEPAD_BUTTON_WEST:
-            return rig.mHand[0].mPrimary;
+            return rig.mHand[0].mPrimary && !sOldX;
         case SDL_GAMEPAD_BUTTON_NORTH:
-            return rig.mHand[0].mSecondary;
+            return rig.mHand[0].mSecondary && !sOldY;
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
             return rig.mHand[0].mInput.mSqueeze > 0.6f;
         case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
@@ -1875,8 +2037,15 @@ bool Held(int control)
 {
     const Controller& left = sRig.mHand[0];
     const Controller& right = sRig.mHand[1];
-    const bool upDown = fabsf(right.mStick[1]) > 0.85f && fabsf(right.mStick[0]) < 0.35f && !PieOpen();
-    const bool sideways = fabsf(right.mStick[0]) > 0.7f && fabsf(right.mStick[1]) < 0.5f && !PieOpen();
+    // From above the right stick aims, from behind it turns the view: the weapons are on the grips there, and a push up or
+    // down behind him is a weapon too, as it is from the eyes.
+    const bool outside = sView != kViewEyes;
+    const bool upDown = sView != kViewAbove && fabsf(right.mStick[1]) > 0.85f && fabsf(right.mStick[0]) < 0.35f && !PieOpen();
+    const bool sideways = !outside && fabsf(right.mStick[0]) > 0.7f && fabsf(right.mStick[1]) < 0.5f && !PieOpen();
+    if (outside && !PieOpen() && (control == kPrevWeapon || control == kNextWeapon) && sGrip[control == kNextWeapon ? 1 : 0])
+    {
+        return true;
+    }
     if (sInCar)
     {
         switch (control)
@@ -1891,8 +2060,6 @@ bool Held(int control)
                 return Steering() < -0.01f;
             case kAttack:
                 return right.mPrimary || (sAtGun && right.mInput.mTrigger > 0.30f);
-            case kEnterExit:
-                return left.mSecondary;
             case kHandbrakeJump:
                 return right.mSecondary || sBrake;
             case kPrevWeapon:
@@ -1904,7 +2071,7 @@ bool Held(int control)
             case kPrevStation:
                 return sideways && right.mStick[0] < 0.0f;
             case kNextStation:
-                return left.mPrimary || sRadioHeld || (sideways && right.mStick[0] > 0.0f);
+                return sRadioHeld || (sideways && right.mStick[0] > 0.0f);
             case kWheel:
                 return left.mStickClick;
             default:
@@ -1915,8 +2082,8 @@ bool Held(int control)
     {
         case kAttack:
             return sTrigger[1];
-        case kEnterExit:
-            return left.mSecondary;
+        case kPunch:
+            return outside && right.mSecondary;
         case kHandbrakeJump:
             return right.mPrimary;
         case kPrevWeapon:
@@ -2191,7 +2358,7 @@ unsigned int InputWord(unsigned int inputs)
     Fly();
     if (p && OnlyKnocksDown(p->mPlayerPed))
     {
-        PortVRPeople::Step(p->mPlayerPed, Playing() && !p->mPlayerPed->get_car() && !p->mDisableAllControls && !p->mWastedOrBusted);
+        PortVRPeople::Step(p->mPlayerPed, Playing() && sView == kViewEyes && !p->mPlayerPed->get_car() && !p->mDisableAllControls && !p->mWastedOrBusted);
     }
     if (!Playing() || !p || !p->mPlayerPed || PortSaves::Replaying() || !sRig.mHand[1].mOn)
     {
@@ -2211,6 +2378,27 @@ unsigned int InputWord(unsigned int inputs)
         return inputs;
     }
     const bool may = !IsNetworkGame() && !p->mDisableAllControls && !p->mWastedOrBusted;
+    if (sPutAway)
+    {
+        // X, seen from outside: the gun goes away, and comes out again.
+        sPutAway = false;
+        const int now = p->mCurrWeaponIdx;
+        if (may && !p->mKfWeaponMode && now >= 0)
+        {
+            sPutAwayWeapon = now;
+            sDraw = -1;
+        }
+        else if (may && !p->mKfWeaponMode)
+        {
+            const auto has = [&](int i) { return i >= 0 && i <= weapon_type::dual_pistol && !PortWeaponWheel::Cut(i) && p->mWeapons[i] && p->mWeapons[i]->HasAmmo(); };
+            int draw = has(sPutAwayWeapon) ? sPutAwayWeapon : -1;
+            for (int i = 0; draw < 0 && i <= weapon_type::dual_pistol; i++)
+            {
+                draw = has(i) ? i : -1;
+            }
+            sDraw = draw >= 0 ? draw : -2;
+        }
+    }
     for (int hand = 0; hand < 2; hand++)
     {
         // What the hand closed on, as if he had walked over it: the game's own touch of the thing.
@@ -2353,7 +2541,7 @@ bool ReadsWatch()
 
 bool WristHud()
 {
-    return Running() && EyesReady();
+    return Running() && EyesReady() && sView == kViewEyes;
 }
 } // namespace PortVRPlay
 

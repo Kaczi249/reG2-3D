@@ -611,7 +611,15 @@ void main()
 #endif
 // A lens the game's own damage has already smashed: the lamp goes dark and loses its shine, where the car's
 // `mDamagedAreas` says so. Only the glass or lamp materials (the translucent ones) are touched.
-  if (uLampBroken > 0.5) { albedo *= 0.16; }
+// Turn 1125: uLampBroken has a bit for each lamp: 1 and 2 smashed, 4 and 8 without light, the first of either at +x.
+  float lampGlow = uGlow;
+  if (uLampBroken > 0.5)
+  {
+    float lampBit = vLocal.x > 0.0 ? 1.0 : 2.0;
+    bool smashed = mod(floor(uLampBroken / lampBit + 0.01), 2.0) > 0.5;
+    if (smashed) { albedo *= 0.16; }
+    if (smashed || mod(floor(uLampBroken / (lampBit * 4.0) + 0.01), 2.0) > 0.5) { lampGlow = 0.0; }
+  }
 // Damage: the sprite's own folds and burnt patches (vDent), with scratches through them in model space
 // (vPaintLocal, before the door rotation, so a scratch stays on the door while it swings), converted to the level's
 // axes and scale; the per-instance seed keeps two cars of the same model from wearing the same scratches. World
@@ -785,6 +793,7 @@ void main()
     {
 // The sky a car sees where it stands (its surroundings, frame3d.cpp SetCarSurroundings), and what its own body and the road
 // under it hide: the sills, the wheels and the skirts are darker than the shoulders.
+      gThinShell = 1.0;
       gStreetFill = 0.25; // turn 1052: 0.45 lit every side of a car as if it faced the lamp
       // Turn 1059: the tiles' own sky visibility at the car. It is a flat ground's, read at one point for the whole body: a
       // deck overhead took the sky from the flanks too, which look out at the open street, on top of the sun its shadow
@@ -927,16 +936,16 @@ void main()
 // discs at night. Blending toward the lamp's colour leaves the surface untouched where it is already brighter (a
 // lens in sunlight) and everywhere else lifts it to the lamp's colour at 0.94 of the display range — the yellow
 // stays yellow, the red tail lamp stays red.
-  if (uGlow > 0.001)
+  if (lampGlow > 0.001)
   {
-    float g = clamp(uGlow, 0.0, 1.0);
+    float g = clamp(lampGlow, 0.0, 1.0);
     vec3 lamp = uGlowColour * ((0.62 + 0.32 * g) * SceneEmit);
     lit = mix(lit, max(lit, lamp), g);
   }
 #ifdef REG2_PATH_LIT
   // What the body lights itself with takes its share of the traced light's place, and so does a lamp's lens.
   gPathKeep *= (1.0 - uSelfLit * (0.45 + 0.55 * clamp(dot(uAmbientLight, vec3(0.30, 0.59, 0.11)), 0.0, 1.0))) *
-               (1.0 - clamp(uGlow, 0.0, 1.0));
+               (1.0 - clamp(lampGlow, 0.0, 1.0));
 #endif
   float seen = uFade;
 #if !defined(REG2_LOW)

@@ -421,12 +421,13 @@ void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
         const wchar_t* mCar[2];
     };
     static const s32 kRows = 7;
+    // From the eyes (VR VIEW).
     static const Row kHands[2][kRows] = {{{L"STICK", {L"MOVE", NULL}, {L"STEER", NULL}},
                                           {L"L3", {L"SPRINT", L"TAUNT"}, {L"RADIO DIAL", NULL}},
                                           {L"TRIGGER", {L"AIM", NULL}, {L"BRAKE", NULL}},
                                           {L"GRIP", {L"GRAB", L"RELOAD"}, {L"STEERING WHEEL", NULL}},
-                                          {L"X", {L"DRAW OR PUT AWAY", NULL}, {L"NEXT STATION", NULL}},
-                                          {L"Y", {L"ENTER OR EXIT", NULL}, {L"ENTER OR EXIT", NULL}},
+                                          {L"X", {L"DRAW OR PUT AWAY", L"HOLD: PAUSE"}, {L"NEXT STATION", L"HOLD: PAUSE"}},
+                                          {L"Y", {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}},
                                           {L"MENU", {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}, {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}}},
                                          {{L"STICK", {L"TURN", L"NEXT WEAPON"}, {L"NEXT STATION", L"NEXT WEAPON"}},
                                           {L"R3", {L"WEAPON WHEEL", NULL}, {L"HORN", NULL}},
@@ -435,6 +436,22 @@ void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
                                           {L"A", {L"JUMP", NULL}, {L"ATTACK", NULL}},
                                           {L"B", {L"RELOAD", NULL}, {L"HANDBRAKE", NULL}},
                                           {L"GRENADE", {L"HOLD, SWING, LET GO", NULL}, {NULL, NULL}}}};
+    // Seen from outside: behind the back, and from above, where the right stick aims.
+    static const Row kOutside[2][kRows] = {{{L"STICK", {L"MOVE", NULL}, {L"STEER", NULL}},
+                                            {L"L3", {L"SPRINT", L"TAUNT"}, {L"RADIO DIAL", NULL}},
+                                            {L"TRIGGER", {L"AIM", NULL}, {L"BRAKE", NULL}},
+                                            {L"GRIP", {L"PREVIOUS WEAPON", NULL}, {L"PREVIOUS WEAPON", NULL}},
+                                            {L"X", {L"DRAW OR PUT AWAY", L"HOLD: PAUSE"}, {L"NEXT STATION", L"HOLD: PAUSE"}},
+                                            {L"Y", {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}},
+                                            {L"MENU", {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}, {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}}},
+                                           {{L"STICK", {L"TURN", NULL}, {L"LOOK AROUND", NULL}},
+                                            {L"R3", {L"WEAPON WHEEL", NULL}, {L"HORN", NULL}},
+                                            {L"TRIGGER", {L"ATTACK", NULL}, {L"GAS", NULL}},
+                                            {L"GRIP", {L"NEXT WEAPON", NULL}, {L"NEXT WEAPON", NULL}},
+                                            {L"A", {L"JUMP", NULL}, {L"ATTACK", NULL}},
+                                            {L"B", {L"PUNCH", NULL}, {L"HANDBRAKE", NULL}}}};
+    static const Row kAimStick = {L"STICK", {L"AIM", NULL}, {L"AIM", NULL}};
+    const s32 view = PortSettings::VrView();
     // The hands side by side, as large as the page has the room for: it is read on a screen two metres off.
     const f32 step = fminf(42.0f, (areaBottom - areaTop) / static_cast<f32>(kRows + 1));
     const f32 kColumn = 290.0f, kDoes = 88.0f;
@@ -451,9 +468,9 @@ void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
     {
         const f32 x = hand ? 326.0f : 24.0f;
         put(PortSettings::Translate(hand ? L"RIGHT" : L"LEFT"), x, areaTop + step * 0.2f, 1.4f, kColumn, true);
-        for (s32 i = 0; i < kRows && kHands[hand][i].mButton; i++)
+        for (s32 i = 0; i < kRows && (view ? kOutside : kHands)[hand][i].mButton; i++)
         {
-            const Row& row = kHands[hand][i];
+            const Row& row = view == 2 && hand && i == 0 ? kAimStick : (view ? kOutside : kHands)[hand][i];
             const wchar_t* const* pDoes = sInCar ? row.mCar : row.mFoot;
             const f32 y = areaTop + step * (static_cast<f32>(i) + 0.95f);
             if (!pDoes[0])

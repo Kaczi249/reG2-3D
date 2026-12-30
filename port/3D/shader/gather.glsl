@@ -194,7 +194,8 @@ vec3 GatherLamps(vec3 dir, float tMax)
           float c = dot(axis, dir);
           float s = clamp((c * dot(toLamp, dir) - dot(toLamp, axis)) / max(1.0 - c * c, 0.02), 0.0, posRange.w);
           t = clamp(dot(toLamp + axis * s, dir), 0.0, tMax);
-          thick = 0.35 + 0.35 * s;
+          // Turn 1124: half of what it was: a car turning at the corner washed the whole picture yellow, sky and all.
+          thick = 0.18 + 0.18 * s;
         }
         vec3 p = uEye + dir * t;
         vec3 d = p - posRange.xyz;
@@ -260,7 +261,19 @@ vec3 GatherSunRays(vec2 uv, float noise)
 {
   const int kTaps = 10;
   vec2 sun = clamp(uGatherSun.xy, vec2(0.0), vec2(1.0));
-  if (max(abs(uGatherSun.x - 0.5), abs(uGatherSun.y - 0.5)) >= 0.8 || textureLod(uDepth, sun, 0.0).r < 0.9995) { return vec3(0.0); }
+  float off = max(abs(uGatherSun.x - 0.5), abs(uGatherSun.y - 0.5));
+  if (off >= 0.8) { return vec3(0.0); }
+  // Turn 1124: how much of the disc shows, read at nine spots over it: with one, a pole or a wire in front of it put the
+  // rays of the whole picture out and on again as one walked by.
+  float open = 0.0;
+  for (int i = 0; i < 9; i++)
+  {
+    float a = float(i) * 2.39996323;
+    vec2 at = sun + vec2(cos(a) / uAspect, sin(a)) * sqrt(float(i) / 9.0) * 0.016;
+    open += textureLod(uDepth, clamp(at, vec2(0.0), vec2(1.0)), 0.0).r < 0.9995 ? 0.0 : 1.0;
+  }
+  open *= (1.0 - smoothstep(0.55, 0.8, off)) / 9.0;
+  if (open <= 0.0) { return vec3(0.0); }
   vec3 sum = vec3(0.0);
   for (int i = 0; i < kTaps; i++)
   {
@@ -271,7 +284,7 @@ vec3 GatherSunRays(vec2 uv, float noise)
     float m = max(dot(c, vec3(0.299, 0.587, 0.114)) - 0.74, 0.0) * GatherTapSky(p);
     sum += c * (m * (1.0 - 0.55 * t)); // the air near the disc carries more light
   }
-  return sum / float(kTaps) * uSunColour * uGatherSun.z;
+  return sum / float(kTaps) * uSunColour * (uGatherSun.z * open);
 }
 
 #ifdef REG2_RAY_QUERY

@@ -227,7 +227,7 @@ float NearShadowExtent();
 // Optional floor query for the lamps (set by the 3D view from the map): the perspective cone of a street lamp has
 // to cover the light's whole pool on the floor under it, and a lamp close to the ground needs a much wider cone
 // than a tall one. Without a query the cone falls back to the fixed 6.0.
-void SetLampGroundQuery(float (*pQuery)(float x, float y));
+void SetLampGroundQuery(float (*pQuery)(float x, float y, float z, float* pDeck)); // pDeck: the underside of what lies over the lamp
 int BeginLampShadows(const Vec3& centre);
 bool LampShadowSlotActive(int slot);
 // The active slot's light: its position and the reach its pool needs (for deciding whether the pool can be on screen).

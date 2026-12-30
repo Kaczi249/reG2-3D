@@ -491,6 +491,13 @@ float sEyeDive;
 int sEyeDiveDir;
 float sEyeArrive = 1.0f;
 bool sToggleInit;
+// PLAN-VR (turn 1124): where the headset sees the game from (PortVRPlay::View, VR VIEW): 0 the eyes, 1 behind the back, 2
+// from above. All three are the 3D view with its models; 0 without a headset.
+int sVrView;
+// The seat's eye in the level and the car's lean, as AddRider has just drawn the car (sSeatEye's height goes by this
+// frame's focus, which is not known there yet).
+float sSeatEyeZ, sSeatTilt[2];
+float sSeatLean[2]; // how far the eyes lean with the car (LeanWithCar): pitch up, right side down
 // reG2-3D (turn 858): a ride in a train (a Train, a Train Cab, a flat wagon, a boxcar) is a top-down view — the trains
 // run on rails, mostly underground or overhead — so the camera keeps the game's own top-down view while the player is
 // in one and the V key does nothing: sRide is the camera-mode ped in a train this frame, sRideTopDown that the ride
@@ -696,6 +703,28 @@ static float LampGroundZ(float x, float y)
         return 0.0f;
     }
     return gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y)).ToFloat();
+}
+
+// Turn 1124: the underside of the first block over a lamp (a bridge, a railway), 1e6 under the open sky.
+static float DeckOver(float x, float y, float z)
+{
+    for (s32 at = static_cast<s32>(floorf(z)) + 1; gMap_0x370 && at < 8; at++)
+    {
+        const gmp_block_info* pBlock = gMap_0x370->GetBlock(static_cast<s32>(floorf(x)), static_cast<s32>(floorf(y)), at);
+        if (pBlock && !IS_AIR_TYPE(pBlock->mSlopeType))
+        {
+            return static_cast<float>(at);
+        }
+    }
+    return 1e6f;
+}
+
+// The street a lamp stands on: under a bridge the one below it, not the bridge.
+static float LampStreetZ(float x, float y, float z, float* pDeck)
+{
+    *pDeck = DeckOver(x, y, z);
+    const float top = LampGroundZ(x, y);
+    return top <= z || !gMap_0x370 ? top : gMap_0x370->FindGroundZBelowCoord(Fix16(x), Fix16(y), Fix16(z)).ToFloat();
 }
 
 // The height of the body the camera follows. The lowest ground is at 1, but the game puts a drowned player and a sunk
@@ -1265,9 +1294,43 @@ bool PollToggle()
     }
     const bool requested = sViewToggleRequested;
     sViewToggleRequested = false;
+    const bool inHeadset = PortVR::Running() && !Broken3D() && !getenv("REG2_3D_TOPDOWN3D");
+    if (!inHeadset && sVrView)
+    {
+        sVrView = 0; // the headset is gone: the flat screen has the first person it starts with
+        sEyeView = true;
+    }
     const bool down = scripted || requested || (!FRAME_ENV("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
     // Not behind the pause menu, nor for a "v" typed in a network game's chat; and not in a train ride, whose camera
     // is locked to the top-down view (turn 858).
+    if (inHeadset)
+    {
+        // PLAN-VR: the key goes round the headset's own three views, and none of them is the flat screen. No camera flies
+        // from one to the next: PortVRPlay::BeginFrame changes them behind a blink. A train is seen from above.
+        if (down && !sWasDown && !PortPauseMenu::IsOpen() && !port_ChatTyping() && !RideInTrain())
+        {
+            PortSettings::SetVrView((PortSettings::VrView() + 1) % 3);
+        }
+        sWasDown = down;
+        const int view = RideInTrain() ? static_cast<int>(PortVRPlay::kViewAbove) : PortSettings::VrView();
+        if (view != sVrView || !sView3DOn)
+        {
+            LogLine("[render3d] view: in the headset %s\n", view == 0 ? "from the eyes" : (view == 1 ? "behind the back" : "from above"));
+            sVrView = view;
+            sSnapYaw = true;
+        }
+        sView3DOn = 1;
+        sEyeView = view == 0;
+        sSwoop = 1.0f;
+        sSwoopDir = sEyeDiveDir = 0;
+        sEyeArrive = 1.0f;
+        sRide = sRideTopDown = sTopDown3D = false;
+        sTppOn = true;
+        PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced);
+        PortModels3DDraw::SetTopDownSprites(false);
+        PortPass3D::SetTopDownFrame(false);
+        return true;
+    }
     if (down && !sWasDown && sSwoopDir == 0 && !PortPauseMenu::IsOpen() && !port_ChatTyping() && !sRide)
     {
         if (Broken3D())
@@ -3392,6 +3455,42 @@ PortPass3D::Vec3 EyePosition(const PortPass3D::Vec3& focus, float viewYaw)
     return at;
 }
 
+// The driver sits in the car and not in the street: on a ramp his eyes tip with the cabin. While they stayed level (until
+// turn 1124) the roof came down before them on the way down, and the dashboard rose on the way up. The body's small sway on
+// its springs is left to the cabin: the street would rock with it.
+void LeanWithCar()
+{
+    const float wanted[2] = {sSeatTilt[0], -sSeatTilt[1]};
+    const bool sits = sInVehicle && EyeViewNow();
+    static bool sWas;
+    for (int i = 0; i < 2; i++)
+    {
+        const float share = Clamp01((fabsf(wanted[i]) - 0.025f) / 0.055f);
+        const float to = sits ? wanted[i] * share * share * (3.0f - 2.0f * share) : 0.0f;
+        sSeatLean[i] = !sits || !sWas ? to : sSeatLean[i] + (to - sSeatLean[i]) * (1.0f - expf(-sWalkDt / 0.09f));
+    }
+    sWas = sits;
+}
+
+// The flat screen's camera, tipped with the car (PortVR::HeadCamera does it for the headset).
+void LeanCamera(PortPass3D::Camera* pCamera)
+{
+    const float pc = cosf(sSeatLean[0]), ps = sinf(sSeatLean[0]), rc = cosf(sSeatLean[1]), rs = sinf(sSeatLean[1]);
+    const float s = sinf(sFocusAngle), c = cosf(sFocusAngle);
+    const float ahead[3] = {s * pc, c * pc, ps}, up0[3] = {-s * ps, -c * ps, pc}, right0[3] = {-c, s, 0.0f};
+    float up[3], right[3];
+    for (int i = 0; i < 3; i++)
+    {
+        right[i] = right0[i] * rc - up0[i] * rs;
+        up[i] = up0[i] * rc + right0[i] * rs;
+    }
+    for (PortPass3D::Vec3* pWay : {&pCamera->mRight, &pCamera->mUp, &pCamera->mFwd})
+    {
+        const float r = -pWay->mX * c + pWay->mY * s, a = pWay->mX * s + pWay->mY * c, u = pWay->mZ;
+        *pWay = {right[0] * r + ahead[0] * a + up[0] * u, right[1] * r + ahead[1] * a + up[1] * u, right[2] * r + ahead[2] * a + up[2] * u};
+    }
+}
+
 void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspect)
 {
     const PortPass3D::Vec3 focusGiven = focus;
@@ -3479,6 +3578,10 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
                 sEyeHeadEased[2] = kEyeHeight;
             }
         }
+        if (sInVehicle && !PortVR::Running())
+        {
+            LeanCamera(pCamera);
+        }
         pCamera->mEye = EyePosition(focus, viewYaw);
         pCamera->mTanHalfFov = EyeTanHalfFov();
         pCamera->mAspect = aspect;
@@ -3529,7 +3632,7 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
             // A script's own camera keeps its exact yaw unless the test asks for the slide (REG2_3D_FITYAW);
             // REG2_3D_NOYAWFIT turns the slide off everywhere (the A/B measurement of a camera run).
             const bool allowYawFit =
-                sTppOn && !getenv("REG2_3D_NOYAWFIT") && (!sApiCamera || getenv("REG2_3D_FITYAW") != nullptr);
+                sTppOn && !sVrView && !getenv("REG2_3D_NOYAWFIT") && (!sApiCamera || getenv("REG2_3D_FITYAW") != nullptr);
             const float yawTarget = allowYawFit ? BestBoomYaw(focus, viewYaw, pitch, wanted, keep) : 0.0f;
             const float tau = fabsf(yawTarget) > fabsf(sYawFit) ? kCameraLiftIn : kCameraLiftOut;
             const float k = 1.0f - expf(-sWalkDt / tau);
@@ -3796,7 +3899,8 @@ static void PollAimCam()
         return; // first person aims all the time (TppAiming): no step over the shoulder on the way into the head
     }
     // reG2-3D (turn 806): AIM VIEW off leaves the chase camera where it is while aiming
-    const float target = TppAiming() && PortSettings::AimView() ? 1.0f : 0.0f;
+    // PLAN-VR: nor in the headset, whose picture does not move by itself.
+    const float target = TppAiming() && PortSettings::AimView() && !PortVR::Running() ? 1.0f : 0.0f;
     const float tau = target > sAimCam ? kAimCamIn : kAimCamOut;
     const float k = 1.0f - expf(-sWalkDt / tau);
     sAimCam += (target - sAimCam) * k;
@@ -6776,6 +6880,11 @@ bool TppAiming()
     {
         return false;
     }
+    float stick[2];
+    if (sVrView == PortVRPlay::kViewAbove && PortVRPlay::AimStick(stick))
+    {
+        return true; // the right stick points
+    }
     // First person on foot is the aiming mode all the time: the body faces where the view looks, the keys strafe, the
     // reticle shows and the weapon is held up.
     return port_AimHeld() || getenv("REG2_3D_FORCEAIM") != nullptr || (sEyeView && !sTopDownAudit && !sTopDownGamePose);
@@ -7475,7 +7584,7 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     memcpy(sPeople, sAimPeds, sizeof(sPeople[0]) * static_cast<size_t>(sAimPedCount));
     sPeopleSeen = sAimPedCount;
     if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() ||
-        !(port_AimPadHeld() || TouchShown()) || !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
+        !(port_AimPadHeld() || TouchShown() || sVrView == PortVRPlay::kViewAbove) || !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
     {
         sAimPedCount = 0;
         return;
@@ -9815,7 +9924,9 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         const float uy = ey * ct - ez * st, uz = ey * st + ez * ct;
         sSeatEye[0] = ex * cr + uz * sr;
         sSeatEye[1] = uy;
-        sSeatEye[2] = car.mZ + (-ex * sr + uz * cr) - (sFocus[2] - sFocusLift - kFocusHeight);
+        sSeatEyeZ = car.mZ + (-ex * sr + uz * cr);
+        sSeatTilt[0] = car.mTilt[0];
+        sSeatTilt[1] = car.mTilt[1];
         sSeatEyeAge = 0;
         if (!EyeViewNow())
         {
@@ -11598,14 +11709,15 @@ static PortDayNight::LevelLighting sLevelLight = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
 // camera modes and their lamp shadow atlases see the same lights.
 bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& centre, float radius);
 
-// Turn 1033: a car's headlights light the street in the 3D view (SceneHeadlamps in core.glsl). The game's own lamps are
+// Turn 1033: a car's headlights light the street in the 3D views (SceneHeadlamps in core.glsl). The game's own lamps are
 // submitted as two glows of 1.2 cells at the bumper, as its top-down view shows them; here the two become one light
 // between them that reaches kHeadlampReach cells, or a wall. REG2_3D_HEADLAMPS=0 keeps the glows.
 const float kHeadlampReach = 8.0f;
 bool RealHeadlamps()
 {
     const char* pSwitch = getenv("REG2_3D_HEADLAMPS");
-    return sTppOn && !sTopDownAudit && PortLighting::Modern() && !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
+    // Turn 1125: the top-down view has them too (it sets sTopDownAudit for its camera, as the audit does).
+    return (sTopDown3D || (sTppOn && !sTopDownAudit)) && PortLighting::Modern() && !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
 }
 bool IsHeadlamp(const PortFrameLight& l) { return l.mBeam > 0.5f && l.mRadius > 1.0f; } // a brake light reaches 0.45
 
@@ -11901,6 +12013,12 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     else if (roof >= 0.0f)
                     {
                         l.mR = l.mG = l.mB = 0.0f;
+                    }
+                    else if (!PortPass3D::TopDownFrame())
+                    {
+                        // Turn 1124: a lamp under a bridge lights nothing over it. Its light came through the deck, and into
+                        // the cabin of a car driving across it.
+                        l.mCeiling = fminf(l.mCeiling, fmaxf(DeckOver(l.mX, l.mY, l.mZ) - 0.4f, l.mZ));
                     }
                 }
             }
@@ -12205,7 +12323,7 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     // Turn 1015: no shadow maps at all, the sun's or the lamps', in the classic lighting mode.
     PortPass3D::SetSunShadowsEnabled(sSunShadows && PortLighting::Modern());
     PortPass3D::SetNight(1.0f - sSunDayWeightEased);
-    PortPass3D::SetLampGroundQuery(&LampGroundZ);
+    PortPass3D::SetLampGroundQuery(&LampStreetZ);
 
     // The weather sits on top of the clock: REG2_3D_WEATHER=clear|overcast|fog|rain fixes it, "auto" cycles through
     // the presets every few minutes. Unset leaves it as it is (clear at start).
@@ -12454,6 +12572,13 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         // PLAN-VR stage 1: `view eye` is the 3D view from the character's eyes, `view tpp` the chase camera again
         const bool eye = strncmp(pView, "eye", 3) == 0;
         const bool tpp = eye || strncmp(pView, "tpp", 3) == 0 || strncmp(pView, "3d", 2) == 0;
+        const bool above = strncmp(pView, "top", 3) == 0;
+        if (PortVR::Running() && (tpp || above)) // PLAN-VR (turn 1124): `view top` too
+        {
+            PortSettings::SetVrView(eye ? 0 : (above ? 2 : 1));
+            snprintf(pReply, static_cast<size_t>(replySize), "ok view %d in the headset", PortSettings::VrView());
+            return;
+        }
         sEyeView = eye;
         sEyeDiveDir = 0;
         sEyeArrive = 1.0f;
@@ -13549,6 +13674,106 @@ static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
     }
 }
 
+// PLAN-VR (turn 1124): the city from above as a model on a table: the eyes are high enough over the roofs, north is ahead,
+// and the player's space is tipped forward (kVrAboveTilt), so that a head held straight looks down at him. Nothing turns by
+// itself. A house between the eyes and the character brings them over him instead.
+const float kVrBehindPitch = -0.24f;
+const float kVrAboveScale = 3.2f;  // cells a metre of the player's room: a man is as tall as a hand is wide
+const float kVrAboveTilt = 1.08f;  // 62 degrees
+const float kVrAboveAngle = 1.24f; // 71 degrees: how steep the character is seen
+static void CameraAbove(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float aspect)
+{
+    static float sHigh, sSteep;
+    static int sLast;
+    const float high = 4.9f + 3.0f * sChaseSpeed;
+    const auto seen = [&](float angle) {
+        const float back = high / tanf(angle);
+        for (float k = 0.04f; k < 1.0f; k += 0.02f)
+        {
+            if (CameraBlocked({focus.mX, focus.mY + back * k, focus.mZ + high * k}, 0.05f, 0.05f))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const float steep = seen(kVrAboveAngle) ? kVrAboveAngle : (seen(1.40f) ? 1.40f : 1.55f);
+    if (sLast + 1 != sFrameCounter)
+    {
+        sHigh = high;
+        sSteep = steep;
+    }
+    sLast = sFrameCounter;
+    sHigh += (high - sHigh) * (1.0f - expf(-sWalkDt / 0.9f));
+    sSteep += (steep - sSteep) * (1.0f - expf(-sWalkDt / 0.45f));
+    BuildCameraBasis(kTopDownYaw, 0.0f, pCamera);
+    pCamera->mEye = {focus.mX, focus.mY + sHigh / tanf(sSteep), focus.mZ + sHigh};
+    pCamera->mTanHalfFov = EyeTanHalfFov();
+    pCamera->mAspect = aspect;
+    pCamera->mValid = true;
+    sCameraDistanceNow = sHigh;
+    sYawFit = 0.0f;
+    sBonnet = 0.0f;
+}
+
+// Seen from above the shots leave the character along the right stick, else along his walk, else the way he faces.
+static void AimFromAbove(const PortPass3D::Vec3& focus, Ped* pPed, PortPass3D::Camera* pAim)
+{
+    float stick[2];
+    PortVRPlay::AimStick(stick);
+    float yaw = sFocusAngle;
+    if (stick[0] != 0.0f || stick[1] != 0.0f)
+    {
+        yaw = atan2f(stick[0], -stick[1]); // north is -y
+    }
+    else if (pPed && !pPed->get_car())
+    {
+        yaw = ToF(pPed->GetRotation().rValue) * kAng16ToRadians;
+    }
+    BuildCameraBasis(yaw, 0.0f, pAim);
+    pAim->mEye = {focus.mX, focus.mY, focus.mZ - sFocusLift - 0.16f};
+}
+
+// The line of the aim from above, while he aims or fires: dots along the ground's level as far as the shot goes.
+static void EmitAimLine(const PortPass3D::Camera& eye, const PortPass3D::Vec3& focus)
+{
+    const Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : nullptr;
+    float at[3], hitZ = 0.0f;
+    if (!pPlayer || !PortSettings::Crosshair() || pPlayer->mCurrWeaponIdx < 0 || pPlayer->mCurrWeaponIdx == weapon_type::electro_batton ||
+        (sInVehicle ? !CarGunAims() : !(TppAiming() || pPlayer->mNowAttackPressed)) || !TppShotAim(at, &hitZ))
+    {
+        return;
+    }
+    const float from[3] = {focus.mX, focus.mY, focus.mZ - sFocusLift - 0.16f};
+    const float dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2];
+    const float away = sqrtf(dx * dx + dy * dy + dz * dz);
+    const float ends = fminf(away, 6.0f), start = sInVehicle ? 0.8f : 0.45f;
+    for (float d = start; d <= ends && away > 0.05f; d += 0.35f)
+    {
+        const bool last = d + 0.35f > ends;
+        const float k = (last ? ends : d) / away;
+        PortParticles::Quad q = {};
+        q.mX = from[0] + dx * k;
+        q.mY = from[1] + dy * k;
+        q.mZ = from[2] + dz * k;
+        const float px = q.mX - eye.mEye.mX, py = q.mY - eye.mEye.mY, pz = q.mZ - eye.mEye.mZ;
+        const float size = sqrtf(px * px + py * py + pz * pz) * (last ? 0.034f : 0.016f);
+        q.mWidth = q.mHeight = size;
+        q.mColour[0] = 1.0f;
+        q.mColour[1] = sAimLocked ? 0.10f : 0.40f;
+        q.mColour[2] = 0.10f;
+        q.mColour[3] = last ? 0.95f : 0.55f;
+        q.mTexture = 4;
+        q.mAdditive = true;
+        q.mSharp = true;
+        PortParticles::Emit(q);
+        if (last)
+        {
+            break;
+        }
+    }
+}
+
 // PLAN-VR: a dot of light where the gun in the hand will hit, about the same size to the eye near and far. CROSSHAIR off
 // leaves the sights alone.
 static void EmitAimDot(const PortPass3D::Camera& gun)
@@ -14060,7 +14285,7 @@ void PresentTpp()
     {
         sDistanceScale = static_cast<float>(atof(pDistScale));
     }
-    if (Car* pCarChase = pPed->get_car(); pCarChase && getenv("REG2_3D_NOCHASE") == NULL && PortSettings::FollowCamera())
+    if (Car* pCarChase = pPed->get_car(); pCarChase && getenv("REG2_3D_NOCHASE") == NULL && (PortSettings::FollowCamera() || sVrView))
     {
         if (!topDown3D && pCarChase->mCarSprite)
         {
@@ -14324,6 +14549,12 @@ void PresentTpp()
             HideSprite(pS);
         }
     }
+    if (sSeatEyeAge == 0)
+    {
+        // Against this frame's focus: against the last one's (until turn 1124) a car that climbed fast had the eye as much
+        // too high as it had climbed in that frame, up to the roof and through it.
+        sSeatEye[2] = sSeatEyeZ - (focus.mZ - sFocusLift - kFocusHeight);
+    }
     sSeatEyeAge += sSeatEyeAge < 1000 ? 1 : 0;
     sCabinTestAge += sCabinTestAge < 1000 ? 1 : 0;
     PortPass3D::Camera camera;
@@ -14335,18 +14566,38 @@ void PresentTpp()
         HeadsetScene(pPed, &vrScene);
         StepAway(gGame_0x40->mDrawPlayer, focus);
         vrScene.mAway = sAway;
-        sYaw += PortVRPlay::BeginFrame(vrScene);
+        vrScene.mView = sVrView;
+        if (sVrView && gGame_0x40->mDrawPlayer && gGame_0x40->mDrawPlayer->mWastedOrBusted)
+        {
+            vrScene.mAway = gGame_0x40->mDrawPlayer->mBusted ? 2 : 1;
+        }
+        const float turned = PortVRPlay::BeginFrame(vrScene);
+        if (sVrView == PortVRPlay::kViewAbove)
+        {
+            sYaw = kTopDownYaw;
+            sOrbit = 0.0f;
+        }
+        else if (sVrView == PortVRPlay::kViewBehind && vrScene.mInCar)
+        {
+            // Round the car, back behind it once it drives and the stick rests.
+            sLookAgo = turned != 0.0f ? 0.0f : sLookAgo;
+            OrbitCar(turned);
+        }
+        else
+        {
+            sYaw += turned;
+        }
         if (sAway)
         {
             sYaw = sAwayYaw;
         }
-        else if (vrScene.mInCar)
+        else if (vrScene.mInCar && !sVrView)
         {
             sYaw = sFocusAngle; // the seat turns with the car, not after it
             sOrbit = 0.0f;
         }
         sViewYaw = sYaw;
-        sViewPitch = sPitch = 0.0f;
+        sViewPitch = sPitch = sVrView == PortVRPlay::kViewBehind ? kVrBehindPitch : 0.0f;
         sViewReady = true;
         vrScene.mYaw = sYaw;
     }
@@ -14354,13 +14605,24 @@ void PresentTpp()
     {
         sAway = 0;
     }
-    BuildCamera(focus, &camera, ViewAspect());
+    LeanWithCar();
+    if (inHeadset && sVrView == PortVRPlay::kViewAbove)
+    {
+        CameraAbove(focus, &camera, ViewAspect());
+    }
+    else
+    {
+        BuildCamera(focus, &camera, ViewAspect());
+    }
     // PLAN-VR stage 2: in first person the head's pose goes on top of the game's eye and heading, before anything
     // is culled or lit for the camera.
-    PortPass3D::SetEyeFrame(EyeViewNow() || sAway || sCabinTestAge <= 2);
+    const bool outside = inHeadset && sVrView != PortVRPlay::kViewEyes;
+    PortPass3D::SetEyeFrame(EyeViewNow() || sAway || outside || sCabinTestAge <= 2);
     const PortPass3D::Camera gameCamera = camera;
-    const bool headset = (EyeViewNow() || sAway || sCabinTestAge <= 2) && !sTopDownGamePose &&
-                         PortVR::HeadCamera(&camera, 1.0f / kMetresPerCell);
+    const float headScale = outside && sVrView == PortVRPlay::kViewAbove ? kVrAboveScale : 1.0f / kMetresPerCell;
+    const float headPitch = outside && sVrView == PortVRPlay::kViewAbove ? -kVrAboveTilt : sSeatLean[0];
+    const bool headset = (EyeViewNow() || sAway || outside || sCabinTestAge <= 2) && !sTopDownGamePose &&
+                         PortVR::HeadCamera(&camera, headScale, headPitch, sSeatLean[1]);
     if (headset && !PortPass3D::Ensure(pRenderer)) // the first frame in the headset: from the window's size to an eye's
     {
         AdvanceScript(false);
@@ -14372,15 +14634,22 @@ void PresentTpp()
         const float z = camera.mFwd.mZ < -1.0f ? -1.0f : (camera.mFwd.mZ > 1.0f ? 1.0f : camera.mFwd.mZ);
         sHeadPitch = asinf(z);
         const float headRadius = 0.026f; // about the 11 cm from the eyes' middle to the side of the head
-        if (inHeadset && CameraBlocked(camera.mEye, headRadius, 0.012f) && PortVRPlay::HeadOut(vrScene, headRadius))
+        if (inHeadset && !outside && CameraBlocked(camera.mEye, headRadius, 0.012f) && PortVRPlay::HeadOut(vrScene, headRadius))
         {
             camera = gameCamera;
-            PortVR::HeadCamera(&camera, 1.0f / kMetresPerCell);
+            PortVR::HeadCamera(&camera, headScale, headPitch, sSeatLean[1]);
         }
-        sHeadInWall = CameraBlocked(camera.mEye, 0.012f, 0.012f);
+        sHeadInWall = !outside && CameraBlocked(camera.mEye, 0.012f, 0.012f);
     }
     PortPass3D::Camera aimCamera = camera;
-    if (headset && inHeadset && !sAway)
+    if (headset && outside)
+    {
+        if (sVrView == PortVRPlay::kViewAbove)
+        {
+            AimFromAbove(focus, pPed, &aimCamera);
+        }
+    }
+    else if (headset && inHeadset && !sAway)
     {
         PortVRPlay::PlaceHands(vrScene, &aimCamera);
     }
@@ -14428,7 +14697,11 @@ void PresentTpp()
     // ray has to choose among all of them at once (ResolveAimedSprite).
     // PLAN-VR: in the headset it is the gun's own barrel that aims
     ResolveAimedPed(headset && inHeadset ? aimCamera : camera, pPed); // reG2-3D (turn 775): the aim assist's lock for the next step's aim and the reticle
-    if (headset && inHeadset)
+    if (headset && inHeadset && sVrView == PortVRPlay::kViewAbove)
+    {
+        EmitAimLine(camera, focus);
+    }
+    else if (headset && inHeadset)
     {
         EmitAimDot(aimCamera);
     }
@@ -14756,6 +15029,28 @@ void PresentTpp()
                     pPed->set_enter_car_as_passenger(0);
                     pPed->set_target_car_door(0);
                     LogLine("[newcar] player told to board as driver\n");
+            }
+        }
+    }
+    // REG2_3D_TESTDAMAGEAREA=<digits>: the parts of the player's car the game's own damage breaks (Car::DamageArea: 0 and 1
+    // the front corners with their headlights, 2 and 3 the rear ones, 4 the windscreen; 5 and 6 put its headlights and its brake lights on). Turn 1125.
+    if (const char* pAreas = FRAME_ENV("REG2_3D_TESTDAMAGEAREA"))
+    {
+        Car* pDriven = pPed ? pPed->get_car() : nullptr;
+        for (; pDriven && *pAreas; pAreas++)
+        {
+            const s32 area = *pAreas - '0';
+            if (area >= 0 && area <= 4 && !pDriven->IsAreaDamaged(area))
+            {
+                pDriven->DamageArea(area);
+            }
+            else if (area == 5)
+            {
+                pDriven->HeadlightsOn();
+            }
+            else if (area == 6)
+            {
+                pDriven->BrakeLightsOn();
             }
         }
     }
@@ -15318,7 +15613,7 @@ void PresentTpp()
     // The models of this frame are all noted by now (the cars from HideSprite, the props and the crane's mast above):
     // the crosshair's ray picks the nearest one for the HUD's card above the radar.
     // PLAN-VR: a gun in the hand points for itself, and the eyes see more than a line.
-    const bool byGun = headset && inHeadset && PortVRPlay::Gun().mDrawn;
+    const bool byGun = headset && inHeadset && !sVrView && PortVRPlay::Gun().mDrawn;
     ResolveAimedSprite(byGun ? aimCamera : camera, headset && inHeadset && !byGun);
     // Turn 556: cars and bodies dissolve in when the game hands them in and a fading ghost carries on for a moment
     // when it drops them, instead of popping. Only the 3D view's own models take part: the top-down 3D view draws the
@@ -15368,8 +15663,19 @@ void PresentTpp()
     // The snap step is the desktop's 4 cells, a phone's 8 (PortPass3D::ShadowSnap): the box is redrawn only when the
     // character crosses a cell of this grid, and a phone pays for that redraw with a slower map.
     const float snap = static_cast<float>(PortPass3D::ShadowSnap());
-    const PortPass3D::Vec3 farBox = {floorf(focus.mX / snap) * snap + snap * 0.5f,
-                                     floorf(focus.mY / snap) * snap + snap * 0.5f,
+    // REG2_3D_SHADOWAT=x,y moves the shadows' boxes off the character by so many cells: what a walk does to the shadows of
+    // a picture that stands still (turn 1124).
+    PortPass3D::Vec3 shadowAt = focus;
+    if (const char* pAt = getenv("REG2_3D_SHADOWAT"))
+    {
+        float x = 0.0f, y = 0.0f;
+        if (sscanf(pAt, "%f,%f", &x, &y) == 2)
+        {
+            shadowAt.mX += x, shadowAt.mY += y;
+        }
+    }
+    const PortPass3D::Vec3 farBox = {floorf(shadowAt.mX / snap) * snap + snap * 0.5f,
+                                     floorf(shadowAt.mY / snap) * snap + snap * 0.5f,
                                      floorf(focus.mZ / snap) * snap + snap * 0.5f};
     const bool farSunMoved = PortPass3D::StepFarLight();
     const bool shadowsOn = !getenv("REG2_3D_NOSHADOWS") && PortPass3D::SunShadowsEnabled();
@@ -15489,7 +15795,7 @@ void PresentTpp()
     // the same blocks and bodies: up to kLampShadowSlots lights, so a lamp's pool keeps its shadows before the lamp
     // becomes the nearest one. Without a light near the view this does nothing, so a daylight street pays nothing.
     if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::SunShadowsEnabled() &&
-        PortPass3D::BeginLampShadows(focus) > 0)
+        PortPass3D::BeginLampShadows(shadowAt) > 0)
     {
         const ProfScope prof(sProfTiming ? kProfLampShadow : -1);
         // Turn 734: in Vulkan-only mode this walk is the capture the Vulkan lamp passes draw their casters from, so
@@ -15579,6 +15885,10 @@ void PresentTpp()
             entry.mHash = casterHash;
             entry.mCentre = lampCentre;
             entry.mReach = lampReach;
+            // Turn 1124: a lamp whose light falls on the player himself is drawn every frame. The body or the car around the
+            // eye moves with the eye: with a map a few frames old its roof lagged behind it, and the lamp shone into the
+            // cabin and out again, several times a second.
+            moved = moved || d2 < (lampReach + 1.5f) * (lampReach + 1.5f);
             entry.mMoved = moved;
             // A moved tile always goes (a huge priority); the others by how long they have waited over how far
             // they are from the character — the pool in front of him is the one whose shadow the eye follows.
@@ -15876,7 +16186,7 @@ void PresentTpp()
     if (!vkOnly)
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
-        if (sTopDown3D || EyeViewNow() || sCabinTestAge <= 2)
+        if (sTopDown3D || EyeViewNow() || headset || sCabinTestAge <= 2)
         {
             // No motion blur from above: that camera moves with the player, so the whole picture, himself included,
             // was smeared with every step. Compared with this frame's own camera nothing has moved.

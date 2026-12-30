@@ -172,7 +172,7 @@ const Id kCameraSettings[] = {kCamera3DGroup, kView3D, kFollowCamera, kCamDistan
                               kCameraGroup, kZoom, kCarZoom, kCarCamera};
 const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[0]);
 // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page
-const Id kVrSettings[] = {kVrHeight, kVrComfort,
+const Id kVrSettings[] = {kVrView, kVrHeight, kVrComfort,
                           kVrMoveGroup, kVrTurn, kVrTurnSpeed, kVrMoveHand, kVrSticks, kVrRoomWalk,
                           kVrHandsGroup, kVrCarry, kVrHolster, kVrGrip, kVrReload, kVrCollision, kVrBlows, kVrSteer, kVrWheelTurn, kVrRumble,
                           kHudGroup, kVrLookedAt, kVrHudSize, kVrHudAway};
@@ -264,7 +264,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (PLAN-VR, turn 1116)
                                        L"WHEEL TURN",
                                        // reG2-3D (PLAN-VR, turn 1119)
-                                       L"LOOKED-AT PICTURE"};
+                                       L"LOOKED-AT PICTURE",
+                                       // reG2-3D (PLAN-VR, turn 1124)
+                                       L"VR VIEW"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1702,6 +1704,51 @@ const Translation kTranslations[] = {
       L"KEIN BILD VON DEM, WAS DU ANSIEHST",
       L"NESSUNA IMMAGINE DI CIÒ CHE GUARDI",
       L"SIN IMAGEN DE LO QUE MIRAS"}},
+    {L"VR VIEW", NULL, "r2_766",
+     {L"VUE VR",
+      L"VR-ANSICHT",
+      L"VISTA VR",
+      L"VISTA VR"}},
+    {L"FROM THE EYES", NULL, "r2_767",
+     {L"PAR LES YEUX",
+      L"AUS DEN AUGEN",
+      L"DAGLI OCCHI",
+      L"DESDE LOS OJOS"}},
+    {L"BEHIND THE BACK", NULL, "r2_768",
+     {L"DERRIÈRE LE DOS",
+      L"HINTER DEM RÜCKEN",
+      L"ALLE SPALLE",
+      L"DETRÁS DE LA ESPALDA"}},
+    {L"FROM ABOVE", NULL, "r2_769",
+     {L"D'EN HAUT",
+      L"VON OBEN",
+      L"DALL'ALTO",
+      L"DESDE ARRIBA"}},
+    {L"YOU ARE THERE YOURSELF, WITH YOUR OWN HANDS. HOLD Y IN THE GAME TO CHANGE THE VIEW", NULL, "r2_770",
+     {L"VOUS Y ÊTES, AVEC VOS PROPRES MAINS. MAINTENEZ Y EN JEU POUR CHANGER DE VUE",
+      L"DU BIST SELBST DORT, MIT DEINEN HÄNDEN. HALTE Y IM SPIEL FÜR EINE ANDERE ANSICHT",
+      L"SEI LÌ DI PERSONA, CON LE TUE MANI. TIENI Y NEL GIOCO PER CAMBIARE VISTA",
+      L"ESTÁS ALLÍ, CON TUS PROPIAS MANOS. MANTÉN Y EN EL JUEGO PARA CAMBIAR DE VISTA"}},
+    {L"YOU STAND BEHIND HIM AND PLAY WITH THE BUTTONS. HOLD Y TO CHANGE THE VIEW", NULL, "r2_771",
+     {L"VOUS ÊTES DERRIÈRE LUI ET JOUEZ AVEC LES BOUTONS. MAINTENEZ Y POUR CHANGER DE VUE",
+      L"DU STEHST HINTER IHM UND SPIELST MIT DEN TASTEN. HALTE Y FÜR EINE ANDERE ANSICHT",
+      L"STAI DIETRO DI LUI E GIOCHI CON I TASTI. TIENI Y PER CAMBIARE VISTA",
+      L"ESTÁS DETRÁS DE ÉL Y JUEGAS CON LOS BOTONES. MANTÉN Y PARA CAMBIAR DE VISTA"}},
+    {L"THE CITY LIES BELOW YOU LIKE A MODEL. THE RIGHT STICK AIMS. HOLD Y TO CHANGE THE VIEW", NULL, "r2_772",
+     {L"LA VILLE EST À VOS PIEDS COMME UNE MAQUETTE. LE STICK DROIT VISE. MAINTENEZ Y POUR CHANGER DE VUE",
+      L"DIE STADT LIEGT WIE EIN MODELL UNTER DIR. DER RECHTE STICK ZIELT. HALTE Y FÜR EINE ANDERE ANSICHT",
+      L"LA CITTÀ È SOTTO DI TE COME UN PLASTICO. LA LEVETTA DESTRA MIRA. TIENI Y PER CAMBIARE VISTA",
+      L"LA CIUDAD ESTÁ A TUS PIES COMO UNA MAQUETA. EL STICK DERECHO APUNTA. MANTÉN Y PARA CAMBIAR DE VISTA"}},
+    {L"HOLD: PAUSE", NULL, "r2_773",
+     {L"MAINTENIR : PAUSE",
+      L"HALTEN: PAUSE",
+      L"TIENI: PAUSA",
+      L"MANTÉN: PAUSA"}},
+    {L"HOLD: NEXT VIEW", NULL, "r2_774",
+     {L"MAINTENIR : VUE",
+      L"HALTEN: ANSICHT",
+      L"TIENI: VISTA",
+      L"MANTÉN: VISTA"}},
     {L"TRIGGER - QUIT THE GAME", NULL, "r2_755",
      {L"GÂCHETTE - QUITTER LE JEU",
       L"ABZUG - SPIEL BEENDEN",
@@ -2081,6 +2128,8 @@ const char* ScreenName(Id id)
             return "port_vr_hud_away";
         case kVrLookedAt:
             return "port_vr_looked_at";
+        case kVrView:
+            return "port_vr_view";
         // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
         case kHandling:
             return "port_handling";
@@ -3540,6 +3589,16 @@ s32 VrHudSize()
     return Clamp(Screen(kVrHudSize), 60, 140);
 }
 
+s32 VrView()
+{
+    return Clamp(Screen(kVrView), 0, 2);
+}
+
+void SetVrView(s32 view)
+{
+    gRegistry.Set_Screen_Setting(ScreenName(kVrView), Clamp(view, 0, 2));
+}
+
 s32 VrLookedAt()
 {
     return Clamp(Screen(kVrLookedAt), 0, 2);
@@ -3993,6 +4052,10 @@ const wchar_t* Help(Id id)
             return L"HOW LARGE THE HUD HANGS AHEAD OF YOU";
         case kVrHudAway:
             return L"HOW FAR AHEAD THE HUD HANGS";
+        case kVrView:
+            return VrView() == 0 ? L"YOU ARE THERE YOURSELF, WITH YOUR OWN HANDS. HOLD Y IN THE GAME TO CHANGE THE VIEW"
+                                 : (VrView() == 1 ? L"YOU STAND BEHIND HIM AND PLAY WITH THE BUTTONS. HOLD Y TO CHANGE THE VIEW"
+                                                  : L"THE CITY LIES BELOW YOU LIKE A MODEL. THE RIGHT STICK AIMS. HOLD Y TO CHANGE THE VIEW");
         case kVrLookedAt:
             return VrLookedAt() == 0 ? L"REST YOUR EYES ON A CAR OR A PICKUP AND ITS PICTURE COMES UP OVER IT"
                                      : (VrLookedAt() == 1 ? L"WHAT YOU LOOK AT IS SHOWN BESIDE THE RADAR ON YOUR LEFT WRIST" : L"NO PICTURE OF WHAT YOU LOOK AT");
@@ -4655,6 +4718,9 @@ void Value(Id id, wchar_t* pOut)
         case kVrHudAway:
             swprintf(pOut, L"%d.%d M", VrHudAway() / 10, VrHudAway() % 10);
             break;
+        case kVrView:
+            Format(pOut, kValueLength, L"%ls", Translate(VrView() == 0 ? L"FROM THE EYES" : (VrView() == 1 ? L"BEHIND THE BACK" : L"FROM ABOVE")));
+            break;
         case kVrLookedAt:
             Format(pOut, kValueLength, L"%ls", Translate(VrLookedAt() == 0 ? L"AT THE THING" : (VrLookedAt() == 1 ? L"ON THE WRIST" : L"OFF")));
             break;
@@ -5012,6 +5078,9 @@ void Change(Id id, s32 delta)
             break;
         case kVrHudAway:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrHudAway() + delta, 10, 30));
+            break;
+        case kVrView:
+            SetVrView(Wrap(VrView() + delta, 3));
             break;
         case kVrLookedAt:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrLookedAt() + delta, 3));

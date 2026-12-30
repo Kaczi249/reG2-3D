@@ -40,10 +40,19 @@ enum Solid
     kThing = 2, // a car or a thing in the street
     kBody = 3,  // a pedestrian
 };
+// Where the headset sees the game from (VR VIEW). From outside there are no hands in the street: every control is a button
+// or a stick, and the game's own animations are the player's body.
+enum View
+{
+    kViewEyes = 0,
+    kViewBehind = 1,
+    kViewAbove = 2,
+};
 // What frame3d.cpp knows of the player this frame.
 struct Scene
 {
     float mDt = 0.0f;
+    int mView = kViewEyes;
     bool mInCar = false;
     bool mBoarding = false;  // the game walks him into a car or out of it
     bool mSitting = false;   // that far that he climbs in
@@ -74,6 +83,9 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim);
 // Where the head looks against the player's own space (radians to the left), for the way the left stick walks and,
 // in a vehicle, the way its roof gun turns; 0 without.
 float WalkYaw();
+// Seen from above the right stick points where to aim: x to the right, y up the map. False while it is let go; then
+// `out` is the way the left stick walks, or 0, 0.
+bool AimStick(float out[2]);
 
 // The controls, for compat/src/pad.cpp: the menus' buttons (SDL_GamepadButton) and sticks (SDL_GamepadAxis, -1..1), and in
 // the game each control on its own (0 forward .. 19 aim).
@@ -142,6 +154,7 @@ inline void SetCabin(const Cabin&) {}
 inline bool HeadOut(const Scene&, float) { return false; }
 inline void PlaceHands(const Scene&, PortPass3D::Camera*) {}
 inline float WalkYaw() { return 0.0f; }
+inline bool AimStick(float*) { return false; }
 inline bool Playing() { return false; }
 inline bool Used() { return false; }
 inline bool Button(int) { return false; }

@@ -10541,6 +10541,20 @@ games and replays stay the original's. `REG2_3D_SHOTDBG=1` logs what each shot t
 
 Whatever is added to a pose has to go into `PoseKey` as well, or its shadow stands still.
 
+## Lamp shadows that stay still (turn 1124)
+
+What made the light blink at night, on both renderers, and what holds it:
+
+- *A lamp under a bridge.* `LampGroundZ` is the highest ground of a column, so the lamp's shadow camera stood over the deck, and the light went through it into the cabin of a car crossing it.
+  `LampStreetZ` finds the street under the lamp, `DeckOver` the underside of what is over it: the camera stays under that, and so does the light (`mCeiling`; not in the top-down view).
+- *Old maps.* A lamp's map is drawn again every fourth frame when only its casters moved. Lamps that reach the player are drawn every frame, for the car round the eye moves with the eye.
+- *Coming and going.* A lamp's shadow fades with its rank in the table and with the distance (`LampSlot::mShare`, `uLampNearFarA.z`). It was all or nothing, plain to see on a quality with 2 to 8 lamps.
+- *Grain.* The lamps' shadows use the smooth taps of the sun's (`ShadowTap`) and no noise on the glass, and a bias for steep faces. `gThinShell` (cars): a face that looks away from the lamp is in its own shade.
+- *Rays of the sun* are put out by the share of the disc that is covered, not by one point of it (`GatherSunRays`). The haze in a headlamp's beam is half of what it was.
+
+`REG2_3D_SHADOWAT=x,y` moves the boxes and the choice of lamps off the player: a picture that stands still then shows what a walk does to its shadows. A measured GPU quality is easily too low when two games
+measure at once: tests set `REG2_3D_TIER=full`.
+
 ## Virtual reality (turn 1101)
 
 PC VR through OpenXR, built into `reG23D` on Linux and Windows (`REG2_VR_BUILTIN` in `port/cmake3d.cmake`, on by default; Android, the
@@ -10580,7 +10594,26 @@ controllers have bindings too). In a headset OPTIONS, GAMEPAD LAYOUT and the men
 | left grip | magazine, second hand on the gun, a thing, a car's door | the wheel, the door's handle |
 | A / B | jump / reload | fire the car's weapon / handbrake |
 | X / Y | draw or put away / get in | next station / get out |
+| X / Y held 0.45 s | the menu / the next view | the same |
 | menu | tap: the menu; held 0.7 s: put the view straight | the same |
+
+SteamVR keeps the Quest's menu button for its own dashboard and gives no program a binding for it, hence the pause on X (turn 1124).
+
+**The three views** (VR VIEW, `port_vr_view`; turn 1124): from the eyes, behind the back, from above. Y held goes to the next one, behind a short blink. The two from outside are the whole
+city round the player as well, but are played with the buttons alone: no hands, no holster, no reload by hand, no wrists (the usual HUD hangs ahead). `Scene::mView`, `Outside` in
+`vr_play.cpp`; `CameraAbove`, `AimFromAbove`, `OrbitCar` in `frame3d.cpp`. A train is ridden from above.
+
+| from outside | on foot | in a car |
+| --- | --- | --- |
+| left stick | walk; click: sprint, taunt | steer; click: radio dial |
+| right stick | behind: turn; above: aim, and the aim draws a line; click: weapon wheel | behind: look round; above: aim the turret; click: horn |
+| triggers | left aim, right attack | left brake, right gas |
+| grips | previous / next weapon | previous / next car weapon |
+| A / B | jump / punch | attack / handbrake |
+| X / Y | as from the eyes, tapped and held | the same |
+
+*On ramps* the eye keeps its place in the cabin: its height comes from this frame's car, and the view tips with it (`LeanWithCar`, `LeanCamera`; `HeadCamera`'s pitch and roll). The small sway
+of the springs is left out.
 
 - *One gun* (`Carry`, `CarryStep`, `HangGun`; turn 1104). The weapon wheel picks the weapon; it hangs on the back or at the right hip (HOLSTER) and is
   seen there. The right grip behind the shoulder or at the hip draws it and puts it away, X does the same at once. While
@@ -10629,7 +10662,7 @@ controllers have bindings too). In a headset OPTIONS, GAMEPAD LAYOUT and the men
   adds the least that the ORIGINAL handling answers to (0.18), growing from nothing at the middle; MODERN needs none. A hand laid on the hub sounds the horn. A finger on the radio takes the next station,
   a grip there opens the dial. The handbrake's lever is taken by its grip
   (either hand, within 12 cm) and pulled: it follows the hand, ticks at each of its six notches, brakes from 40 % of its way and falls back when let go
-  (`BrakeLever` in `vr_logic.cpp`, `PullLever` in `vr_play.cpp`; turn 1112). The other hand keeps the wheel meanwhile. The B button moves the lever too. The handle beside the seat, pushed outwards, gets out.
+  (`BrakeLever` in `vr_logic.cpp`, `PullLever` in `vr_play.cpp`; turn 1112). The other hand keeps the wheel meanwhile. The B button moves the lever too. The handle beside the seat (`InCabin`: the hand 0.27 m or more to the door's side, below the head, off the rim) gets out as soon as it is gripped; a tick tells that the hand is there (turn 1124).
 - *Vehicle weapons* (turn 1105). A fires, the right stick up / down changes the weapon (machine guns, oil, mines, bomb); the hands buzz with
   each shot (`FeelCarGun`). The tank's turret, the fire truck's water and the jeep's gun follow the look all the way round (`WalkYaw`); a car's
   machine guns are fixed to its nose and give 30 degrees to each side (`kFixedGunSwing`, `twin_stick.cpp`). The red dot shows where they hit.
@@ -10666,7 +10699,7 @@ front of the eyes but the game's messages and hints.
 
 - *Left wrist*: the radar as a watch's dial with a soft edge, the time over it, health as a red arc on its left and armour as a blue one on its right (only while there is any).
   The wanted level stands round the health, six heads of which the ones that count are lit (`DrawHeads`). Under the dial lie the lives, the cash and the multiplier, and under
-  them the gangs' respect (`DrawGangs`): right of each sign five steps of 20 points, green and rising while the gang likes him, red and falling while it hates him. Health of 30 or less beats. All of it is there whenever the wrist is looked at.
+  them the gangs' respect (`DrawGangs`, turn 1124): the gang's sign and a bar in its own colour as in the usual HUD, nine blocks lit from the middle one, one for each 20 points, to the plus or to the minus. Health of 30 or less beats. All of it is there whenever the wrist is looked at.
 - *The card* right of the radar (`DrawCard`), only with LOOKED-AT PICTURE set to ON THE WRIST: the sprite of what the gun points at, or with no gun in the hand of what the player
   looks at. It follows the look while the wrist is at the edge of the view, and holds the last thing for 2.5 s once the eyes are on the dial (`ReadsWatch`), else for 0.6 s.
 - *Right wrist*: nothing while the hand is empty. With a gun its picture, the rounds in it and on the belt, and the magazine as an arc with a mark for each round (up to 30),

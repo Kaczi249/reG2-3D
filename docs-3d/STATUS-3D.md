@@ -3988,3 +3988,17 @@ covers on the fifties; full discs on bubbles and streamliners, spats on 1, 31, 4
 **Windows.** `AddLampGlows` (turn 1122) had a variable named `far`, a macro there, and did not compile.
 **Measured, left alone.** The CPU's share of the 3D passes is 0.6 to 2.7 ms of a 6.95 ms frame; about 2000 `getenv` calls a frame cost 0.05 ms; memory is level after 50 s.
 **Open.** The repository grows with every rebuilt model (Git LFS would rewrite the history: the owner's decision). The largest functions are worth splitting when they are next worked on.
+
+## Turn 1124 — the headset: views from behind and from above, pause on X, the door's handle, ramps; lamp shadows that stay still
+
+- **Date:** 2026-12-31
+- **Area:** vr, renderer, menu
+- **Files:** `port/vr/{vr_play,xr_session}.*`, `port/vr/vr_wrist.inl`, `port/3D/{frame3d,pass3d}.*`, `port/3D/shader/{core,gather,models.frag}.glsl`, `port/src/{settings,pad_layout}.*`, `port/resources/translations/*_ui.txt`
+- **Verified:** ctest 11 of 11, shaders on OpenGL and Vulkan, translations 0 problems, the pretended runtime 0 errors; pictures of every view, of the door, the tank from above and the tables with the pretended headset (OpenGL);
+  night drives compared frame by frame on both renderers on a window. Not tried: a real headset.
+
+**Asked for by the owner:** the top-down and the third-person view in full VR without touching things, with controls that fit the Quest 3; a pause that SteamVR does not take; getting out by the inside handle; the gangs' signs
+and bars like the usual HUD's, simpler; the camera that went into the roof on ramps; light and flickering shadows on both renderers.
+**Now** see "Virtual reality" and "Lamp shadows that stay still" in `REFERENCE-3D.md`.
+**The flicker's main cause** was a lamp under a bridge that shone through the deck. In a night drive over one the brightness that goes and comes back between frames fell from 2.05 to 1.03 (Vulkan) and from 2.23 to 1.25 (OpenGL),
+the rest being the street that goes by. By day, standing, walking and turning the head, no flicker was found on either renderer.

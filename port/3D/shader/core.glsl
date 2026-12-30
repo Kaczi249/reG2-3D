@@ -983,6 +983,9 @@ REG2_LAMP_BLOCK_LAYOUT uniform LampSlots {
 // kLampShadowFill in lighting.glsl, and keep 1.0). The top-down view keeps the 3x3 kernel and its step; the 3D
 // view (uShadowNearTexel) takes the same Vogel-disk diffusion as the sun.
 const float kLampShadowStrength = 0.78;
+// Turn 1124: 1 for a car: a face of it that looks away from a lamp is in the shade of its own other side. The ceiling of a
+// cabin lies closer under the roof than the bias is deep, and the light of every lamp passed went through in blots.
+float gThinShell = 0.0;
 float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 {
   vec3 p = uLampShadowPosA[slot].xyz;
@@ -1018,6 +1021,12 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
   // under a far wall's foot, and a strip of light lay along it.
   float slant = uModern > 0.5 ? max(v.z / max(length(v), 1e-4), 0.25) : 1.0;
   float bias = biasWorld * slant / range + 0.00004;
+#ifdef REG2_SMOOTH_TAPS
+  // The four texels of a smooth tap lie up to a texel off the spot the plane was asked at: on a face steep to the light that
+  // is more than the bias, and stripes ran over steering wheels and mirrors.
+  if (uShadowNearTexel > 0.0) { bias += min((abs(kx) + abs(ky)) * uLampShadowTexel, 0.10 / range); }
+#endif
+  if (gThinShell > 0.5) { bias *= mix(-0.5, 1.0, smoothstep(-0.05, 0.10, -dot(normal, rel) / max(length(rel), 1e-4))); }
 // The atlas is 4x4 tiles (sixteen lights): the tile is a quarter of the texture across and a quarter down, so the
 // sampling offset and the atlas texel are scaled by the same counts; the bias stays in the tile's own texels.
   vec2 tileCount = vec2(4.0, 4.0);
@@ -1031,7 +1040,13 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 // the receiver's depth, so the penumbra matches the tap spread.
     float pool = clamp(length(uv * 2.0 - 1.0), 0.0, 1.0);
     float radius = (0.75 + 0.9 * pool) * (1.0 + 0.25 * uNight);
+    // Turn 1124: the smooth taps here too. The noise stood still on the glass while the street moved under it, and every
+    // lamp's shadow crawled with each turn of the head.
+#ifdef REG2_SMOOTH_TAPS
+    float ang = 0.0;
+#else
     float ang = ShadowIgn() * 6.2831853;
+#endif
     float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius * slant / range;
     // From the rim inwards, as the sun's (ShadowTaps).
@@ -1045,9 +1060,12 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
       }
       vec2 v = VogelTap(i);
       vec2 off = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * uLampShadowTexel);
-      float depth = textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r;
-      float d = depth - (z + off.x * kx + off.y * ky - bias);
-      lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
+      float at = z + off.x * kx + off.y * ky - bias;
+#ifdef REG2_SMOOTH_TAPS
+      lit += ShadowTap(uLampShadowMap, atlasUv + off / tileCount, at, max(soft, 1e-5), uLampShadowTexel / tileCount.x);
+#else
+      lit += clamp(0.5 + (textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r - at) / max(soft, 1e-5), 0.0, 1.0);
+#endif
     }
     lit /= asked;
   }
@@ -1067,7 +1085,8 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 // Fade the shadow out over the last rings of the tile instead of dropping it on a hard line: a lamp that sits
 // close to the road lights far past its shadow cone, and the cutoff inside the pool read as the shadow being
 // cut off halfway across the street.
-  float fade = smoothstep(0.004, 0.05, edge);
+  // Turn 1124: a lamp near the end of the table's list has part of its shadow only (BeginLampShadows).
+  float fade = smoothstep(0.004, 0.05, edge) * uLampNearFarA[slot].z;
 // Turn 767: at strength 1.0 the map takes the whole lamp and the Vulkan bounce (kLampShadowFill in lighting.glsl)
 // puts a share of what was blocked back; the GL 3D programs do the same with uVkLook (REG2_3D_GLVK), the GL
 // top-down keeps kLampShadowStrength.

@@ -11,8 +11,9 @@ Files:
 | `tools/models/peds.py` | the rig: 57 bones, rest pose, the three builds, the glTF writer of the *simple* body; `--dump-spec <ped_spec.json>` |
 | `tools/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
+| `tools/models/blender/facemesh.py`, `face_base.npz`, `save_face_base.py` | the faces: a realistic head, its shaping into the ten faces, and the script that extracts it |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
-| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (338 000–348 000 triangles each, 207 materials, one look draws a part of them; 20 000–29 000 drawn per body) |
+| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (453 000–465 000 triangles each after `pedslim.py`, 207 materials, one look draws a part of them; 20 000–29 000 drawn per body) |
 | `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.cpp` | palette slots, outfit bits, `PedWears`, `PedSlot`, `JointPose`, `JointAnim`, `VaultAnim`, `ClipKeys`, … |
 | `tools/models/pedclips.py` → `port/3D/ped_clips.hpp` | the action clips solved from the sprite frames (see §2b) |
 | `assets/atlases/ped_*.rgba` | the tiling detail textures (`tools/atlas/detail_textures.py`: skin, cloth, denim, knit, hair, leather) |
@@ -110,7 +111,7 @@ everything else is keyed on the name:
   - The bare feet (`bare_foot()`) are a surface of their own: heel, instep, ankle bones and toes, run into the shin 12 mm above the joint.
 
 Key builders inside `build_ped.py`: `body`, `loft`, `hood`, `box`, `sphere`, `trouser_shell`, `thigh_radius`,
-`torso_section`, `CRANIUM`, `FACE_TRAITS`, `skin_point`, `grid_point`, `build_face`, `build_cranium`, `build_beard`,
+`torso_section`, `CRANIUM`, `FACE_TRAITS`, `facemesh.shape`, `facemesh.on_skull`, `build_face`, `build_cranium`, `build_beard`,
 `skull_at`, `hair_cap`, `hair_strand`, `scalp`, `scalp_roots`, `hairline`, `hairline_curve`, `seam`, `front_patch`,
 `bake_shade`, `helmet`, `belt_ring`, `tailored_top`, `vest_ring`, `vest_band`, `shoulder_strap`, `beater`, `sphere`, … and the
 hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` loft.
@@ -191,12 +192,18 @@ lies on something still lies on it. Heights, the neck and the head stay.
   skin above hair +0.79 mm / 21 cells → −0.40 mm / 0). `hair_cap` tucks a ring under its hairline (`k` 0.985).
   `hairline_curve(points)` (monotone cubic Hermite, Fritsch–Carlson) rounds a receding corner; `hairline()` for the
   simple cases.
-- **The face is one surface** (`skin_point` is the sculpt, `grid_point` the grid): the rows bend round the lids and
-  the lips and one column runs to the corner of the mouth, so a lip or a lid is an edge of the skin and nothing is laid
-  on the face. Add a feature in `skin_point`; from `FACE_TOP` (Y 0.41) up it must stay the same in all
-  faces (the cranium and the hair are shared). A crease too fine for the baked shade goes into `skin_shade`.
-- **Beards are the face's grid again**, raised by `beard_depth`: positive inside the outline, negative outside. Keep
-  that function linear across the outline — clamping it just below zero makes the edge follow the grid in steps.
+- **The face is a real head** (2026-12-31): `face_base.npz` holds the man's and the woman's head of Blender Studio's Human
+  Base Meshes 1.4.1 (CC0) on one topology, 8 400 points from the forehead to the top of the neck; `save_face_base.py`
+  makes it from the bundle. `facemesh.py` lays it on the skull and shapes it: `shape()` applies `FACE_TRAITS` (add a feature
+  there; `soft` 0..1 goes from the man's head towards the woman's), `on_skull()` brings it onto the skull's own sections above the
+  brow and behind the cheeks, because the cranium, the hair, the helmets and the hats are cut to those. So from
+  `FACE_TOP` (Y 0.41) up all faces are the same. The sculpted grid before it (`skin_point`, `grid_point`) is gone: its nose was a
+  beam, its lids and lips were bent rows. The lid turns about the eyeball, so no trait opens a gap at the eye.
+  A power of a negative number is a NaN and draws a black strip down the middle: keep `ax` at 0 or above.
+- **The seam to the cranium**: the face is cut at `FACE_TOP` and its border laid on the straight edges of the cranium's first
+  ring; a strip of the cranium runs on inside it (in `STITCHES`, so that it takes no shade).
+- **Beards, masks and the balaclava are the face's own faces again** (`lay_on_face`), raised by a depth and cut exactly along the
+  outline (`inside` above 0). Keep the outline function linear there: clamping it gives teeth.
 - **Hair** is a thin cap (its edge is the hairline) under locks (`hair_strand`) that follow a combing direction over
   the scalp. `edge`/`over` stop a lock at the hairline (a fringe must not reach the eyes), `hang` lets it fall free,
   `ear` lifts it over the ear, `under` is the first segment with an underside (a lock lying on the head needs none).
@@ -278,7 +285,7 @@ lies on something still lies on it. Heights, the neck and the head stay.
   lower jaw: at the old radius it was as wide as the jaw, whose outline from the front was shading only.
   The body's height and the rig are as they were. The mouth moved, so the smoking arm was solved again
   (`kSmoke` / `SMOKE_POSE`).
-- **Faces** (2026-12-28): a straighter nose bridge and rounder tip (`nose_ridge`), wider wings, the middle of the face
+- **Faces** (2026-12-28, replaced by the real head of 2026-12-31): a straighter nose bridge and rounder tip (`nose_ridge`), wider wings, the middle of the face
   standing forward of the cheeks, calmer lids (`lid_open`), ears closer to the head, and painted relief in `skin_shade`
   (sides of the nose, under its tip, the inner corner of the orbit, under the cheekbone): from the game's distance the
   sculpt alone read as a flat mask.

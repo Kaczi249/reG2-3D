@@ -470,11 +470,13 @@ struct LampSlot
     // How far from the slot's own centre the shadow pass has to draw casters (the pool's radius, not the far plane:
     // a vertical lamp has its camera a hundred cells up, and culling by that would draw the whole city).
     float mReach;
+    // How much of its shadow it has, 0..1 (BeginLampShadows).
+    float mShare;
 };
 LampSlot sLampSlots[kLampShadowSlots];
 bool sSunShadowsEnabled = true;
 float sNight = 0.0f;
-float (*sLampGroundQuery)(float, float) = nullptr;
+float (*sLampGroundQuery)(float, float, float, float*) = nullptr;
 Vec3 sLightRight = {1.0f, 0.0f, 0.0f};
 Vec3 sLightUp = {0.0f, 1.0f, 0.0f};
 Vec3 sLightFwd = {0.0f, 0.0f, 1.0f};
@@ -1098,6 +1100,7 @@ void BuildLampSlotTable(std::vector<unsigned char>& out)
         float* pNearFar = reinterpret_cast<float*>(pRaw + 7 * arrayBytes + row);
         pNearFar[0] = lamp.mNear;
         pNearFar[1] = lamp.mFar;
+        pNearFar[2] = lamp.mShare;
         // Turn 332: the depth-pass cull radius (LampShadowReach), read from the table by the Vulkan backend; not part
         // of the shader block.
         reinterpret_cast<float*>(pRaw + 8 * arrayBytes + row)[0] = lamp.mReach;
@@ -2336,7 +2339,7 @@ float Night()
     return sNight;
 }
 
-void SetLampGroundQuery(float (*pQuery)(float x, float y))
+void SetLampGroundQuery(float (*pQuery)(float x, float y, float z, float* pDeck))
 {
     sLampGroundQuery = pQuery;
 }
@@ -2494,6 +2497,8 @@ int BeginLampShadows(const Vec3& centre)
     {
         int mIndex;
         float mScore;
+        float mPlain; // without the bonus for the last frame's slots
+        float mEdge;  // cells left to the distance it is dropped at
     };
     Candidate candidates[kMaxDynamicLights];
     int count = 0;
@@ -2537,6 +2542,7 @@ int BeginLampShadows(const Vec3& centre)
         // flickering-off lamp must not win a slot over a bright one, and a beam is what the driver sees the road by.
         const float bright = light.mColour.mX * 0.30f + light.mColour.mY * 0.59f + light.mColour.mZ * 0.11f;
         float score = (light.mRange / (distance + 1.0f)) * (0.15f + bright) * (beam ? 3.2f : 1.0f);
+        const float plain = score;
         for (int slot = 0; slot < kLampShadowSlots; slot++)
         {
             if (!previous[slot].mActive)
@@ -2548,12 +2554,14 @@ int BeginLampShadows(const Vec3& centre)
             const float pz = light.mPos.mZ - previous[slot].mPos.mZ;
             if (px * px + py * py + pz * pz < 1.5f * 1.5f)
             {
-                score *= 1.35f;
+                score *= 1.05f; // no more: the one that takes over starts without a shadow (mShare)
                 break;
             }
         }
         candidates[count].mIndex = i;
         candidates[count].mScore = score;
+        candidates[count].mPlain = plain;
+        candidates[count].mEdge = (beam ? fminf(kBeamShadowReach, light.mRange + 9.0f) : light.mRange + 18.0f) - distance;
         count++;
     }
     for (int i = 0; i < count; i++)
@@ -2572,14 +2580,23 @@ int BeginLampShadows(const Vec3& centre)
     // slot is a depth pass over the world and the models).
     const int slotsGiven = LampSlotCount();
     bool slotTaken[kLampShadowSlots] = {};
+    float left[2] = {}; // the best score of a lamp and of a beam left without a slot
+    float plainOf[kLampShadowSlots] = {}, edgeOf[kLampShadowSlots] = {};
     const int beamBudget = getenv("REG2_3D_BEAMSHADOW") && atoi(getenv("REG2_3D_BEAMSHADOW")) == 0 ? 0 : kBeamShadowSlots;
     int beamsGiven = 0;
     int assigned = 0;
-    for (int k = 0; k < count && assigned < slotsGiven; k++)
+    for (int k = 0; k < count; k++)
     {
         const DynamicLight& light = sDynamicLights[candidates[k].mIndex];
+        if (assigned >= slotsGiven)
+        {
+            float& best = left[light.mBeam > 0.5f ? 1 : 0];
+            best = fmaxf(best, candidates[k].mPlain);
+            continue;
+        }
         if (light.mBeam > 0.5f && beamsGiven >= beamBudget)
         {
+            left[1] = fmaxf(left[1], candidates[k].mPlain);
             continue; // the point lamps take the slot instead (a beam beyond the cap never displaces a street lamp)
         }
         int slot = -1;
@@ -2619,6 +2636,7 @@ int BeginLampShadows(const Vec3& centre)
         out.mIndex = candidates[k].mIndex;
         out.mPos = light.mPos;
         out.mShadowPos = light.mPos;
+        plainOf[slot] = candidates[k].mPlain, edgeOf[slot] = candidates[k].mEdge;
         // The light's own direction: a beam points along (mDirX, mDirY), tilted down a little so the cone reaches the
         // road; a plain lamp shines straight down (its pool is under it).
         Vec3 fwd;
@@ -2655,10 +2673,10 @@ int BeginLampShadows(const Vec3& centre)
         // with a fixed tan 6.0 covered only ~3 cells of a 5-cell pool, so its shadows ended on a straight line in
         // the middle of the pool. The floor under the lamp comes from the map when available; the cone is the
         // horizon distance of the light sphere over that height plus a margin for the PCF. A beam keeps its 60°.
-        float height = 1.2f;
+        float height = 1.2f, deck = 1e6f;
         if (sLampGroundQuery)
         {
-            height = light.mPos.mZ - sLampGroundQuery(light.mPos.mX, light.mPos.mY);
+            height = light.mPos.mZ - sLampGroundQuery(light.mPos.mX, light.mPos.mY, light.mPos.mZ, &deck);
         }
         if (height < 0.25f)
         {
@@ -2697,13 +2715,27 @@ int BeginLampShadows(const Vec3& centre)
             const float range = light.mRange;
             const float pool = sqrtf(range * range - height * height > 0.25f ? range * range - height * height : 0.25f);
             const float extent = pool + 0.9f;
-            const float eyeHeight = height > 2.2f ? height : 2.2f;
             const float ground = light.mPos.mZ - height;
+            // Turn 1124: under a bridge no higher than its underside. From over the deck the map held the deck alone, and
+            // whoever crossed the bridge stood in the light of the lamp under it.
+            const float eyeHeight = fmaxf(fminf(fmaxf(height, 2.2f), deck - 0.06f - ground), fmaxf(height, 0.4f));
             out.mShadowPos = {light.mPos.mX, light.mPos.mY, ground + eyeHeight};
             out.mTan = extent / eyeHeight;
             out.mNear = 0.05f;
             out.mFar = eyeHeight + 1.0f;
             out.mReach = extent + 2.5f;
+        }
+    }
+    // Turn 1124: a lamp's shadow comes and goes by degrees. The last ones of the table stand little above the best one left
+    // out; at the same score as that one they have no shadow, half as much again gives the whole of it, and the last cells
+    // to the distance they are dropped at take it away too. With all or nothing the streets' shadows blinked as one drove.
+    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    {
+        if (sLampSlots[slot].mActive)
+        {
+            const float best = left[sDynamicLights[sLampSlots[slot].mIndex].mBeam > 0.5f ? 1 : 0];
+            const float over = best > 0.0f ? (plainOf[slot] / best - 1.0f) / 0.5f : 1.0f;
+            sLampSlots[slot].mShare = fmaxf(fminf(fminf(over, edgeOf[slot] / 2.5f), 1.0f), 0.0f);
         }
     }
     static int sDbgActive = -1;

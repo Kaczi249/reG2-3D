@@ -3773,6 +3773,25 @@ static bool CarLampWorld(const Instance& instance, const float lamp[3], float ou
     return true;
 }
 
+// Turn 1125: which lamps of a car's pair are out, by the game's own bits: 1 the lamp at the model's +x, 2 the one at -x.
+// `smashed` asks for the corner's damage, otherwise for the lamp the game draws no light for. A single lamp in the middle
+// (a motorcycle's) carries both bits and is out only when both are.
+static int LampsOut(const Instance& instance, bool front, float side, bool smashed)
+{
+    const unsigned int bits = instance.mDamageBits;
+    int out;
+    if (smashed)
+    {
+        out = ((bits >> (front ? 2 : 1)) & 1u ? 1 : 0) | ((bits >> (front ? 3 : 0)) & 1u ? 2 : 0);
+    }
+    else
+    {
+        out = ((bits >> (front ? 6 : 5)) & 1u ? 0 : 1) | ((bits >> (front ? 23 : 22)) & 1u ? 0 : 2);
+    }
+    const float kSingleLamp = 0.035f;
+    return side < kSingleLamp && out != 3 ? 0 : out;
+}
+
 // The nearest car headlamp (a model instance whose headlights the game has lit this frame) within `maxDist` cells
 // of (x, y) in the ground plane: the beam light the game submits for that lamp sits at the car's ground z, and the
 // light shaft and the light's own shadow belong at the lamp the body actually wears (its height differs by body and
@@ -3879,6 +3898,8 @@ void AddLampGlows(const PortPass3D::Camera& camera, float strength)
     }
     const float kReach = 24.0f; // cells; farther off the lens itself is a point of light
     const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    // Turn 1125: from straight above no lamp looks into the eye, so there every lit one has its halo, a steady part of it.
+    const bool above = PortPass3D::TopDownFrame();
     for (const Instance& instance : sInstances)
     {
         if (!instance.mHasCarColours || instance.mSpriteKey || instance.mWreck > 0.5f ||
@@ -3904,8 +3925,13 @@ void AddLampGlows(const PortPass3D::Camera& camera, float strength)
             const float side = front ? pModel->mLampFrontSide : pModel->mLampRearSide;
             const float ahead = front ? 1.0f : -1.0f;
             const float look[2] = {sinf(instance.mAngle) * ahead, cosf(instance.mAngle) * ahead};
+            const int out = LampsOut(instance, front, side, false);
             for (int s = -1; s <= 1; s += 2)
             {
+                if (out & (s > 0 ? 1 : 2))
+                {
+                    continue;
+                }
                 const float lamp[3] = {pMiddle[0] + side * static_cast<float>(s), pMiddle[1], pMiddle[2]};
                 float at[3];
                 CarLampWorld(instance, lamp, at);
@@ -3918,7 +3944,8 @@ void AddLampGlows(const PortPass3D::Camera& camera, float strength)
                 // Full where the lamp looks into the eye, none from the side on.
                 float seen = ((to[0] * look[0] + to[1] * look[1]) / away - 0.10f) / 0.75f;
                 seen = seen < 0.0f ? 0.0f : (seen > 1.0f ? 1.0f : seen);
-                const float fade = away > kReach * 0.6f ? (kReach - away) / (kReach * 0.4f) : 1.0f;
+                seen = above ? 0.62f : seen;
+                const float fade = !above && away > kReach * 0.6f ? (kReach - away) / (kReach * 0.4f) : 1.0f;
                 const float alpha = strength * seen * seen * (3.0f - 2.0f * seen) * fade * (front ? 0.62f : 0.34f);
                 if (alpha < 0.01f)
                 {
@@ -14723,16 +14750,16 @@ void Draw(const GLFuncs& gl)
             // even while the car's other lamp is lit. The delta bits themselves only say "this lamp is on", which
             // is why a lit headlight used to be dressed down as a broken one.
             {
-                bool lampBroken = false;
-                if (look.mLampBroken == 1)
+                // Turn 1125: each lamp of the pair by itself (LampsOut): 1 and 2 the smashed ones, 4 and 8 the ones
+                // without light, which the shader tells apart by the side of the body they are on.
+                int lampsOut = 0;
+                if (look.mLampBroken != 0 && instance.mHasCarColours)
                 {
-                    lampBroken = (instance.mDamageBits & ((1u << 0) | (1u << 1))) != 0u;
+                    const bool front = look.mLampBroken == 2;
+                    const float side = front ? pModel->mLampFrontSide : pModel->mLampRearSide;
+                    lampsOut = LampsOut(instance, front, side, true) | (LampsOut(instance, front, side, false) << 2);
                 }
-                else if (look.mLampBroken == 2)
-                {
-                    lampBroken = (instance.mDamageBits & ((1u << 2) | (1u << 3))) != 0u;
-                }
-                ModelUniform1f(gl, uLampBroken, lampBroken ? 1.0f : 0.0f);
+                ModelUniform1f(gl, uLampBroken, static_cast<float>(lampsOut));
             }
             ModelUniform1f(gl, uSpecStrength, look.mSpec);
             ModelUniform1f(gl, uShininess, look.mShininess);

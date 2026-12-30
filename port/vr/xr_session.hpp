@@ -108,8 +108,9 @@ void TakeWrist(GLRenderer* pRenderer, float width, float height);
 
 // The first-person camera of this frame, in and out: the game's eye and heading go in, the head's pose on top of
 // them comes out, and the two eyes' cameras are kept for EyeCamera. False (and the camera untouched) while the
-// headset shows nothing. cellsPerMetre is the level's scale.
-bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre);
+// headset shows nothing. cellsPerMetre is the level's scale. `pitch` (up) and `roll` (the right side down), in radians,
+// tip the player's whole space in the level: a car on a ramp, the level seen from above.
+bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre, float pitch = 0.0f, float roll = 0.0f);
 // Whether HeadCamera gave this frame its eyes.
 bool EyesReady();
 PortPass3D::Camera EyeCamera(int eye);
@@ -153,7 +154,7 @@ inline void SetWrist(int, const Pose&, float, float) {}
 inline void SetTag(const Pose&, float, float) {}
 inline bool WristOpen(int) { return false; }
 inline void TakeWrist(GLRenderer*, float, float) {}
-inline bool HeadCamera(PortPass3D::Camera*, float) { return false; }
+inline bool HeadCamera(PortPass3D::Camera*, float, float = 0.0f, float = 0.0f) { return false; }
 inline bool EyesReady() { return false; }
 inline PortPass3D::Camera EyeCamera(int) { return PortPass3D::Camera(); }
 inline PortPass3D::Vec3 PlaceInLevel(const Vec&) { return PortPass3D::Vec3(); }

@@ -27,6 +27,7 @@ from mathutils.bvhtree import BVHTree
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import facemesh
 import handmesh
 import tailor
 
@@ -1019,6 +1020,9 @@ neck_shell(SKIN, _neck_plain[0][0], 0.0)
 # that shell sit the features that make it a face: an eyeball with an iris and a pupil under a lid, a brow of hair,
 # a nose that reaches past the cheek, lips and ears. The old face was a sphere with two flat boxes stuck on it, one
 # for the eye and one for the brow: a mask, and it read as one from every angle but dead ahead.
+# how much the finished head is drawn in at the end ("the head's size")
+HEAD_SCALE = 0.86
+HEAD_SHAPE = (0.910, 0.965, 1.0)                     # a head is 155 mm wide, 195 deep and 230 high: it was a wide one
 skull_r = 0.0305 * (1.0 + 0.03 * build)
 s = skull_r
 h0 = head[1]
@@ -1141,10 +1145,10 @@ def skull_at_widest(y):
 
 
 # ---- the face -----------------------------------------------------------------------------------------------------
-# One surface: the skull's sections with the features sculpted into it (skin_point), sampled on a grid whose rows run
-# round the lids and the lips and whose columns pass through the corners of the eyes and of the mouth. The upper
-# lip, the lid and the wing of the nose are therefore edges of the skin itself and nothing is laid on the face. All
-# lengths of this section are in skull radii (X across, Y up from the head joint, Z back), like the ring tables.
+# A realistic head (facemesh.py, face_base.npz) laid on the skull above and shaped by the traits below: the lids, the lips and
+# the wings of the nose are the mesh's own edge loops. The skin, the beards, the masks and the brows are all made on it, so
+# nothing is laid beside it. All lengths of this section are in skull radii (X across, Y up from the head joint, Z back),
+# like the ring tables.
 #
 # What tells the eight faces apart besides the jaw and the chin of their rings: the nose (bridge height, width,
 # length, tip), the lips, the cheekbone, the hollow under it, the chin and the mouth's half width. Everything from
@@ -1154,38 +1158,35 @@ def skull_at_widest(y):
 # between the brows, `ridge` the weight of the brow ridge and `brow` the brow itself: how much lower its inner end lies,
 # how much higher its outer one, how thick it is.
 FACE_TRAITS = [
-    dict(bridge=1.00, nose_w=1.00, nose_len=1.00, tip=1.00, lips=1.00, cheek=1.0, hollow=0.8, chin=1.0, mouth=0.245),
-    dict(bridge=1.05, nose_w=1.16, nose_len=0.98, tip=1.02, lips=0.85, cheek=1.2, hollow=0.7, chin=1.3, mouth=0.275,
+    dict(bridge=1.00, nose_w=1.00, nose_len=1.00, tip=1.00, lips=1.00, cheek=1.0, hollow=0.8, chin=1.0, mouth=0.264),
+    dict(bridge=1.05, nose_w=1.16, nose_len=0.98, tip=1.02, lips=0.85, cheek=1.2, hollow=0.7, chin=1.3, mouth=0.297,
          lids=0.92, droop=0.25, fold=1.3, frown=0.3, ridge=1.25, brow=(0.012, 0.0, 1.20)),
-    dict(bridge=1.20, nose_w=0.88, nose_len=1.08, tip=1.12, lips=0.80, cheek=1.1, hollow=1.6, chin=1.1, mouth=0.225,
+    dict(bridge=1.20, nose_w=0.88, nose_len=1.08, tip=1.12, lips=0.80, cheek=1.1, hollow=1.6, chin=1.1, mouth=0.243,
          lids=0.90, droop=0.35, fold=1.5, frown=0.2, brow=(0.004, 0.006, 0.80)),
-    dict(bridge=0.90, nose_w=1.10, nose_len=1.00, tip=0.95, lips=1.15, cheek=0.8, hollow=0.4, chin=0.9, mouth=0.255,
+    dict(bridge=0.90, nose_w=1.10, nose_len=1.00, tip=0.95, lips=1.15, cheek=0.8, hollow=0.4, chin=0.9, mouth=0.275,
          lids=1.06, droop=-0.25, brow=(-0.012, -0.004, 1.05)),
-    dict(bridge=1.30, nose_w=1.00, nose_len=1.05, tip=1.00, lips=0.90, cheek=1.4, hollow=1.3, chin=1.2, mouth=0.245,
+    dict(bridge=1.30, nose_w=1.00, nose_len=1.05, tip=1.00, lips=0.90, cheek=1.4, hollow=1.3, chin=1.2, mouth=0.264,
          lids=0.88, tilt=0.020, fold=1.2, frown=0.45, ridge=1.3, brow=(0.018, 0.010, 1.25)),
-    dict(bridge=0.95, nose_w=0.92, nose_len=0.96, tip=0.90, lips=1.10, cheek=1.2, hollow=1.0, chin=0.8, mouth=0.235,
+    dict(bridge=0.95, nose_w=0.92, nose_len=0.96, tip=0.90, lips=1.10, cheek=1.2, hollow=1.0, chin=0.8, mouth=0.254,
          lids=1.08, tilt=0.018, droop=-0.2, fold=0.7, brow=(-0.006, 0.010, 0.78)),
-    dict(bridge=0.75, nose_w=1.28, nose_len=0.97, tip=1.05, lips=1.35, cheek=1.0, hollow=0.5, chin=0.9, mouth=0.265,
+    dict(bridge=0.75, nose_w=1.28, nose_len=0.97, tip=1.05, lips=1.35, cheek=1.0, hollow=0.5, chin=0.9, mouth=0.286,
          fold=1.2, ridge=1.15, brow=(0.0, 0.0, 1.15)),
-    dict(bridge=1.10, nose_w=1.12, nose_len=1.06, tip=1.15, lips=0.95, cheek=0.9, hollow=1.2, chin=1.4, mouth=0.255,
+    dict(bridge=1.10, nose_w=1.12, nose_len=1.06, tip=1.15, lips=0.95, cheek=0.9, hollow=1.2, chin=1.4, mouth=0.275,
          lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
     # the hero (8): the glare of GTA2's cover (turn 1072): heavy brows drawn down over narrow eyes, deep folds from a
     # broad nose to a wide mouth whose corners hang
-    dict(bridge=1.22, nose_w=1.20, nose_len=1.00, tip=1.04, lips=0.76, cheek=1.6, hollow=1.0, chin=1.6, mouth=0.275,
-         lids=0.66, tilt=0.030, droop=1.05, fold=2.5, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.30)),
+    dict(bridge=1.22, nose_w=1.20, nose_len=1.00, tip=1.04, lips=0.76, cheek=1.6, hollow=1.0, chin=1.6, mouth=0.297,
+         lids=0.74, tilt=0.030, droop=0.80, fold=2.2, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.30)),
     # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
     # a thin level mouth
-    dict(bridge=1.18, nose_w=0.98, nose_len=1.05, tip=1.02, lips=0.74, cheek=1.0, hollow=1.35, chin=1.25, mouth=0.250,
+    dict(bridge=1.18, nose_w=0.98, nose_len=1.05, tip=1.02, lips=0.74, cheek=1.0, hollow=1.35, chin=1.25, mouth=0.270,
          lids=0.80, tilt=0.004, droop=0.15, fold=0.9, frown=0.18, ridge=1.35, brow=(0.022, -0.016, 1.45)),
 ]
-FACE_DEFAULTS = dict(lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0))
+FACE_DEFAULTS = dict(soft=0.0, lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0))
 for _t in FACE_TRAITS:
     for _k, _v in FACE_DEFAULTS.items():
         _t.setdefault(_k, _v)
-EYE_X, EYE_Y, EYE_HALF = 0.330, 0.130, 0.165     # the eye's centre and half width
-EYEBALL_R, EYEBALL_Z = 0.230, -0.612             # the ball under the lids and its centre
-SEAM_Y = -0.545                                  # where the lips meet
-LIP_UP, LIP_DOWN = 0.070, 0.088                  # the lips' heights at the middle
+EYE_X, EYE_Y, SEAM_Y = facemesh.EYE_X, facemesh.EYE_Y, facemesh.SEAM_Y      # the eye's centre, where the lips meet
 FACE_TOP = 0.0125 / s                            # the face shells end here, the shared cranium goes on
 
 
@@ -1204,220 +1205,48 @@ def bell(v, c, w):
     return math.exp(-((v - c) / w) ** 2)
 
 
-def smooth_min(a, b, k):
-    h = max(0.0, min(1.0, 0.5 + 0.5 * (b - a) / k))
-    return b + (a - b) * h - k * h * (1.0 - h)
-
-
-def mouth_drop(t, ax):
-    """How far the line between the lips has sunk at |x|: nothing in the middle, the most at the corner."""
-    m = ax / t["mouth"]
-    return 0.050 * t["droop"] * min(1.0, m) ** 2.2 * (1.0 - step(1.0, 1.6, m))
-
-
 def skin_shade(face_id, x, Y):
     """The shade a crease of the face lies in (the baked one is too coarse for them): 1 is none."""
     t, ax = FACE_TRAITS[face_id], abs(x)
     if Y > 0.40:
         return 1.0
-    d = 0.42 * t["frown"] * bell(ax, 0.080, 0.022) * bell(Y, 0.255, 0.070)
-    d += 0.16 * t["frown"] * bell(Y, 0.150, 0.020) * bell(ax, 0.0, 0.10)
-    fold_x = 0.177 + 0.15 * step(-0.27, -0.56, Y)
-    d += 0.15 * min(2.4, t["fold"]) * bell(ax, fold_x, 0.030) * step(-0.64, -0.50, Y) * (1.0 - step(-0.32, -0.22, Y))
-    d += 0.16 * bell(Y, -0.695, 0.035) * bell(x, 0.0, 0.17)                                        # under the lip
-    d += (0.10 + 0.10 * (t["ridge"] - 1.0)) * bell(ax, 0.20, 0.11) * bell(Y, 0.195, 0.045)         # over the lid
-    d += 0.10 * bell(ax, 0.30, 0.13) * bell(Y, 0.045, 0.022)                                       # under the eye
-    # What gives a face its relief from the game's distance, where the sculpt alone reads as a flat mask: the sides of
-    # the nose, the shadow under its tip, the inner corner of the orbit and the hollow under the cheekbone.
-    d += 0.13 * bell(ax, 0.108 * t["nose_w"], 0.030) * step(-0.30, -0.20, Y) * (1.0 - step(0.04, 0.16, Y))
-    d += 0.20 * bell(Y, -0.405, 0.024) * bell(ax, 0.055, 0.075)
-    d += 0.12 * bell(ax, 0.155, 0.050) * bell(Y, 0.150, 0.060)
-    d += 0.07 * t["hollow"] * bell(ax, 0.47, 0.13) * bell(Y, -0.36, 0.12)
-    d += 0.14 * max(0.0, t["droop"]) * bell(ax, t["mouth"] * 1.12, 0.035) * bell(Y, SEAM_Y - 0.075, 0.050)
-    return 1.0 - min(0.55, d)
+    d = 0.30 * t["frown"] * bell(ax, 0.070, 0.020) * bell(Y, 0.235, 0.070)
+    fold_x = 0.205 + 0.14 * step(-0.27, -0.54, Y)
+    d += 0.09 * min(2.4, t["fold"]) * bell(ax, fold_x, 0.026) * step(-0.62, -0.50, Y) * (1.0 - step(-0.34, -0.24, Y))
+    # What gives a face its relief from the game's distance: the sides of the nose, the shadow under its tip, the inner
+    # corner of the orbit, the lid's crease and the hollow under the cheekbone.
+    d += 0.08 * bell(ax, 0.125 * t["nose_w"], 0.035) * step(-0.28, -0.18, Y) * (1.0 - step(0.04, 0.16, Y))
+    d += 0.12 * bell(Y, -0.375, 0.035) * bell(ax, 0.0, 0.12)
+    d += 0.10 * bell(ax, 0.170, 0.050) * bell(Y, 0.150, 0.055)
+    d += 0.06 * bell(ax, 0.32, 0.13) * bell(Y, 0.200, 0.025)
+    d += 0.05 * t["hollow"] * bell(ax, 0.50, 0.13) * bell(Y, -0.38, 0.13)
+    d += 0.10 * bell(Y, -0.675, 0.035) * bell(x, 0.0, 0.17)                                        # under the lip
+    d += 0.10 * max(0.0, t["droop"]) * bell(ax, t["mouth"] * 1.12, 0.035) * bell(Y, SEAM_Y - 0.075, 0.050)
+    return 1.0 - min(0.45, d)
 
 
 def skin_blood(face_id, x, Y):
     """How much blood shows through the skin there (0..1): the cheeks, the tip and the wings of the nose, the lids and
     the chin are redder than the forehead (models.frag.glsl reads it from the top fifth of the baked shade)."""
     t, ax = FACE_TRAITS[face_id], abs(x)
-    b = 0.62 * bell(ax, 0.43, 0.17) * bell(Y, -0.17, 0.16)
-    b += 0.80 * bell(ax, 0.0, 0.13 * t["nose_w"]) * bell(Y, -0.25, 0.10)
+    b = 0.30 * bell(ax, 0.43, 0.22) * bell(Y, -0.17, 0.20)
+    b += 0.45 * bell(ax, 0.0, 0.13 * t["nose_w"]) * bell(Y, -0.25, 0.10)
     b += 0.40 * bell(ax, EYE_X, 0.17) * bell(Y, 0.07, 0.035)
     b += 0.35 * bell(ax, 0.0, 0.16) * bell(Y, -0.84, 0.10)
     return min(1.0, b)
 
 
-def skin_point(face_id, a, Y):
-    """The skin at ring angle `a` (0 = front) and height Y of a face, in skull radii."""
-    hx, hz, zc = (v / s for v in skull_at(Y * s, FACE_TABLES[face_id]))
-    X, Z = math.sin(a) * hx, zc - math.cos(a) * hz
-    front = max(0.0, math.cos(a)) ** 0.6 if math.cos(a) > 0.0 else 0.0
-    if front <= 0.0 or Y > 0.62:
-        return X, Y, Z
-    t = FACE_TRAITS[face_id]
-    ax, sx = abs(X), (1.0 if X >= 0.0 else -1.0)
-    # the brow ridge over the eyes, the glabella between them, and the temple falling away behind its end
-    low = 0.030 * (t["ridge"] - 1.0)
-    Z -= (0.040 * t["ridge"] * bell(Y, 0.285 - low, 0.085) * (1.0 - step(0.33, 0.405, Y) * step(1.0, 1.2, t["ridge"]))
-          * (bell(ax, 0.30, 0.22) + 0.35 * bell(ax, 0.0, 0.14)) * front)
-    # the frown: a furrow either side of the glabella, the brow's muscle gathered beside it
-    Z += t["frown"] * 0.020 * bell(ax, 0.080, 0.022) * bell(Y, 0.255, 0.065)
-    Z -= t["frown"] * 0.018 * bell(ax, 0.155, 0.045) * bell(Y, 0.235, 0.050)
-    # the orbit: the skin falls back to one plane across the eye whatever the skull's curve does there
-    w = step(0.085, 0.185, ax) * (1.0 - step(0.50, 0.66, ax)) * step(-0.06, 0.09, Y) * (1.0 - step(0.165, 0.285, Y))
-    Z += (-0.800 + 0.10 * max(0.0, ax - 0.40) - Z) * w * 0.92
-    # the lids: the skin goes over the eyeball, so it bulges round the opening and folds in above it
-    dx, dy = ax - EYE_X, Y - EYE_Y
-    lid = EYEBALL_R + (0.024 if dy > 0.0 else 0.017)
-    rr = lid * lid - dx * dx - 1.35 * dy * dy
-    if rr > 0.0:
-        Z = smooth_min(Z, EYEBALL_Z - math.sqrt(rr), 0.018)
-    # the cheekbone, the hollow under it, the cheek's fat beside the mouth and the fold from the nose to its corner
-    cheek = bell(ax, 0.50, 0.17) * bell(Y, -0.07, 0.115) * front * t["cheek"]
-    Z -= 0.036 * cheek
-    X += sx * 0.022 * cheek
-    Z += 0.030 * bell(ax, 0.47, 0.13) * bell(Y, -0.42, 0.15) * front * t["hollow"]
-    X -= sx * 0.022 * step(0.45, 0.62, ax) * bell(Y, -0.40, 0.17) * t["hollow"]
-    fold_x = 0.165 + 0.15 * step(-0.27, -0.56, Y)
-    Z += 0.013 * t["fold"] * bell(ax, fold_x + 0.012, 0.028) * step(-0.62, -0.50, Y) * (1.0 - step(-0.36, -0.24, Y))
-    Z -= 0.010 * t["fold"] * bell(ax, fold_x + 0.070, 0.050) * step(-0.60, -0.48, Y) * (1.0 - step(-0.30, -0.18, Y))
-    # the middle of the face stands forward of the cheeks' sides: without it the face is a mask bent round a cylinder
-    Z -= 0.022 * bell(Y, -0.20, 0.24) * bell(ax, 0.20, 0.22) * front
-    # the root of the nose lies back under the brow, the temples and the plane under the cheekbone fall away
-    Z += 0.030 * bell(Y, 0.150, 0.075) * bell(ax, 0.0, 0.115) * front
-    X -= sx * 0.026 * step(0.52, 0.70, ax) * bell(Y, 0.30, 0.15) * front
-    Z += 0.020 * bell(ax, 0.585, 0.10) * bell(Y, -0.30, 0.16) * front
-    # the crease over the lid, the bag and the hollow of the tear under the eye
-    crease = EYE_Y + t["lids"] * lid_open((ax - EYE_X) / EYE_HALF, True) + 0.036 + 0.010 * (ax - EYE_X) / EYE_HALF
-    Z += 0.014 * bell(Y, crease, 0.012) * (1.0 - step(0.80, 1.15, abs(ax - EYE_X) / EYE_HALF)) * front
-    Z -= 0.008 * bell(Y, 0.055, 0.020) * bell(ax, 0.31, 0.11) * front
-    Z += 0.012 * bell(Y + 0.35 * (ax - 0.22), 0.000, 0.020) * bell(ax, 0.23, 0.085) * front
-    # the edge of the jaw: the face turns under it along one line from the ear to the chin
-    jaw_y = -0.80 + 0.62 * step(0.20, 0.72, ax) ** 1.3
-    X += sx * 0.020 * bell(Y, jaw_y + 0.05, 0.075) * step(0.20, 0.42, ax) * t["chin"] ** 0.5
-    # the muzzle, the chin and the crease between it and the lower lip
-    Z -= 0.052 * bell(Y, -0.53, 0.17) * bell(X, 0.0, 0.27)
-    Z -= 0.058 * bell(Y, -0.845, 0.11) * bell(X, 0.0, 0.20) * t["chin"]
-    Z += 0.030 * bell(Y, -0.695, 0.045) * bell(X, 0.0, 0.20)
-    # the nose
-    n = EYE_Y + 0.04 + (Y - EYE_Y - 0.04) / t["nose_len"]
-    if -0.42 < n < 0.30 and ax < 0.42:
-        ridge = nose_ridge(n)
-        ridge = (ridge * (t["bridge"] if n > -0.12 else 1.0 + (t["bridge"] - 1.0) * step(-0.24, -0.12, n))
-                 * (1.0 + (t["tip"] - 1.0) * bell(n, -0.26, 0.07)))
-        half = (0.074 + 0.030 * step(0.12, -0.10, n) + 0.014 * bell(n, -0.255, 0.06)) * t["nose_w"]
-        Z -= ridge * math.exp(-(ax / half) ** 2.4)
-        wing = bell(ax, 0.118 * t["nose_w"], 0.056) * bell(n, -0.283, 0.052)
-        under = step(-0.362, -0.322, n)
-        Z -= 0.106 * wing * under
-        Z += 0.012 * bell(ax, 0.185 * t["nose_w"], 0.022) * bell(n, -0.285, 0.05)
-    # the groove under the nose and the lips themselves (lip_open: how far the lip reaches at this X)
-    Z += 0.012 * bell(X, 0.0, 0.030) * bell(Y, -0.425, 0.040)
-    m = ax / t["mouth"]
-    if m < 1.45:
-        open_ = lip_open(m)
-        line = SEAM_Y - mouth_drop(t, ax)
-        o = (Y - line) / max(0.12, open_)
-        fade = 1.0 - step(0.75, 1.15, m)
-        Z -= 0.040 * bell(o, 0.030, 0.030) * fade * (0.7 + 0.3 * t["lips"])
-        Z -= 0.050 * bell(o, -0.045, 0.036) * fade * (0.35 + 0.65 * t["lips"])
-        Z += 0.030 * bell(Y, line, 0.010) * (1.0 - step(0.9, 1.15, m))
-        Z += 0.016 * bell(m, 1.05, 0.14) * bell(Y, line, 0.05)
-    return X, Y, Z
+def skull_point(a, Y):
+    """The skull at ring angle `a` (0 = front) and height Y, in skull radii."""
+    hx, hz, zc = (v / s for v in skull_at(Y * s))
+    return math.sin(a) * hx, Y, zc - math.cos(a) * hz
 
 
-def nose_ridge(n):
-    """How far the ridge of the nose stands off the face at height n: the root between the eyes, the bridge, the tip
-    and the step back to the upper lip."""
-    # (a straighter bridge and a rounder tip than the first sculpt, whose nose was a ski jump in profile)
-    marks = ((-0.40, 0.0), (-0.372, 0.022), (-0.345, 0.108), (-0.315, 0.180), (-0.275, 0.216), (-0.235, 0.214),
-             (-0.16, 0.182), (-0.05, 0.137), (0.06, 0.084), (0.15, 0.040), (0.22, 0.014), (0.30, 0.0))
-    for (n0, r0), (n1, r1) in zip(marks, marks[1:]):
-        if n <= n1:
-            return r0 + (r1 - r0) * max(0.0, (n - n0) / (n1 - n0))
-    return 0.0
-
-
-def lip_open(m):
-    """The lips' height at m = |x| / the mouth's half width, 1 in the middle: closed at the corner, and the rows open
-    again beyond it."""
-    if m <= 1.0:
-        return max(0.10, (1.0 - m ** 2.3) ** 0.75)
-    return 0.10 + 0.90 * step(1.0, 1.7, m)
-
-
-def lid_open(e, upper):
-    """The lid's height over the line of the corners at e (-1 the inner corner, 1 the outer)."""
-    if abs(e) >= 1.0:
-        return 0.0
-    c = e + (0.12 if upper else -0.14) * (1.0 - e * e)     # the upper lid peaks inwards, the lower one outwards
-    return (0.058 if upper else 0.037) * max(0.0, 1.0 - abs(c) ** 2.2) ** 0.85     # (a relaxed eye: wider open it stares)
-
-
-# The grid. Columns: X at the eye line for the front of the face, then ring angles round to the back of the head.
+# The columns of the cranium: X at the eye line for the front of the head, then ring angles round to the back.
 _COLUMN_X = (0.0, 0.040, 0.080, 0.122, 0.165, 0.205, 0.247, 0.288, 0.330, 0.372, 0.413, 0.455, 0.495, 0.550, 0.615,
              0.680, 0.745)
-_COLUMN_A = tuple(math.asin(x / 0.800) for x in _COLUMN_X) + tuple(math.radians(d) for d in (81, 94, 109, 126, 144, 162))
+_COLUMN_A = tuple(math.asin(x / 0.800) for x in _COLUMN_X) + tuple(math.radians(d) for d in (75, 81, 87, 94, 101, 108, 115, 122, 129, 136, 143, 150, 157, 164, 172))
 FACE_COLUMNS = [-a for a in reversed(_COLUMN_A[1:])] + list(_COLUMN_A) + [math.pi]
-LIP_ROWS_DOWN = (-0.088, -0.060, -0.030, -0.006)
-LIP_ROWS_UP = (0.006, 0.026, 0.048, 0.070)
-FACE_ROWS = ([-0.90, -0.84, -0.785, -0.735, -0.690, -0.655]
-             + [SEAM_Y + o for o in LIP_ROWS_DOWN] + [SEAM_Y] + [SEAM_Y + o for o in LIP_ROWS_UP]
-             + [-0.440, -0.405, -0.375, -0.353, -0.332, -0.305, -0.270, -0.230, -0.185, -0.135, -0.085, -0.035, 0.010,
-                0.050, 0.085, 0.110]
-             + [0.124, 0.127, 0.133, 0.136]
-             + [0.155, 0.175, 0.200, 0.230, 0.265, 0.305, 0.350, FACE_TOP])
-ROW_LID_LOW = FACE_ROWS.index(0.127)     # the lower lid's inner edge; the upper lid's is the next row
-ROW_LIPS = (FACE_ROWS.index(SEAM_Y + LIP_ROWS_DOWN[0]), FACE_ROWS.index(SEAM_Y + LIP_ROWS_UP[-1]))
-ROW_SEAM = FACE_ROWS.index(SEAM_Y)
-
-
-def grid_point(face_id, column, row):
-    """The skin at a grid node: the row bent round the lids and the lips, the column drawn to the corner of the mouth."""
-    a, Y = FACE_COLUMNS[column], FACE_ROWS[row]
-    t = FACE_TRAITS[face_id]
-    if abs(a) > 1.5:
-        return skin_point(face_id, a, Y)
-    if -0.40 < Y < 0.0:          # the nose's own rows go with its length
-        Y = max(-0.398, 0.17 + (Y - 0.17) * (1.0 + (t["nose_len"] - 1.0) * step(0.0, -0.10, Y)))
-    # the column of X 0.33 at the eye line goes to the corner of the mouth, the ones either side with it
-    near = bell(Y, SEAM_Y, 0.16)
-    hx = skull_at(Y * s, FACE_TABLES[face_id])[0] / s
-    corner = math.asin(min(0.95, t["mouth"] / hx))
-    at = _COLUMN_A[8]
-    pull = corner / at
-    aa = abs(a)
-    bent = aa * pull if aa <= at else corner + (aa - at) * (1.3 - corner) / (1.3 - at) if aa < 1.3 else aa
-    a = math.copysign(aa + (bent - aa) * near, a)
-    X = math.sin(a) * hx
-    ax = abs(X)
-    o = Y - SEAM_Y
-    if -0.19 < o < 0.14:
-        open_ = lip_open(ax / t["mouth"])
-        edge = LIP_UP if o > 0.0 else -LIP_DOWN
-        limit = 0.14 if o > 0.0 else -0.19
-        size = open_ * (0.72 + 0.28 * t["lips"])
-        if abs(o) <= abs(edge):
-            o *= size
-        else:
-            o = edge * size + (o - edge) * (limit - edge * size) / (limit - edge)
-        if o > 0.0:              # the bow of the upper lip
-            o += 0.010 * (bell(ax, 0.055, 0.035) - 1.3 * bell(ax, 0.0, 0.028)) * step(0.0, 0.05, o)
-        sag = mouth_drop(t, ax) * (1.0 - step(0.45, 1.0, abs(o / limit)))
-        Y = SEAM_Y + o - 0.006 * step(0.6, 1.1, ax / t["mouth"]) - sag
-    e = (ax - EYE_X) / EYE_HALF
-    if -1.45 < e < 1.45 and -0.05 < Y < 0.30:
-        fall = (1.0 - (Y - 0.133) / 0.167) if Y > EYE_Y else (1.0 - (0.127 - Y) / 0.177)
-        fall = max(0.0, min(1.0, fall))
-        Y += t["lids"] * (lid_open(e, True) * fall if Y > EYE_Y else -lid_open(e, False) * fall)
-        Y += t["tilt"] * max(-1.0, min(1.0, e)) * fall * (1.0 - step(1.0, 1.45, abs(e)))
-    x, y, z = skin_point(face_id, a, Y)
-    if row in (ROW_LID_LOW, ROW_LID_LOW + 1) and abs(e) < 1.0:
-        # the lid's inner edge, back on the eyeball
-        dx, dy = ax - EYE_X, Y - EYE_Y
-        z = EYEBALL_Z - math.sqrt(max(0.0, (EYEBALL_R + 0.004) ** 2 - dx * dx - 1.35 * dy * dy))
-    return x, y, z
 
 
 def to_head(q):
@@ -1454,70 +1283,108 @@ def grid_faces(points, vs, material_of, skip=None):
             face([vs[r][c], vs[r][j], vs[r + 1][j], vs[r + 1][c]], material_of(r, c), n)
 
 
-SEAM_RINGS = []
+SEAM_BORDERS = []      # per face: its vertices on the seam with the cranium, each with its ring angle
 STITCHES = set()        # the threads' vertices: half sunk in the cloth, so the rays would find them buried and ink them black
 SHADE_FREE = set()      # faces that cast no baked shade: a relief finer than the grid of the cloth under it
-FACE_GRIDS = []      # per face (points, normals): the beards are laid on the same nodes
+FACE_SKINS = []        # per face: the points, the normals, the ring angles and the faces of its skin: the beards and masks are laid on it
+_face_trees = []
+
+
+def skull_radii(Y):
+    return tuple(v / s for v in skull_at(Y * s))
 
 
 def build_face(face_id):
     skin = MATERIALS.index("ped_skin_f%d" % face_id)
     lip = MATERIALS.index("ped_lip_f%d" % face_id)
-    seam = MATERIALS.index("ped_seam_f%d" % face_id)
-    count = len(FACE_COLUMNS)
-    bottom = FACE_TABLES[face_id][0][0] / s
-    rows = [to_head(skin_point(face_id, a, bottom)) for a in FACE_COLUMNS]
-    points = [rows] + [[to_head(grid_point(face_id, c, r)) for c in range(count)] for r in range(len(FACE_ROWS))]
-    normals = grid_normals(points)
-    FACE_GRIDS.append((points, normals))
-    vs = [[vert(q, "Head") for q in line] for line in points]
-    for q_line, v_line in zip(points, vs):
-        for a, q, v in zip(FACE_COLUMNS, q_line, v_line):
-            if abs(a) < 1.2:
-                shade_of[v] = skin_shade(face_id, q.x / s, (q.y - h0) / s)
-                blood_of[v] = skin_blood(face_id, q.x / s, (q.y - h0) / s)
-    corner = {c for c, a in enumerate(FACE_COLUMNS) if abs(a) < _COLUMN_A[8] - 1e-6}      # columns inside the mouth
-    first = {c for c, a in enumerate(FACE_COLUMNS) if abs(a) < _COLUMN_A[8] + 1e-6}
-    eye_cells = {c for c, a in enumerate(FACE_COLUMNS)
-                 if _COLUMN_A[4] - 1e-6 <= a < _COLUMN_A[12] - 1e-6 or -_COLUMN_A[12] - 1e-6 <= a < -_COLUMN_A[4] - 1e-6}
+    heights = [-1.05 + 0.03 * k for k in range(37)]
+    jaw = (heights, [skull_at(y * s, FACE_TABLES[face_id])[0] / skull_at(y * s, FACE_TABLES[0])[0] for y in heights])
+    inside = 0.95 * _neck[-1][1] * neck_girth / (s * HEAD_SCALE)
+    points = facemesh.on_skull(facemesh.shape(FACE_TRAITS[face_id], jaw), skull_radii,
+                               (inside / HEAD_SHAPE[0], inside / HEAD_SHAPE[1]))
+    points, quads, source, border = facemesh.cut(points, FACE_TOP)
+    sections = [skull_radii(q[1]) for q in points]
+    angles = [math.atan2(q[0] / hx, (zc - q[2]) / hz) for q, (hx, hz, zc) in zip(points, sections)]
+    # the border lies on the straight edges of the cranium's first ring, so no gap opens between two of its columns
+    ring = [skull_point(a, FACE_TOP) for a in [-math.pi] + FACE_COLUMNS]
+    turns = [-math.pi] + FACE_COLUMNS
+    for k in border:
+        i = min(len(turns) - 2, max(0, bisect.bisect_right(turns, angles[k]) - 1))
+        t = (angles[k] - turns[i]) / (turns[i + 1] - turns[i])
+        points[k] = [u + (v - u) * t for u, v in zip(ring[i], ring[i + 1])]
+    n = [Vector(q) for q in np.zeros_like(points)]
+    outward = []
+    for f in quads:
+        a, b, c = (Vector(points[f[0]]), Vector(points[f[1]]), Vector(points[f[2]]))
+        d = Vector(points[f[-1]])
+        m = (c - a).cross(d - b)
+        outward.append(m)
+    # the base is wound for its own axes, which are mirrored here
+    turn = 1.0 if sum(m.dot(Vector(points[f[0]]) - Vector((0.0, points[f[0]][1], 0.0))) for m, f in zip(outward, quads)) > 0.0 else -1.0
+    outward = [m * turn for m in outward]
+    for f, m in zip(quads, outward):
+        for k in f:
+            n[k] += m
+    n = [q.normalized() if q.length > 1e-12 else Vector((0.0, 0.0, -1.0)) for q in n]
+    placed = [to_head(q) for q in points]
+    FACE_SKINS.append((placed, n, angles, quads, outward))
+    _face_trees.append(BVHTree.FromPolygons([Vector(q) for q in points], quads))
+    # vertices of its own: the faces run together at the back of the head, and only one of them is ever drawn
+    vs = []
+    for k, (q, a) in enumerate(zip(placed, angles)):
+        v = bm.verts.new(to_blender(q))
+        vert_weights[v] = {"Head": 1.0}
+        vs.append(v)
+        if abs(a) < 1.2:
+            shade_of[v] = skin_shade(face_id, points[k][0], points[k][1])
+            blood_of[v] = skin_blood(face_id, points[k][0], points[k][1])
+        if k < len(facemesh.CREASE):
+            shade_of[v] = shade_of.get(v, 1.0) * (1.0 - 0.72 * float(facemesh.CREASE[k]))
+    for f, k, m in zip(quads, source, outward):
+        if m.length > 1e-12:
+            face([vs[i] for i in f], lip if facemesh.LIP[k] else skin, m)
+    for v in vs:
+        if not v.link_faces:
+            bm.verts.remove(v)
+            vert_weights.pop(v, None)
+            shade_of.pop(v, None)
+            blood_of.pop(v, None)
+    # a dark core behind the lips: far off, or thinned out, the line between them opens onto the inside of the head
+    deep = [q for q, k in zip(points, facemesh.CREASE) if k > 0.99]
+    reach = 0.86 * max(abs(q[0]) for q in deep)
+    line = []
+    for i in range(13):
+        x = reach * (i / 6.0 - 1.0)
+        near = sorted(deep, key=lambda q: abs(q[0] - x))[:8]
+        line.append((to_head((x, sum(q[1] for q in near) / 8.0, sum(q[2] for q in near) / 8.0 + 0.012)),
+                     0.015 * s * (1.0 - 0.6 * abs(i / 6.0 - 1.0) ** 3)))
+    loft(line, MATERIALS.index("ped_seam_f%d" % face_id), "Head", sides=6)
+    SEAM_BORDERS.append([(vs[k], angles[k]) for k in border if vs[k].is_valid])
 
-    def material_of(r, c):
-        r -= 1
-        if c in first and (c + 1) in first and ROW_LIPS[0] <= r < ROW_LIPS[1]:
-            return lip
-        return skin
 
-    grid_faces(points, vs, material_of, skip=lambda r, c: r - 1 == ROW_LID_LOW and c in eye_cells)
-    zc = sum((q.z for q in rows), 0.0) / count
-    centre = vert(Vector((0.0, rows[0].y - 0.0006, zc)), "Head")
-    for c in range(count):
-        face([centre, vs[0][c], vs[0][(c + 1) % count]], skin, Vector((0.0, -1.0, 0.0)))
-    SEAM_RINGS.append(vs[-1])
-    # the line between the lips: a dark thread in the crease
-    line = [points[ROW_SEAM + 1][c] + Vector((0.0, 0.0, -0.0001)) for c in sorted(first)]
-    loft([(q, 0.0080 * s * (1.0 - 0.7 * abs(i / (len(line) - 1.0) * 2.0 - 1.0) ** 3)) for i, q in enumerate(line)],
-         seam, "Head", sides=5, cap=False)
-    # the nostrils: two dark hollows under the tip
-    t = FACE_TRAITS[face_id]
-    for side in (1.0, -1.0):
-        x = 0.062 * t["nose_w"]
-        y = 0.17 + (-0.341 - 0.17) * t["nose_len"]
-        hx = skull_at(y * s, FACE_TABLES[face_id])[0] / s
-        q = skin_point(face_id, math.asin(x / hx), y)
-        sphere((side * x * s, h0 + (y - 0.002) * s, (q[2] + 0.010) * s), s, seam, "Head", rings=4, sides=8,
-               scale=(0.024, 0.013, 0.036))
+def skin_front(face_id, x, Y):
+    """The Z of a face's skin straight ahead of (x, Y)."""
+    if Y < FACE_TOP - 1e-6:
+        hit = _face_trees[face_id].ray_cast(Vector((x, Y, -4.0)), Vector((0.0, 0.0, 1.0)))
+        if hit[0] is not None:
+            return hit[0].z
+    hx = skull_radii(Y)[0]
+    return skull_point(math.asin(max(-0.98, min(0.98, x / hx))), Y)[2]
 
 
 def build_cranium():
     """The skull above the brow, shared by every face, on the same columns."""
     heights = [FACE_TOP, 0.50, 0.60, 0.705, 0.80, 0.88, 0.95, 1.01, 1.06, 1.095]
-    points = [[to_head(skin_point(0, a, y)) for a in FACE_COLUMNS] for y in heights]
+    points = [[to_head(skull_point(a, y)) for a in FACE_COLUMNS] for y in heights]
+    # a strip that runs on inside the face, so that nothing shows through the hairline gap between the two
+    points.insert(0, [to_head((0.985 * x, y, 0.985 * z)) for x, y, z in (skull_point(a, FACE_TOP - 0.05) for a in FACE_COLUMNS)])
     vs = [[vert(q, "Head") for q in line] for line in points]
+    STITCHES.update(vs[0])                  # buried: its own shade would darken the seam
     grid_faces(points, vs, lambda r, c: SKIN)
     top = vert(Vector((0.0, h0 + 1.108 * s, 0.05 * s)), "Head")
     for c in range(len(FACE_COLUMNS)):
         face([top, vs[-1][c], vs[-1][(c + 1) % len(FACE_COLUMNS)]], SKIN, Vector((0.0, 1.0, 0.0)))
-    return vs[0]
+    return vs[1]
 
 
 for _fi in range(len(FACE_TABLES)):
@@ -1529,9 +1396,7 @@ CRANIUM_SEAM = build_cranium()
 
 
 def ball_point(sx, x, y, lift):
-    dx, dy = x - EYE_X, y - EYE_Y
-    return Vector((sx * x * s, h0 + y * s,
-                   (EYEBALL_Z - math.sqrt(max(0.0, (EYEBALL_R + lift) ** 2 - dx * dx - 1.35 * dy * dy))) * s))
+    return Vector((sx * x * s, h0 + y * s, float(facemesh.ball_z(x, y, lift)) * s))
 
 
 def eye_disc(sx, x, y, radius, lift, material, sides):
@@ -1543,50 +1408,61 @@ def eye_disc(sx, x, y, radius, lift, material, sides):
 
 
 for sx in (1.0, -1.0):
-    cols = [EYE_X + EYE_HALF * 1.08 * (k / 4.0 - 1.0) for k in range(9)]
-    lines = [EYE_Y + 0.085 * (k / 2.0 - 1.0) for k in range(5)]
-    grid = [[vert(ball_point(sx, x, y, 0.0), "Head") for x in cols] for y in lines]
-    for r in range(4):
-        for c in range(8):
-            face([grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]], EYE, Vector((0.0, 0.0, -1.0)))
-    gaze = EYE_X - 0.006
-    eye_disc(sx, gaze, EYE_Y + 0.006, 0.066, 0.006, IRIS, 16)
-    eye_disc(sx, gaze, EYE_Y + 0.006, 0.030, 0.010, PUPIL, 12)
-    eye_disc(sx, gaze + 0.018, EYE_Y + 0.028, 0.010, 0.014, EYE, 6)
+    tip = vert(ball_point(sx, EYE_X, EYE_Y, 0.0), "Head")
+    before = None
+    for turn in (0.20, 0.42, 0.64, 0.86, 1.06, 1.26, 1.46):
+        ring = []
+        for k in range(24):
+            b = 2.0 * math.pi * k / 24
+            ring.append(vert(ball_point(sx, EYE_X + facemesh.EYE_R[0] * math.sin(turn) * math.cos(b),
+                                        EYE_Y + facemesh.EYE_R[1] * math.sin(turn) * math.sin(b), 0.0), "Head"))
+        for k in range(24):
+            j = (k + 1) % 24
+            out_ = Vector((ring[k].co.x - sx * EYE_X * s, ring[k].co.z - h0 - EYE_Y * s, -0.3 * s))
+            face([tip, ring[k], ring[j]] if before is None else [before[k], ring[k], ring[j], before[j]], EYE,
+                 Vector((0.0, 0.0, -1.0)) if before is None else out_)
+        before = ring
+    gaze, level = EYE_X - 0.004, EYE_Y - 0.008
+    eye_disc(sx, gaze, level, 0.059, 0.003, IRIS, 20)
+    eye_disc(sx, gaze, level, 0.026, 0.006, PUPIL, 14)
+    eye_disc(sx, gaze + 0.017, level + 0.020, 0.008, 0.009, EYE, 8)
 
-# The brows and the lashes, per face: they carry most of its expression. The brow is a patch of hair with ragged edges on
-# the brow ridge, thinner towards both ends.
+
+# The brows and the lashes, per face: they carry most of its expression. The brow is a patch of hair with uneven edges on
+# the brow ridge, thinner towards both ends and lying down into the skin all round.
 def build_brow(face_id):
     t = FACE_TRAITS[face_id]
     material = MATERIALS.index("ped_brow_f%d" % face_id)
     low, high, thick = t["brow"]
+    marks = ((0.094, 0.240, 0.012), (0.122, 0.254, 0.024), (0.165, 0.267, 0.030), (0.215, 0.279, 0.031),
+             (0.255, 0.288, 0.030), (0.300, 0.298, 0.028), (0.345, 0.305, 0.026), (0.390, 0.309, 0.023),
+             (0.435, 0.307, 0.019), (0.480, 0.301, 0.015), (0.525, 0.288, 0.011), (0.580, 0.266, 0.004))
+    lid = [FACE_SKINS[face_id][0][k] for k in facemesh.LASH]
+    count = 34
     for sx in (1.0, -1.0):
         lash = []
-        for k in range(9):
-            e = -0.96 + 1.98 * k / 8.0
-            x = EYE_X + EYE_HALF * e
-            y = EYE_Y + t["lids"] * lid_open(e, True) + t["tilt"] * e + 0.003
-            q = ball_point(sx, min(x, EYE_X + EYE_HALF), y, 0.026)
-            lash.append((q, (0.0055 + 0.0055 * step(-1.0, 0.7, e)) * s * (1.0 if k < 8 else 0.4)))
+        for i, q in enumerate(lid):
+            e = i / (len(lid) - 1.0)
+            lash.append((Vector((sx * q.x, q.y + 0.001 * s, q.z - 0.004 * s)),
+                         (0.0030 + 0.0055 * step(0.0, 0.7, e)) * s * (1.0 - 0.7 * step(0.88, 1.0, e))))
         loft(lash, material, "Head", sides=5, cap=(True, True))
-        marks = ((0.094, 0.240, 0.014), (0.122, 0.254, 0.027), (0.165, 0.267, 0.032), (0.215, 0.279, 0.032),
-                 (0.255, 0.288, 0.031), (0.300, 0.298, 0.030), (0.345, 0.305, 0.028), (0.390, 0.309, 0.026),
-                 (0.435, 0.307, 0.023), (0.480, 0.301, 0.019), (0.525, 0.288, 0.015), (0.580, 0.266, 0.006))
         patch = []
-        for i, (x, y, half) in enumerate(marks):
+        for i in range(count):
+            x = marks[0][0] + (marks[-1][0] - marks[0][0]) * i / (count - 1.0)
+            y, half = (float(np.interp(x, [m[0] for m in marks], [m[k] for m in marks])) for k in (1, 2))
             out_ = (x - 0.094) / 0.486
             y += -low * (1.0 - out_) ** 1.6 + high * out_
-            half *= thick * (1.0 + 0.16 * (-1.0) ** i)
+            half *= 1.30 * thick
             line = []
-            for k in range(5):
-                f = k / 2.0 - 1.0
-                yy = y + f * half + 0.006 * (_jitter(i, 7 + face_id) - 0.5)
-                q = skin_point(face_id, math.asin(x / (skull_at(yy * s)[0] / s)), yy)
-                lift = 0.022 * (1.0 - f * f) * min(1.0, 0.45 + 0.25 * i) - 0.006
-                line.append(vert(Vector((sx * q[0] * s, h0 + q[1] * s, (q[2] - lift) * s)), "Head"))
+            for k in range(7):
+                f = k / 3.0 - 1.0
+                rough = 0.26 * half * (_jitter(i, 7 + face_id + (3 if f > 0.0 else 0)) - 0.5) * abs(f)
+                yy = y + f * half + rough
+                lift = 0.013 * (1.0 - f * f) * min(1.0, 0.35 + 0.12 * i) * (0.85 + 0.30 * _jitter(i * 7 + k, 5)) - 0.003
+                line.append(vert(Vector((sx * x * s, h0 + yy * s, (skin_front(face_id, x, yy) - lift) * s)), "Head"))
             patch.append(line)
-        for i in range(len(patch) - 1):
-            for k in range(4):
+        for i in range(count - 1):
+            for k in range(6):
                 face([patch[i][k], patch[i][k + 1], patch[i + 1][k + 1], patch[i + 1][k]], material,
                      Vector((0.3 * sx, 0.0, -1.0)))
 
@@ -2247,13 +2123,13 @@ def beard_depth(style, face_id, x, y, a):
     ax, aa = abs(x), abs(a)
     # the lips stay free
     lips = (math.sqrt((ax / (mouth * 1.04)) ** 2.0 + ((y - SEAM_Y) / (0.078 if y > SEAM_Y else 0.098)) ** 2) - 1.0) * 0.09
-    base = 0.17 + (-0.362 - 0.17) * FACE_TRAITS[face_id]["nose_len"]
+    base = -0.340 - 0.44 * (FACE_TRAITS[face_id]["nose_len"] - 1.0)
     if style == 1:
-        d = min(base - 0.010 - 0.13 * max(0.0, ax - 0.10) - y, y - (SEAM_Y + 0.045 - 0.14 * (ax / mouth) ** 3),
+        d = min(base - 0.010 - 0.13 * max(0.0, ax - 0.10) - 1.1 * max(0.0, ax - 0.75 * mouth) - y, y - (SEAM_Y + 0.045 - 0.14 * (ax / mouth) ** 3),
                 mouth * 1.22 - ax)
         return max(-0.10, min(0.042, 0.95 * min(d, lips + 0.012)))
     if style == 2:
-        d = min(base - 0.010 - 0.30 * max(0.0, ax - 0.15) - y, mouth * 1.30 - 0.10 * step(-0.70, -0.95, y) - ax, lips)
+        d = min(base - 0.010 - 0.30 * max(0.0, ax - 0.15) - 0.9 * max(0.0, ax - 0.85 * mouth) - y, mouth * 1.30 - 0.10 * step(-0.70, -0.95, y) - ax, lips)
         return max(-0.10, min(0.055, 0.95 * d))
     marks = ((0.0, base - 0.012), (0.20, base - 0.020), (0.42, -0.440), (0.62, -0.400), (0.85, -0.290), (1.05, -0.130),
              (1.18, 0.030), (1.27, 0.200), (1.60, 0.250))
@@ -2269,58 +2145,62 @@ def beard_depth(style, face_id, x, y, a):
     return max(-0.10, min(0.050 + 0.030 * bell(y, -0.85, 0.25), 0.80 * d))
 
 
-def build_beard(style, face_id):
-    material = MATERIALS.index("ped_beard_%d_f%d" % (style, face_id))
-    points, normals = FACE_GRIDS[face_id]
-    count = len(FACE_COLUMNS)
-    last = 1 + FACE_ROWS.index(0.200)
-    depth, raised, dark = [], [], {}
-    for r in range(last):
-        dl, pl = [], []
-        for c in range(count):
-            q, n = points[r][c], normals[r][c]
-            a = FACE_COLUMNS[c]
-            d = beard_depth(style, face_id, q.x / s, (q.y - h0) / s, a)
-            dark.setdefault(r, []).append(1.0 - 0.38 * step(-0.030, 0.210, d) * (0.90 + 0.10 * _jitter(r * 53 + c, 4)))
-            if style == 4:
-                d = max(-0.10, min(0.0050, 0.35 * (d + 0.012)))
-            if d > 0.02:         # uneven like hair, not a moulded shell
-                d *= 0.86 + 0.28 * _jitter(r * 53 + c, style)
-            dl.append(d)
-            # (stubble never dips under the skin: its edge cut the cheek in a ragged line from the ear to the mouth;
-            # it ends where its shade has faded to the skin's instead)
-            pl.append(q + n * ((max(0.0042, d) if style == 4 else d) * s))
-        depth.append(dl)
-        raised.append(pl)
+def lay_on_face(face_id, material, depth, inside, shade=None):
+    """A layer on the skin of a face, `depth[k]` skull radii off its vertex k, where `inside` is above nothing. A face the
+    outline runs through is cut along it: left to the mesh, a strap or the edge of a beard came out in teeth."""
+    points, normals, _angles, quads, outward = FACE_SKINS[face_id]
     vs = {}
 
-    def node(r, c):
-        if (r, c) not in vs:
-            v = bm.verts.new(to_blender(raised[r][c]))
+    def node(k):
+        if k not in vs:
+            v = vs[k] = bm.verts.new(to_blender(points[k] + normals[k] * (depth[k] * s)))
             vert_weights[v] = {"Head": 1.0}
-            # stubble is the skin's colour under a shade that fades out at its edge
-            shade_of[v] = dark[r][c] if style == 4 else 0.70 + 0.30 * step(0.0, 0.035, depth[r][c])
-            vs[(r, c)] = v
-        return vs[(r, c)]
+            if shade is not None:
+                shade_of[v] = shade[k]
+        return vs[k]
 
-    for r in range(last - 1):
-        for c in range(count):
-            j = (c + 1) % count
-            cell = ((r, c), (r, j), (r + 1, j), (r + 1, c))
-            if max(depth[k][m] for k, m in cell) <= 0.0:
-                continue
-            quad = [raised[k][m] for k, m in cell]
-            n = (quad[3] - quad[0]).cross(quad[1] - quad[0]) + (quad[1] - quad[2]).cross(quad[3] - quad[2])
-            face([node(k, m) for k, m in cell], material, n)
-    under = [c for c in range(count) if depth[0][c] > 0.0]
-    if under:
-        mid = sum((raised[0][c] for c in range(count)), Vector((0.0, 0.0, 0.0))) / count
-        centre = bm.verts.new(to_blender(mid - Vector((0.0, 0.0010, 0.0))))
-        vert_weights[centre] = {"Head": 1.0}
-        for c in under:
-            j = (c + 1) % count
-            if depth[0][j] > 0.0:
-                face([centre, node(0, c), node(0, j)], material, Vector((0.0, -1.0, 0.0)))
+    def edge(i, j):
+        i, j = min(i, j), max(i, j)
+        if (i, j) not in vs:
+            t = min(0.97, max(0.03, inside[i] / (inside[i] - inside[j])))
+            q, n = points[i].lerp(points[j], t), normals[i].lerp(normals[j], t).normalized()
+            v = vs[(i, j)] = bm.verts.new(to_blender(q + n * (0.0042 * s)))
+            vert_weights[v] = {"Head": 1.0}
+            if shade is not None:
+                shade_of[v] = shade[i] + (shade[j] - shade[i]) * t
+        return vs[(i, j)]
+
+    for f, m in zip(quads, outward):
+        if m.length < 1e-12 or max(inside[k] for k in f) <= 0.0:
+            continue
+        line = []
+        for i, j in zip(f, f[1:] + f[:1]):
+            if inside[i] > 0.0:
+                line.append(node(i))
+            if (inside[i] > 0.0) != (inside[j] > 0.0):
+                line.append(edge(i, j))
+        if len(line) > 2:
+            face(line, material, m)
+
+
+def build_beard(style, face_id):
+    depth, inside, shade = [], [], []
+    for k, (q, a) in enumerate(zip(FACE_SKINS[face_id][0], FACE_SKINS[face_id][2])):
+        d = beard_depth(style, face_id, q.x / s, (q.y - h0) / s, a)
+        if k < len(facemesh.NECK):
+            d = min(d, 0.10 * (0.6 - float(facemesh.NECK[k])))
+        if style == 4:
+            # stubble is the skin's colour under a shade that has faded out where it ends, and lies level on the skin all over
+            shade.append(1.0 - 0.38 * step(-0.030, 0.210, d) * (0.90 + 0.10 * _jitter(k, 4)))
+            inside.append(d + 0.030)
+            d = 0.0042
+        else:
+            shade.append(0.70 + 0.30 * step(0.0, 0.035, d))
+            inside.append(d)
+            if d > 0.02:         # uneven like hair, not a moulded shell
+                d *= 0.90 + 0.20 * _jitter(k, style)
+        depth.append(max(0.0042, d))
+    lay_on_face(face_id, MATERIALS.index("ped_beard_%d_f%d" % (style, face_id)), depth, inside, shade)
 
 
 for _fi in range(len(FACE_TABLES)):
@@ -4184,10 +4064,7 @@ for _sx in (1.0, -1.0):                                     # the hand pockets, 
 
 # --- the dark glasses: one pair for every face, clear of the heaviest brow
 _gl_xs = [0.02 * i for i in range(8, 27)]
-_gl_line = []
-for _x in _gl_xs:
-    _gl_line.append(min(skin_point(_fi, math.asin(min(0.98, _x / (skull_at(_y * s, FACE_TABLES[_fi])[0] / s))), _y)[2]
-                        for _fi in range(len(FACE_TABLES)) for _y in (-0.02, 0.06, 0.13, 0.20, 0.27)) - 0.030)
+_gl_line = [min(skin_front(_fi, _x, _y) for _fi in range(len(FACE_TABLES)) for _y in (-0.02, 0.06, 0.13, 0.20, 0.27)) - 0.030 for _x in _gl_xs]
 _gl_in, _gl_out = min(_gl_line[:9]), min(_gl_line[-5:])
 
 
@@ -4222,7 +4099,7 @@ for _sx in (1.0, -1.0):
     loft([(head_at(_sx * _x, _y, _z), 0.016 * s) for _x, _y, _z in
           ((EYE_X + 0.165, EYE_Y + 0.085, glasses_z(EYE_X + 0.165)), (0.60, EYE_Y + 0.075, -0.640), (0.735, EYE_Y + 0.055, -0.440), (0.815, EYE_Y + 0.030, -0.150),
            (0.835, EYE_Y - 0.010, 0.040))], GLASSES, "Head", sides=6)
-_gl_bridge = min(skin_point(_fi, 0.0, EYE_Y + 0.070)[2] for _fi in range(len(FACE_TABLES))) - 0.022
+_gl_bridge = min(skin_front(_fi, 0.0, EYE_Y + 0.070) for _fi in range(len(FACE_TABLES))) - 0.022
 loft([(head_at(_x, EYE_Y + _y, _z), 0.014 * s) for _x, _y, _z in ((-0.140, 0.060, glasses_z(0.14)), (-0.060, 0.078, _gl_bridge + 0.02), (0.0, 0.082, _gl_bridge),
                                                                  (0.060, 0.078, _gl_bridge + 0.02), (0.140, 0.060, glasses_z(0.14)))], GLASSES, "Head", sides=6)
 
@@ -4235,7 +4112,7 @@ def mask_depth(q):
     low = 0.150 + 0.060 * bell(ax, 0.34, 0.16) - 0.10 * step(0.12, 0.0, ax) - 0.085 * step(0.55, 0.85, abs(a))
     d = min(y - (EYE_Y - low), (EYE_Y + 0.245 - 0.055 * step(0.55, 0.85, abs(a)) - 0.05 * step(0.10, 0.0, ax)) - y)
     hole = math.sqrt(((ax - EYE_X) / 0.205) ** 2 + ((y - EYE_Y) / (0.095 if y > EYE_Y else 0.085)) ** 2) - 1.0
-    return min(d, hole * 0.10)
+    return min(d, hole * 0.10) if abs(a) < 1.3 else d
 
 
 def hood_depth(q):
@@ -4247,48 +4124,22 @@ def hood_depth(q):
 
 
 def face_cloth(face_id, material, depth_of, thick, ear=0.0):
-    points, normals = FACE_GRIDS[face_id]
-    count = len(FACE_COLUMNS)
-    deep, laid, vs = [], [], {}
-    for r in range(len(points)):
-        dl, pl = [], []
-        for c in range(count):
-            q = points[r][c]
-            d = max(-0.030, min(thick, depth_of((q.x / s, (q.y - h0) / s, FACE_COLUMNS[c])) - 0.004))
-            if ear and d > 0.0:                             # stretched over the ears
-                d += ear * bell(abs(FACE_COLUMNS[c]), 1.66, 0.34) * bell((q.y - h0) / s, EAR_Y, 0.24)
-            dl.append(d)
-            pl.append(q + normals[r][c] * (d * s))
-        deep.append(dl)
-        laid.append(pl)
-
-    def node(r, c):
-        if (r, c) not in vs:
-            v = vs[(r, c)] = bm.verts.new(to_blender(laid[r][c]))
-            vert_weights[v] = {"Head": 1.0}
-        return vs[(r, c)]
-
-    for r in range(len(points) - 1):
-        for c in range(count):
-            j = (c + 1) % count
-            cell = ((r, c), (r, j), (r + 1, j), (r + 1, c))
-            if max(deep[k][m] for k, m in cell) <= 0.0:
-                continue
-            quad = [laid[k][m] for k, m in cell]
-            n = (quad[3] - quad[0]).cross(quad[1] - quad[0]) + (quad[1] - quad[2]).cross(quad[3] - quad[2])
-            if n.length > 1e-14:
-                face([node(k, m) for k, m in cell], material, n)
-    if ear:                                                 # and closed under the jaw, where the neck goes in
-        mid = sum(laid[0], Vector((0.0, 0.0, 0.0))) / count
-        centre = vert(mid - Vector((0.0, 0.0012, 0.0)), "Head")
-        for c in range(count):
-            face([centre, node(0, c), node(0, (c + 1) % count)], material, Vector((0.0, -1.0, 0.0)))
+    depth, inside = [], []
+    for q, a in zip(FACE_SKINS[face_id][0], FACE_SKINS[face_id][2]):
+        y = (q.y - h0) / s
+        d = depth_of((q.x / s, y, a)) - 0.004
+        inside.append(d)
+        d = max(0.0042, min(thick, d))
+        if ear and inside[-1] > 0.0:                                 # stretched over the ears
+            d += ear * bell(abs(a), 1.66, 0.34) * bell(y, EAR_Y, 0.24)
+        depth.append(d)
+    lay_on_face(face_id, material, depth, inside)
 
 
 for _fi in range(len(FACE_TABLES)):
     face_cloth(_fi, MATERIALS.index("ped_mask_f%d" % _fi), mask_depth, 0.030)
     face_cloth(_fi, MATERIALS.index("ped_balaclava_f%d" % _fi), hood_depth, 0.040, ear=0.150)
-_hood_rows = [[to_head(skin_point(0, a, y)) for a in FACE_COLUMNS] for y in (FACE_TOP, 0.50, 0.60, 0.705, 0.80, 0.88, 0.95, 1.01, 1.06, 1.095)]
+_hood_rows = [[to_head(skull_point(a, y)) for a in FACE_COLUMNS] for y in (FACE_TOP, 0.50, 0.60, 0.705, 0.80, 0.88, 0.95, 1.01, 1.06, 1.095)]
 _hood_rows = [[q + n * (0.036 * s) for q, n in zip(line, normals)] for line, normals in zip(_hood_rows, grid_normals(_hood_rows))]     # and over the crown
 _hood_vs = [[vert(q, "Head") for q in line] for line in _hood_rows]
 grid_faces(_hood_rows, _hood_vs, lambda r, c: MATERIALS.index("ped_balaclava"))
@@ -4351,7 +4202,7 @@ for _sx in (1.0, -1.0):
         _xc = 0.018 + 0.045 * step(0.300, 0.420, _y)
         _line = []
         for _x in (_xc - 0.018, _xc + 0.018):
-            _z = min(skin_point(_fi, math.asin(max(-0.9, min(0.9, _x / (skull_at(_y * s, FACE_TABLES[_fi])[0] / s)))), _y)[2] for _fi in range(len(FACE_TABLES)))
+            _z = min(skin_front(_fi, _x, _y) for _fi in range(len(FACE_TABLES)))
             _line.append(vert(head_at(_sx * _x, _y, _z - 0.010), "Head"))
         _rows.append(_line)
     for _a, _b in zip(_rows, _rows[1:]):
@@ -5216,8 +5067,6 @@ for _v in _foot_verts:
 # faces, the ears, the hair, the beards, what is worn on it — is drawn in to HEAD_SCALE about the crown, so the body
 # keeps its height, the chin rises 9 mm off the collar and the neck that was inside the jaw shows. A vertex follows by
 # its Head weight, so what hangs from the head onto the shoulders (long hair) stays on them.
-HEAD_SCALE = 0.86
-HEAD_SHAPE = (0.910, 0.965, 1.0)                     # a head is 155 mm wide, 195 deep and 230 high: it was a wide one
 _crown = Vector((0.0, 0.0, head[1] + 0.0337))        # Blender axes: up is z
 for _v in bm.verts:
     _w = vert_weights.get(_v, {}).get("Head", 0.0)
@@ -5430,17 +5279,19 @@ def seam_normals():
     bm.normal_update()
     bm.verts.index_update()
     out = {}
-    for k, b in enumerate(CRANIUM_SEAM):
-        # Turn 817: the seam ring may be one welded vertex shared by both shells now (vert() returns an existing
-        # vertex at the same point and weights), so sum each vertex of the ring once instead of once per shell.
-        ring = {b} | {r[k] for r in SEAM_RINGS}
-        n = Vector((0.0, 0.0, 0.0))
-        for v in ring:
-            n += v.normal
-        if n.length > 1e-9:
-            n.normalize()
-            for v in ring:
-                out[v.index] = tuple(n)
+    near = [Vector((0.0, 0.0, 0.0)) for _ in FACE_COLUMNS]
+    for border in SEAM_BORDERS:
+        for v, a in border:
+            near[min(range(len(FACE_COLUMNS)), key=lambda k: abs(math.remainder(FACE_COLUMNS[k] - a, 2.0 * math.pi)))] += v.normal
+    joint = [(b.normal + (n.normalized() if n.length > 1e-9 else b.normal)).normalized() for b, n in zip(CRANIUM_SEAM, near)]
+    for b, n in zip(CRANIUM_SEAM, joint):
+        out[b.index] = tuple(n)
+    turns, joint = [-math.pi] + FACE_COLUMNS, [joint[-1]] + joint
+    for border in SEAM_BORDERS:
+        for v, a in border:
+            i = min(len(turns) - 2, max(0, bisect.bisect_right(turns, a) - 1))
+            t = (a - turns[i]) / (turns[i + 1] - turns[i])
+            out[v.index] = tuple((joint[i] * (1.0 - t) + joint[i + 1] * t).normalized())
     # The bare foot narrows into the shin, so its skin looks up where the shin's looks down: over the ankle it takes the
     # normals of the shin beside it.
     at = _ankle_y + ground_lift
@@ -5631,6 +5482,8 @@ def bake_shade():
             # skin scatters the light into its own shadows; behind the jaw the grid is too coarse for the ear's
             side = step(0.62, 0.74, abs(v.co.x) / s) if v.co.z > h0 - 0.02 else 0.0
             gain = 0.75 - 0.45 * side
+        if material in (EYE, IRIS):      # wet and round, they catch light the rays at the lids do not find
+            gain = 0.45
         dim = max(0.25, min(1.0, max(k, 0.05) ** gain * shade_of.get(v, 1.0)))
         if material in skins:            # the top fifth of the range is the blood under the skin
             dim *= 0.8 * (1.0 + 0.25 * blood_of.get(v, 0.0))

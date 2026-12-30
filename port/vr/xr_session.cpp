@@ -145,7 +145,7 @@ bool sOriginSet;
 Rig sRig;
 bool sRigReady;
 // The game's eye and its axes this frame, for a place of the player's space in the level.
-PortPass3D::Vec3 sBaseEye, sBaseRight, sBaseAhead;
+PortPass3D::Vec3 sBaseEye, sBaseRight, sBaseAhead, sBaseUp = {0.0f, 0.0f, 1.0f};
 float sBaseScale;
 // The HUD's layer (in the player's space) and the flat screen (in the headset's own), and how big they are.
 Pose sHudPose, sScreenPose;
@@ -2129,7 +2129,9 @@ void TakeWrist(GLRenderer* pRenderer, float width, float height)
 
 PortPass3D::Vec3 WayInLevel(const Vec& way)
 {
-    return {way.x * sBaseRight.mX - way.z * sBaseAhead.mX, way.x * sBaseRight.mY - way.z * sBaseAhead.mY, way.y};
+    return {way.x * sBaseRight.mX + way.y * sBaseUp.mX - way.z * sBaseAhead.mX,
+            way.x * sBaseRight.mY + way.y * sBaseUp.mY - way.z * sBaseAhead.mY,
+            way.x * sBaseRight.mZ + way.y * sBaseUp.mZ - way.z * sBaseAhead.mZ};
 }
 
 PortPass3D::Vec3 PlaceInLevel(const Vec& at)
@@ -2141,8 +2143,9 @@ PortPass3D::Vec3 PlaceInLevel(const Vec& at)
 Vec FromLevel(const PortPass3D::Vec3& at)
 {
     const float inv = sBaseScale > 0.0f ? 1.0f / sBaseScale : 0.0f;
-    const float x = (at.mX - sBaseEye.mX) * inv, y = (at.mY - sBaseEye.mY) * inv;
-    return {x * sBaseRight.mX + y * sBaseRight.mY, (at.mZ - sBaseEye.mZ) * inv, -(x * sBaseAhead.mX + y * sBaseAhead.mY)};
+    const float x = (at.mX - sBaseEye.mX) * inv, y = (at.mY - sBaseEye.mY) * inv, z = (at.mZ - sBaseEye.mZ) * inv;
+    return {x * sBaseRight.mX + y * sBaseRight.mY + z * sBaseRight.mZ, x * sBaseUp.mX + y * sBaseUp.mY + z * sBaseUp.mZ,
+            -(x * sBaseAhead.mX + y * sBaseAhead.mY + z * sBaseAhead.mZ)};
 }
 
 bool OnHud(const PortPass3D::Vec3& at, float* pX, float* pY)
@@ -2162,7 +2165,7 @@ bool OnHud(const PortPass3D::Vec3& at, float* pX, float* pY)
     return true;
 }
 
-bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre)
+bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre, float pitch, float roll)
 {
     sEyesReady = false;
     if (!Wanted() || !pCamera || !EnsureFrame() || !sShouldRender)
@@ -2182,8 +2185,21 @@ bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre)
     // The game's frame is left-handed: ahead = right x up.
     sBaseRight = {rx, ry, 0.0f};
     sBaseAhead = {ry, -rx, 0.0f};
+    sBaseUp = {0.0f, 0.0f, 1.0f};
+    if (pitch != 0.0f || roll != 0.0f)
+    {
+        // The whole space tips with it: first up or down about its right, then to a side about its ahead.
+        const float pc = cosf(pitch), ps = sinf(pitch), rc = cosf(roll), rs = sinf(roll);
+        const PortPass3D::Vec3 ahead = {sBaseAhead.mX * pc, sBaseAhead.mY * pc, ps};
+        const PortPass3D::Vec3 up = {-sBaseAhead.mX * ps, -sBaseAhead.mY * ps, pc}, right = sBaseRight;
+        sBaseAhead = ahead;
+        sBaseRight = {right.mX * rc - up.mX * rs, right.mY * rc - up.mY * rs, -up.mZ * rs};
+        sBaseUp = {up.mX * rc + right.mX * rs, up.mY * rc + right.mY * rs, up.mZ * rc};
+    }
     sBaseEye = pCamera->mEye;
-    sBaseEye.mZ += sHeight * cellsPerMetre;
+    sBaseEye.mX += sBaseUp.mX * sHeight * cellsPerMetre;
+    sBaseEye.mY += sBaseUp.mY * sHeight * cellsPerMetre;
+    sBaseEye.mZ += sBaseUp.mZ * sHeight * cellsPerMetre;
     sBaseScale = cellsPerMetre;
     float tanSide = 0.0f, tanUp = 0.0f, sides[2], rises[2];
     for (int eye = 0; eye < 2; eye++)
