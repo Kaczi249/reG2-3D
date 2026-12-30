@@ -101,6 +101,13 @@ void BeginFrame()
     sReflectLampSlots.clear();
 }
 
+void NextEye()
+{
+    sDraws.clear();
+    sSpriteDraws.clear();
+    sCapturing = true;
+}
+
 void AddDraw(const Draw& draw)
 {
     // Turn 670: straight into its list — one copy of the ~420 B draw instead of a local copy and a push.

@@ -1,6 +1,7 @@
 #include "gl_context.hpp"
 #include "gl_funcs.hpp"
 #include "present_log.hpp"
+#include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
 #include <SDL3/SDL.h>
 #include <string>
 
@@ -204,6 +205,11 @@ void SetGLWindowAttributes()
         ProbeDesktopGL();
     }
 #endif
+    // reG2-3D (PLAN-VR): the headset's runtime may know only one of the two
+    if (sFirst == 0 && kAttempts[0].profile == SDL_GL_CONTEXT_PROFILE_ES && PortVR::NeedsDesktopGl())
+    {
+        sFirst = 1;
+    }
     UseWindowAttempt(sFirst);
 }
 

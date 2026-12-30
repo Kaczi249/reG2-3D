@@ -143,6 +143,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 // reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
 const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kFireEffects, kGunEffects,
+                               // reG2-3D (turn 1108): the bodies' physics of the 3D view
+                               kPeopleGroup, kRagdoll, kBodyPhysics,
                                kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
@@ -169,6 +171,12 @@ const s32 kNumWorldSettings = sizeof(kWorldSettings) / sizeof(kWorldSettings[0])
 const Id kCameraSettings[] = {kCamera3DGroup, kView3D, kFollowCamera, kCamDistance, kSpeedDistance, kLookAhead,
                               kCameraGroup, kZoom, kCarZoom, kCarCamera};
 const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[0]);
+// reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page
+const Id kVrSettings[] = {kVrHeight, kVrComfort,
+                          kVrMoveGroup, kVrTurn, kVrTurnSpeed, kVrMoveHand, kVrSticks, kVrRoomWalk,
+                          kVrHandsGroup, kVrCarry, kVrHolster, kVrGrip, kVrReload, kVrCollision, kVrBlows, kVrSteer, kVrRumble,
+                          kHudGroup, kVrHudSize, kVrHudAway};
+const s32 kNumVrSettings = sizeof(kVrSettings) / sizeof(kVrSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO group (port/src/radio_dial.cpp, port/src/mixtape.cpp)
@@ -244,7 +252,15 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D: RENDER SCALE (port/3D/pass3d.cpp)
                                        L"RENDER SCALE",
                                        // reG2-3D (turn 1065): CHARACTER MODEL (port/3D/ped_looks.hpp)
-                                       L"CHARACTER MODEL"};
+                                       L"CHARACTER MODEL",
+                                       // reG2-3D (PLAN-VR): the VIRTUAL REALITY group
+                                       L"VR TURN", L"VR RELOAD", L"VR COMFORT",
+                                       // reG2-3D (PLAN-VR, turn 1104)
+                                       L"EYE HEIGHT", L"TURN SPEED", L"WALK DIRECTION", L"MOVE STICK", L"ROOM WALK",
+                                       L"WEAPONS CARRIED", L"HOLSTER", L"GRIP BUTTON", L"HAND COLLISION", L"REAL PUNCHES",
+                                       L"STEERING WHEEL", L"CONTROLLER RUMBLE", L"HUD SIZE", L"HUD DISTANCE",
+                                       // reG2-3D (turn 1108): the bodies' physics (port/3D/ped_physics.hpp)
+                                       L"RAGDOLL", L"BODY PHYSICS"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -254,7 +270,11 @@ const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICU
                                                              // reG2-3D (turn 806): the CONTROLS page's AIMING and PAD groups, the DISPLAY page's MINIMAP group
                                                              L"AIMING", L"PAD", L"MINIMAP",
                                                              // reG2-3D (turn 993): the GAME page's SEUKO MOD group
-                                                             L"SEUKO MOD"};
+                                                             L"SEUKO MOD",
+                                                             // reG2-3D (PLAN-VR)
+                                                             L"MOVEMENT", L"HANDS AND WEAPONS",
+                                                             // reG2-3D (turn 1108)
+                                                             L"PEOPLE"};
 
 struct Language
 {
@@ -1403,6 +1423,236 @@ const Translation kTranslations[] = {
       L"MODUS BEHALTEN? EINGABE ODER A, SONST KEHRT DER LETZTE ZURÜCK IN %d",
       L"TENERE QUESTA MODALITÀ? INVIO O A, ALTRIMENTI TORNA LA PRECEDENTE TRA %d",
       L"¿MANTENER ESTE MODO? INTRO O A, O VUELVE EL ANTERIOR EN %d"}},
+    // reG2-3D (PLAN-VR): the VIRTUAL REALITY group
+    {L"VR TURN", NULL, "r2_677", {L"ROTATION VR", L"VR-DREHUNG", L"ROTAZIONE VR", L"GIRO VR"}},
+    {L"VR RELOAD", NULL, "r2_678", {L"RECHARGE VR", L"VR-NACHLADEN", L"RICARICA VR", L"RECARGA VR"}},
+    {L"VR COMFORT", NULL, "r2_679", {L"CONFORT VR", L"VR-KOMFORT", L"COMFORT VR", L"CONFORT VR"}},
+    {L"%d DEGREES", NULL, "r2_680", {L"%d DEGRÉS", L"%d GRAD", L"%d GRADI", L"%d GRADOS"}},
+    {L"BY HAND", NULL, "r2_681", {L"À LA MAIN", L"VON HAND", L"A MANO", L"A MANO"}},
+    {L"BY BUTTON", NULL, "r2_682", {L"AVEC UN BOUTON", L"PER TASTE", L"CON UN TASTO", L"CON UN BOTÓN"}},
+    {L"HOW THE RIGHT STICK TURNS YOU ON FOOT: IN STEPS OR SMOOTHLY", NULL, "r2_684",
+     {L"COMMENT LE STICK DROIT VOUS TOURNE À PIED : PAR PAS OU EN CONTINU",
+      L"WIE DER RECHTE STICK DICH ZU FUSS DREHT: IN SCHRITTEN ODER GLEITEND",
+      L"COME LA LEVETTA DESTRA TI GIRA A PIEDI: A SCATTI O IN MODO FLUIDO",
+      L"CÓMO TE GIRA EL STICK DERECHO A PIE: A PASOS O CON SUAVIDAD"}},
+    {L"B DROPS THE MAGAZINE. TAKE A NEW ONE AT YOUR LEFT HIP AND BRING IT TO THE GUN", NULL, "r2_685",
+     {L"B ÉJECTE LE CHARGEUR. PRENEZ-EN UN À LA HANCHE GAUCHE ET PORTEZ-LE À L'ARME",
+      L"B WIRFT DAS MAGAZIN AUS. NIMM EIN NEUES AN DER LINKEN HÜFTE UND FÜHRE ES ZUR WAFFE",
+      L"B ESPELLE IL CARICATORE. PRENDINE UNO SUL FIANCO SINISTRO E PORTALO ALL'ARMA",
+      L"B EXPULSA EL CARGADOR. TOMA OTRO EN LA CADERA IZQUIERDA Y LLÉVALO AL ARMA"}},
+    {L"B CHANGES THE MAGAZINE IN ABOUT A SECOND", NULL, "r2_686",
+     {L"B CHANGE LE CHARGEUR EN UNE SECONDE ENVIRON",
+      L"B WECHSELT DAS MAGAZIN IN ETWA EINER SEKUNDE",
+      L"B CAMBIA IL CARICATORE IN CIRCA UN SECONDO",
+      L"B CAMBIA EL CARGADOR EN UN SEGUNDO MÁS O MENOS"}},
+    {L"NO RELOADING, AS IN THE ORIGINAL", NULL, "r2_687",
+     {L"PAS DE RECHARGE, COMME DANS L'ORIGINAL",
+      L"KEIN NACHLADEN, WIE IM ORIGINAL",
+      L"NESSUNA RICARICA, COME NELL'ORIGINALE",
+      L"SIN RECARGA, COMO EN EL ORIGINAL"}},
+    {L"THE PICTURE'S EDGE DARKENS WHILE YOU TURN, SPRINT OR CLIMB INTO A CAR", NULL, "r2_688",
+     {L"LE BORD DE L'IMAGE S'ASSOMBRIT QUAND VOUS TOURNEZ, SPRINTEZ OU MONTEZ EN VOITURE",
+      L"DER BILDRAND WIRD DUNKEL, WENN DU DICH DREHST, SPRINTEST ODER EINSTEIGST",
+      L"IL BORDO DELL'IMMAGINE SI SCURISCE QUANDO GIRI, SCATTI O SALI IN AUTO",
+      L"EL BORDE DE LA IMAGEN SE OSCURECE AL GIRAR, ESPRINTAR O SUBIR A UN COCHE"}},
+    {L"VIRTUAL REALITY", NULL, "r2_689", {L"RÉALITÉ VIRTUELLE", L"VIRTUELLE REALITÄT", L"REALTÀ VIRTUALE", L"REALIDAD VIRTUAL"}},
+    // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page and the headset's controllers on GAMEPAD LAYOUT
+    {L"EYE HEIGHT", NULL, "r2_690", {L"HAUTEUR DES YEUX", L"AUGENHÖHE", L"ALTEZZA DEGLI OCCHI", L"ALTURA DE LOS OJOS"}},
+    {L"TURN SPEED", NULL, "r2_691", {L"VITESSE DE ROTATION", L"DREHTEMPO", L"VELOCITÀ DI ROTAZIONE", L"VELOCIDAD DE GIRO"}},
+    {L"WALK DIRECTION", NULL, "r2_692", {L"DIRECTION DE MARCHE", L"LAUFRICHTUNG", L"DIREZIONE DI MARCIA", L"DIRECCIÓN AL ANDAR"}},
+    {L"MOVE STICK", NULL, "r2_693", {L"STICK DE DÉPLACEMENT", L"LAUF-STICK", L"LEVETTA DI MOVIMENTO", L"STICK DE MOVIMIENTO"}},
+    {L"ROOM WALK", NULL, "r2_694", {L"MARCHE DANS LA PIÈCE", L"LAUFEN IM RAUM", L"CAMMINO NELLA STANZA", L"ANDAR POR LA SALA"}},
+    {L"WEAPONS CARRIED", NULL, "r2_695", {L"ARMES PORTÉES", L"GETRAGENE WAFFEN", L"ARMI ADDOSSO", L"ARMAS ENCIMA"}},
+    {L"HOLSTER", NULL, "r2_696", {L"ÉTUI", L"HOLSTER", L"FONDINA", L"FUNDA"}},
+    {L"GRIP BUTTON", NULL, "r2_697", {L"BOUTON DE PRISE", L"GRIFFTASTE", L"TASTO DI PRESA", L"BOTÓN DE AGARRE"}},
+    {L"HAND COLLISION", NULL, "r2_698", {L"COLLISION DES MAINS", L"HANDKOLLISION", L"COLLISIONE DELLE MANI", L"COLISIÓN DE MANOS"}},
+    {L"REAL PUNCHES", NULL, "r2_699", {L"VRAIS COUPS", L"ECHTE SCHLÄGE", L"PUGNI VERI", L"GOLPES REALES"}},
+    {L"STEERING WHEEL", NULL, "r2_700", {L"VOLANT", L"LENKRAD", L"VOLANTE", L"VOLANTE"}},
+    {L"CONTROLLER RUMBLE", NULL, "r2_701", {L"VIBRATION DES MANETTES", L"CONTROLLER-VIBRATION", L"VIBRAZIONE CONTROLLER", L"VIBRACIÓN DE LOS MANDOS"}},
+    {L"HUD SIZE", NULL, "r2_702", {L"TAILLE DU HUD", L"HUD-GRÖSSE", L"DIMENSIONE HUD", L"TAMAÑO DEL HUD"}},
+    {L"HUD DISTANCE", NULL, "r2_703", {L"DISTANCE DU HUD", L"HUD-ABSTAND", L"DISTANZA HUD", L"DISTANCIA DEL HUD"}},
+    {L"MOVEMENT", NULL, "r2_704", {L"DÉPLACEMENT", L"BEWEGUNG", L"MOVIMENTO", L"MOVIMIENTO"}},
+    {L"HANDS AND WEAPONS", NULL, "r2_705", {L"MAINS ET ARMES", L"HÄNDE UND WAFFEN", L"MANI E ARMI", L"MANOS Y ARMAS"}},
+    {L"WHERE YOU LOOK", NULL, "r2_706", {L"LÀ OÙ VOUS REGARDEZ", L"BLICKRICHTUNG", L"DOVE GUARDI", L"HACIA DONDE MIRAS"}},
+    {L"WHERE THE HAND POINTS", NULL, "r2_707", {L"LÀ OÙ LA MAIN POINTE", L"WOHIN DIE HAND ZEIGT", L"DOVE PUNTA LA MANO", L"HACIA DONDE APUNTA LA MANO"}},
+    {L"ONE GUN", NULL, "r2_708", {L"UNE ARME", L"EINE WAFFE", L"UN'ARMA", L"UN ARMA"}},
+    {L"ALL ON THE BODY", NULL, "r2_709", {L"TOUTES SUR LE CORPS", L"ALLE AM KÖRPER", L"TUTTE SUL CORPO", L"TODAS EN EL CUERPO"}},
+    {L"ON THE BACK", NULL, "r2_710", {L"DANS LE DOS", L"AUF DEM RÜCKEN", L"SULLA SCHIENA", L"EN LA ESPALDA"}},
+    {L"AT THE HIP", NULL, "r2_711", {L"À LA HANCHE", L"AN DER HÜFTE", L"AL FIANCO", L"EN LA CADERA"}},
+    {L"PRESS TO DRAW", NULL, "r2_712", {L"APPUYER", L"DRÜCKEN", L"PREMERE", L"PULSAR"}},
+    {L"HOLD", NULL, "r2_713", {L"MAINTENIR", L"HALTEN", L"TENERE", L"MANTENER"}},
+    {L"BY STICK", NULL, "r2_714", {L"AU STICK", L"PER STICK", L"CON LA LEVETTA", L"CON EL STICK"}},
+    {L"LIGHT", NULL, "r2_715", {L"LÉGER", L"LEICHT", L"LEGGERO", L"SUAVE"}},
+    {L"STRONG", NULL, "r2_716", {L"FORT", L"STARK", L"FORTE", L"FUERTE"}},
+    {L"RAISES OR LOWERS YOUR EYES, FOR PLAYING SEATED OR IF THE STREET FEELS WRONG", NULL, "r2_717",
+     {L"MONTE OU BAISSE VOS YEUX, POUR JOUER ASSIS OU SI LA RUE SEMBLE FAUSSE",
+      L"HEBT ODER SENKT DIE AUGEN, FÜR DAS SPIEL IM SITZEN",
+      L"ALZA O ABBASSA GLI OCCHI, PER GIOCARE SEDUTI",
+      L"SUBE O BAJA LOS OJOS, PARA JUGAR SENTADO"}},
+    {L"HOW FAST SMOOTH TURNING TURNS", NULL, "r2_718",
+     {L"LA VITESSE DE LA ROTATION EN CONTINU",
+      L"WIE SCHNELL DIE GLEITENDE DREHUNG IST",
+      L"LA VELOCITÀ DELLA ROTAZIONE FLUIDA",
+      L"LA VELOCIDAD DEL GIRO SUAVE"}},
+    {L"WHERE THE STICK'S FORWARD LEADS ON FOOT", NULL, "r2_719",
+     {L"OÙ MÈNE L'AVANT DU STICK À PIED",
+      L"WOHIN DER STICK NACH VORN ZU FUSS FÜHRT",
+      L"DOVE PORTA L'AVANTI DELLA LEVETTA A PIEDI",
+      L"ADÓNDE LLEVA EL ADELANTE DEL STICK A PIE"}},
+    {L"WHICH STICK WALKS AND STEERS. THE OTHER ONE TURNS", NULL, "r2_720",
+     {L"LE STICK QUI MARCHE ET CONDUIT. L'AUTRE TOURNE",
+      L"WELCHER STICK LÄUFT UND LENKT. DER ANDERE DREHT",
+      L"QUALE LEVETTA CAMMINA E STERZA. L'ALTRA GIRA",
+      L"QUÉ STICK ANDA Y CONDUCE. EL OTRO GIRA"}},
+    {L"YOUR OWN STEPS WALK THE CHARACTER, AND WALLS STOP YOU", NULL, "r2_721",
+     {L"VOS PROPRES PAS FONT MARCHER LE PERSONNAGE, ET LES MURS VOUS ARRÊTENT",
+      L"DEINE EIGENEN SCHRITTE BEWEGEN DIE FIGUR, UND WÄNDE HALTEN DICH AUF",
+      L"I TUOI PASSI MUOVONO IL PERSONAGGIO, E I MURI TI FERMANO",
+      L"TUS PROPIOS PASOS MUEVEN AL PERSONAJE, Y LAS PAREDES TE PARAN"}},
+    {L"THE WEAPON WHEEL PICKS THE GUN THAT SITS IN THE HOLSTER", NULL, "r2_722",
+     {L"LA ROUE DES ARMES CHOISIT L'ARME QUI EST DANS L'ÉTUI",
+      L"DAS WAFFENRAD WÄHLT DIE WAFFE IM HOLSTER",
+      L"LA RUOTA DELLE ARMI SCEGLIE L'ARMA NELLA FONDINA",
+      L"LA RUEDA DE ARMAS ELIGE EL ARMA DE LA FUNDA"}},
+    {L"PISTOLS AT THE RIGHT HIP, LONG GUNS ON THE BACK, GRENADES ON THE CHEST, THE BATON AT THE LEFT HIP", NULL, "r2_723",
+     {L"PISTOLETS À DROITE, ARMES LONGUES DANS LE DOS, GRENADES SUR LA POITRINE, MATRAQUE À GAUCHE",
+      L"PISTOLEN RECHTS, LANGE WAFFEN AM RÜCKEN, GRANATEN AN DER BRUST, SCHLAGSTOCK LINKS",
+      L"PISTOLE A DESTRA, ARMI LUNGHE SULLA SCHIENA, GRANATE SUL PETTO, MANGANELLO A SINISTRA",
+      L"PISTOLAS A LA DERECHA, ARMAS LARGAS EN LA ESPALDA, GRANADAS EN EL PECHO, PORRA A LA IZQUIERDA"}},
+    {L"WHERE THE GUN HANGS. THE HAND MAY PUT IT AWAY BEHIND THE SHOULDER OR AT THE HIP", NULL, "r2_724",
+     {L"OÙ PEND L'ARME. LA MAIN PEUT LA RANGER DERRIÈRE L'ÉPAULE OU À LA HANCHE",
+      L"WO DIE WAFFE HÄNGT. WEGSTECKEN GEHT HINTER DER SCHULTER ODER AN DER HÜFTE",
+      L"DOVE STA L'ARMA. SI RIPONE DIETRO LA SPALLA O AL FIANCO",
+      L"DÓNDE CUELGA EL ARMA. SE GUARDA TRAS EL HOMBRO O EN LA CADERA"}},
+    {L"PRESS THE GRIP AT THE HOLSTER TO DRAW, PRESS IT THERE AGAIN TO PUT AWAY", NULL, "r2_725",
+     {L"APPUYEZ À L'ÉTUI POUR DÉGAINER, ENCORE POUR RANGER",
+      L"AM HOLSTER DRÜCKEN ZIEHT, NOCHMAL DORT STECKT WEG",
+      L"PREMI ALLA FONDINA PER ESTRARRE, DI NUOVO PER RIPORRE",
+      L"PULSA EN LA FUNDA PARA SACAR, OTRA VEZ PARA GUARDAR"}},
+    {L"THE GUN STAYS IN THE HAND WHILE YOU SQUEEZE. LET GO AND IT GOES BACK TO THE HOLSTER", NULL, "r2_726",
+     {L"L'ARME RESTE EN MAIN TANT QUE VOUS SERREZ. RELÂCHEZ ET ELLE RETOURNE À L'ÉTUI",
+      L"DIE WAFFE BLEIBT IN DER HAND, SOLANGE DU DRÜCKST. LOSLASSEN STECKT SIE WEG",
+      L"L'ARMA RESTA IN MANO FINCHÉ STRINGI. LASCIA E TORNA NELLA FONDINA",
+      L"EL ARMA SIGUE EN LA MANO MIENTRAS APRIETAS. SUELTA Y VUELVE A LA FUNDA"}},
+    {L"HANDS AND GUNS STOP AT WALLS, CARS, STREET THINGS AND PEOPLE", NULL, "r2_727",
+     {L"LES MAINS ET LES ARMES BUTENT SUR LES MURS, LES VOITURES, LES OBJETS ET LES GENS",
+      L"HÄNDE UND WAFFEN STOPPEN AN WÄNDEN, AUTOS, DINGEN UND MENSCHEN",
+      L"MANI E ARMI SI FERMANO SU MURI, AUTO, OGGETTI E PERSONE",
+      L"LAS MANOS Y LAS ARMAS CHOCAN CON PAREDES, COCHES, OBJETOS Y GENTE"}},
+    {L"A FAST SWING OF THE HAND STRIKES. OFF: ONLY THE TRIGGER DOES", NULL, "r2_728",
+     {L"UN GESTE RAPIDE DE LA MAIN FRAPPE. NON : SEULE LA GÂCHETTE FRAPPE",
+      L"EIN SCHNELLER SCHWUNG DER HAND SCHLÄGT. AUS: NUR DER ABZUG",
+      L"UN COLPO RAPIDO DELLA MANO COLPISCE. NO: SOLO IL GRILLETTO",
+      L"UN GESTO RÁPIDO DE LA MANO GOLPEA. NO: SOLO EL GATILLO"}},
+    {L"TAKE THE RIM WITH THE GRIP AND TURN IT, OR STEER WITH THE STICK ALONE", NULL, "r2_729",
+     {L"PRENEZ LE VOLANT AVEC LA PRISE ET TOURNEZ-LE, OU CONDUISEZ AU STICK SEUL",
+      L"GREIF DAS LENKRAD UND DREH ES, ODER LENK NUR MIT DEM STICK",
+      L"AFFERRA IL VOLANTE E GIRALO, O STERZA CON LA SOLA LEVETTA",
+      L"AGARRA EL VOLANTE Y GÍRALO, O CONDUCE SOLO CON EL STICK"}},
+    {L"HOW HARD THE HEADSET'S CONTROLLERS SHAKE", NULL, "r2_730",
+     {L"LA FORCE DE VIBRATION DES MANETTES DU CASQUE",
+      L"WIE STARK DIE CONTROLLER DES HEADSETS VIBRIEREN",
+      L"QUANTO VIBRANO I CONTROLLER DEL VISORE",
+      L"CON QUÉ FUERZA VIBRAN LOS MANDOS DEL VISOR"}},
+    {L"HOW LARGE THE HUD HANGS AHEAD OF YOU", NULL, "r2_731",
+     {L"LA TAILLE DU HUD DEVANT VOUS",
+      L"WIE GROSS DAS HUD VOR DIR HÄNGT",
+      L"QUANTO È GRANDE L'HUD DAVANTI A TE",
+      L"LO GRANDE QUE ES EL HUD ANTE TI"}},
+    {L"HOW FAR AHEAD THE HUD HANGS", NULL, "r2_732",
+     {L"À QUELLE DISTANCE LE HUD EST SUSPENDU",
+      L"WIE WEIT VOR DIR DAS HUD HÄNGT",
+      L"QUANTO È LONTANO L'HUD",
+      L"A QUÉ DISTANCIA CUELGA EL HUD"}},
+    {L"TURN", NULL, "r2_733", {L"TOURNER", L"DREHEN", L"GIRARSI", L"GIRAR"}},
+    {L"RELOAD", NULL, "r2_734", {L"RECHARGER", L"NACHLADEN", L"RICARICA", L"RECARGAR"}},
+    {L"GRAB", NULL, "r2_735", {L"SAISIR", L"GREIFEN", L"AFFERRA", L"AGARRAR"}},
+    {L"DRAW OR PUT AWAY", NULL, "r2_736", {L"DÉGAINER OU RANGER", L"ZIEHEN ODER WEGSTECKEN", L"ESTRAI O RIPONI", L"SACAR O GUARDAR"}},
+    {L"PAUSE, HOLD: CENTRE THE VIEW", NULL, "r2_737",
+     {L"PAUSE, MAINTENIR : RECENTRER",
+      L"PAUSE, HALTEN: ANSICHT ZENTRIEREN",
+      L"PAUSA, TIENI: CENTRA LA VISTA",
+      L"PAUSA, MANTÉN: CENTRAR LA VISTA"}},
+    // reG2-3D (turn 1108): the EFFECTS page's PEOPLE group
+    {L"PEOPLE", NULL, "r2_738", {L"PERSONNAGES", L"MENSCHEN", L"PERSONE", L"PERSONAS"}},
+    {L"RAGDOLL", NULL, "r2_739", {L"CHUTES PHYSIQUES", L"PHYSIKALISCHE STÜRZE", L"CADUTE FISICHE", L"CAÍDAS FÍSICAS"}},
+    {L"BODY PHYSICS", NULL, "r2_740", {L"PHYSIQUE DU CORPS", L"KÖRPERPHYSIK", L"FISICA DEL CORPO", L"FÍSICA DEL CUERPO"}},
+    {L"THE FALLEN DROP BY THEIR OWN WEIGHT. OFF: THE SAME FALL EVERY TIME", NULL, "r2_741",
+     {L"LES CORPS TOMBENT DE LEUR PROPRE POIDS. NON : TOUJOURS LA MÊME CHUTE",
+      L"WER FÄLLT, FÄLLT DURCH SEIN EIGENES GEWICHT. AUS: IMMER DERSELBE STURZ",
+      L"CHI CADE CADE COL PROPRIO PESO. NO: SEMPRE LA STESSA CADUTA",
+      L"QUIEN CAE, CAE POR SU PROPIO PESO. NO: SIEMPRE LA MISMA CAÍDA"}},
+    {L"BODIES LEAN INTO STARTS, STOPS AND TURNS", NULL, "r2_742",
+     {L"LES CORPS PENCHENT AU DÉPART, À L'ARRÊT ET EN VIRAGE",
+      L"KÖRPER NEIGEN SICH BEIM ANLAUFEN, STOPPEN UND WENDEN",
+      L"I CORPI SI INCLINANO IN PARTENZA, ARRESTO E CURVA",
+      L"LOS CUERPOS SE INCLINAN AL ARRANCAR, PARAR Y GIRAR"}},
+    // reG2-3D (PLAN-VR, turn 1109): the headset's own menu and the HUD on the wrists
+    {L"BACK TO THE STREET", NULL, "r2_743",
+     {L"RETOUR DANS LA RUE",
+      L"ZURÜCK AUF DIE STRASSE",
+      L"TORNA IN STRADA",
+      L"VOLVER A LA CALLE"}},
+    {L"CENTRE THE VIEW", NULL, "r2_744",
+     {L"RECENTRER LA VUE",
+      L"SICHT ZENTRIEREN",
+      L"CENTRA LA VISTA",
+      L"CENTRAR LA VISTA"}},
+    {L"STRAIGHT AHEAD IS WHERE YOU LOOK", NULL, "r2_745",
+     {L"DEVANT, C'EST LÀ OÙ VOUS REGARDEZ",
+      L"VORN IST, WOHIN DU SCHAUST",
+      L"DAVANTI È DOVE GUARDI",
+      L"DELANTE ES DONDE MIRAS"}},
+    {L"THE CITY AND YOUR WAYPOINT", NULL, "r2_746",
+     {L"LA VILLE ET VOTRE REPÈRE",
+      L"DIE STADT UND DEIN WEGPUNKT",
+      L"LA CITTÀ E IL TUO PUNTO",
+      L"LA CIUDAD Y TU MARCA"}},
+    {L"VR SETTINGS", NULL, "r2_747",
+     {L"RÉGLAGES VR",
+      L"VR-EINSTELLUNGEN",
+      L"IMPOSTAZIONI VR",
+      L"AJUSTES DE VR"}},
+    {L"SAVE OR QUIT", NULL, "r2_748",
+     {L"SAUVER OU QUITTER",
+      L"SPEICHERN ODER BEENDEN",
+      L"SALVA O ESCI",
+      L"GUARDAR O SALIR"}},
+    {L"POINT, TRIGGER - CHOOSE", NULL, "r2_749",
+     {L"POINTER, GÂCHETTE - CHOISIR",
+      L"ZIELEN, ABZUG - WÄHLEN",
+      L"PUNTA, GRILLETTO - SCEGLI",
+      L"APUNTAR, GATILLO - ELEGIR"}},
+    {L"CHOOSE", NULL, "r2_750",
+     {L"CHOISIR",
+      L"WÄHLEN",
+      L"SCEGLI",
+      L"ELEGIR"}},
+    {L"GRIP A MAGAZINE AT YOUR BELT", NULL, "r2_751",
+     {L"PRENEZ UN CHARGEUR À LA CEINTURE",
+      L"GREIF EIN MAGAZIN AM GÜRTEL",
+      L"PRENDI UN CARICATORE ALLA CINTURA",
+      L"COGE UN CARGADOR DEL CINTURÓN"}},
+    {L"BRING IT TO THE GUN", NULL, "r2_752",
+     {L"APPROCHEZ-LE DE L'ARME",
+      L"FÜHR ES ZUR WAFFE",
+      L"PORTALO ALL'ARMA",
+      L"LLÉVALO AL ARMA"}},
+    {L"EMPTY: PRESS B", NULL, "r2_753",
+     {L"VIDE : APPUYEZ SUR B",
+      L"LEER: B DRÜCKEN",
+      L"VUOTO: PREMI B",
+      L"VACÍO: PULSA B"}},
+    {L"RELOADING", NULL, "r2_754",
+     {L"RECHARGEMENT",
+      L"LADE NACH",
+      L"RICARICA",
+      L"RECARGANDO"}},
+    {L"TRIGGER - QUIT THE GAME", NULL, "r2_755",
+     {L"GÂCHETTE - QUITTER LE JEU",
+      L"ABZUG - SPIEL BEENDEN",
+      L"GRILLETTO - ESCI DAL GIOCO",
+      L"GATILLO - SALIR DEL JUEGO"}},
     {L"PICTURE SIZE, LIGHTS, SHADOWS AND DRAW DISTANCE OF THE 3D VIEW. A CHANGE APPLIES AFTER A RESTART", NULL, "r2_600",
      {L"TAILLE DE L'IMAGE, LUMIÈRES, OMBRES ET DISTANCE D'AFFICHAGE DE LA VUE 3D. LE CHANGEMENT S'APPLIQUE AU REDÉMARRAGE",
       L"BILDGRÖSSE, LICHTER, SCHATTEN UND SICHTWEITE DER 3D-ANSICHT. EINE ÄNDERUNG GILT NACH DEM NEUSTART",
@@ -1686,6 +1936,11 @@ const char* ScreenName(Id id)
             return "port_long_blood";
         case kFootprints:
             return "port_footprints";
+        // reG2-3D (turn 1108): the bodies' physics
+        case kRagdoll:
+            return "port_ragdoll";
+        case kBodyPhysics:
+            return "port_body_physics";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
         case kCamDistance:
             return "port_cam_distance";
@@ -1733,6 +1988,41 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
         case kPunch:
             return "port_punch";
+        // reG2-3D (PLAN-VR)
+        case kVrTurn:
+            return "port_vr_turn";
+        case kVrReload:
+            return "port_vr_reload";
+        case kVrComfort:
+            return "port_vr_comfort";
+        case kVrHeight:
+            return "port_vr_height";
+        case kVrTurnSpeed:
+            return "port_vr_turn_speed";
+        case kVrMoveHand:
+            return "port_vr_move_hand";
+        case kVrSticks:
+            return "port_vr_sticks";
+        case kVrRoomWalk:
+            return "port_vr_room_walk";
+        case kVrCarry:
+            return "port_vr_carry";
+        case kVrHolster:
+            return "port_vr_holster";
+        case kVrGrip:
+            return "port_vr_grip";
+        case kVrCollision:
+            return "port_vr_collision";
+        case kVrBlows:
+            return "port_vr_blows";
+        case kVrSteer:
+            return "port_vr_steer";
+        case kVrRumble:
+            return "port_vr_rumble";
+        case kVrHudSize:
+            return "port_vr_hud_size";
+        case kVrHudAway:
+            return "port_vr_hud_away";
         // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
         case kHandling:
             return "port_handling";
@@ -1815,9 +2105,31 @@ s32 ScreenDefault(Id id)
         return 1;
     }
     // reG2-3D (turn 1050): ANALOGUE WALK on by default
-    if (id == kAnalogWalk)
+    if (id == kAnalogWalk || id == kVrComfort) // reG2-3D (PLAN-VR): VR COMFORT too
     {
         return 1;
+    }
+    // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page's own: a gun on the back, the hands stop at things
+    if (id == kVrRoomWalk || id == kVrCollision || id == kVrBlows)
+    {
+        return 1;
+    }
+    // reG2-3D (turn 1108): the bodies' physics is on; it belongs to no MODE, as only the 3D view shows it
+    if (id == kRagdoll || id == kBodyPhysics)
+    {
+        return 1;
+    }
+    if (id == kVrTurnSpeed)
+    {
+        return 2;
+    }
+    if (id == kVrRumble || id == kVrHudSize)
+    {
+        return 100;
+    }
+    if (id == kVrHudAway)
+    {
+        return 15;
     }
     // reG2-3D (turn 848): DUALSENSE on by default (a DualSense pad gets the trigger effects; other pads get none)
     if (id == kDualSense)
@@ -2685,8 +2997,8 @@ Id Requirement(Id id)
     {
         return kBlood;
     }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras need the 3D view (3D VIEW in GAME)
-    if (id == kCamDistance || id == kSpeedDistance || id == kLookAhead)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras need the 3D view (3D VIEW in GAME); the bodies' physics too
+    if (id == kRagdoll || id == kBodyPhysics || id == kCamDistance || id == kSpeedDistance || id == kLookAhead)
     {
         return kView3D;
     }
@@ -2953,6 +3265,17 @@ bool KeepBodies()
     return Screen(kKeepBodies) != 0;
 }
 
+// reG2-3D (turn 1108): the bodies' physics (port/3D/frame3d.cpp)
+bool Ragdoll()
+{
+    return Screen(kRagdoll) != 0;
+}
+
+bool BodyPhysics()
+{
+    return Screen(kBodyPhysics) != 0;
+}
+
 s32 BigPools()
 {
     return Clamp(Screen(kBigPools), 0, 100);
@@ -3065,6 +3388,91 @@ s32 PedalCurve()
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
+s32 VrTurn()
+{
+    return Clamp(Screen(kVrTurn), 0, 2);
+}
+
+s32 VrReload()
+{
+    return Clamp(Screen(kVrReload), 0, 2);
+}
+
+s32 VrComfort()
+{
+    return Clamp(Screen(kVrComfort), 0, 2);
+}
+
+s32 VrHeight()
+{
+    return Clamp(Screen(kVrHeight), -40, 60);
+}
+
+s32 VrTurnSpeed()
+{
+    return Clamp(Screen(kVrTurnSpeed), 1, 3);
+}
+
+bool VrMoveHand()
+{
+    return Screen(kVrMoveHand) != 0;
+}
+
+bool VrStickRight()
+{
+    return Screen(kVrSticks) != 0;
+}
+
+bool VrRoomWalk()
+{
+    return Screen(kVrRoomWalk) != 0;
+}
+
+s32 VrCarry()
+{
+    return Clamp(Screen(kVrCarry), 0, 1);
+}
+
+s32 VrHolster()
+{
+    return Clamp(Screen(kVrHolster), 0, 1);
+}
+
+bool VrGripHold()
+{
+    return Screen(kVrGrip) != 0;
+}
+
+bool VrCollision()
+{
+    return Screen(kVrCollision) != 0;
+}
+
+bool VrBlows()
+{
+    return Screen(kVrBlows) != 0;
+}
+
+s32 VrSteer()
+{
+    return Clamp(Screen(kVrSteer), 0, 1);
+}
+
+s32 VrRumble()
+{
+    return Clamp(Screen(kVrRumble), 0, 150);
+}
+
+s32 VrHudSize()
+{
+    return Clamp(Screen(kVrHudSize), 60, 140);
+}
+
+s32 VrHudAway()
+{
+    return Clamp(Screen(kVrHudAway), 10, 30);
+}
+
 bool Punch()
 {
     return Screen(kPunch) != 0;
@@ -3240,6 +3648,11 @@ const wchar_t* Help(Id id)
             return L"POOLS OF BLOOD LAST TWICE AS LONG AND DRY TO A STAIN";
         case kFootprints:
             return L"WHO LEAVES BLOODY FOOTPRINTS THROUGH A POOL";
+        // reG2-3D (turn 1108)
+        case kRagdoll:
+            return L"THE FALLEN DROP BY THEIR OWN WEIGHT. OFF: THE SAME FALL EVERY TIME";
+        case kBodyPhysics:
+            return L"BODIES LEAN INTO STARTS, STOPS AND TURNS";
         case kRetry:
             return L"RETRY A FAILED JOB OR FRENZY FROM THE PAUSE MENU";
         case kExplodingScores:
@@ -3462,6 +3875,45 @@ const wchar_t* Help(Id id)
         case kHandling:
             return ModernHandling() ? L"TYRES WITH REAL GRIP, SMOOTH STEERING AND HANDBRAKE DRIFTS. TRAFFIC DRIVES AS BEFORE"
                                     : L"THE ORIGINAL GTA2 HANDLING";
+        // reG2-3D (PLAN-VR)
+        case kVrTurn:
+            return L"HOW THE RIGHT STICK TURNS YOU ON FOOT: IN STEPS OR SMOOTHLY";
+        case kVrReload:
+            return VrReload() == 0 ? L"B DROPS THE MAGAZINE. TAKE A NEW ONE AT YOUR LEFT HIP AND BRING IT TO THE GUN"
+                                   : (VrReload() == 1 ? L"B CHANGES THE MAGAZINE IN ABOUT A SECOND"
+                                                      : L"NO RELOADING, AS IN THE ORIGINAL");
+        case kVrComfort:
+            return L"THE PICTURE'S EDGE DARKENS WHILE YOU TURN, SPRINT OR CLIMB INTO A CAR";
+        case kVrHeight:
+            return L"RAISES OR LOWERS YOUR EYES, FOR PLAYING SEATED OR IF THE STREET FEELS WRONG";
+        case kVrTurnSpeed:
+            return L"HOW FAST SMOOTH TURNING TURNS";
+        case kVrMoveHand:
+            return L"WHERE THE STICK'S FORWARD LEADS ON FOOT";
+        case kVrSticks:
+            return L"WHICH STICK WALKS AND STEERS. THE OTHER ONE TURNS";
+        case kVrRoomWalk:
+            return L"YOUR OWN STEPS WALK THE CHARACTER, AND WALLS STOP YOU";
+        case kVrCarry:
+            return VrCarry() == 0 ? L"THE WEAPON WHEEL PICKS THE GUN THAT SITS IN THE HOLSTER"
+                                  : L"PISTOLS AT THE RIGHT HIP, LONG GUNS ON THE BACK, GRENADES ON THE CHEST, THE BATON AT THE LEFT HIP";
+        case kVrHolster:
+            return L"WHERE THE GUN HANGS. THE HAND MAY PUT IT AWAY BEHIND THE SHOULDER OR AT THE HIP";
+        case kVrGrip:
+            return VrGripHold() ? L"THE GUN STAYS IN THE HAND WHILE YOU SQUEEZE. LET GO AND IT GOES BACK TO THE HOLSTER"
+                                : L"PRESS THE GRIP AT THE HOLSTER TO DRAW, PRESS IT THERE AGAIN TO PUT AWAY";
+        case kVrCollision:
+            return L"HANDS AND GUNS STOP AT WALLS, CARS, STREET THINGS AND PEOPLE";
+        case kVrBlows:
+            return L"A FAST SWING OF THE HAND STRIKES. OFF: ONLY THE TRIGGER DOES";
+        case kVrSteer:
+            return L"TAKE THE RIM WITH THE GRIP AND TURN IT, OR STEER WITH THE STICK ALONE";
+        case kVrRumble:
+            return L"HOW HARD THE HEADSET'S CONTROLLERS SHAKE";
+        case kVrHudSize:
+            return L"HOW LARGE THE HUD HANGS AHEAD OF YOU";
+        case kVrHudAway:
+            return L"HOW FAR AHEAD THE HUD HANGS";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
         case kPunch:
             return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
@@ -3602,6 +4054,27 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
             *pMin = 0;
             *pMax = 10;
             *pValue = VolumeStep(gRegistry.Get_Sound_Setting(id == kSfxVolume ? "SFXVol" : "CDVol", 127));
+            return true;
+        // reG2-3D (PLAN-VR): the headset's menu drags them (port/vr/vr_menu.cpp)
+        case kVrHeight:
+            *pMin = -40;
+            *pMax = 60;
+            *pValue = VrHeight();
+            return true;
+        case kVrRumble:
+            *pMin = 0;
+            *pMax = 150;
+            *pValue = VrRumble();
+            return true;
+        case kVrHudSize:
+            *pMin = 60;
+            *pMax = 140;
+            *pValue = VrHudSize();
+            return true;
+        case kVrHudAway:
+            *pMin = 10;
+            *pMax = 30;
+            *pValue = VrHudAway();
             return true;
         case kBrightness:
             *pMin = 1;
@@ -4046,6 +4519,57 @@ void Value(Id id, wchar_t* pOut)
         }
 #endif
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning style and MIXTAPE's source and order
+        // reG2-3D (PLAN-VR)
+        case kVrTurn:
+            if (VrTurn() < 2)
+            {
+                Format(pOut, kValueLength, Translate(L"%d DEGREES"), VrTurn() ? 45 : 30);
+            }
+            else
+            {
+                Format(pOut, kValueLength, L"%ls", Translate(L"SMOOTH"));
+            }
+            break;
+        case kVrReload:
+            Format(pOut, kValueLength, L"%ls", Translate(VrReload() == 0 ? L"BY HAND" : (VrReload() == 1 ? L"BY BUTTON" : L"AUTO")));
+            break;
+        // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page
+        case kVrHeight:
+            swprintf(pOut, L"%+d CM", VrHeight());
+            break;
+        case kVrTurnSpeed:
+            Format(pOut, kValueLength, L"%ls", Translate(VrTurnSpeed() == 1 ? L"SLOW" : (VrTurnSpeed() == 2 ? L"NORMAL" : L"FAST")));
+            break;
+        case kVrMoveHand:
+            Format(pOut, kValueLength, L"%ls", Translate(VrMoveHand() ? L"WHERE THE HAND POINTS" : L"WHERE YOU LOOK"));
+            break;
+        case kVrSticks:
+            Format(pOut, kValueLength, L"%ls", Translate(VrStickRight() ? L"RIGHT" : L"LEFT"));
+            break;
+        case kVrCarry:
+            Format(pOut, kValueLength, L"%ls", Translate(VrCarry() ? L"ALL ON THE BODY" : L"ONE GUN"));
+            break;
+        case kVrHolster:
+            Format(pOut, kValueLength, L"%ls", Translate(VrHolster() ? L"AT THE HIP" : L"ON THE BACK"));
+            break;
+        case kVrGrip:
+            Format(pOut, kValueLength, L"%ls", Translate(VrGripHold() ? L"HOLD" : L"PRESS TO DRAW"));
+            break;
+        case kVrSteer:
+            Format(pOut, kValueLength, L"%ls", Translate(VrSteer() ? L"BY STICK" : L"BY HAND"));
+            break;
+        case kVrComfort:
+            Format(pOut, kValueLength, L"%ls", Translate(VrComfort() == 0 ? L"OFF" : (VrComfort() == 1 ? L"LIGHT" : L"STRONG")));
+            break;
+        case kVrRumble:
+            swprintf(pOut, L"%d%%", VrRumble());
+            break;
+        case kVrHudSize:
+            swprintf(pOut, L"%d%%", VrHudSize());
+            break;
+        case kVrHudAway:
+            swprintf(pOut, L"%d.%d M", VrHudAway() / 10, VrHudAway() % 10);
+            break;
         case kRadioStyle:
             Format(pOut, kValueLength, L"%ls", Translate(kRadioStyles[RadioStyle()]));
             break;
@@ -4211,8 +4735,19 @@ void Change(Id id, s32 delta)
         case kOutfit:     // reG2-3D (turn 1065)
         case kInvertY:    // reG2-3D: the PAD page's two
         case kPedals:
+        case kVrMoveHand:
+        case kVrSticks:
+        case kVrRoomWalk:
+        case kVrCarry:
+        case kVrHolster:
+        case kVrGrip:
+        case kVrCollision:
+        case kVrBlows:
+        case kVrSteer:
         case kKeepBodies:
         case kLongBlood:
+        case kRagdoll: // reG2-3D (turn 1108): read every frame (port/3D/frame3d.cpp)
+        case kBodyPhysics:
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD, WEATHER on/off
         case kSpeedDistance:
         case kLookAhead:
@@ -4363,6 +4898,30 @@ void Change(Id id, s32 delta)
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));
             break;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning style and MIXTAPE's order and source
+        case kVrTurn: // reG2-3D (PLAN-VR)
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrTurn() + delta, 3));
+            break;
+        case kVrReload:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrReload() + delta, 3));
+            break;
+        case kVrComfort:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrComfort() + delta, 3));
+            break;
+        case kVrHeight:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrHeight() + delta * 5, -40, 60));
+            break;
+        case kVrTurnSpeed:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrTurnSpeed() - 1 + delta, 3) + 1);
+            break;
+        case kVrRumble:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrRumble() + delta * 10, 0, 150));
+            break;
+        case kVrHudSize:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrHudSize() + delta * 10, 60, 140));
+            break;
+        case kVrHudAway:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrHudAway() + delta, 10, 30));
+            break;
         case kRadioStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Clamp(Screen(id), 0, 1) + delta, 2));
             break;

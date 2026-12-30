@@ -78,7 +78,15 @@ void main()
   float effect = step(0.5, uSpriteSoft);
   // Lying down, a card follows the map: in the camera's plane its near half sank into the road, and it turned with the
   // camera, as soon as the view change tilted the view.
-  vec3 card = mix(uRight * corner.x + uUp * corner.y, vec3(onGround, 0.0), lying);
+  // In the eyes of a tilted head a standing card stays upright: its axes are the camera's without the tilt.
+  vec3 across = uRight, upright = uUp;
+  if (abs(uRight.z) > 1e-3)
+  {
+    float level = max(length(vec2(uRight.z, uUp.z)), 1e-4);
+    across = (uRight * uUp.z - uUp * uRight.z) / level;
+    upright = (uRight * uRight.z + uUp * uUp.z) / level;
+  }
+  vec3 card = mix(across * corner.x + upright * corner.y, vec3(onGround, 0.0), lying);
   vec3 turn = mix(card, uRight * spun.x + uUp * spun.y, effect);
   vec3 centre = uCentre - vec3(0.0, 0.0, (1.0 - effect) * lying * (uSize.y * 0.5 - 0.02));
   if (uShadowPass > 0.5)

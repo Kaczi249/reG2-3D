@@ -49,6 +49,7 @@ struct Quad
     // The classic top-down view: the lowest layer it may be drawn in, its owner's (PortView::LayerOf); 0: its height's. On a
     // slope the owner is drawn one layer up, after the slope's own blocks, which would cover what stays below.
     s32 mLayer = 0;
+    bool mSharp = false; // keeps its strength right at a wall; the others fade out there (a gun's aim dot, PLAN-VR)
 };
 
 // The quad angle that lays its x along a direction in the map (z up), in the view being drawn. pShare: how much of the

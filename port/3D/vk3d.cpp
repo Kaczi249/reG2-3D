@@ -2125,7 +2125,65 @@ unsigned int OrderDevices(PFN_vkGetInstanceProcAddr getInstanceProcAddr, VkPhysi
     return static_cast<unsigned int>(order.size());
 }
 
+HeadsetNeeds sHeadset;
+bool sHeadsetSet;
+
+// `names` and what the headset's runtime needs, each once.
+void AddNames(std::vector<const char*>* pNames, const std::vector<std::string>& more)
+{
+    for (const std::string& name : more)
+    {
+        bool there = false;
+        for (const char* pName : *pNames)
+        {
+            there = there || name == pName;
+        }
+        if (!there)
+        {
+            pNames->push_back(name.c_str());
+        }
+    }
+}
+
+// The finished picture into the top left corner of a headset's image (WorldParams::mEyeImage), byte for byte: the
+// picture holds display-encoded values, which is what an sRGB image stores.
+void CopyPicture(VkCommandBuffer commands, VkImage from, unsigned long long to, int width, int height, VkImageLayout after,
+                 VkPipelineStageFlags stage, VkAccessFlags access)
+{
+    VkImage image;
+    memcpy(&image, &to, sizeof(image));
+    CmdTransition(commands, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy copy = {};
+    copy.srcSubresource.aspectMask = copy.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy.srcSubresource.layerCount = copy.dstSubresource.layerCount = 1;
+    copy.extent.width = static_cast<unsigned int>(width);
+    copy.extent.height = static_cast<unsigned int>(height);
+    copy.extent.depth = 1;
+    sVk.vkCmdCopyImage(commands, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                       &copy);
+    CmdTransition(commands, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, after,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, stage, access);
+}
+
 } // namespace
+
+void SetHeadset(const HeadsetNeeds* pNeeds)
+{
+    sHeadset = pNeeds ? *pNeeds : HeadsetNeeds();
+    sHeadsetSet = pNeeds != nullptr;
+}
+
+bool GetDeviceHandles(DeviceHandles* pOut)
+{
+    if (!sReady)
+    {
+        return false;
+    }
+    *pOut = {reinterpret_cast<void*>(SDL_Vulkan_GetVkGetInstanceProcAddr()), sInstance, sPhysical, sDevice, sQueue, sQueueFamily};
+    return true;
+}
 
 bool Init()
 {
@@ -2171,6 +2229,10 @@ bool Init()
     VkInstanceCreateInfo instanceInfo = {};
     instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     instanceInfo.pApplicationInfo = &app;
+    std::vector<const char*> instanceNames;
+    AddNames(&instanceNames, sHeadset.mInstanceNames);
+    instanceInfo.enabledExtensionCount = static_cast<unsigned int>(instanceNames.size());
+    instanceInfo.ppEnabledExtensionNames = instanceNames.data();
     if (sVk.vkCreateInstance(&instanceInfo, nullptr, &sInstance) != VK_SUCCESS)
     {
         Log("vkCreateInstance failed");
@@ -2192,6 +2254,11 @@ bool Init()
     VkPhysicalDevice devices[8];
     sVk.vkEnumeratePhysicalDevices(sInstance, &deviceCount, devices);
     deviceCount = OrderDevices(getInstanceProcAddr, devices, deviceCount);
+    if (sHeadsetSet)
+    {
+        devices[0] = static_cast<VkPhysicalDevice>(sHeadset.mpfDevice(sInstance));
+        deviceCount = devices[0] ? 1 : 0;
+    }
     for (unsigned int d = 0; d < deviceCount && !sDevice; d++)
     {
         unsigned int familyCount = 0;
@@ -2298,6 +2365,7 @@ bool Init()
             }
 #endif
         }
+        AddNames(&enabledExtensions, sHeadset.mDeviceNames);
         // Turn 1004: hardware ray queries for the light gather, where the device has every extension they need (each
         // extension's own feature is mandatory with it). A device that then refuses is asked again without them.
         const size_t plainExtensions = enabledExtensions.size();
@@ -7946,6 +8014,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const bool wantShared = params.mSharedFrame && !params.mReflectionMode && !wantPng &&
                             EnsureSharedFrame(width, height);
     const bool wantReadback = (wantPng || pPixels != nullptr) && !wantShared;
+    const bool wantEye = params.mEyeImage != 0 && !params.mReflectionMode;
     if (wantReadback || wantShared || !params.mReflectionMode)
     {
         VkImageMemoryBarrier barrier = {};
@@ -7973,6 +8042,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             sVk.vkCmdCopyImageToBuffer(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1,
                                        &region);
+        }
+        if (wantEye)
+        {
+            CopyPicture(o.mCommands, readImage, params.mEyeImage, width, height, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+            if (params.mMirrorImage)
+            {
+                CopyPicture(o.mCommands, readImage, params.mMirrorImage, width, height, VK_IMAGE_LAYOUT_GENERAL,
+                            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT);
+            }
         }
         if (wantShared)
         {
@@ -8224,8 +8304,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const bool traced = params.mPathTracing && params.mWithPost && params.mHdr && params.mWithModels && !params.mReflectionMode &&
                         !params.mShadowOnly && PathTracingAvailable();
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "rt%d %dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
-             traced ? 1 : 0, width, height, params.mWithPost ? 1 : 0, params.mHdr ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
+    snprintf(keyText, sizeof(keyText), "e%d rt%d %dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+             params.mEye, traced ? 1 : 0, width, height, params.mWithPost ? 1 : 0, params.mHdr ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
              params.mWithModels ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0, nearSize, lampAtlasUsed ? 1 : 0,
              lampSize, static_cast<unsigned int>(params.mDynLights.size()),
              static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0,

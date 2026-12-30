@@ -1610,6 +1610,50 @@ void SetPresentRect(float x, float w)
     sPresentW = w;
 }
 
+static int sEyeW, sEyeH;
+static unsigned int sEyeTarget;
+void SetEyeSize(int width, int height)
+{
+    sEyeW = width;
+    sEyeH = height;
+}
+
+void SetEyeTarget(unsigned int fbo)
+{
+    sEyeTarget = fbo;
+}
+
+static unsigned long long sEyeImage, sEyeMirror;
+static int sEyeOfImage;
+static bool sEyeImageDrawn;
+void SetEyeImage(int eye, unsigned long long image, unsigned long long mirror, int width, int height)
+{
+    sEyeOfImage = eye;
+    sEyeImage = sWidth <= width && sHeight <= height ? image : 0; // never past the picture's edge
+    sEyeMirror = mirror;
+    sEyeImageDrawn = false;
+}
+
+bool DropEyeImage(int* pWidth, int* pHeight)
+{
+    *pWidth = sWidth;
+    *pHeight = sHeight;
+    sEyeImage = sEyeMirror = 0;
+    return sEyeImageDrawn;
+}
+
+// Where the finished 3D picture goes: the game's own frame, or a headset's eye.
+static void BindPictureTarget(GLRenderer* pRenderer)
+{
+    pRenderer->BindSceneTarget();
+    if (sEyeTarget)
+    {
+        const GLenum colour = GL_COLOR_ATTACHMENT0;
+        Funcs().glBindFramebuffer(GL_FRAMEBUFFER, sEyeTarget);
+        Funcs().glDrawBuffers(1, &colour);
+    }
+}
+
 void SetCamera(const Camera& camera)
 {
     sCamera = camera;
@@ -2041,7 +2085,9 @@ bool Ensure(GLRenderer* pRenderer)
         return false;
     }
     const float wantedScale = RenderScale();
-    if (sReady && sFrameWidth == pRenderer->TargetWidth() && sFrameHeight == pRenderer->TargetHeight() &&
+    const int frameWidth = sEyeW > 0 ? sEyeW : pRenderer->TargetWidth();
+    const int frameHeight = sEyeH > 0 ? sEyeH : pRenderer->TargetHeight();
+    if (sReady && sFrameWidth == frameWidth && sFrameHeight == frameHeight &&
         fabsf(sTargetScale - wantedScale) < 0.001f && sColourHdr == HdrOn() && sTargetIsStereo == sStereoTarget)
     {
         return true;
@@ -2053,8 +2099,8 @@ bool Ensure(GLRenderer* pRenderer)
     // The light tables' budget has to be known before the first shader is compiled: the count is part of the source.
     ProbeLightBudget(gl);
 
-    sFrameWidth = pRenderer->TargetWidth();
-    sFrameHeight = pRenderer->TargetHeight();
+    sFrameWidth = frameWidth;
+    sFrameHeight = frameHeight;
     // The 3D target is the frame's size times RenderScale: the pass is fill-rate bound (the world and model
     // fragments, the post pass), so a phone renders it smaller and Compose stretches it into the frame the game
     // draws its HUD over. The 2D view is untouched — it draws into the game's own target at full size.
@@ -3953,7 +3999,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
         pv.mDof = pv.mBlur = 0.0f;
     }
     const bool gathered = RunGather(gl, pv);
-    pRenderer->BindSceneTarget();
+    BindPictureTarget(pRenderer);
     if (gathered)
     {
         pv.mBloom = pv.mRays = 0.0f; // the gather's own
@@ -4106,7 +4152,7 @@ void Compose(GLRenderer* pRenderer)
     }
     // The game's own triangles are still queued: they must reach the frame before the overlay does.
     pRenderer->FlushPending();
-    pRenderer->BindSceneTarget();
+    BindPictureTarget(pRenderer);
     // The frame's own viewport: the 3D target is sampled across all of it (linear, so a smaller target is stretched).
     gl.glViewport(static_cast<int>(sPresentX * static_cast<float>(sFrameWidth)), 0,
                   static_cast<int>(sPresentW * static_cast<float>(sFrameWidth)), sFrameHeight);
@@ -5349,8 +5395,26 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         const char* pSwitch = getenv("REG2_3D_VKPIPELINE");
         return !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
     }();
-    vk.mDeferWait = vk.mSharedFrame && sPipeline;
-    if (vk.mWithReflection)
+    // PLAN-VR: an eye's picture stays on the device, so it waits for nothing either. Both eyes look into the mirror that the
+    // first one's shot drew, as they do on OpenGL.
+    const bool eyeShot = sEyeImage && !(pPngPath && *pPngPath);
+    static bool sEyesMirror;
+    if (eyeShot)
+    {
+        vk.mSharedFrame = false;
+        vk.mEyeImage = sEyeImage;
+        vk.mMirrorImage = sEyeMirror;
+        vk.mEye = sEyeOfImage + 1;
+        pPixels = nullptr;
+    }
+    const bool secondEye = eyeShot && sEyeOfImage > 0;
+    if (secondEye && !sEyesMirror)
+    {
+        vk.mWithReflection = false;
+        vk.mFrame[14][3] = 0.0f;
+    }
+    vk.mDeferWait = (vk.mSharedFrame || eyeShot) && sPipeline;
+    if (vk.mWithReflection && !secondEye)
     {
         PortVk3D::WorldParams refl;
         const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
@@ -5365,6 +5429,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
             vk.mFrame[14][3] = 0.0f;
         }
     }
+    sEyesMirror = vk.mWithReflection;
     const auto rfRefl = std::chrono::steady_clock::now();
     GetPostFrameValues(vk.mPost.mRows);
     // From above the pass is there for FXAA alone, or (turn 921) for the heat shimmer over a fire: row 15.y is the
@@ -5531,8 +5596,9 @@ void PumpModelShots()
         const bool ok = RenderFullFrame(nullptr, &sVkFramePixels);
         // The shared frame (turn 318) leaves the pixels on the GPU: valid when the backend exported it for this size.
         sVkFrameShared = ok && PortVk3D::SharedFrameWritten();
-        sVkFrameValid = ok && (sVkFrameShared ||
+        sVkFrameValid = ok && (sVkFrameShared || sEyeImage ||
                                sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4);
+        sEyeImageDrawn = sVkFrameValid && sEyeImage;
         // Turn 914: when the picture was submitted (the composite of the next frame's staleness guard).
         sVkFrameNs = SDL_GetTicksNS();
         // A failed shot hands the next frame back to the GL 3D passes instead of leaving the picture without a 3D
@@ -5548,12 +5614,16 @@ void PumpModelShots()
             fprintf(stderr, "[render3d] the Vulkan renderer keeps failing: OpenGL from here on\n");
             PortOptions3D::VulkanFailed();
             sVkFrameLastOk = false;
-            PortVk3D::Shutdown();
+            if (!PortVR::HoldsVulkan()) // the headset's session ends first, then it stops the renderer itself
+            {
+                PortVk3D::Shutdown();
+            }
         }
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
         {
             fprintf(stderr, "[vk3d] frame %dx%d -> %s\n", sWidth, sHeight, sVkFrameValid ? "ok" : "failed");
         }
+        sVkFrameValid = sVkFrameValid && !sEyeImage; // an eye's picture is not for the window
     }
     else
     {
@@ -6051,6 +6121,33 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
                            static_cast<f32>(pRenderer->LogicalHeight()));
     pRenderer->InvalidateState();
+#endif
+}
+
+void SkipVulkanFrame()
+{
+#if defined(REG2_VK3D)
+    PortVk3D::WaitDeferredShot();
+    sVkFrameValid = false;
+#endif
+}
+
+void CaptureNextEye()
+{
+#if defined(REG2_VK3D)
+    if (VulkanFramePath())
+    {
+        PortVkModels::NextEye();
+    }
+#endif
+}
+
+void StopVulkan()
+{
+#if defined(REG2_VK3D)
+    PortVk3D::Shutdown();
+    sVkFrameValid = sVkFrameLastOk = false;
+    sVkSharedW = 0; // the next shared picture is a new one, though its handle may have the same number
 #endif
 }
 

@@ -9,6 +9,7 @@
 #include "saves.hpp"
 #include "settings.hpp"
 #include "winmain.hpp"
+#include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR)
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -51,6 +52,8 @@ u32 InputWord(u32 inputs)
     {
         inputs |= input_bit::Attack;
     }
+    // reG2-3D (PLAN-VR): the magazine, the holsters and the blows of the headset's hands
+    inputs = PortVRPlay::InputWord(inputs);
     return inputs;
 }
 } // namespace PortPunch

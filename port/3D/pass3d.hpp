@@ -300,6 +300,21 @@ void Compose(GLRenderer* pRenderer);
 // PLAN-VR stage 2: the share of the frame's width (start, width; 0..1) the post pass and the composite draw into —
 // one eye's half in the stereo preview, (0, 1) otherwise.
 void SetPresentRect(float x, float w);
+// PLAN-VR: a headset's eye. The size (0, 0: none) is what the 3D target is made for in place of the window's; between
+// SetEyeTarget(fbo) and SetEyeTarget(0) the post pass and the composite draw into that frame buffer, all of it.
+void SetEyeSize(int width, int height);
+void SetEyeTarget(unsigned int fbo);
+// The same for the Vulkan renderer, whose shot of the frame (PumpModelShots) goes into images of the headset's own device
+// (PortVk3D::WorldParams::mEyeImage). DropEyeImage ends it and says how much of the image, from its top left, was drawn;
+// false when nothing was.
+void SetEyeImage(int eye, unsigned long long image, unsigned long long mirror, int width, int height);
+bool DropEyeImage(int* pWidth, int* pHeight);
+// Ahead of an eye's shot, in place of CompositeVulkanFrame: the last shot is over, and no picture waits for the window.
+void SkipVulkanFrame();
+// After the first eye: the colour pass's draws are captured again for the second.
+void CaptureNextEye();
+// The Vulkan renderer lets its device go (PortVk3D::Shutdown) and starts anew with the next frame that wants it.
+void StopVulkan();
 // V4's per-frame composite (on by default on a desktop since turn 341; REG2_3D_VULKANFRAME=0 or REG2_3D_VULKAN=0
 // turns it off): the Vulkan picture of this frame is drawn into the game's target over the GL one, with the same
 // present draw Compose uses. No-op when the frame was not rendered by the Vulkan backend.

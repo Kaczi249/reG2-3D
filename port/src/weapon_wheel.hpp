@@ -27,6 +27,8 @@ bool Open();
 // The weapon the HUD should show: in a network game the weapon wanted while the wheel's switch walks to it
 // (so the pictures do not flick by); otherwise the current one.
 s16 HudWeapon(s16 current);
+// A weapon type the game was shipped without (11..14, 23 and up): only a cheat gives it, and it has no picture.
+bool Cut(int weapon);
 // Whether the WEAPON WHEEL setting is on (compat/src/pad.cpp: a pad button shared with PREVIOUS WEAPON is the
 // wheel's only while it is on; otherwise the button is plainly PREVIOUS WEAPON).
 bool Enabled();

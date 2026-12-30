@@ -9,6 +9,7 @@
 
 #include "pass3d.hpp"
 
+#include <string>
 #include <vector>
 
 namespace PortVk3D
@@ -44,6 +45,25 @@ struct SkyParams
 // Creates the Vulkan instance, device and queue on first use. False (with the reason in the log) when this machine
 // has no Vulkan device at all; every call below is a no-op then.
 bool Init();
+// PLAN-VR: what an OpenXR runtime asks of the device it is to take pictures from (xr_vulkan.cpp). Set, the next Init (after
+// a Shutdown) makes the instance and the device with these extensions, on the graphics card that mpfDevice names.
+struct HeadsetNeeds
+{
+    std::vector<std::string> mInstanceNames, mDeviceNames;
+    void* (*mpfDevice)(void* pInstance) = nullptr; // VkInstance in, VkPhysicalDevice out
+};
+void SetHeadset(const HeadsetNeeds* pNeeds);
+// The handles of the device (VkInstance and so on), once Ready.
+struct DeviceHandles
+{
+    void* mpGetInstanceProc; // PFN_vkGetInstanceProcAddr
+    void* mpInstance;
+    void* mpPhysical;
+    void* mpDevice;
+    void* mpQueue;
+    unsigned int mFamily;
+};
+bool GetDeviceHandles(DeviceHandles* pOut);
 // Turn 1011: whether PATH TRACING can run on the device that Init found (ray queries and what goes with them).
 bool PathTracingAvailable();
 bool Ready();
@@ -121,6 +141,12 @@ struct WorldParams
     // the colour pass that samples the mirror: one GPU round trip a frame instead of two. A shot with no picture to
     // read back; the wait also frees the staging buffers of the uploads the deferred shot recorded.
     bool mDeferWait;
+    // PLAN-VR: a headset's eye. The finished picture is copied into the top left corner of these images (VkImage, 0 for
+    // none; RGBA8, at least the picture's size): the headset's own, left as a colour attachment, and the one OpenGL
+    // shows on the window, left in the general layout. Each eye has targets and a history of its own (mEye 1 and 2).
+    unsigned long long mEyeImage;
+    unsigned long long mMirrorImage;
+    int mEye;
 };
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file

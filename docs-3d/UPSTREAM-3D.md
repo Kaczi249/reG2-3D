@@ -124,12 +124,15 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/compat/src/window.cpp` | 7 | `REG2_3D_HIDDEN` — the window does not show up on the desktop (background tests). |
 | `port/renderer/gbh_api.cpp` | 99 | triangle capture in `RenderVerts` when `PortWorld3D::Capturing()` (level bake) + `port_FrameLights()` (per-frame light list for 3D) + the `lit` path with `mPerPixelLighting` (sun and shadows work also in full ambient) + `port_ResolveAlphaTexture()` (sprite alpha texture for top-down shadows) + `carLift` in `RenderVerts` (car shadow in top-down computed from the roof, not from the feet — turn 161). |
 | `port/renderer/gl_funcs.hpp` | 13 | 10 extra GL entry points appended **at the end** of the `GTA2GL_FUNCS` list (one hunk, with a comment). |
-| `port/renderer/gl_renderer.cpp` | 177 | `PortPass3D::SetRenderer(this)` in `BeginScene`, `PortPass3D::DumpFullFrame(...)` in `EndScene`; top-down scene shader with modern lighting/shadow (`SceneSunTerm`, `SCENE_CORE`), `TDSHADOWVIEW` views, `aCarLift` attribute (turn 161). `PortDeviceBench::gStartHook` in `Init`, right after the GL functions load (turn 1047: a phone's quality tier). |
+| `port/renderer/sdl_gl_context.cpp`, `port/compat/src/main.cpp`, `port/compat/src/video_port.cpp`, `port/net/cmdline.cpp`, `port/src/frame_loop.cpp`, `port/src/punch.cpp`, `port/src/weapon_wheel.cpp`, `port/src/pad_layout.cpp` | 1–87 each | PLAN-VR hooks, marked in place: the wheel opens at the holstered gun, the GAMEPAD LAYOUT page shows the headset's controllers, `--vr`, `--desktop` and the start from a headset, an EGL context (desktop OpenGL where the headset's runtime takes nothing else), no vsync and no frame limit while a headset sets the pace, the controllers' aim and blows. |
+| `port/renderer/gl_renderer.cpp` | 177 | `PortPass3D::SetRenderer(this)` in `BeginScene`, `PortPass3D::DumpFullFrame(...)` in `EndScene`; top-down scene shader with modern lighting/shadow (`SceneSunTerm`, `SCENE_CORE`), `TDSHADOWVIEW` views, `aCarLift` attribute (turn 161). `PortDeviceBench::gStartHook` in `Init`, right after the GL functions load (turn 1047: a phone's quality tier). `PresentImage` hands a movie's frame to the headset (PLAN-VR, turn 1113). |
 | `port/renderer/gl_renderer.hpp` | 36 | 4 accessors (`Funcs()`, `BindSceneTarget()`, `InvalidateState()`, `FlushPending()`) needed by the 3D pass + top-down scene accessors. `BindSceneTarget()` also clears the shadow mask and the bloom source of the 2D frame the 3D picture covers. |
 | `port/compat/src/miles3d.cpp` | 39 | `Miles3D_SetListenerPose(...)` — the 3D OpenAL listener follows the TPP camera; sound computes volume from the character, but pan/position from the camera. |
 | `port/compat/src/miles3d.hpp` | 7 | declaration of `Miles3D_SetListenerPose`. |
 | `port/renderer/renderer.hpp` | 8 | the `carLift` field in `RVertex` (lifting the shadow query for a car sprite in top-down, turn 161). |
 | `port/src/minimap.cpp` | 18 | `REG2_3D_WAYPOINT=x,y` — waypoint from env, so the arrow on the map can be viewed without clicking on the MAP. |
+| `port/src/minimap.cpp`, `port/src/hud_sa.cpp`, `port/src/pause_menu.cpp`, `port/src/menu.cpp`, `port/compat/src/mouse.cpp` | 1–60 each | PLAN-VR hooks, marked in place: the radar and the HUD's parts can be drawn into a given rectangle for the wrists (`port/vr/vr_wrist.inl`), the pause menu opens on the headset's own pages (`port/vr/vr_menu.cpp`), the VIRTUAL REALITY page is there only in a headset, `port_PointMouse` lets the beam be the mouse. |
+| `port/compat/src/bink.cpp`, `port/compat/src/video_port.cpp`, `port/src/frontend_page.cpp` | 1–60 each | PLAN-VR (turn 1113): a movie goes on from where it was after a stop of more than 0.5 s, waits for the headset and carries the skip sign there; the credits' line for who has no keyboard. |
 | `port/src/day_night.cpp` | 31 | `sAmbient`, `DaylightAtHour`, `Hour()`, `AmbientLevel()`, `DaylightAt()` — the **primary source** of these numbers; the arithmetic for 3D is in `port/3D/day_night3d.cpp`. |
 | `port/src/day_night.hpp` | 25 | struct `LevelLighting` + declarations of `Lighting()`, `LightingAtHour()`, `AmbientLevel()`, `DaylightAt()`, `Hour()`. |
 | `port/src/lights.cpp` | 17 | `PortLights::LampPixel(...)` — a pixel of a lit car lamp from the game delta (declaration in `lights.hpp`); to be moved together with `FindLampCentre` when upstream exports them. `Submit3D(...)` — the port's lights around the character for the 3D views, which skip `MapRenderer::Draw`'s tiles, with the light area `gbh_AddLight` keeps to. |
@@ -145,7 +148,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `.github/workflows/web.yml` | 41 | hand-only trigger, GitHub Pages deployment removed (uploads a build artifact); `#` ledger markers. |
 | `.gitignore` | 26 | fork ignores `build/`, `release/`, `dumped/`, CodeGraph and tool caches; tracks the two runtime sheets. |
 | `Source/MapRenderer.cpp` | 21 | water-tile flag in `DrawLeftSide` (`PortWorld3D::IsWaterLidTile`), 2D tiles skipped in TPP (`PortFrame3D::SkipsWorld2D`). |
-| `Source/Ped.cpp` | 4 | `PortTwinStick::FreeAimAngle` — the player's shot follows the aimed camera. |
+| `Source/Ped.cpp` | 4 | `PortTwinStick::FreeAimAngle` — the player's shot follows the aimed camera. `PortVRPlay::OnlyKnocksDown` — a blow struck in a VR headset takes no health (turn 1105). |
 | `Source/TextTable.cpp` | 3 | `ToUpper`: accented letters of the MIXTAPE's song names over the English text. |
 | `Source/TileAnimManager.hpp` | 3 | declaration of `gTileAnimPool` (the bake walks the tile animations). |
 | `Source/Weapon.cpp` | 20 | `PortTwinStick::ShotAngle` at the four fire sites, inside `GTA2_PORT` guards (the decompilation build keeps `GetRotation()`). |
@@ -169,7 +172,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/frame_loop.hpp` | 4 | declarations for the frame-loop hooks. |
 | `port/src/glyphs.cpp` | 330 | HD FONTS: the letters of the style fonts from their rebuilt .ttf faces. |
 | `port/src/glyphs.hpp` | 20 | its declarations. |
-| `port/src/gun_fx.cpp` | 43 | 3D gun effects hooks (3D quads, casings, muzzle flash). |
+| `port/src/gun_fx.cpp` | 65 | 3D gun effects hooks (3D quads, casings, muzzle flash), and PLAN-VR: small casings that leave the gun to its right. |
 | `port/src/menu.hpp` | 32 | declarations for the pause-menu API used by the 3D/pause modules. |
 | `port/src/minimap.hpp` | 9 | declarations for the map focus keys / waypoint. |
 | `port/src/net_hooks.hpp` | 6 | declaration of `port_Sound3DSpatial`. |

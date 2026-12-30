@@ -6,7 +6,9 @@
 #include "../../net/eval/sim_bench.hpp"
 #include "../../renderer/gl_context.hpp"
 #include "../../renderer/vid_system.hpp"
+#include "../../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
 #include <algorithm>
+#include <math.h>
 #include <stdlib.h>
 #include <vector>
 
@@ -297,12 +299,59 @@ bool port_MovieShowing()
     return sMovieFrameAt && SDL_GetTicks() - sMovieFrameAt < 400;
 }
 
+#if defined(REG2_VR)
+// reG2-3D (PLAN-VR, turn 1113): in a headset a movie carries the sign that a click ends it, in its lower right corner.
+static void SkipSign(std::vector<unsigned char>& pixels, int width, int height)
+{
+    const float unit = static_cast<float>(height) / 480.0f;
+    const float wide = 84.0f * unit, tall = 44.0f * unit;
+    const int left = static_cast<int>(static_cast<float>(width) - wide - 18.0f * unit), top = static_cast<int>(static_cast<float>(height) - tall - 18.0f * unit);
+    for (int y = SDL_max(top, 0); y < SDL_min(top + static_cast<int>(tall), height); y++)
+    {
+        for (int x = SDL_max(left, 0); x < SDL_min(left + static_cast<int>(wide), width); x++)
+        {
+            const float px = static_cast<float>(x - left) / unit, py = fabsf(static_cast<float>(y - top) / unit - 22.0f);
+            // Two arrowheads and a bar.
+            const bool mark = py < 12.0f && ((px > 18.0f && px < 36.0f - py * 1.5f) || (px > 38.0f && px < 56.0f - py * 1.5f) || (px > 59.0f && px < 64.0f));
+            unsigned char* p = &pixels[(static_cast<size_t>(y) * width + x) * 4];
+            for (int i = 0; i < 3; i++)
+            {
+                p[i] = mark ? 255 : static_cast<unsigned char>(i ? p[i] * 0.35f : p[i] * 0.35f + 110.0f);
+            }
+        }
+    }
+}
+#endif
+
 void port_ShowMovieFrame(const unsigned char* pRgba, int width, int height)
 {
     if (!sVidSystem)
     {
         return;
     }
+#if defined(REG2_VR)
+    static std::vector<unsigned char> sPixels;
+    if (PortVR::Wanted())
+    {
+        sPixels.assign(pRgba, pRgba + static_cast<size_t>(width) * height * 4);
+        SkipSign(sPixels, width, height);
+        pRgba = sPixels.data();
+        // The first one stands till the headset shows the game, so that nobody misses the beginning: a few seconds at most.
+        static bool sWaited;
+        if (!sWaited)
+        {
+            sWaited = true;
+            sVidSystem->ShowImage(pRgba, width, height);
+            const Uint64 since = SDL_GetTicks();
+            while (PortVR::Opening() && SDL_GetTicks() - since < 5000)
+            {
+                SDL_PumpEvents();
+                SDL_Delay(8);
+                sVidSystem->ShowImage(pRgba, width, height);
+            }
+        }
+    }
+#endif
     sMovieFrameAt = SDL_GetTicks(); // reG2-3D (turn 1013)
     sTestFrame++;
     sVidSystem->SetTestFrame(sTestFrame);
@@ -601,7 +650,7 @@ void port_ApplyVsync()
     {
         return;
     }
-    if (!ScreenGet("port_vsync", 1))
+    if (!ScreenGet("port_vsync", 1) || PortVR::Running()) // reG2-3D (PLAN-VR): the headset has its own clock
     {
         SDL_GL_SetSwapInterval(0);
     }

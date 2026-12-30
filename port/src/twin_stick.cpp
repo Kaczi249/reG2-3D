@@ -11,6 +11,7 @@
 #include "ObjectDefinitions.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
+#include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
 #include "sprite.hpp"
 #include "TextureCache.hpp"
 #include "Weapon.hpp"
@@ -1075,7 +1076,8 @@ void AimTurret(Car* pCar)
         // aims while attacking, and the player on foot drives sAimHeld — nobody sets it in a car, so the turret
         // stayed where it was and the tank could not be aimed in TPP at all.
         static const f32 kReach = 4.0f;
-        const f32 yaw = PortFrame3D::CameraYaw();
+        // reG2-3D (PLAN-VR): a driver's eye is beside the gun: from there it turns to the very point he looks at
+        const f32 yaw = PortVR::Running() ? PortFrame3D::TppAimYaw() : PortFrame3D::CameraYaw();
         SetAim(pCar->mCarSprite, ToF(pCar->mCarSprite->mXy.x) + sinf(yaw) * kReach,
                ToF(pCar->mCarSprite->mXy.y) + cosf(yaw) * kReach);
     }
@@ -1139,6 +1141,13 @@ Ang16 FreeAimAngle(Ang16 facing)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's shots and its crosshair
 Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation)
 {
+    // reG2-3D (PLAN-VR): in the headset the driver looks about him all the time: the guns in the car's nose follow his
+    // look only as far as they could turn
+    if (pPed == PlayerPed() && pPed && PortVR::Running() && pPed->get_car())
+    {
+        const s32 turn = Diff(FreeAimAngle(bodyRotation).rValue, bodyRotation.rValue);
+        return bodyRotation + Ang16(turn > kFixedGunSwing ? kFixedGunSwing : (turn < -kFixedGunSwing ? -kFixedGunSwing : turn));
+    }
     return pPed == PlayerPed() ? FreeAimAngle(bodyRotation) : bodyRotation;
 }
 
@@ -1293,8 +1302,11 @@ void DrawReticle()
     // AIM control held: LT on the pad, the right mouse button on the keyboard and mouse).
     // reG2-3D (turn 1013): with the touch controls it shows all the time on foot in the 3D view: the shots follow the
     // view's centre there with or without AIM, and a thumb needs to see where that is.
-    if (!pSprite || !gViewCamera || !PortSettings::Crosshair() ||
-        (tpp && !PortFrame3D::TppAiming() && !RestingReticle()))
+    // reG2-3D (PLAN-VR): in the headset the gun in the hand aims, with its own dot of light (frame3d.cpp, EmitAimDot)
+    // reG2-3D (turn 1105): and in a vehicle whose gun follows the view: nothing showed where its shots would go
+    const bool carGun = tpp && PortFrame3D::CarGunAims();
+    if ((!pSprite && !carGun) || !gViewCamera || !PortSettings::Crosshair() || PortVR::EyesReady() ||
+        (tpp && !PortFrame3D::TppAiming() && !RestingReticle() && !carGun))
     {
         return;
     }

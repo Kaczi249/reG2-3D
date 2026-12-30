@@ -21,6 +21,7 @@
 #include "../../src/settings.hpp"
 #include "../../src/driving.hpp" // reG2-3D: VEHICLE HANDLING
 #include "../../src/modmenu.hpp" // reG2-3D: the mod menu from the pad (GitHub #65)
+#include "../../vr/vr_play.hpp"   // reG2-3D (PLAN-VR): the headset's controllers are one more pad
 
 // reG2-3D (turn 741): the 2D/3D view toggle the frame's PollToggle reads (port/3D/frame3d.cpp); V was its own key
 namespace PortFrame3D
@@ -216,7 +217,15 @@ bool ReadButton(SDL_GamepadButton b)
             return true;
         }
     }
-    return false;
+    return PortVRPlay::Button(b); // reG2-3D (PLAN-VR)
+}
+
+// reG2-3D (PLAN-VR): the active pad's axis, or the headset's controllers' where that is pushed further.
+Sint16 ReadAxis(SDL_GamepadAxis a)
+{
+    const Sint16 pad = sActivePad ? SDL_GetGamepadAxis(sActivePad, a) : 0;
+    const float vr = PortVRPlay::Axis(a) * 32767.0f;
+    return fabsf(vr) > fabsf(static_cast<float>(pad)) ? static_cast<Sint16>(vr) : pad;
 }
 
 bool Button(SDL_GamepadButton b)
@@ -238,12 +247,12 @@ Sint16 Axis(SDL_GamepadAxis a)
 {
     if (!sPadCache || a < 0 || a >= SDL_GAMEPAD_AXIS_COUNT)
     {
-        return sActivePad ? SDL_GetGamepadAxis(sActivePad, a) : 0;
+        return ReadAxis(a);
     }
     if (!(sAxisRead & (1u << a)))
     {
         sAxisRead |= 1u << a;
-        sAxisValue[a] = sActivePad ? SDL_GetGamepadAxis(sActivePad, a) : 0;
+        sAxisValue[a] = ReadAxis(a);
     }
     return sAxisValue[a];
 }
@@ -815,7 +824,8 @@ bool port_SprintHeld()
         return false;
     }
     const int padCode = port_GetPadBinding(kSprintControl);
-    return (padCode >= 0 && CodeDown(padCode) && !PedalHeld(padCode)) || sKeyDown[KeyFor(kSprintControl)] || AltDown(kSprintControl);
+    return (padCode >= 0 && CodeDown(padCode) && !PedalHeld(padCode)) || sKeyDown[KeyFor(kSprintControl)] || AltDown(kSprintControl) ||
+        PortVRPlay::Control(kSprintControl); // reG2-3D (PLAN-VR)
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL held (its key, its alternate key or its pad button), in
@@ -827,7 +837,8 @@ bool port_WheelHeld()
     {
         return false;
     }
-    return OwnPadDown(kWheelControl) || sKeyDown[KeyFor(kWheelControl)] || AltDown(kWheelControl);
+    return OwnPadDown(kWheelControl) || sKeyDown[KeyFor(kWheelControl)] || AltDown(kWheelControl) ||
+        PortVRPlay::Control(kWheelControl); // reG2-3D (PLAN-VR)
 }
 
 bool port_WheelShared()
@@ -843,7 +854,8 @@ bool port_AimHeld()
         return false;
     }
     const int padCode = port_GetPadBinding(kAimControl);
-    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kAimControl)] || AltDown(kAimControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kAimControl)] || AltDown(kAimControl) ||
+        PortVRPlay::Control(kAimControl); // reG2-3D (PLAN-VR)
 }
 
 // The same, but only when the gamepad is the device in use: the aim assist is the pad's (the keyboard and mouse aim
@@ -861,7 +873,8 @@ bool port_PunchHeld()
         return false;
     }
     const int padCode = port_GetPadBinding(kPunchControl);
-    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kPunchControl)] || AltDown(kPunchControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kPunchControl)] || AltDown(kPunchControl) ||
+        PortVRPlay::Control(kPunchControl); // reG2-3D (PLAN-VR)
 }
 
 // Through the game's queue, one event a step, NEXT and PREVIOUS WEAPON would come far too late: in the wheel's slow
@@ -894,7 +907,8 @@ bool port_RadioHeld()
     {
         return false;
     }
-    return OwnPadDown(kNextStationControl) || sKeyDown[KeyFor(kNextStationControl)] || AltDown(kNextStationControl);
+    return OwnPadDown(kNextStationControl) || sKeyDown[KeyFor(kNextStationControl)] || AltDown(kNextStationControl) ||
+        PortVRPlay::Control(kNextStationControl); // reG2-3D (PLAN-VR)
 }
 
 void port_RadioStick(float* pRightX, float* pRightY, float* pLeftY)
@@ -1046,6 +1060,7 @@ void port_Rumble(float low, float high, int ms)
 {
     const Uint64 now = SDL_GetTicks();
     const float strength = low > high ? low : high;
+    PortVRPlay::Rumble(low, high, ms); // reG2-3D (PLAN-VR)
     // reG2-3D (turn 844): the event shake playing goes on unless this one is clearly stronger, or it has less than half
     // this one's time left.
     if (!sActivePad || (sActivePad == sRumblePad && now < sEventEnd && strength < sEventStrength * 1.2f &&
@@ -1072,6 +1087,7 @@ void port_SurfaceRumble(float low, float high)
     const Uint64 now = SDL_GetTicks();
     sSurfaceLow = Clamp01(low);
     sSurfaceHigh = Clamp01(high);
+    PortVRPlay::Rumble(sSurfaceLow, sSurfaceHigh, 0); // reG2-3D (PLAN-VR)
     sSurfaceUntil = (sSurfaceLow > 0.0f || sSurfaceHigh > 0.0f) ? now + kSurfaceHoldMs : 0;
     ApplyRumble(now);
 }
@@ -1479,6 +1495,13 @@ void port_UpdatePad()
         sPrevCode[code] = down;
     }
 
+    // reG2-3D (PLAN-VR): the headset's controllers are the device in use too
+    if (PortVRPlay::Used())
+    {
+        sMode = kPadMode;
+        sMouseAims = false;
+    }
+
     const bool start = Button(SDL_GAMEPAD_BUTTON_START);
     const bool a = Button(SDL_GAMEPAD_BUTTON_SOUTH);
     const bool b = Button(SDL_GAMEPAD_BUTTON_EAST);
@@ -1615,6 +1638,11 @@ void port_UpdatePad()
     // reG2-3D: VEHICLE HANDLING: MODERN's car turns with a small push too, so the whole travel is the stick's
     const float least = PortDriving::Modern() ? 0.0f : pName && strcmp(pName, "Touch controls") == 0 ? 0.4f : 0.6f;
     sCarSteer = analog && steer < 1.0f ? least + (1.0f - least) * steer : 1.0f;
+    // reG2-3D (PLAN-VR): the triggers and the steering wheel in the hands, how far each is pressed or turned
+    if (inVehicle && port_Driving())
+    {
+        PortVRPlay::Drive(&sCarForward, &sCarBackward, &sCarSteer);
+    }
     for (int i = 0; i < kNumBindings; i++)
     {
         if (!Presses(i))
@@ -1658,7 +1686,8 @@ void port_UpdatePad()
             pad = false;
         }
         // reG2-3D (turn 854): on foot in TWIN STICK the attack (RT) is gunDown, past the gun's trigger break.
-        const bool down = !move && (pad || (AltDown(i) && !chatting && !radioNext) || (gunDown && i == 4 && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
+        const bool down = !move && (pad || (AltDown(i) && !chatting && !radioNext) || (gunDown && i == 4 && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)) ||
+                                    (!radioNext && !(i == 9 && !inVehicle && PunchSharesSpecial()) && PortVRPlay::Control(i))); // reG2-3D (PLAN-VR)
         // A press begun in a menu, as the A that closes it, is the menu's: its control waits for the next one.
         static bool sMenuPress[kNumBindings];
         sMenuPress[i] = down && (!gameListens || sMenuPress[i]);

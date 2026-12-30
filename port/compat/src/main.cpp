@@ -13,6 +13,7 @@
 // reG2-3D (turn 986): the plugin loader (port/src/plugins.cpp), run before the game's WinMain
 #include "../../src/plugins.hpp"
 #include "../../3D/shader_common.hpp" // reG2-3D: PortShader::CacheProven
+#include "../../vr/xr_session.hpp"
 #if defined(__ANDROID__)
     // SDLActivity runs SDL_main from libmain.so.
     #include <SDL3/SDL_main.h>
@@ -31,7 +32,7 @@ void port_RegisterRenderer();
 // The options read here, not the game's or the netcode's: how many arguments arg takes with it, -1 for none of these
 static int StartArg(const char* arg)
 {
-    return !strcmp(arg, "--data") ? 1 : !strcmp(arg, "--setup") || !strcmp(arg, "--help") || !strcmp(arg, "-h") ? 0 : -1;
+    return !strcmp(arg, "--data") ? 1 : !strcmp(arg, "--setup") || !strcmp(arg, "--vr") || !strcmp(arg, "--help") || !strcmp(arg, "-h") ? 0 : -1;
 }
 
 void port_RegistryReadOnly(); // compat/src/registry.cpp
@@ -54,6 +55,14 @@ static void EnterGameFolder(int argc, char** argv)
         }
         forceSetup |= !strcmp(argv[i], "--setup");
         prepare |= !strcmp(argv[i], "--prepare");
+        if (!strcmp(argv[i], "--vr")) // reG2-3D (PLAN-VR)
+        {
+            PortVR::Ask(true);
+        }
+        if (!strcmp(argv[i], "--desktop")) // reG2-3D (PLAN-VR): not in the headset, though one is on
+        {
+            PortVR::Ask(false);
+        }
         game = !strncmp(argv[i], "--game=", 7) ? argv[i] + 7 : game;
         gPortServer |= !strcmp(argv[i], "--server");
         if (!strcmp(argv[i], "--data"))
@@ -324,6 +333,16 @@ int main(int argc, char** argv)
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     }
+    if (port_Headless())
+    {
+        PortVR::Ask(false); // reG2-3D (PLAN-VR)
+    }
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (PortVR::Wanted())
+    {
+        SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1"); // the OpenXR runtimes take the context through EGL
+    }
+#endif
     // Headless: no gamepads, as their every event poll asks the system for new ones
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | (port_Headless() ? 0 : SDL_INIT_GAMEPAD)))
     {

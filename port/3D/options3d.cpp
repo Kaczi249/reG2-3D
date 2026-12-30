@@ -135,9 +135,9 @@ int DefaultRenderer()
 
 int Renderer()
 {
-    if (PortVR::Wanted())
+    if (PortVR::Wanted() && !PortVR::TakesVulkan())
     {
-        return 0; // PLAN-VR: the headset's pictures are OpenGL ones
+        return 0; // PLAN-VR: outside the Windows build the headset's pictures are OpenGL ones
     }
 #if defined(__ANDROID__)
     // Turn 695: the Vulkan backend on a phone was measured at ~1 fps (an Adreno 616): the GL draw loop still runs

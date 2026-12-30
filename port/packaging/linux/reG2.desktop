@@ -6,5 +6,6 @@ Comment=GTA2 built from source, played with your own copy of the game
 Exec=reG23D
 Icon=@APP_ID@
 StartupWMClass=@APP_ID@
-Categories=Game;ActionGame;
+# X-WiVRn-VR: the headset's own list of games in WiVRn shows it
+Categories=Game;ActionGame;X-WiVRn-VR;
 Terminal=false

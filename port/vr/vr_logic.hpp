@@ -1,0 +1,280 @@
+// reG2-3D, PLAN-VR: the rules of the VR controls with nothing of the game or of OpenXR in them, so that a unit test
+// (port/tests/test_vr.cpp) covers them: the steering wheel held in the hands, the magazine, the holsters on the body,
+// a blow struck with the fist, the turn with the stick, the fingers and the way the body follows the head.
+//
+// Tracking space, as OpenXR has it: metres, +x right, +y up, -z ahead. An angle about the up axis is positive to the left.
+#pragma once
+
+namespace PortVR
+{
+struct Vec
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+struct Quat
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
+};
+struct Pose
+{
+    Vec mAt;
+    Quat mTurn;
+};
+
+Vec Add(const Vec& a, const Vec& b);
+Vec Sub(const Vec& a, const Vec& b);
+Vec Scale(const Vec& a, float k);
+float Dot(const Vec& a, const Vec& b);
+Vec CrossOf(const Vec& a, const Vec& b);
+float Length(const Vec& a);
+Vec Unit(const Vec& a);
+Quat Mul(const Quat& a, const Quat& b);
+Quat Inverse(const Quat& q);
+Vec Turn(const Quat& q, const Vec& v);
+Quat YawTurn(float yaw);
+// The heading of a turn: where its -z points, levelled. A look straight up or down takes the way of its top.
+float YawOf(const Quat& q);
+float WrapAngle(float a);
+// `pose`, given in the space `origin` is given in, as seen from `origin`; and back.
+Pose Relative(const Pose& origin, const Pose& pose);
+Pose Absolute(const Pose& origin, const Pose& pose);
+// The turn whose -z is `ahead` and whose +y is as near to `up` as it gets.
+Quat Facing(const Vec& ahead, const Vec& up);
+
+// What a finger does: -1 closed to a fist, 0 round a grip, 1 open (FingerPose of models3d_draw.cpp).
+// 0 index, 1 middle, 2 ring, 3 little, 4 thumb.
+struct Fingers
+{
+    float mOpen[5] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+};
+struct HandInput
+{
+    float mTrigger = 0.0f, mSqueeze = 0.0f;
+    bool mTriggerTouch = false, mThumbTouch = false;
+};
+// `holding`: a gun or the wheel is in the hand, so the fingers stay round it whatever the squeeze says.
+Fingers FingersFor(const HandInput& input, bool holding);
+void EaseFingers(Fingers* pNow, const Fingers& to, float dt);
+
+// The steering wheel, turned by the hands that hold its rim. The hand's place in the wheel's own plane goes in: x to
+// the driver's right, y up, both from the hub, and z off the plane towards him, in metres.
+class SteeringWheel
+{
+public:
+    static constexpr float kLock = 2.0f;    // radians from the middle to the stop
+    static constexpr float kReach = 0.11f;  // how far from the rim a hand still takes it
+    static constexpr float kDrop = 0.30f;   // and how far it may stray before it loses it
+
+    void Reset();
+    // `hold` whether the hand is squeezed. True when a hand took the rim just now (for a tick in the controller).
+    bool Update(const Vec hand[2], const bool hold[2], float radius, float dt);
+    bool Held(int hand) const { return mHeld[hand != 0]; }
+    bool AnyHeld() const { return mHeld[0] || mHeld[1]; }
+    // To the driver's right positive.
+    float Angle() const { return mAngle; }
+    float Steer() const { return mAngle / kLock; }
+    // Where on the rim the hand holds it now: 0 at the driver's right, a quarter turn at the top.
+    float RimAngle(int hand) const { return mGrip[hand != 0] - mAngle; }
+
+private:
+    bool mHeld[2] = {false, false}, mSqueezed[2] = {false, false};
+    float mLast[2] = {0.0f, 0.0f};  // the hand's own angle in the plane, a step ago
+    float mGrip[2] = {0.0f, 0.0f};  // the place on the rim it holds, as if the wheel stood straight
+    float mAngle = 0.0f;
+};
+
+// The handbrake's lever, pulled by the hand that holds its grip. The hand's place goes in seen from the lever's pin, in
+// metres: x along the lever as it lies let go, y the way it is pulled, z across the car.
+class BrakeLever
+{
+public:
+    static constexpr float kReach = 0.12f; // how far from the grip a hand still takes it
+    static constexpr float kDrop = 0.35f;  // and how far it may stray before it loses it
+    static constexpr int kNotches = 6;     // the ratchet's clicks on the way up
+
+    void Reset();
+    // `squeeze` a hand closed just now, `hold` it is closed; `length` from the pin to the grip, `turn` the lever's whole way in
+    // radians. True when a hand took the grip just now.
+    bool Update(const Vec hand[2], const bool squeeze[2], const bool hold[2], float length, float turn, float dt);
+    int Hand() const { return mHand; }      // the hand that holds it, -1 none
+    float Pulled() const { return mPulled; } // 0 let go .. 1
+    bool On() const { return mOn; }          // pulled far enough to brake
+    int Notch() const { return static_cast<int>(mPulled * kNotches); }
+
+private:
+    int mHand = -1;
+    float mPulled = 0.0f, mOff = 0.0f; // mOff: the hand's angle less the lever's as it was taken
+    bool mOn = false;
+};
+
+// How the magazines work (the VR RELOAD setting).
+enum ReloadMode
+{
+    kReloadManual = 0, // the hand takes a magazine from the belt and brings it to the gun
+    kReloadSimple = 1, // the button alone, and a moment's wait
+    kReloadAuto = 2,   // the game's own endless magazine
+};
+// The rounds a weapon_type holds at once, 0 for one with no magazine (the fists, the baton, what is thrown).
+int MagazineSize(int weaponType);
+
+class Magazine
+{
+public:
+    static constexpr int kTypes = 11;
+    static constexpr float kSimpleSeconds = 1.1f;
+
+    void Reset();
+    // Once a step. `rounds` what the game says the weapon has left altogether. A drop of it is what was fired.
+    void Update(int weaponType, int rounds, ReloadMode mode, float dt);
+    // May the gun in the hand fire.
+    bool CanFire(ReloadMode mode) const;
+    // The button: throws the magazine out (its rounds go back to the belt), or in the simple mode starts the change. In
+    // the manual one a second press, with none in the gun, starts that change too: nobody is left with a dead gun.
+    // False when there is nothing to do.
+    bool Eject(ReloadMode mode);
+    // An empty magazine falls out by itself when the trigger is pulled on it. True when it did.
+    bool EjectEmpty(ReloadMode mode);
+    // The off hand pulls the magazine out of the gun and has it, with the rounds that are left in it.
+    bool Pull();
+    // The off hand at the belt takes a full one; at the gun it puts in what it has, in place of the one that is there.
+    bool Take();
+    void Drop() { mInHand = false; }
+    bool Insert();
+    bool InHand() const { return mInHand; }
+    bool In() const { return mType >= 0 && mType < kTypes && mIn[mType]; }
+    int Rounds() const { return mType >= 0 && mType < kTypes ? mLoaded[mType] : 0; }
+    int Belt() const { return mTotal - Rounds() > 0 ? mTotal - Rounds() : 0; }
+    // 0..1 through the simple change, 0 when none runs.
+    float Changing() const { return mWait > 0.0f ? 1.0f - mWait / kSimpleSeconds : 0.0f; }
+
+private:
+    void Fill();
+    int mType = -1, mTotal = 0;
+    int mLoaded[kTypes] = {};
+    bool mIn[kTypes] = {}, mSeen[kTypes] = {};
+    bool mInHand = false;
+    int mHandRounds = 0; // in the magazine the hand has
+    float mWait = 0.0f;
+};
+
+// The one gun he carries (VR CARRY: ONE GUN): in the hand or in the holster. The game knows a single number, the weapon
+// in his hand; a gun in the holster is "no weapon" to it, and this class remembers which one it is.
+class Carry
+{
+public:
+    static constexpr int kTypes = 15; // the weapons on foot
+    static constexpr int kFists = -1;
+
+    void Reset() { *this = Carry(); }
+    // Once a step: `current` the weapon the game has in his hand, `has` those with rounds left, `forced` while the game
+    // insists on it (a kill frenzy). Returns the weapon the game is to have. A weapon chosen elsewhere (the wheel, a
+    // pickup) goes where the last one was: into the hand if that was drawn, else into the holster.
+    int Step(int current, const bool has[kTypes], bool forced);
+    // The hand at the holster, or the button. False when there is nothing to draw.
+    bool Draw();
+    bool Stow();
+    // The next (1) or the one before (-1) of the weapons he has, drawn or not. False when there is no other.
+    bool Next(int way, const bool has[kTypes]);
+    int Weapon() const { return mWeapon; }
+    bool Drawn() const { return mDrawn && mWeapon != kFists; }
+
+private:
+    int mWeapon = kFists;   // the gun he carries
+    int mGiven = kFists;    // what the game was told last
+    bool mDrawn = false, mStarted = false;
+};
+
+// A body moved from `from` towards `to` through what is solid, a short step at a time. Where the way is barred it slides
+// along: the part of the step that is free is taken. `pSolid` says whether a place is inside something.
+using SolidAt = bool (*)(const Vec& at, void* pWith);
+Vec SlideTo(const Vec& from, const Vec& to, float step, SolidAt pSolid, void* pWith);
+
+// The shape of a car or of a thing in the street as a hand feels it: from above, a grid of how low and how high the model
+// is there. A box would hold the hand off half a car's length above a bonnet.
+class Relief
+{
+public:
+    static constexpr int kSide = 40;
+    // A triangle's corners: x and y across the ground, z up.
+    void Begin(const float lo[2], const float hi[2]);
+    void Add(const Vec& a, const Vec& b, const Vec& c);
+    bool Empty() const { return !mAny; }
+    // Whether a ball of `radius` at `at` touches it, in the model's own measure.
+    bool Touches(const Vec& at, float radius) const;
+
+private:
+    float mLo[2] = {}, mCell[2] = {1.0f, 1.0f};
+    float mLow[kSide][kSide], mHigh[kSide][kSide];
+    bool mAny = false;
+};
+
+// Whether the head's own steps about the room move the character: they begin once it is `kGo` metres off and last until
+// it stands over him again.
+class RoomWalk
+{
+public:
+    static constexpr float kGo = 0.16f, kStop = 0.05f;
+    // `off` the head against the character's own middle. The answer is the left stick's push, x to the right and y ahead
+    // in the player's own space; none while the stick itself is pushed. `came` is how far the character came along since the
+    // last frame (RoomStep) and `aside` how far he went another way: one that does not get on, or that the game has slide
+    // along a wall, stops trying till the head goes elsewhere.
+    Vec Update(const Vec& off, bool stick, float came = 1.0f, float aside = 0.0f, float dt = 0.0f);
+    bool Walking() const { return mWalking; }
+
+private:
+    bool mWalking = false, mBarred = false;
+    float mFor = 0.0f, mCame = 0.0f, mAside = 0.0f;
+    Vec mBarredWay;
+};
+// How far the player's own space moves with the character's step, so that the room stays where it is: that part of the
+// step that goes towards the head, and never past it.
+Vec RoomStep(const Vec& off, const Vec& step);
+
+// The places on the body a hand reaches for a weapon.
+enum Holster
+{
+    kNoHolster = -1,
+    kHipRight = 0, // pistols
+    kBack = 1,     // the long guns, over the right shoulder
+    kChest = 2,    // what is thrown, on the chest's left
+    kBelt = 3,     // the magazines, at the left hip
+    kHipLeft = 4,  // the baton
+};
+// `hand` and `head` in tracking space, `bodyYaw` where the torso faces.
+Holster HolsterAt(const Vec& hand, const Pose& head, float bodyYaw);
+// The magazines hang all round the belt: a hand anywhere about the waist finds one, on either side.
+bool AtBelt(const Vec& hand, const Pose& head, float bodyYaw);
+// Where a gun's magazine goes in, from the fist that holds it: `aim` the turn whose -z the barrel follows. Metres.
+Vec MagazineWell(const Pose& aim, bool longGun);
+
+// A blow: the hand came faster than a reach does, going away from the body, and was slower just before.
+class Swing
+{
+public:
+    static constexpr float kStart = 1.9f, kRest = 0.8f; // metres a second
+    // True in the step the blow begins.
+    // `touching`: the fist is at a body or at a car already, so a slower blow counts.
+    bool Update(const Vec& velocity, const Vec& away, float dt, bool touching = false);
+
+private:
+    bool mArmed = true;
+    float mWait = 0.0f;
+};
+
+// The right stick's turn: `snap` degrees at a push, or at 0 a smooth one of `speed` radians a second. The answer is in radians, to the left positive.
+class StickTurn
+{
+public:
+    float Update(float x, int snap, float dt, float speed = 2.4f);
+
+private:
+    bool mCentred = true;
+};
+
+// The torso comes after the head once that has turned far enough, and at once when it walks.
+float FollowYaw(float body, float head, bool walking, float dt);
+
+// The player steps about in his room: the head may stray from the character by `reach` metres, past that the
+// character's own middle comes along. Returns the new middle (level only).
+Vec Leash(const Vec& middle, const Vec& head, float reach);
+} // namespace PortVR

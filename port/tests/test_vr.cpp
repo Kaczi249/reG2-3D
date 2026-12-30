@@ -1,0 +1,523 @@
+// reG2-3D: the rules of the VR controls (port/vr/vr_logic.cpp).
+#include "../vr/hand_fit.hpp"
+#include "../vr/vr_arm.hpp"
+#include "../vr/vr_logic.hpp"
+
+#include <math.h>
+#include <stdio.h>
+
+using namespace PortVR;
+
+static int sFailed;
+#define CHECK(what)                                                                                                    \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(what))                                                                                                   \
+        {                                                                                                              \
+            printf("line %d: %s\n", __LINE__, #what);                                                                  \
+            sFailed++;                                                                                                 \
+        }                                                                                                              \
+    } while (0)
+
+static bool Near(float a, float b, float by = 1e-3f)
+{
+    return fabsf(a - b) < by;
+}
+
+static bool Near(const Vec& a, const Vec& b, float by = 1e-3f)
+{
+    return Length(Sub(a, b)) < by;
+}
+
+static Vec OnRim(float angle, float radius)
+{
+    return {cosf(angle) * radius, sinf(angle) * radius, 0.0f};
+}
+
+static void TestPoses()
+{
+    CHECK(Near(Turn(YawTurn(1.5707963f), {0, 0, -1}), {-1, 0, 0})); // a quarter to the left looks left
+    CHECK(Near(YawOf(YawTurn(0.7f)), 0.7f));
+    const Pose origin = {{1, 2, 3}, YawTurn(0.6f)};
+    const Pose pose = {{-0.4f, 1.1f, 0.3f}, Mul(YawTurn(-0.2f), Facing({0.1f, 0.5f, -1.0f}, {0, 1, 0}))};
+    const Pose back = Absolute(origin, Relative(origin, pose));
+    CHECK(Near(back.mAt, pose.mAt));
+    CHECK(Near(Turn(back.mTurn, {0, 0, -1}), Turn(pose.mTurn, {0, 0, -1})));
+    // Every way round, through all the branches of the matrix to quaternion change.
+    for (int i = 0; i < 64; i++)
+    {
+        const float a = static_cast<float>(i) * 0.41f, b = static_cast<float>(i) * 0.77f;
+        const Vec ahead = Unit({sinf(a) * cosf(b), sinf(b), cosf(a) * cosf(b)});
+        const Quat q = Facing(ahead, {0, 1, 0});
+        CHECK(Near(Turn(q, {0, 0, -1}), ahead, 2e-3f));
+        CHECK(Turn(q, {0, 1, 0}).y > -1e-3f);
+        CHECK(Near(Turn(q, {1, 0, 0}).y, 0.0f, 2e-3f));
+    }
+}
+
+// The handbrake: taken at its grip, pulled, let go.
+static void TestBrake()
+{
+    const float length = 0.17f, turn = 0.45f, dt = 1.0f / 72.0f;
+    BrakeLever lever;
+    const auto at = [length](float a) { return Vec{cosf(a) * length, sinf(a) * length, 0.0f}; };
+    const bool none[2] = {false, false}, right[2] = {false, true};
+    Vec hand[2] = {{0.0f, 0.6f, 0.4f}, {length, 0.30f, 0.0f}};
+    // A hand closed too far away does not take it, nor by coming near afterwards.
+    CHECK(!lever.Update(hand, right, right, length, turn, dt));
+    hand[1] = at(0.0f);
+    CHECK(!lever.Update(hand, none, right, length, turn, dt) && lever.Hand() == -1);
+    // Taken a little off the grip it does not jump.
+    hand[1] = at(0.10f);
+    CHECK(lever.Update(hand, right, right, length, turn, dt));
+    CHECK(lever.Hand() == 1 && Near(lever.Pulled(), 0.0f, 0.001f) && !lever.On());
+    hand[1] = at(0.10f + turn * 0.5f);
+    CHECK(!lever.Update(hand, none, right, length, turn, dt));
+    CHECK(Near(lever.Pulled(), 0.5f, 0.01f) && lever.On() && lever.Notch() == 3);
+    // Past its end and back: it comes down at once, and brakes until it is most of the way down.
+    hand[1] = at(0.10f + turn + 0.5f);
+    lever.Update(hand, none, right, length, turn, dt);
+    CHECK(Near(lever.Pulled(), 1.0f, 0.001f));
+    hand[1] = at(0.60f + turn * 0.30f);
+    lever.Update(hand, none, right, length, turn, dt);
+    CHECK(Near(lever.Pulled(), 0.30f, 0.01f) && lever.On());
+    hand[1] = at(0.60f + turn * 0.10f);
+    lever.Update(hand, none, right, length, turn, dt);
+    CHECK(!lever.On());
+    // Let go, it falls back and brakes no more.
+    hand[1] = at(0.60f + turn);
+    lever.Update(hand, none, right, length, turn, dt);
+    CHECK(lever.On());
+    lever.Update(hand, none, none, length, turn, dt);
+    CHECK(lever.Hand() == -1 && !lever.On());
+    for (int i = 0; i < 60; i++)
+    {
+        lever.Update(hand, none, none, length, turn, dt);
+    }
+    CHECK(lever.Pulled() == 0.0f);
+}
+
+static void TestWheel()
+{
+    const float r = 0.18f, dt = 1.0f / 72.0f;
+    SteeringWheel wheel;
+    bool hold[2] = {false, false};
+    Vec hand[2] = {OnRim(3.14159f, r), OnRim(0.0f, r)};
+    CHECK(!wheel.Update(hand, hold, r, dt));
+    hold[0] = hold[1] = true;
+    CHECK(wheel.Update(hand, hold, r, dt));
+    CHECK(wheel.Held(0) && wheel.Held(1));
+    // A quarter turn to the right: the right hand goes down, the left hand up, through the +-pi seam.
+    for (int i = 1; i <= 90; i++)
+    {
+        const float a = static_cast<float>(i) * 0.01745329f;
+        hand[0] = OnRim(3.14159f - a, r);
+        hand[1] = OnRim(-a, r);
+        wheel.Update(hand, hold, r, dt);
+    }
+    CHECK(Near(wheel.Angle(), 1.5707f, 0.01f));
+    CHECK(Near(WrapAngle(wheel.RimAngle(1) + 1.5707f), 0.0f, 0.02f)); // the hand is still on the same spot of the rim
+    // Past the stop and back: it comes off the stop at once.
+    for (int i = 91; i <= 170; i++)
+    {
+        const float a = static_cast<float>(i) * 0.01745329f;
+        hand[0] = OnRim(3.14159f - a, r);
+        hand[1] = OnRim(-a, r);
+        wheel.Update(hand, hold, r, dt);
+    }
+    CHECK(Near(wheel.Steer(), 1.0f));
+    CHECK(Near(WrapAngle(wheel.RimAngle(1) + 170.0f * 0.01745329f), 0.0f, 0.02f));
+    hand[0] = OnRim(3.14159f - 2.8f, r);
+    hand[1] = OnRim(-2.8f, r);
+    wheel.Update(hand, hold, r, dt);
+    CHECK(wheel.Steer() < 0.95f);
+    // Let go, it returns.
+    hold[0] = hold[1] = false;
+    for (int i = 0; i < 100; i++)
+    {
+        wheel.Update(hand, hold, r, dt);
+    }
+    CHECK(Near(wheel.Angle(), 0.0f));
+    // A hand squeezed away from the rim does not take it by coming near.
+    hand[0] = {-0.6f, 0.0f, 0.0f};
+    hold[0] = true;
+    wheel.Update(hand, hold, r, dt);
+    hand[0] = OnRim(3.14159f, r);
+    wheel.Update(hand, hold, r, dt);
+    CHECK(!wheel.Held(0));
+    // One that strays off loses it.
+    hold[0] = false;
+    wheel.Update(hand, hold, r, dt);
+    hold[0] = true;
+    wheel.Update(hand, hold, r, dt);
+    CHECK(wheel.Held(0));
+    hand[0].z = 0.5f;
+    wheel.Update(hand, hold, r, dt);
+    CHECK(!wheel.Held(0));
+}
+
+// The arm: the rest pose's measures (assets/models/peds), the hand turned every way a hand turns.
+static void TestArm()
+{
+    namespace A = PortVRArm;
+    const float kFore[3][3] = {{0.0f, 0.24f, -0.11f}, {0.0f, 0.30f, -0.09f}, {0.05f, 0.20f, -0.04f}}; // before the body, high, at the hip
+    for (int side = 0; side < 2; side++)
+    {
+        const float s = side ? -1.0f : 1.0f;
+        for (const float* pAt : kFore)
+        {
+            A::Arm arm;
+            arm.mRight = side == 1;
+            arm.mShoulder = {0.0525f * s, 0.3252f, 0.0f};
+            arm.mUpper = 0.0707f;
+            arm.mFore = 0.055f;
+            arm.mWrist = {(0.045f + pAt[0]) * s, pAt[1], pAt[2]};
+            // The fingers ahead, the thumb up.
+            arm.mHand = {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}};
+            const A::Solved done = A::Solve(arm);
+            CHECK(fabsf(A::Length(done.mElbow - done.mShoulder) - arm.mUpper) < 1e-4f);
+            CHECK(fabsf(A::Length(arm.mWrist - done.mElbow) - arm.mFore) < 1e-4f && done.mStretch == 1.0f);
+            CHECK(done.mElbow.y < done.mShoulder.y && done.mElbow.x * s > 0.035f); // down, and beside the ribs
+            CHECK(fabsf(done.mTwist) < 1.0f && done.mBend < 1.1f);
+            // The bones' axes are turns, not mirrors, and the elbow folds forwards.
+            CHECK(A::Dot(A::Cross(done.mFore.x, done.mFore.y), done.mFore.z) > 0.999f);
+            CHECK(A::Dot(A::Cross(done.mUpper.x, done.mUpper.y), done.mUpper.z) > 0.999f);
+            CHECK(A::Dot(done.mFore.y * -1.0f, done.mUpper.z) < 1e-3f);
+            // A little turn of the hand moves the elbow a little.
+            for (int step = 1; step <= 40; step++)
+            {
+                A::Arm turned = arm;
+                const float roll = 0.035f * static_cast<float>(step);
+                turned.mHand.x = A::About(arm.mHand.x, arm.mHand.y, roll);
+                turned.mHand.z = A::About(arm.mHand.z, arm.mHand.y, roll);
+                A::Arm last = arm;
+                last.mHand.x = A::About(arm.mHand.x, arm.mHand.y, roll - 0.035f);
+                last.mHand.z = A::About(arm.mHand.z, arm.mHand.y, roll - 0.035f);
+                CHECK(A::Length(A::Solve(turned).mElbow - A::Solve(last).mElbow) < 0.012f);
+            }
+        }
+    }
+    // Out of reach the arm is straight and the hand still where it is.
+    A::Arm reaching;
+    reaching.mShoulder = {0.0525f, 0.3252f, 0.0f};
+    reaching.mUpper = 0.0707f;
+    reaching.mFore = 0.055f;
+    reaching.mWrist = {0.0525f, 0.3252f, -0.20f};
+    reaching.mHand = {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}};
+    const A::Solved reached = A::Solve(reaching);
+    CHECK(reached.mStretch > 1.0f && reached.mStretch < 1.5f && reached.mBend < 0.2f);
+}
+
+static void TestMagazine()
+{
+    Magazine mag;
+    const ReloadMode manual = kReloadManual;
+    mag.Update(0, 50, manual, 0.03f);
+    CHECK(mag.Rounds() == 12 && mag.Belt() == 38 && mag.CanFire(manual));
+    for (int left = 49; left >= 38; left--)
+    {
+        mag.Update(0, left, manual, 0.03f);
+    }
+    CHECK(mag.Rounds() == 0 && !mag.CanFire(manual) && mag.CanFire(kReloadAuto));
+    CHECK(mag.Eject(manual) && !mag.In() && !mag.Pull());
+    CHECK(!mag.Insert());
+    CHECK(mag.Take() && !mag.Take());
+    CHECK(mag.Insert() && mag.Rounds() == 12 && mag.CanFire(manual));
+    // A half full one thrown out loses no rounds.
+    mag.Update(0, 33, manual, 0.03f);
+    CHECK(mag.Rounds() == 7);
+    CHECK(mag.Eject(manual) && mag.Belt() == 33);
+    CHECK(mag.Take() && mag.Insert() && mag.Rounds() == 12);
+    // Another gun and back: each keeps its own.
+    mag.Update(1, 20, manual, 0.03f);
+    CHECK(mag.Rounds() == 20 && mag.Belt() == 0 && !(mag.Eject(kReloadSimple)));
+    mag.Update(0, 33, manual, 0.03f);
+    CHECK(mag.Rounds() == 12);
+    // Never more loaded than there is.
+    mag.Update(0, 5, manual, 0.03f);
+    CHECK(mag.Rounds() <= 5);
+    // Pulled out with the hand it keeps its rounds, and goes back in with them.
+    Magazine pulled;
+    pulled.Update(1, 60, manual, 0.03f);
+    pulled.Update(1, 40, manual, 0.03f);
+    CHECK(pulled.Rounds() == 10 && !pulled.EjectEmpty(manual) && pulled.Pull() && !pulled.In() && pulled.InHand() && !pulled.Pull());
+    CHECK(!pulled.CanFire(manual) && pulled.Belt() == 40 && pulled.Insert() && pulled.Rounds() == 10);
+    // A fresh one goes in over the old one.
+    CHECK(pulled.Take() && pulled.Insert() && pulled.Rounds() == 30 && pulled.CanFire(manual));
+    // The last round: the trigger throws the empty one out, and the button alone brings the next.
+    pulled.Update(1, 10, manual, 0.03f);
+    CHECK(pulled.Rounds() == 0 && pulled.EjectEmpty(manual) && !pulled.In() && !pulled.EjectEmpty(manual));
+    CHECK(pulled.Eject(manual) && !pulled.CanFire(manual));
+    for (int i = 0; i < 60; i++)
+    {
+        pulled.Update(1, 10, manual, 0.03f);
+    }
+    CHECK(pulled.CanFire(manual) && pulled.Rounds() == 10 && pulled.Belt() == 0);
+    // Nothing on the belt: the second press has nothing to bring.
+    CHECK(pulled.Eject(manual));
+    pulled.Update(1, 0, manual, 0.03f);
+    CHECK(!pulled.Eject(manual) && !pulled.Take());
+    // The simple change.
+    Magazine simple;
+    simple.Update(6, 20, kReloadSimple, 0.03f);
+    simple.Update(6, 17, kReloadSimple, 0.03f);
+    CHECK(simple.Rounds() == 3 && simple.Eject(kReloadSimple) && !simple.CanFire(kReloadSimple));
+    for (int i = 0; i < 60; i++)
+    {
+        simple.Update(6, 17, kReloadSimple, 0.03f);
+    }
+    CHECK(simple.Rounds() == 6 && simple.CanFire(kReloadSimple));
+    // The fists and what is thrown have none.
+    Magazine none;
+    none.Update(-1, 0, manual, 0.03f);
+    CHECK(none.CanFire(manual) && !none.Eject(manual) && !none.Take());
+    none.Update(5, 3, manual, 0.03f);
+    CHECK(none.CanFire(manual));
+}
+
+static void TestBody()
+{
+    const Pose head = {{0.3f, 0.1f, -0.2f}, {}};
+    CHECK(HolsterAt(Add(head.mAt, {0.24f, -0.70f, 0.0f}), head, 0.0f) == kHipRight);
+    CHECK(HolsterAt(Add(head.mAt, {0.17f, -0.05f, 0.2f}), head, 0.0f) == kBack);
+    CHECK(HolsterAt(Add(head.mAt, {-0.17f, -0.62f, -0.10f}), head, 0.0f) == kBelt);
+    CHECK(HolsterAt(Add(head.mAt, {-0.12f, -0.36f, -0.12f}), head, 0.0f) == kChest);
+    CHECK(HolsterAt(Add(head.mAt, {0.2f, -0.3f, -0.6f}), head, 0.0f) == kNoHolster);
+    // The belt goes all round, below the chest and within an easy reach.
+    CHECK(AtBelt(Add(head.mAt, {-0.17f, -0.62f, -0.10f}), head, 0.0f) && AtBelt(Add(head.mAt, {0.30f, -0.80f, 0.10f}), head, 0.0f));
+    CHECK(!AtBelt(Add(head.mAt, {0.0f, -0.25f, -0.35f}), head, 0.0f) && !AtBelt(Add(head.mAt, {0.0f, -0.6f, -0.6f}), head, 0.0f));
+    // The hip turns with the torso: a quarter to the left puts it ahead (-z becomes the left).
+    CHECK(HolsterAt(Add(head.mAt, {0.0f, -0.72f, -0.24f}), head, 1.5707963f) == kHipRight);
+
+    Swing swing;
+    const Vec away = {0, 0, -1};
+    CHECK(!swing.Update({0, 0, -1.0f}, away, 0.014f));
+    CHECK(swing.Update({0, 0, -2.5f}, away, 0.014f));
+    CHECK(!swing.Update({0, 0, -3.0f}, away, 0.014f));      // still the same blow
+    CHECK(!swing.Update({0, 0, 0}, away, 0.3f));
+    CHECK(!swing.Update({0, 0, 2.5f}, away, 0.014f));       // drawing it back is none
+    CHECK(swing.Update({0, 0, -2.5f}, away, 0.014f));
+
+    StickTurn turn;
+    CHECK(Near(turn.Update(0.9f, 30, 0.014f), -0.5236f));
+    CHECK(turn.Update(0.9f, 30, 0.014f) == 0.0f);
+    CHECK(turn.Update(0.0f, 30, 0.014f) == 0.0f);
+    CHECK(turn.Update(-0.9f, 45, 0.014f) > 0.78f);
+    CHECK(turn.Update(-0.9f, 0, 0.1f) > 0.0f);
+
+    CHECK(FollowYaw(0.0f, 0.3f, false, 1.0f) == 0.0f);
+    CHECK(Near(FollowYaw(0.0f, 1.5f, false, 2.0f), 1.15f, 0.01f));
+    CHECK(Near(FollowYaw(3.0f, -3.0f, true, 2.0f), -3.0f, 0.01f)); // the short way round
+    CHECK(Near(Leash({0, 0, 0}, {1, 5, 0}, 0.3f), {0.7f, 0, 0}));
+    CHECK(Near(Leash({0, 0, 0}, {0.2f, 5, 0}, 0.3f), {0, 0, 0}));
+
+    HandInput input;
+    CHECK(FingersFor(input, false).mOpen[0] > 0.9f);
+    input.mSqueeze = input.mTrigger = 1.0f;
+    input.mTriggerTouch = input.mThumbTouch = true;
+    const Fingers fist = FingersFor(input, false);
+    for (int i = 0; i < 5; i++)
+    {
+        CHECK(fist.mOpen[i] < -0.7f && fist.mOpen[i] >= -1.01f);
+    }
+}
+
+static void TestCarry()
+{
+    bool has[Carry::kTypes] = {};
+    Carry carry;
+    CHECK(carry.Step(-1, has, false) == -1);
+    CHECK(!carry.Draw()); // nothing to draw
+    has[0] = has[6] = true;
+    // The wheel's choice goes into the holster while the hands are empty.
+    CHECK(carry.Step(6, has, false) == -1 && carry.Weapon() == 6 && !carry.Drawn());
+    CHECK(carry.Draw() && !carry.Draw());
+    CHECK(carry.Step(-1, has, false) == 6);
+    CHECK(carry.Step(6, has, false) == 6);
+    // Another one chosen with a gun drawn is in the hand at once.
+    CHECK(carry.Step(0, has, false) == 0 && carry.Drawn());
+    CHECK(carry.Stow());
+    CHECK(carry.Step(0, has, false) == -1 && carry.Weapon() == 0);
+    CHECK(carry.Step(-1, has, false) == -1 && carry.Weapon() == 0); // it stays there
+    // Round the weapons he has, the fists left out, the gun where it was.
+    CHECK(carry.Next(1, has) && carry.Weapon() == 6 && !carry.Drawn());
+    CHECK(carry.Next(1, has) && carry.Weapon() == 0);
+    CHECK(carry.Next(-1, has) && carry.Weapon() == 6);
+    // The fists chosen put the gun away.
+    carry.Draw();
+    CHECK(carry.Step(-1, has, false) == 6);
+    CHECK(carry.Step(-1, has, false) == -1 && carry.Weapon() == 6 && !carry.Drawn());
+    // The last round.
+    carry.Draw();
+    CHECK(carry.Step(-1, has, false) == 6);
+    has[6] = false;
+    CHECK(carry.Step(6, has, false) == -1 && carry.Weapon() == -1);
+    // A frenzy's gun is the game's, whatever was drawn; what is left in the hand after it stays there.
+    CHECK(carry.Step(2, has, true) == 2);
+    CHECK(carry.Step(0, has, false) == 0 && carry.Drawn());
+    // A car's own weapon number is none of his.
+    carry.Reset();
+    CHECK(carry.Step(17, has, false) == -1);
+}
+
+static bool BehindWall(const Vec& at, void*)
+{
+    return at.x > 1.0f;
+}
+
+static void TestTouch()
+{
+    // Into a wall and along it.
+    const Vec at = SlideTo({0.5f, 0, 0}, {1.5f, 0.4f, 0.2f}, 0.01f, BehindWall, nullptr);
+    CHECK(at.x <= 1.0f && at.x > 0.98f);
+    CHECK(Near(at.y, 0.4f, 0.02f) && Near(at.z, 0.2f, 0.02f));
+    CHECK(Near(SlideTo({0, 0, 0}, {0.3f, -0.1f, 0.2f}, 0.01f, BehindWall, nullptr), {0.3f, -0.1f, 0.2f}));
+
+    // A car: a low bonnet in front, a high cabin behind.
+    Relief car;
+    const float lo[2] = {-1.0f, -2.0f}, hi[2] = {1.0f, 2.0f};
+    CHECK(!car.Touches({0, 0, 0.5f}, 0.1f));
+    car.Begin(lo, hi);
+    const auto box = [&car](float y0, float y1, float top) {
+        car.Add({-1, y0, 0.2f}, {1, y0, 0.2f}, {1, y1, 0.2f});
+        car.Add({-1, y0, 0.2f}, {1, y1, 0.2f}, {-1, y1, 0.2f});
+        car.Add({-1, y0, top}, {1, y0, top}, {1, y1, top});
+        car.Add({-1, y0, top}, {1, y1, top}, {-1, y1, top});
+    };
+    box(0.0f, 2.0f, 0.8f);
+    box(-2.0f, -0.05f, 1.4f);
+    CHECK(car.Touches({0, 1.0f, 0.6f}, 0.05f));
+    CHECK(!car.Touches({0, 1.0f, 1.1f}, 0.05f)); // over the bonnet
+    CHECK(car.Touches({0, -1.0f, 1.1f}, 0.05f)); // at the cabin
+    CHECK(!car.Touches({0, 1.0f, 0.05f}, 0.05f)); // under it
+    CHECK(!car.Touches({1.2f, 1.0f, 0.6f}, 0.05f));
+    CHECK(car.Touches({1.04f, 1.0f, 0.6f}, 0.05f));
+
+    RoomWalk walk;
+    CHECK(Length(walk.Update({0.10f, 0, 0}, false)) == 0.0f);
+    const Vec push = walk.Update({0.0f, 0, -0.2f}, false);
+    CHECK(push.y > 0.5f && Near(push.x, 0.0f)); // ahead
+    CHECK(walk.Update({0.1f, 0, 0}, false).x > 0.4f); // until he stands under the head
+    CHECK(Length(walk.Update({0.02f, 0, 0}, false)) == 0.0f);
+    CHECK(Length(walk.Update({0.5f, 0, 0}, true)) == 0.0f); // the stick goes first
+    // Against a wall he gives up after a moment, and tries again another way.
+    for (int i = 0; i < 40; i++)
+    {
+        walk.Update({0.0f, 0, -0.3f}, false, 0.0f, 0.0f, 0.014f);
+    }
+    CHECK(!walk.Walking());
+    CHECK(Length(walk.Update({0.0f, 0, -0.3f}, false, 0.0f, 0.0f, 0.014f)) == 0.0f);
+    CHECK(Length(walk.Update({0.3f, 0, 0}, false, 0.0f, 0.0f, 0.014f)) > 0.4f);
+    for (int i = 0; i < 100; i++)
+    {
+        walk.Update({0.3f, 0, 0}, false, 0.01f, 0.0f, 0.014f);
+    }
+    CHECK(walk.Walking()); // on his way
+    RoomWalk slides;
+    slides.Update({0.3f, 0, 0}, false);
+    CHECK(slides.Walking());
+    slides.Update({0.3f, 0, 0}, false, 0.0f, 0.06f, 0.014f);
+    CHECK(!slides.Walking()); // along a wall
+    CHECK(Near(RoomStep({0.2f, 0, 0}, {0.05f, 0, 0.3f}), {0.05f, 0, 0}));
+    CHECK(Near(RoomStep({0.2f, 0, 0}, {0.5f, 0, 0}), {0.2f, 0, 0}));
+    CHECK(Near(RoomStep({0.2f, 0, 0}, {-0.5f, 0, 0}), {0, 0, 0}));
+}
+
+// A hand of plain bones: a flat palm that looks along +x, four straight fingers down from it, a thumb at the front.
+PortVRHand::Hand PlainHand()
+{
+    PortVRHand::Hand hand;
+    for (int f = 0; f < 4; f++)
+    {
+        const float z = -0.003f + 0.0044f * static_cast<float>(f);
+        for (int k = 0; k < 3; k++)
+        {
+            hand.mJoint[f][k] = {-0.0025f, -0.019f - (k > 0 ? 0.0080f : 0.0f) - (k > 1 ? 0.0065f : 0.0f), z};
+            hand.mThick[f][k] = 0.0020f;
+            hand.mFist[f][k] = k == 1 ? 1.6f : 1.3f;
+        }
+        hand.mTip[f] = {-0.0025f, -0.0395f, z};
+    }
+    for (int y = 0; y < 22; y++)
+    {
+        for (int z = 0; z < 26; z++)
+        {
+            hand.mPalm.push_back({0.0f, -0.001f * static_cast<float>(y), -0.010f + 0.001f * static_cast<float>(z)});
+        }
+    }
+    for (int step = 0; step < PortVRHand::kThumbPlaces; step++)
+    {
+        const int root = step / PortVRHand::kThumbSteps % PortVRHand::kThumbSteps, bend = step % PortVRHand::kThumbSteps;
+        PortVRHand::V3* p = hand.mThumb[step / (PortVRHand::kThumbSteps * PortVRHand::kThumbSteps * PortVRHand::kThumbDrops)]
+                                             [step / (PortVRHand::kThumbSteps * PortVRHand::kThumbSteps) % PortVRHand::kThumbDrops][root][bend];
+        const float a = 0.15f * static_cast<float>(root), b = a - 0.15f * static_cast<float>(bend);
+        p[0] = {0.0f, -0.008f, -0.009f};
+        p[1] = p[0] + PortVRHand::V3{sinf(a), -cosf(a), 0.0f} * 0.010f;
+        p[2] = p[1] + PortVRHand::V3{sinf(b), -cosf(b), 0.0f} * 0.008f;
+    }
+    return hand;
+}
+
+void TestGrasp()
+{
+    using namespace PortVRHand;
+    const Hand hand = PlainHand();
+    const std::vector<Triangle> thin = Bar(0.0028f, 0.03f), thick = Bar(0.0060f, 0.03f);
+    const V3 at = {0.0f, -0.019f, 0.0f};
+    const Grasp a = Close(hand, thin, at), b = Close(hand, thick, at);
+    // The bar lies on the palm: its near side a little into the flesh and no more.
+    CHECK(fabsf(a.mShift.x - 0.0028f) < 0.0014f && a.mShift.x < 0.0030f);
+    CHECK(fabsf(b.mShift.x - 0.0060f) < 0.0014f && b.mShift.x < 0.0062f);
+    CHECK(a.mTouching == 4 && b.mTouching == 4);
+    for (int f = 0; f < 4; f++)
+    {
+        // Round a thin one the fingers close further, and they touch it without standing in it.
+        CHECK(a.mAngle[f][0] + a.mAngle[f][1] + a.mAngle[f][2] > b.mAngle[f][0] + b.mAngle[f][1] + b.mAngle[f][2]);
+        for (const Grasp* g : {&a, &b})
+        {
+            std::vector<Triangle> held = g == &a ? thin : thick;
+            for (Triangle& t : held)
+            {
+                t = {t.a + g->mShift, t.b + g->mShift, t.c + g->mShift};
+            }
+            V3 p[4];
+            FingerAt(hand, f, g->mAngle[f], p);
+            float nearest = 1.0f;
+            for (int k = 0; k < 3; k++)
+            {
+                const float gap = Clearance(p[k], p[k + 1], held, 0.02f);
+                CHECK(gap > 0.0020f * 0.6f);
+                nearest = fminf(nearest, gap);
+            }
+            CHECK(nearest < 0.0020f * 1.3f);
+        }
+    }
+    // A thing too short for the hand: the little finger goes with its neighbour instead of closing on nothing.
+    std::vector<Triangle> small = Bar(0.0050f, 0.0040f);
+    const Grasp c = Close(hand, small, at);
+    CHECK(c.mTouching < 4 && Near(c.mAngle[3][0], c.mAngle[2][0]));
+    // A trigger: the first finger lies along the gun until it is on it.
+    const V3 trigger = {0.0f, -0.012f, -0.003f};
+    const Grasp d = Close(hand, thick, at, &trigger);
+    CHECK(d.mAngle[0][1] < 0.3f);
+    V3 p[4];
+    FingerAt(hand, 0, d.mTrigger, p);
+    const V3 off = p[2] + (p[3] - p[2]) * 0.55f - (trigger + d.mShift); // and pulled, its pad is on the trigger
+    CHECK(sqrtf(off.x * off.x + off.y * off.y) < 0.003f);
+    CHECK(Inside({0.0f, 0.0f, 0.0f}, small) == false); // open at its ends: a way out along it meets nothing
+}
+
+int main()
+{
+    TestCarry();
+    TestTouch();
+    TestPoses();
+    TestWheel();
+    TestBrake();
+    TestMagazine();
+    TestArm();
+    TestBody();
+    TestGrasp();
+    printf(sFailed ? "%d checks failed\n" : "vr: all checks passed\n", sFailed);
+    return sFailed != 0;
+}

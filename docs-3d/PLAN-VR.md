@@ -1,8 +1,24 @@
 # PLAN-VR: pełna wersja PCVR reG2-3D
 
-> **2026-12-29: VR jest poza zakresem v0.2.0 i wyłączony w kodzie** (decyzja właściciela). Sesja OpenXR
-> (`port/vr/xr_session.cpp`) nie jest kompilowana: opcja `REG2_VR_BUILD` w `port/cmake3d.cmake` jest domyślnie
-> wyłączona (`-DREG2_VR_BUILD=ON` włącza ją z powrotem). Widok z pierwszej osoby na zwykłym ekranie (etap 1) zostaje.
+> **2026-12-30 (tura 1101): VR jest częścią głównego pliku wykonywalnego** (decyzja właściciela; zastępuje wyłączenie
+> z 2026-12-29). `REG2_VR_BUILTIN` w `port/cmake3d.cmake` jest domyślnie włączona na Linuksie i Windows. Od tury 1109
+> gra sama włącza VR, gdy uruchomiono ją z gogli albo gogle są podłączone; `--vr` i `--desktop` wymuszają wybór. Sterowanie i opis kodu:
+> [REFERENCE-3D.md](REFERENCE-3D.md), „Virtual reality".
+>
+> Zrobione z etapów: 2 (sesja, dwoje oczu, HUD na osobnej warstwie), 3 (kontrolery, menu, winieta), 5 (dłonie i palce
+> według spustu, chwytu i dotyku, ręce z IK), 6 (kabury, magazynki, trzy tryby przeładowania, chwyt oburącz, rzuty,
+> ciosy), 7 (kierownica w dłoniach, klakson, klamka od środka) i z 8 wsiadanie za klamkę oraz widoczne ciało.
+>
+> **Właściciel gra na Quest 3 przez WiVRn; zmiany z tury 1109 nie były jeszcze w goglach.** Sprawdzone bez gogli: tryb `REG2_VR_FAKE` i atrapa runtime'u
+> (`tools/vr/mock.sh`) z warstwą walidacji Khronosa. Zostają: strojenie w goglach (pozycja dłoni i kabur, komfort), pomiar
+> 90 kl./s, asymetryczna projekcja, zamek i suwak broni, lusterka, auta bez kotwic kokpitu, układ dla
+> leworęcznych.
+
+> **2026-12-30 (tura 1104): jedna broń w kaburze, kolizje, dotykanie świata, strona ustawień.** Koło broni wybiera broń,
+> która wisi na plecach albo na biodrze; dłoń wyciąga ją i chowa w każdej chwili (decyzja właściciela). Dawny układ
+> „wszystko na ciele" został jako ustawienie. Dłonie, broń i głowa zatrzymują się na ścianach, autach, przedmiotach
+> i ludziach. Podnoszenie znajdziek i odbieranie telefonów dłonią, radio i hamulec ręczny w aucie, chodzenie własnymi krokami.
+> Obowiązujący układ przycisków (baza: Quest 3, Touch Plus) jest w tabeli w §4 i w grze na stronie GAMEPAD LAYOUT.
 
 Stan na 2026-12-28. Zrobione są tekstury materiałów broni (§6.1) i bazowe modele dłoni (§3.4), reszta to plan. Liczby pochodzą z kodu, dokumentacji i plików
 `.glb` w drzewie roboczym z tego dnia. Czego nie udało się potwierdzić, zebrane jest w §10.
@@ -137,27 +153,30 @@ Samo zagęszczenie siatki nie da więc wyglądu dobrej gry VR. Potrzebna jest os
 | Ruch pieszo | lewa gałka, kierunek od głowy lub kontrolera |
 | Obrót | skokowy lub płynny, do wyboru |
 | Celowanie | z lufy trzymanej broni i prawdziwych przyrządów celowniczych; asysta i naprowadzanie pocisków wyłączone |
-| Noszenie broni | kabura na biodrze, broń długa na plecach, granaty na pasie; koło broni jako zapas |
+| Noszenie broni | jedna broń, wybrana na kole, na plecach albo na biodrze; do wyboru dawny układ: wszystko na ciele |
 | Wsiadanie | chwyt za klamkę lub przycisk, krótkie wygaszenie, gracz siedzi w fotelu |
 | Potrącenie, śmierć | kamera nie leci z ciałem: wygaszenie albo stabilny widok |
 | HUD | zegarek na nadgarstku: zdrowie, pieniądze, poszukiwania, radar; w aucie także deska |
 | Amunicja | widoczna w magazynku i na zegarku, bez napisów w powietrzu |
 | Menu, mapa, dialogi | panel w świecie, obsługa promieniem |
 
+Układ zrobiony w turze 1104:
+
 | Wejście (Touch Plus) | Pieszo | W aucie |
 | --- | --- | --- |
-| Lewa gałka | ruch; wciśnięcie: sprint | skręt, gdy ręka nie trzyma kierownicy |
-| Prawa gałka | obrót; w dół: skok | zmiana stacji |
-| Prawy spust | strzał, z pustą ręką cios | gaz |
-| Lewy spust | strzał z broni w lewej ręce | hamulec / wsteczny |
-| Chwyty | broń, magazynek, zamek, druga ręka | kierownica, klamka, radio |
-| A | użyj / wsiądź | wysiądź |
-| B | wyrzucenie magazynka; przytrzymanie: koło broni | broń auta |
-| X | działanie specjalne | klakson, syrena |
-| Y | mapa | hamulec ręczny |
-| Menu (lewy) | pauza | pauza |
+| Lewa gałka | ruch; wciśnięcie: sprint | skręt, gdy ręka nie trzyma kierownicy; wciśnięcie: koło radia |
+| Prawa gałka | lewo/prawo: obrót; góra/dół: następna/poprzednia broń; wciśnięcie: wyjmij lub schowaj broń; przytrzymanie: koło broni | góra/dół: broń auta; lewo/prawo: radio; wciśnięcie: strzał z broni auta |
+| Prawy spust | strzał, cios, rzut | gaz |
+| Lewy spust | celowanie | hamulec / wsteczny |
+| Prawy chwyt | przy kaburze: wyjmij / schowaj; przy przedmiocie: weź | kierownica; w czołgu przy uchwycie strzelca: prawy spust strzela |
+| Lewy chwyt | magazynek, druga ręka na broni, przedmiot, klamka | kierownica, klamka |
+| A | skok | hamulec ręczny |
+| B | wyrzucenie magazynka | klakson |
+| X | zaczepka | następna stacja |
+| Y | wsiądź | wysiądź |
+| Menu (lewy) | pauza; przytrzymanie 0,7 s: wyprostuj widok | to samo |
 
-Przyciski zależą od ręki trzymającej broń, więc układ dla leworęcznych jest lustrem. Profil OpenXR:
+Zamiana gałek: ustawienie MOVE STICK. Pełny układ dla leworęcznych (lustro) zostaje do zrobienia. Profil OpenXR:
 `/interaction_profiles/meta/touch_controller_plus`, zapasowo `/interaction_profiles/oculus/touch_controller`.
 
 ### 4.1 Sytuacje szczególne

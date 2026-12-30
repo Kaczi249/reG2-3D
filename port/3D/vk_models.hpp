@@ -150,6 +150,9 @@ bool Capturing();
 void SetCapture(bool on);
 // Drops the previous frame's draws; the texture registry stays (GL texture ids survive across frames).
 void BeginFrame();
+// PLAN-VR: the headset's other eye draws the same frame: the colour pass's draws are captured anew, for its own camera, and
+// the casters, the mirror and the bones stay.
+void NextEye();
 // Turn 317: bumped by BeginFrame — two shots that report the same serial belong to one captured frame.
 unsigned int FrameSerial();
 void AddDraw(const Draw& draw);

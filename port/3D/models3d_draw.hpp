@@ -4,6 +4,7 @@
 // per-frame part — which instances exist, and pushing them through one program.
 #pragma once
 
+#include "ped_physics.hpp"
 #include "gl_funcs.hpp"
 
 #include <vector>
@@ -11,6 +12,11 @@
 namespace PortModels3D
 {
 struct Mesh;
+}
+
+namespace PortPass3D
+{
+struct Camera;
 }
 
 namespace PortModels3DDraw
@@ -36,8 +42,8 @@ enum PedOutfitBits
     kPedJacket = 1u << 8,         // the leather jacket: shell over the shirt, collar, zip, chest zip pocket, back yoke
     kPedRolledSleeves = 1u << 9,  // the jacket sleeves rolled below the elbow (bare forearms) instead of long ones
     kPedWatch = 1u << 10,         // the wristwatch on the left wrist
-    // The NEKKID cheat's look (ped_looks.hpp: remap 26, the naked dummy): the store-dummy body alone (ped_mannequin,
-    // build_ped.py) — it hides every other ped part, so the body is smooth and featureless, with no clothes or hair.
+    // The NEKKID cheat's look (ped_looks.hpp: remap 26, the naked dummy): the undressed body in trunks (ped_mannequin,
+    // build_ped.py) — it hides every garment and keeps the head, the hair and the hands.
     kPedMannequin = 1u << 11,
     // The SWAT chest star on the vest (turn 961): drawn only by the look that sets the bit (build_ped.py
     // ped_vest_badge, the ConceptArts-GTA2-Sketch-SWAT2 star).
@@ -98,6 +104,34 @@ struct PedClipPlay
     float mRimAxis[3] = {};
 };
 
+// PLAN-VR: the player's own hands where the headset's controllers are, in the level (cells). The arm follows the hand.
+struct OwnHand
+{
+    bool mOn = false;
+    float mAt[3] = {};      // the middle of the fist
+    float mFingers[3] = {}; // the way of the outstretched fingers, and of a gun's barrel
+    float mThumb[3] = {};   // the way of the thumb along what the fist holds, and of a gun's top
+    float mOpen[5] = {};    // FingerPose's own scale: the index, the middle, the ring, the little finger, the thumb
+    float mSupport = 0.0f;  // the left hand on the gun in the right one: how far it takes the gun's own hold, 0..1
+    int mHolds = -1;        // a model in the hand beside the weapon (FindWeapon: a magazine)
+    bool mGun = false;      // the weapon is in this hand (the left one's: the second of a pair)
+    float mRim = 0.0f;      // how far the hand is closed round the rim of the steering wheel (or a handle), 0..1
+    float mRimThick = 0.0028f; // half the thickness of that rim or handle, in cells
+};
+struct OwnBody
+{
+    OwnHand mHand[2];     // left, right
+    bool mPlace = false;  // stand him under the headset: his place and his facing
+    float mX = 0.0f, mY = 0.0f, mAngle = 0.0f, mSink = 0.0f;
+    // The gun in the holster (FindWeapon), -1 for none: where its grip is, the way of its barrel and of its top.
+    int mStowed = -1;
+    float mStowAt[3] = {}, mStowAhead[3] = {}, mStowTop[3] = {};
+    // A magazine that falls out of the gun or out of the hand, placed the same way; -1 for none.
+    int mLoose = -1;
+    float mLooseAt[3] = {}, mLooseAhead[3] = {}, mLooseTop[3] = {};
+    bool mGunOpen = false; // the gun in the hand has no magazine in it
+};
+
 struct Instance
 {
     int mModel;
@@ -156,6 +190,7 @@ struct Instance
     // The first-person body leant back about its own eyes by this angle, in the colour passes only: the arms and the
     // gun follow a look upwards and stay in the picture (SetLastEyeTilt).
     float mEyeTilt = 0.0f;
+    bool mOwnHands = false;     // PLAN-VR: the arms go where SetOwnBody's hands are
     bool mFirstPerson = false;  // the player's own body seen from its eyes: the arms take the first-person holds
     // How far his aim points up (radians): the shoulders lift the arms and the gun by it (SetLastAimPitch).
     float mAimPitch = 0.0f;
@@ -255,6 +290,8 @@ struct Instance
     float mTurretAngle;
     // How far the steering wheel is turned, in radians, to the left positive (SetLastSteering).
     float mSteering = 0.0f;
+    // How far the handbrake's lever is pulled, 0 let go .. 1 (SetLastBrake).
+    float mBrake = 0.0f;
     // How far each of the car's doors is open, 0 shut .. 1 swung out, straight from the game's own Car_Door state
     // (car door states opening_2/open_1/closing_3 and the door's animation frame).
     float mDoors[4];
@@ -283,6 +320,13 @@ struct Instance
         int mWeaponModel;
         // Being electrocuted (Char_Anim_state::Electrocuted_17): the lying body quivers.
         float mShock;
+    // The body's physics (SetLastBody): its springs' pose this frame, and what a fall is worked out with.
+    PortPedPhysics::Body* mBody = nullptr;
+    PortPedPhysics::Motion mMotion;
+    PortPedPhysics::FloorAt mFloorAt = nullptr;
+    float mBodyDt = 0.0f;
+    int mBodyFrame = 0;
+    bool mFalls = false;
     // Somebody sitting in a car: the car's place in the list, -1 for everything else (SetLastRider).
     int mHost = -1;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
@@ -400,6 +444,11 @@ int PedMuzzleAge(const void* pSource);
 bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3]);
 // The action clip the body added last plays (the jump, the car doors, the punch, the falls and the lying poses).
 // `down` is a body that has gone down, which holds no weapon; `shock` 0..1 the current that shakes it.
+// The body's own physics (ped_physics.hpp), kept by the caller from frame to frame: `motion` is what its springs give this
+// frame's pose, `falls` a body off its feet, which goes down as a ragdoll over the ground `floorAt` tells of. `frame` is
+// the caller's own count of frames.
+void SetLastBody(PortPedPhysics::Body* pBody, const PortPedPhysics::Motion& motion, float dt, int frame, bool falls,
+                 PortPedPhysics::FloorAt floorAt);
 void SetLastPedClip(const PedClipPlay& clip, bool down = false, float shock = 0.0f);
 // How many bodies and cars were handed in so far: the next one's place in the list.
 int InstanceCount();
@@ -408,6 +457,8 @@ int InstanceCount();
 void SetLastRider(int host);
 // The car added last: its steering wheel turned by `angle` radians, to the left positive.
 void SetLastSteering(float angle);
+// And its handbrake's lever pulled by this share of its way, 0..1.
+void SetLastBrake(float pulled);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
@@ -452,6 +503,13 @@ void SetLastEyeHidden();
 void SetLastEyeFade(float fade);
 // PLAN-VR stage 1: the eye view sits in this instance (a car; Instance::mEyeInside).
 void SetEyeInside(int instance);
+// PLAN-VR: the first-person body of this frame (SetLastNoHead) takes these hands and this place. After the head's pose is
+// known and before anything is drawn. False when there is no such body.
+bool SetOwnBody(const OwnBody& body);
+// The steering wheel's turn of a car that is in the list already.
+void SetSteering(int instance, float angle);
+// And the lever of its handbrake.
+void SetBrake(int instance, float pulled);
 // The instance added last is the first-person view's own body (Instance::mNoHead).
 void SetLastNoHead();
 void SetLastEyeTilt(float pitch);
@@ -521,7 +579,12 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
 const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight);
 
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
-               bool additive, bool flat = false, bool noDepth = false, bool glow = false);
+               bool additive, bool flat = false, bool noDepth = false, bool glow = false, bool sharp = false);
+// The last effect is a streak that lies along `axis` (a unit vector in the level), `length` long seen from the side: every
+// camera that draws it works out its angle and how short it looks for itself.
+void SetLastEffectAxis(const float axis[3], float length);
+// The camera the effects' angles were made for, while other ones (a headset's eyes) draw them; null: the same.
+void EffectsMadeFor(const PortPass3D::Camera* pCamera);
 int Count();
 // Fingerprint of the dynamic casters (models, sprite cards) whose geometry can reach the sphere (x, y, z, reach):
 // two equal values mean nothing inside it moved, appeared or changed pose since the last call. The lamp shadow pass

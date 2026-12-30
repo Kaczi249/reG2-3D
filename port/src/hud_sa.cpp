@@ -1,6 +1,7 @@
 // The GTA San Andreas style HUD (HUD STYLE: NEW), after gennariarmando/classic-hud's SA layout: the weapon frame and
 // its ammo to the left of the clock, the clock, the armor and health bars and the green cash in the top right corner,
 // built from the game's own sprites and digit art (hud_sa.hpp). The radar stays the game's own.
+#include "../3D/frame3d.hpp" // reG2-3D (PLAN-VR): what is aimed at
 #include "hud_sa.hpp"
 
 #if defined(GTA2_PORT)
@@ -31,6 +32,11 @@
 #endif
 #if defined(GTA2_TOUCH_CONTROLS)
 #include "touch_controls.hpp"
+#endif
+#include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR)
+#if defined(REG2_VR)
+#include "minimap.hpp"
+#include "pause_menu.hpp"
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -619,14 +625,14 @@ u32 GangShade(const GangColours& gc, f32 k, f32 alpha = 1.0f)
 // block (the respect runs -100..100), the plus sign in the tube's right end while respect is not hostile (-19 and up)
 // and the minus sign in its left end while it is (below -19), the sign blinking at the extremes (-100 and 100), and
 // the mission respect dashes under the tube once reached: green at zero, yellow at 40, red at 80.
-void DrawGangRespectSa()
+void DrawGangRespectSa(const Canvas* pPlace = NULL)
 {
     if (!gGangPool_CA8 || !gGame_0x40 || !gpRng)
     {
         return;
     }
     EnsureGangColours();
-    const Canvas corner = MakeCornerCanvas();
+    const Canvas corner = pPlace ? *pPlace : MakeCornerCanvas();
     const u8 playerIdx = gGame_0x40->mLocalPlayer->get_idx();
     const bool blink = (gpRng->get_cur_rng() & 0xF) > 7;
     f32 rowTop = kGangTop;
@@ -1177,8 +1183,16 @@ void DrawDamageFlash()
 #endif
 } // namespace
 
+#if defined(REG2_VR)
+#include "../vr/vr_wrist.inl"
+#endif
+
 bool Active()
 {
+    if (PortVRPlay::WristHud()) // reG2-3D (PLAN-VR): the wrists have the numbers, whatever HUD STYLE says
+    {
+        return gGame_0x40 && gGame_0x40->mLocalPlayer;
+    }
     return PortSettings::HudStyleNew() && gGame_0x40 && gGame_0x40->mLocalPlayer && !bStartNetworkGame;
 }
 
@@ -1189,6 +1203,15 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
     {
         return;
     }
+#if defined(REG2_VR)
+    if (PortVRPlay::WristHud()) // reG2-3D (PLAN-VR)
+    {
+        sWristFont = textFont;
+        DrawBottomNames(MakeCanvas(), zoneFont, carFont);
+        DrawWristHint();
+        return;
+    }
+#endif
     // reG2-3D (turn 843): the top right group at the group's own scale, the bottom names at the HUD's
     const Canvas c = MakeGroupCanvas();
 #if defined(GTA2_PORT_SDL)
@@ -1216,7 +1239,7 @@ void DrawOverlays(s16 textFont)
     }
     Player* pPlayer = gGame_0x40->mLocalPlayer;
     DrawDamageFlash(); // reG2-3D: GitHub #161
-    if (PortSettings::Speedometer() && gViewCamera) // reG2-3D: GitHub #218
+    if (PortSettings::Speedometer() && gViewCamera && !PortVRPlay::WristHud()) // reG2-3D: GitHub #218
     {
         static unsigned sLastMs;
         const unsigned now = SDL_GetTicks();

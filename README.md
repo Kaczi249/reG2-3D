@@ -42,6 +42,8 @@ the 3D view.
 
 <!-- reG2-3D: what the fork adds, and what comes from reG2 -->
 - **3D view:** a camera behind the character, on foot and in vehicles, with mouse look and a crosshair.
+- **VR (experimental):** PC VR through OpenXR on Linux and Windows, with motion controllers: a steering wheel to turn by hand,
+  car doors, a holster, magazines, a HUD on the wrists, and hands that touch and take things. It turns on when the game is started from a headset or one is connected (`--vr` and `--desktop` choose); the controls are in the [reference](docs-3d/REFERENCE-3D.md#virtual-reality-turn-1101).
 - **3D models:** all 83 cars, animated pedestrians, weapons and props, in a city built from the game's own map.
 - **Light and weather:** day and night, soft shadows, street lamps, headlights, neon, rain and thunderstorms. Optional
   path tracing with the Vulkan renderer, for graphics cards with ray tracing.
@@ -163,7 +165,7 @@ If you share or host a modified version of the AGPL code, you must offer its sou
 | [xz (liblzma)](https://tukaani.org/xz/) | 5.8.5 | 0BSD | Decompression |
 | [ANGLE](https://chromium.googlesource.com/angle/angle) | 2026-12-20 | [BSD](port/packaging/windows/licenses/ANGLE.txt), with [Abseil](port/packaging/windows/licenses/abseil-cpp.txt) under Apache 2.0 | OpenGL ES on Direct3D 11 (Windows) |
 | [Vulkan headers](https://github.com/KhronosGroup/Vulkan-Headers) | | Apache 2.0 or MIT | Vulkan renderer |
-| [OpenXR headers](https://github.com/KhronosGroup/OpenXR-SDK) | | Apache 2.0 or MIT | Experimental VR (Linux) |
+| [OpenXR headers](https://github.com/KhronosGroup/OpenXR-SDK) | | Apache 2.0 or MIT | Experimental VR (Linux, Windows) |
 | [AppImage runtime](https://github.com/AppImage/type2-runtime) | 20251108 | MIT | The AppImage |
 | [fflate](https://github.com/101arrowz/fflate) | | [MIT](port/web/site/vendor/fflate.LICENSE) | reG2's web version |
 | [idb-keyval](https://github.com/jakearchibald/idb-keyval) | | [Apache 2.0](port/web/site/vendor/idb-keyval.LICENSE) | reG2's web version |

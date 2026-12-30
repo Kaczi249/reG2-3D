@@ -5,6 +5,7 @@
 #include "../3D/frame3d.hpp"
 #include "../3D/stream3d.hpp"
 #include "../3D/device_bench.hpp"
+#include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
 // reG2-3D (turn 962): the view change's veil and defocus GLSL, shared with the 3D pass's own picture shaders.
 #include "reg2_shaders_text.hpp"
 #include <algorithm>
@@ -2218,6 +2219,11 @@ void GLRenderer::ApplyState(u32 state, int smooth)
             gl.glEnable(GL_BLEND);
             gl.glBlendFunc(GL_ONE, mTargetsShadows ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
         }
+        else if ((state & RS_BLEND_ALPHA) && mLayerAlpha) // reG2-3D
+        {
+            gl.glEnable(GL_BLEND);
+            gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        }
         else if (state & RS_BLEND_ALPHA)
         {
             gl.glEnable(GL_BLEND);
@@ -2737,6 +2743,24 @@ void GLRenderer::PresentImage(const u8* pRgba, s32 width, s32 height, s32 drawab
     gl.glDisable(GL_BLEND);
     DrawFullscreen();
     mStateValid = false;
+    // reG2-3D (PLAN-VR, turn 1113): the picture ends the headset's frame too, on its flat screen in its own shape. The
+    // texture has its top row first, as the game's frame has.
+    if (PortVR::Wanted())
+    {
+        if (!PortPass3D::Renderer())
+        {
+            PortPass3D::SetRenderer(this); // a movie comes before the first frame of anything else
+        }
+        if (!mImageFbo)
+        {
+            gl.glGenFramebuffers(1, &mImageFbo);
+        }
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, mImageFbo);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mSurfaceTex, 0);
+        PortVR::EndScene(this, mImageFbo, width, height);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        mStateValid = false;
+    }
 }
 
 void GLRenderer::ReadPresented(std::vector<u8>& out, s32 drawableW, s32 drawableH)

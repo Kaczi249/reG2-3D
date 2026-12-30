@@ -6,6 +6,8 @@
 #include "menu_shell.hpp"
 // reG2-3D (turn 1012): MENU STYLE NEW's main menu pages (menu_front.inl)
 #include "menu.hpp"
+#include "settings.hpp"
+#include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
 #include "gbh_graphics.hpp"
 #include "types.hpp"
 #include <math.h>
@@ -491,6 +493,11 @@ bool SkipsBackground()
 // (between the photos), then the logo in the middle.
 bool CreditsOverlay()
 {
+    const wchar_t* pHint = nullptr;
+    if (PortVR::Running()) // reG2-3D (PLAN-VR, turn 1113): what ends them, for who has no keyboard
+    {
+        pHint = PortSettings::Translate(L"TRIGGER - QUIT THE GAME");
+    }
     if (Modern() != kModernCredits)
     {
         return false;
@@ -505,6 +512,11 @@ bool CreditsOverlay()
         const f32 x = (PortMenuShell::FrameLeft() + PortMenuShell::FrameRight() - static_cast<f32>(kPadW)) / 2;
         Picture(kSlot, kPadW, kPadH, sPixels.data(), sVersion, x, static_cast<f32>(kPadTop), x + static_cast<f32>(kPadW),
                 static_cast<f32>(kPadBottom));
+    }
+    if (pHint)
+    {
+        const f32 size = 1.3f;
+        PortMenu::ScreenRawText(pHint, 320.0f - PortMenu::ScreenRawText(pHint, 0, 0, size, true, false) * 0.5f, 454.0f, size, true);
     }
     return true;
 }

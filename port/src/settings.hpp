@@ -157,6 +157,28 @@ enum Id
     kRenderScale,
     // reG2-3D (turn 1065): CHARACTER MODEL — the player in 3D: CLASSIC in the vest, NEW in the jacket (port/3D/ped_looks.hpp)
     kOutfit,
+    // reG2-3D (PLAN-VR): the headset and how its controllers turn, reload and keep the view easy (port/vr/)
+    kVrTurn,
+    kVrReload,
+    kVrComfort,
+    // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page's others
+    kVrHeight,
+    kVrTurnSpeed,
+    kVrMoveHand,
+    kVrSticks,
+    kVrRoomWalk,
+    kVrCarry,
+    kVrHolster,
+    kVrGrip,
+    kVrCollision,
+    kVrBlows,
+    kVrSteer,
+    kVrRumble,
+    kVrHudSize,
+    kVrHudAway,
+    // reG2-3D (turn 1108): the EFFECTS page's PEOPLE group (port/3D/ped_physics.hpp)
+    kRagdoll,
+    kBodyPhysics,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -187,6 +209,11 @@ enum Id
     kMinimapGroup,
     // reG2-3D (turn 993): the GAME page's SEUKO MOD group (the mod menu and its native cheats)
     kSeukoGroup,
+    // reG2-3D (PLAN-VR): the VIRTUAL REALITY page's groups
+    kVrMoveGroup,
+    kVrHandsGroup,
+    // reG2-3D (turn 1108): the EFFECTS page's PEOPLE group (RAGDOLL, BODY PHYSICS)
+    kPeopleGroup,
     kGroupsEnd,
 };
 
@@ -220,6 +247,8 @@ extern const s32 kNumWorldSettings;
 // reG2-3D: the CAMERA page: 3D view and camera settings
 extern const Id kCameraSettings[];
 extern const s32 kNumCameraSettings;
+extern const Id kVrSettings[]; // reG2-3D (PLAN-VR)
+extern const s32 kNumVrSettings;
 extern const Id kDisplaySettings[];
 extern const s32 kNumDisplaySettings;
 extern const Id kSoundSettings[];
@@ -382,6 +411,9 @@ bool FacePedals();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE (gore.hpp): dead bodies stay while the player is near, the share of
 // pools of blood drawn bigger in percent, pools that last twice as long and dry to a stain, and who footprints.
 bool KeepBodies();
+// reG2-3D (turn 1108): the 3D view's bodies fall by their own weight; the living lean and give with their own movement
+bool Ragdoll();
+bool BodyPhysics();
 s32 BigPools();
 bool LongerBlood();
 s32 Footprints();
@@ -421,6 +453,25 @@ s32 SteerCurve();
 s32 PedalCurve();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (punch.hpp): attack with the fists even with a weapon drawn, on foot.
 bool Punch();
+// reG2-3D (PLAN-VR): VR TURN (0 steps of 30 degrees, 1 of 45, 2 smooth), VR RELOAD (PortVR::ReloadMode) and
+// VR COMFORT (port/vr/vr_play.cpp).
+s32 VrTurn();
+s32 VrReload();
+s32 VrComfort(); // 0 off, 1 light, 2 strong
+s32 VrHeight();  // centimetres
+s32 VrTurnSpeed(); // 1..3
+bool VrMoveHand(); // the left hand leads the walk, not the head
+bool VrStickRight(); // the right stick walks
+bool VrRoomWalk();
+s32 VrCarry();   // 0 the one gun of the holster, 1 all on the body
+s32 VrHolster(); // 0 on the back, 1 at the hip
+bool VrGripHold(); // the gun is in the hand only while it is squeezed
+bool VrCollision();
+bool VrBlows();
+s32 VrSteer();   // 0 the wheel in the hands, 1 the stick
+s32 VrRumble();  // percent
+s32 VrHudSize(); // percent
+s32 VrHudAway(); // tenths of a metre
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (pad_layout.hpp): 0 AUTO (the pad at hand), 1 XBOX,
 // 2 PLAYSTATION, 3 NINTENDO.
 s32 PadPicture();

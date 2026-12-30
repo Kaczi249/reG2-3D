@@ -20,6 +20,8 @@
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code - the gun's barrel end for the muzzle smoke
 #include "../3D/models3d_draw.hpp"
+#include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
+#include "Player.hpp"
 // reG2-3D (turn 632): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
 #endif
@@ -80,6 +82,7 @@ struct Casing
     f32 mAngle, mSpin; // its length's on the screen, in radians, and how fast it turns
     f32 mTumble; // end over end in the air
     bool mShell; // a shotgun's: red, with a brass end
+    f32 mSize; // reG2-3D (PLAN-VR): against the size the views from above need
 };
 
 struct Seen
@@ -440,8 +443,8 @@ void EmitPuff(const Puff& p, f64 now)
 void EmitCasing(const Casing& c, u32 a)
 {
     // reG2-3D (turn 632): brass or a red shell, its length scaled by the tumble while it is in the air.
-    const f32 len = c.mShell ? 0.055f : 0.040f;
-    const f32 thick = c.mShell ? 0.018f : 0.013f;
+    const f32 len = (c.mShell ? 0.055f : 0.040f) * c.mSize;
+    const f32 thick = (c.mShell ? 0.018f : 0.013f) * c.mSize;
     const bool inAir = c.mZ > 0.0f;
     // End over end in the air: it keeps its length but turns its open end to the camera.
     const f32 spin = inAir ? fmaxf(fabsf(cosf(c.mTumble)), 0.35f) : 1.0f;
@@ -571,6 +574,23 @@ void Shot(const Sprite* pShooter)
         c.mSpin = (turn < 0.5f ? -1.0f : 1.0f) * (8.0f + 8.0f * turn);
         c.mTumble = 0.0f;
         c.mShell = pWeapon && pWeapon->mWeaponType == weapon_type::shotgun;
+        c.mSize = 1.0f;
+        float end[3], way[3];
+        if (PortVR::Running() && gGame_0x40 && gGame_0x40->mLocalPlayer && gGame_0x40->mLocalPlayer->mPlayerPed &&
+            gGame_0x40->mLocalPlayer->mPlayerPed->GetSprite() == pShooter && PortModels3DDraw::PedMuzzleRay(pShooter, end, way))
+        {
+            // reG2-3D (PLAN-VR): out of the gun he holds before his own eyes, to its right and as small as it is: they flew past
+            // the face, each as long as a hand.
+            const f32 flat = fmaxf(sqrtf(way[0] * way[0] + way[1] * way[1]), 0.1f), slow = 0.5f * speed;
+            const f32 rightX = -way[1] / flat, rightY = way[0] / flat;
+            c.mX = end[0] - way[0] * 0.035f + rightX * 0.004f;
+            c.mY = end[1] - way[1] * 0.035f + rightY * 0.004f;
+            c.mZ = fmaxf(end[2] - way[2] * 0.035f - ground, 0.02f);
+            c.mVx = rightX * slow - way[0] * back * 0.3f;
+            c.mVy = rightY * slow - way[1] * back * 0.3f;
+            c.mVz *= 0.35f;
+            c.mSize = 0.24f;
+        }
     }
 }
 

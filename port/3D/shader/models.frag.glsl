@@ -578,7 +578,19 @@ void main()
 // warm, the way light that has bounced off skin and cloth does.
   if (uSelfLit > 0.001)
   {
-    albedo *= pow(vec3(clamp(length(vLocalNrm), 0.05, 1.0)), vec3(0.90, 1.04, 1.10));
+    float sky = length(vLocalNrm);
+    if (uMatKind < -0.5)
+    {
+// Skin (uMatKind -1): four fifths of the range are the shade, what is over them the blood under the skin (the cheeks, the
+// nose, the ears), and light that has gone through flesh falls redder still.
+      sky *= 1.25;
+      albedo *= mix(vec3(1.0), vec3(1.05, 0.80, 0.78), clamp((sky - 1.0) * 4.0, 0.0, 1.0));
+      albedo *= pow(vec3(clamp(sky, 0.05, 1.0)), vec3(0.78, 1.08, 1.18));
+    }
+    else
+    {
+      albedo *= pow(vec3(clamp(sky, 0.05, 1.0)), vec3(0.90, 1.04, 1.10));
+    }
   }
 #if !defined(REG2_LOW)
 // An authored street object (the phone booth) has loose texels of its own, so its grime is procedural: a

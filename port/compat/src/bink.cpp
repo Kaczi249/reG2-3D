@@ -172,6 +172,11 @@ BINKDEC s32 __stdcall BinkWait(BINK* hbink)
     const Uint64 due = m->mStartNs + (Uint64)(m->mHeader.current_frame - 1) * m->mFrameNs;
     if (now >= due)
     {
+        // reG2-3D (PLAN-VR, turn 1113): after a long stop (the headset opens) it goes on from here, not in a rush to catch up.
+        if (now - due > 500 * SDL_NS_PER_MS)
+        {
+            m->mStartNs += now - due;
+        }
         return 0;
     }
 #if defined(__EMSCRIPTEN__)

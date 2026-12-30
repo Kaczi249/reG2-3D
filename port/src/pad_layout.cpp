@@ -11,6 +11,7 @@
 #include "menu.hpp"
 #include "png.hpp"
 #include "settings.hpp"
+#include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -406,9 +407,81 @@ s32 PictureKind()
 #endif
 }
 
+#if defined(REG2_VR)
+namespace
+{
+// reG2-3D (PLAN-VR, turn 1104): the headset's two controllers, as the Quest 3's have their buttons, in place of the pad's
+// picture: a column for each hand.
+void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
+{
+    struct Row
+    {
+        const wchar_t* mButton;
+        const wchar_t* mFoot[2]; // what it does, and what else
+        const wchar_t* mCar[2];
+    };
+    static const s32 kRows = 7;
+    static const Row kHands[2][kRows] = {{{L"STICK", {L"MOVE", NULL}, {L"STEER", NULL}},
+                                          {L"L3", {L"SPRINT", L"TAUNT"}, {L"RADIO DIAL", NULL}},
+                                          {L"TRIGGER", {L"AIM", NULL}, {L"BRAKE", NULL}},
+                                          {L"GRIP", {L"GRAB", L"RELOAD"}, {L"STEERING WHEEL", NULL}},
+                                          {L"X", {L"DRAW OR PUT AWAY", NULL}, {L"NEXT STATION", NULL}},
+                                          {L"Y", {L"ENTER OR EXIT", NULL}, {L"ENTER OR EXIT", NULL}},
+                                          {L"MENU", {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}, {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}}},
+                                         {{L"STICK", {L"TURN", L"NEXT WEAPON"}, {L"NEXT STATION", L"NEXT WEAPON"}},
+                                          {L"R3", {L"WEAPON WHEEL", NULL}, {L"HORN", NULL}},
+                                          {L"TRIGGER", {L"ATTACK", NULL}, {L"GAS", NULL}},
+                                          {L"GRIP", {L"DRAW OR PUT AWAY", L"GRAB"}, {L"STEERING WHEEL", L"HANDBRAKE"}},
+                                          {L"A", {L"JUMP", NULL}, {L"ATTACK", NULL}},
+                                          {L"B", {L"RELOAD", NULL}, {L"HANDBRAKE", NULL}},
+                                          {NULL, {NULL, NULL}, {NULL, NULL}}}};
+    // The hands side by side, as large as the page has the room for: it is read on a screen two metres off.
+    const f32 step = fminf(42.0f, (areaBottom - areaTop) / static_cast<f32>(kRows + 1));
+    const f32 kColumn = 290.0f, kDoes = 88.0f;
+    wchar_t text[96];
+    const size_t room = sizeof(text) / sizeof(text[0]);
+    // A text on a row, made smaller where it is wider than its place.
+    const auto put = [&](const wchar_t* pText, f32 x, f32 y, f32 size, f32 most, bool small)
+    {
+        const f32 wide = PortMenu::ScreenRawText(pText, 0, 0, size, small, false);
+        const f32 fit = wide > most ? most / wide : 1.0f;
+        PortMenu::ScreenRawText(pText, left + x * scale, top + (y + 8.0f * size * (1.0f - fit)) * scale, scale * size * fit, small, true);
+    };
+    for (s32 hand = 0; hand < 2; hand++)
+    {
+        const f32 x = hand ? 326.0f : 24.0f;
+        put(PortSettings::Translate(hand ? L"RIGHT" : L"LEFT"), x, areaTop + step * 0.2f, 1.4f, kColumn, true);
+        for (s32 i = 0; i < kRows && kHands[hand][i].mButton; i++)
+        {
+            const Row& row = kHands[hand][i];
+            const wchar_t* const* pDoes = sInCar ? row.mCar : row.mFoot;
+            const f32 y = areaTop + step * (static_cast<f32>(i) + 0.95f);
+            put(row.mButton, x, y, 1.0f, kDoes - 10.0f, false);
+            if (pDoes[1])
+            {
+                PortSettings::Format(text, room, L"%ls / %ls", PortSettings::Translate(pDoes[0]), PortSettings::Translate(pDoes[1]));
+            }
+            else
+            {
+                PortSettings::Format(text, room, L"%ls", PortSettings::Translate(pDoes[0]));
+            }
+            put(text, x + kDoes, y, 1.0f, kColumn - kDoes, false);
+        }
+    }
+}
+} // namespace
+#endif
+
 void Draw(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
 {
 #if defined(GTA2_PORT_SDL)
+#if defined(REG2_VR)
+    if (PortVR::Running()) // reG2-3D (PLAN-VR)
+    {
+        DrawHeadset(scale, left, top, areaTop, areaBottom);
+        return;
+    }
+#endif
     const s32 kind = PictureKind();
     if (!Load(kind) || areaBottom - areaTop < 40.0f)
     {

@@ -111,6 +111,9 @@ class GLRenderer : public IRenderer
     // reG2-3D: drops the renderer's cached state. A pass of its own has just changed the program, the vertex array, the
     // blend mode and the draw buffers, so the next queued draw must set them again.
     void InvalidateState() { SetDrawBuffers(); mStateValid = false; }
+    // reG2-3D (PLAN-VR): the frame is a layer over another picture (the HUD in a headset): its alpha is how much of
+    // it is covered, and its colours come out weighted with that.
+    void SetLayerAlpha(bool on) { mLayerAlpha = on; }
     // Draws whatever the game has queued so far: the 3D pass composites into the same frame buffer while the game's
     // own triangles are still queued until the frame ends.
     void FlushPending() { Flush(); }
@@ -371,6 +374,7 @@ class GLRenderer : public IRenderer
     void CopyStagedTextures();
     GLuint mWhiteTex;
     GLuint mSurfaceTex;
+    GLuint mImageFbo = 0; // reG2-3D (PLAN-VR): mSurfaceTex as a frame, for the headset (PresentImage)
     s32 mSurfaceW;
     s32 mSurfaceH;
     std::vector<u32> mSurfaceRgba;
@@ -399,6 +403,7 @@ class GLRenderer : public IRenderer
     u32 mBatchState;
     u32 mAppliedState;
     bool mStateValid;
+    bool mLayerAlpha = false; // reG2-3D: SetLayerAlpha
 
     f32 mOffsetX;
     f32 mOffsetY;

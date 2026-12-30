@@ -55,7 +55,11 @@ const f32 kModernTabGap = 30.0f;
 // The categories in the options' column: every options page of the classic menu but CONTROLS (a list of its own
 // categories there, which stand in the column here).
 const Page kModernPages[] = {kGamePage,    kPlayerPage,  kWorldPage,  kGraphicsPage, kEffectsPage,   kCameraPage,     kDisplayPage,
-                             kMinimapPage, kSoundPage,   kGeneralPage, kAimingPage,  kPadPage,       kPadLayoutPage, kKeyBindingsPage};
+                             kMinimapPage, kSoundPage,   kGeneralPage, kAimingPage,  kPadPage,       kPadLayoutPage, kKeyBindingsPage,
+#if defined(REG2_VR)
+                             kVrPage, // reG2-3D (PLAN-VR)
+#endif
+};
 const s32 kNumModernPages = GTA2_COUNTOF_S(kModernPages);
 
 // The tab row's order, and each tab's name (by PauseTab).
@@ -100,12 +104,12 @@ s32 ModernCategories(Page* pPages, bool* pGaps)
     for (s32 i = 0; i < kNumModernPages; i++)
     {
         const Page page = kModernPages[i];
-        if (sNetwork && (page == kGamePage || page == kPlayerPage || page == kWorldPage))
+        if ((sNetwork && (page == kGamePage || page == kPlayerPage || page == kWorldPage)) || !PageShown(page))
         {
             continue;
         }
         pPages[n] = page;
-        pGaps[n] = n && (page == kGraphicsPage || page == kSoundPage || page == kGeneralPage);
+        pGaps[n] = n && (page == kGraphicsPage || page == kSoundPage || page == kGeneralPage || page == kVrPage);
         n++;
     }
     return n;

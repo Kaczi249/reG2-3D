@@ -1,6 +1,7 @@
 // The minimap in the HUD's bottom left corner in one of its skins, the MAP waypoint's arrow by the player, and the drawing
 // both maps share.
 #include "minimap.hpp"
+#include "hud_sa.hpp"
 #include "minimap_internal.hpp"
 #include "Hud.hpp"
 #if defined(GTA2_PORT_SDL)
@@ -19,6 +20,7 @@
 #include "settings.hpp"
 #include "sprite.hpp"
 #include "winmain.hpp"
+#include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR): after windows.h, its GL header leaves timeGetTime out of it
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's radar rotation and GPS route
 #include "radar3d.hpp"
 #if defined(GTA2_TOUCH_CONTROLS)
@@ -681,9 +683,31 @@ bool MinimapRect(f32* pRect)
     return sMinimapDrawn;
 }
 
+#if defined(GTA2_PORT_SDL)
+static const f32* spOwnPlace; // reG2-3D (PLAN-VR): DrawIn's
+#endif
+
+void DrawIn(const f32* pRect)
+{
+#if defined(GTA2_PORT_SDL)
+    spOwnPlace = pRect;
+    Draw();
+    spOwnPlace = NULL;
+#else
+    (void)pRect;
+#endif
+}
+
 void Draw()
 {
 #if defined(GTA2_PORT_SDL)
+#if defined(REG2_VR)
+    if (!spOwnPlace && PortVRPlay::WristHud()) // reG2-3D (PLAN-VR): on the left wrist, and first of the whole HUD
+    {
+        PortHudSa::DrawWrists();
+        return;
+    }
+#endif
     sHidesArrows = false;
     sMinimapDrawn = false;
     // None in a network game: it would show the players the game's arrows hide, and more streets than CAMERA ZOOM.
@@ -693,13 +717,19 @@ void Draw()
     }
     // A HUD screen of its own gives it a place, there whatever MINIMAP says.
     f32 place[4];
-    const bool placed = PortHudScreen::Place(PortHudScreen::kMinimap, place);
+    const bool placed = spOwnPlace || PortHudScreen::Place(PortHudScreen::kMinimap, place);
+    if (spOwnPlace)
+    {
+        memcpy(place, spOwnPlace, sizeof(place));
+    }
     const Sprite* pSprite = (placed || PortSettings::Minimap()) && gViewCamera ? ReadySprite() : NULL;
     if (!pSprite)
     {
         return;
     }
-    const Skin& skin = kSkins[PortSettings::MinimapSkin()];
+    // reG2-3D (PLAN-VR): on the wrist it is a bare disc, the edge is vr_wrist.inl's.
+    static const Skin kBare = {kNumSlots, kNumSlots, 88.0f, 88.0f, 0.0f, true, kNumSlots, kNumSlots, {0, 0}, {0, 0}, 0.0f};
+    const Skin& skin = spOwnPlace ? kBare : kSkins[PortSettings::MinimapSkin()];
     // At the screen's bottom left, kept at its distance from that corner of the safe area. The touch controls' stick has
     // that corner: then under the respect bars (three rows 27 apart from 11, Hud.cpp), smaller if the stick needs it.
     const f32 hud = ToF(gViewCamera->mUiScale);
@@ -772,8 +802,11 @@ void Draw()
     {
         DrawFrame(v, skin, skin.mGlass, frameLeft, frameTop, width);
     }
-    SealFrame(skin.mFrame, skin.mInset);
-    DrawFrame(v, skin, skin.mFrame, frameLeft, frameTop, width);
+    if (skin.mFrame != kNumSlots) // reG2-3D (PLAN-VR)
+    {
+        SealFrame(skin.mFrame, skin.mInset);
+        DrawFrame(v, skin, skin.mFrame, frameLeft, frameTop, width);
+    }
     DrawLamps(v, skin, frameLeft, frameTop, width);
     sHidesArrows = PortSettings::MinimapOnly();
 #endif

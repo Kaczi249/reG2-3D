@@ -3,6 +3,7 @@
 #include "port_platform.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): whether the 3D view is on (port_MouseEndFrame)
 #include "../../3D/frame3d.hpp"
+#include <math.h>
 
 namespace
 {
@@ -53,6 +54,34 @@ void port_MouseEvent(const SDL_Event& e)
         default:
             break;
     }
+}
+
+// reG2-3D (PLAN-VR): a hand in the headset points at the frame (0..1 across it) in the mouse's place: `moved` when it has
+// gone somewhere else, `press` 1 as its trigger goes down, -1 as it comes up, `wheel` in notches.
+void port_PointMouse(float u, float v, bool moved, int press, float wheel)
+{
+    int windowW = 0, windowH = 0, screenW = 640, screenH = 480;
+    if (SDL_Window* pWindow = port_MainSDLWindow())
+    {
+        SDL_GetWindowSize(pWindow, &windowW, &windowH);
+    }
+    port_FrameSize(&screenW, &screenH);
+    port_FrameScreenSize(&screenW, &screenH);
+    float rectW = static_cast<float>(screenW), rectH = static_cast<float>(screenH);
+    if (windowW > 0 && windowH > 0 && screenW > 0 && screenH > 0)
+    {
+        rectW = fminf(static_cast<float>(windowW), static_cast<float>(windowH) * rectW / rectH);
+        rectH = rectW * static_cast<float>(screenH) / static_cast<float>(screenW);
+    }
+    if (moved || press > 0)
+    {
+        sX = (static_cast<float>(windowW) - rectW) / 2.0f + u * rectW;
+        sY = (static_cast<float>(windowH) - rectH) / 2.0f + v * rectH;
+        sMoved = true;
+    }
+    sLeft += press > 0 ? 1 : 0;
+    sLeftDown = press > 0 || (sLeftDown && press == 0);
+    sWheel += wheel;
 }
 
 void port_MousePos(float* pX, float* pY)

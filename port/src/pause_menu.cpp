@@ -31,6 +31,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause tabs are drawn by the separate GTA2 presentation module.
 #include "pause_menu_gta2.hpp"
 #include "menu_shell.hpp"
+#include "../vr/vr_menu.hpp" // reG2-3D (PLAN-VR)
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE on the RADIO line (port/src/mixtape.cpp)
 #include "mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL takes NEXT STATION in a radio car (port/src/radio_dial.cpp)
@@ -477,6 +478,11 @@ static bool MapOnHudScreen(f32* pPage)
 
 static void LeaveMap()
 {
+    if (!sMapDirect && PortVRMenu::ComeHome()) // reG2-3D (PLAN-VR)
+    {
+        PlaySound(PortMenu::kWentBack);
+        return;
+    }
     if (sMapDirect)
     {
         PlaySound(PortMenu::kWentBack);
@@ -580,6 +586,7 @@ bool HandleKey(s32 action, Player* pPlayer)
         else
         {
             PortMenu::SelectPauseTab(PortMenu::kMapTab);
+            PortVRMenu::Open(); // reG2-3D (PLAN-VR): the headset's own page first
         }
         return true;
     }
@@ -630,7 +637,7 @@ static bool Navigate(s32 action)
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page is part of the pause menu (pause_menu_gta2.cpp): its own keys
     // belong to the map while the page has the input, and on the tab bar the arrows pick tabs as on every tab.
-    if (PortMenu::OnMap() && !PortMenu::PauseTabBar())
+    if (PortMenu::OnMap() && !PortMenu::PauseTabBar() && !PortVRMenu::Shown())
     {
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the map keys are the pause map page's (pause_menu_gta2.cpp).
         if (PortPauseMenuGta2::HandleMapKey(action) == PortPauseMenuGta2::kMapKeyBack)
@@ -655,6 +662,14 @@ static bool Navigate(s32 action)
     {
         i++;
     }
+    if (PortVRMenu::Shown()) // reG2-3D (PLAN-VR): the headset's own pages
+    {
+        if (i < count)
+        {
+            Apply(PortVRMenu::Key(kInputs[i].mInput));
+        }
+        return true;
+    }
     // reG2-3D (turn 1011): MENU STYLE NEW: Page Up and Page Down (the pad's LB and RB), Q and E switch the tabs from
     // any page but the saves (their cities, below) and a key being bound.
     if (PortMenu::ModernStyle() && PortMenu::PauseTabsActive() && !PortMenu::OnSaves() &&
@@ -672,6 +687,13 @@ static bool Navigate(s32 action)
     }
     if (i == count)
     {
+        return true;
+    }
+    // reG2-3D (PLAN-VR): in the headset back leads out of the pages to its own one, and only from there to the game
+    const bool page = PortMenu::PauseTabContent() || PortMenu::PauseTabBar();
+    if (kInputs[i].mInput == PortMenu::kCancel && !sNetwork && page && PortVRMenu::ComeHome())
+    {
+        PlaySound(PortMenu::kWentBack);
         return true;
     }
     Apply(PortMenu::HandleInput(kInputs[i].mInput));
@@ -1041,6 +1063,17 @@ void Draw()
         PortMenuShell::SetFrame(scale, left, top, -left / scale, -top / scale, 640.0f + left / scale, 480.0f + top / scale);
     }
     PortMenu::OfferRadio(sNetwork ? NULL : StationName());
+    if (PortVRMenu::Shown()) // reG2-3D (PLAN-VR)
+    {
+        sOnMap = false;
+        PortMenuShell::SetFrame(scale, left, top, -left / scale, -top / scale, 640.0f + left / scale, 480.0f + top / scale, true);
+        UseFrontendStyle(false);
+        const PortMenu::Result chosen = PortVRMenu::Draw(scale, left, top);
+        UseGameStyle();
+        PortVRMenu::DrawStatus(); // from the game's own sprites
+        Apply(chosen);
+        return;
+    }
     f32 page[4];
     const bool hudMap = !sNetwork && MapOnHudScreen(page);
     if (hudMap || PortMenu::OnMap())

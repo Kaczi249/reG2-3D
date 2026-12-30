@@ -170,6 +170,15 @@ struct Model
     float mSteeringWheel[3];
     float mSteeringAxis[3]; // of its column, towards the driver
     float mSteeringRadius;
+    // PLAN-VR: the handle a gunner holds in a headset (extras `cockpit.trigger`, the tank), the same axes; mHasTrigger false
+    // without one.
+    float mTrigger[3];
+    bool mHasTrigger;
+    // The handbrake's lever (extras `cockpit.brake`), the same axes: its pin, the middle of its grip as it lies let go, and
+    // how far it is pulled, in radians about the car's cross axis; mBrakeTurn 0 without one.
+    float mBrakePin[3];
+    float mBrakeGrip[3];
+    float mBrakeTurn = 0.0f;
     // PLAN-VR stage 1: the driver's eyes (extras `cockpit.eye`), the same axes; mHasEye false without one.
     float mEye[3];
     bool mHasEye = false;

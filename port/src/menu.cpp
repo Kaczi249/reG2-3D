@@ -22,6 +22,7 @@
 #include "prompts.hpp"
 #include "registry.hpp"
 #include "settings.hpp"
+#include "xr_session.hpp" // reG2-3D (PLAN-VR)
 #include "TextTable.hpp"
 #include "languages.hpp"
 // reG2-3D (turn 1012): the main menu's pages read the players and the score tables (menu_front.inl)
@@ -97,6 +98,8 @@ enum Page
     // reG2-3D (turn 993): CONTROLS's AIMING subpage and DISPLAY's MINIMAP subpage
     kAimingPage,
     kMinimapPage,
+    // reG2-3D (PLAN-VR, turn 1104): VIRTUAL REALITY, a page of the options' own list
+    kVrPage,
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -168,14 +171,26 @@ const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"C
                                            L"GENERAL", L"PAD",
                                            L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT",
                                            // reG2-3D (turn 993): CONTROLS's AIMING and DISPLAY's MINIMAP subpages
-                                           L"AIMING", L"MINIMAP", L"STATISTICS",
+                                           L"AIMING", L"MINIMAP",
+                                           L"VIRTUAL REALITY", // reG2-3D (PLAN-VR)
+                                           L"STATISTICS",
                                            L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"DELETE SAVE", L"QUIT GAME",
                                            L"PLAYERS"};
 
 // reG2-3D: the OPTIONS page list (the subpages PLAYER, WORLD, EFFECTS and KEYBINDINGS are not listed; they open from
 // their parent page's last rows).
-const s32 kOptionPages[] = {kGamePage, kGraphicsPage, kCameraPage, kDisplayPage, kSoundPage, kControlsPage};
+const s32 kOptionPages[] = {kGamePage, kGraphicsPage, kCameraPage, kDisplayPage, kSoundPage, kControlsPage,
+#if defined(REG2_VR)
+                             kVrPage, // reG2-3D (PLAN-VR)
+#endif
+};
 const s32 kNumOptionPages = GTA2_COUNTOF_S(kOptionPages);
+
+// reG2-3D (PLAN-VR, turn 1109): VIRTUAL REALITY is listed only in a game that plays in the headset
+bool PageShown(s32 page)
+{
+    return page != kVrPage || PortVR::Wanted();
+}
 
 // reG2-3D: the page a subpage goes back to (Back in GAME, GRAPHICS or CONTROLS), else the main page.
 Page ParentPage(Page page)
@@ -450,7 +465,7 @@ s32 ClassicItems(Page page, Item* pItems)
                         // reG2-3D: the six options pages (no GAME page in a network game)
                         for (s32 i = 0; i < kNumOptionPages; i++)
                         {
-                            if (!sNetwork || kOptionPages[i] != kGamePage)
+                            if ((!sNetwork || kOptionPages[i] != kGamePage) && PageShown(kOptionPages[i]))
                             {
                                 Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
                             }
@@ -552,7 +567,7 @@ s32 ClassicItems(Page page, Item* pItems)
             {
                 const s32 page = kOptionPages[i];
                 // reG2-3D: no GAME page in a network game
-                if (sNetwork && page == kGamePage)
+                if ((sNetwork && page == kGamePage) || !PageShown(page))
                 {
                     continue;
                 }
@@ -577,6 +592,8 @@ s32 ClassicItems(Page page, Item* pItems)
             return SettingsPage(pItems, PortSettings::kEffectsSettings, PortSettings::kNumEffectsSettings);
         case kCameraPage:
             return SettingsPage(pItems, PortSettings::kCameraSettings, PortSettings::kNumCameraSettings);
+        case kVrPage: // reG2-3D (PLAN-VR)
+            return SettingsPage(pItems, PortSettings::kVrSettings, PortSettings::kNumVrSettings);
         // reG2-3D (turn 993): DISPLAY opens the MINIMAP subpage (the minimap's own options)
 #if defined(GTA2_PORT_SDL)
         case kDisplayPage:

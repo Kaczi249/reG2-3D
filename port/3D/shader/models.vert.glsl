@@ -187,6 +187,10 @@ void main()
 // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
 // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.
   vPaintLocal = local;
+  if (uAttach > 0.5 && uAttach < 1.5)
+  {
+    vPaintLocal = aPos; // the grain of a held gun is laid on the gun: taken after the hand it slid over it as the hand moved
+  }
   if (uDoorSlide != 0.0)
   {
     // A sliding door (the bus, the trains, the vans' side door, the APC's side doors): the panel and its glass
@@ -308,7 +312,7 @@ void main()
   vWorld = w;
   vUv = aUv;
   vLocal = local;
-  vLocalNrm = localNrm;
+  vLocalNrm = uAttach > 0.5 && uAttach < 1.5 ? aNrm : localNrm;
   vec3 dir;
   if (uShadowPush != 0.0)
   {

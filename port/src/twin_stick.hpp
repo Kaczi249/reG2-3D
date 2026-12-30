@@ -61,6 +61,8 @@ Ang16 FreeAimAngle(Ang16 facing);
 // the top-down view, the body's facing everywhere else. The body's rotation is what the original fires along, and it
 // turns at the game's own speed.
 Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation);
+// reG2-3D (PLAN-VR): how far the guns in a car's nose turn after the driver's look in a headset: 30 degrees (Ang16)
+const s32 kFixedGunSwing = 120;
 // In Ped::UpdateFacingAngle, a ped standing to shoot: its aim at the player walking on foot leads him, a part of the
 // way his bullets need, as he can walk off his own aim to sidestep them.
 void LeadAim(Ped* pShooter);

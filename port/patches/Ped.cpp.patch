@@ -7,10 +7,21 @@
    before, which removes a ped with no body and no car: a player's has none when there was no room for one.
 2. Ped::ResetForPlayerRespawn() read the body (mGameObject->mSpritePtr) without checking that there is one; without one
    the camera point stays where it was.
+3. Not a fix, a rule of the headset's own (PLAN-VR, asked for by the owner): a blow of the player's hands knocks a
+   pedestrian down and takes no health. HandleClosePedInteraction() took 20 and knocked down one in ten until 30 were left;
+   from there on it only knocks down, and in the headset it does so from the first blow. Without a headset nothing changes.
 
 --- a/Source/Ped.cpp
 +++ b/Source/Ped.cpp
-@@ -1353,9 +1353,12 @@
+@@ -2,6 +2,7 @@
+ #if defined(GTA2_PORT)
+ // Port: TWIN STICK's free aim (ComputeAimAngle) and the shooters' lead (UpdateFacingAngle).
+ #include "../port/src/twin_stick.hpp"
++#include "../port/vr/vr_play.hpp" // reG2-3D (PLAN-VR)
+ #include "../port/src/traffic_driver.hpp" // reG2-3D: his look is the one at the wheel
+ // Port: VIBRATION for the player's hits (TakeDamage).
+ #include "../port/src/rumble.hpp"
+@@ -1359,9 +1360,12 @@
  
      this->mBf21C.bActive = true;
  
@@ -26,7 +37,17 @@
  
      this->set_health(100);
      this->SetPedType(ped_type::player_2);
-@@ -4454,6 +4457,12 @@
+@@ -1700,7 +1704,8 @@
+                 pNearPed->mDeathCause = ped_death_cause::punched_10;
+                 pNearPed->mKillerIdTimer = 50;
+                 rng = gRng.get_int(20);
+-                if (pNearPed->get_health() > 30)
++                // reG2-3D (PLAN-VR): a blow of the hands in the headset only knocks down, as one at a weak ped always did
++                if (pNearPed->get_health() > 30 && !PortVRPlay::OnlyKnocksDown(this))
+                 {
+                     if (pNearPed->PedTypeIs(ped_type::player_2))
+                     {
+@@ -4460,6 +4465,12 @@
      }
  }
  
@@ -39,7 +60,7 @@
  MATCH_FUNC(0x462e70)
  bool Ped::PoolUpdate()
  {
-@@ -4583,6 +4592,10 @@
+@@ -4589,6 +4600,10 @@
      // Port: a broken snapshot leaves a network client's ped without a body and without a car. The game read his car.
      if (mBf21C.bActive && !mGameObject && !mCar)
      {
@@ -50,7 +71,7 @@
          Ped::Deallocate();
          return false;
      }
-@@ -4631,7 +4644,8 @@
+@@ -4637,7 +4652,8 @@
                          mPedState1 = ped_state_1::dead_9;
                          mPedState2 = ped_state_2::ped2_dead_15;
                      }

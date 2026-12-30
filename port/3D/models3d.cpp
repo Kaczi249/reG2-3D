@@ -1103,6 +1103,8 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel)
 {
     pModel->mSeats.clear();
     pModel->mHasEye = false;
+    pModel->mHasTrigger = false;
+    pModel->mBrakeTurn = 0.0f;
     const JVal* pNodes = pGltf->pRoot->Get("nodes");
     const auto point = [](const JVal* p, float out[3])
     {
@@ -1141,6 +1143,14 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel)
         const JVal* pRadius = pCockpit->Get("wheel_r");
         pModel->mSteeringRadius = pRadius ? static_cast<float>(pRadius->mNum) : 0.044f;
         pModel->mHasEye = point(pCockpit->Get("eye"), pModel->mEye);
+        pModel->mHasTrigger = point(pCockpit->Get("trigger"), pModel->mTrigger);
+        const JVal* pBrake = pCockpit->Get("brake");
+        const JVal* pBrakeTurn = pCockpit->Get("brake_turn");
+        if (pBrake && pBrakeTurn && pBrake->mArr.size() >= 2 && point(&pBrake->mArr[0], pModel->mBrakePin) &&
+            point(&pBrake->mArr[1], pModel->mBrakeGrip))
+        {
+            pModel->mBrakeTurn = static_cast<float>(pBrakeTurn->mNum);
+        }
         for (const JVal& seat : pSeats->mArr)
         {
             std::array<float, 3> at;

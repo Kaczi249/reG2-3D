@@ -149,7 +149,7 @@ void Emit(const Quad& q)
     if (In3D())
     {
         PortModels3DDraw::AddEffect(q.mTexture, q.mX, q.mY, q.mZ, q.mWidth, q.mHeight, q.mAngle, q.mColour,
-                                   q.mAdditive, q.mFlat, q.mNoDepth, q.mGlow);
+                                   q.mAdditive, q.mFlat, q.mNoDepth, q.mGlow, q.mSharp);
         sEmitted3D++;
         return;
     }

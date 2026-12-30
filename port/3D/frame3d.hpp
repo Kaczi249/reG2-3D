@@ -102,6 +102,8 @@ bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScre
 // attacking and the reticle read it, so the crosshair can be on a body above or below the shooter (a ramp, a roof, a
 // bridge) and not only on the level plane.
 float TppAimYaw();
+// PLAN-VR: he drives a vehicle whose chosen weapon fires where he looks.
+bool CarGunAims();
 // The body the aim assist locked (a Ped*), nullptr when there is none: the 3D shots' flight (port/src/shot3d.cpp)
 // aims at its feet, and the aim assist's instant hit (twin_stick.cpp's VerticalAssist) takes a shot to it when the
 // flight is off and it stands off the shooter's level.

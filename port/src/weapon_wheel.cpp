@@ -20,6 +20,7 @@
 #include "saves.hpp"
 #include "settings.hpp"
 #include "winmain.hpp"
+#include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR)
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -37,6 +38,11 @@ void port_DrawMinimap(s32 slot, s32 width, s32 height, const u32* pRgba, u32 ver
 
 namespace PortWeaponWheel
 {
+bool Cut(int weapon)
+{
+    return (weapon > weapon_type::dual_pistol && weapon < weapon_type::car_bomb) || weapon >= weapon_type::weapon_0x17;
+}
+
 namespace
 {
 // The pieces: a weapon the player has (0..27, Player::mWeapons), the fists (-1, no weapon) or the car's toggle (-2).
@@ -44,8 +50,8 @@ const s16 kFists = -1;
 const s16 kToggle = -2;
 // The pie's order on foot, alike ones side by side (the rat port's k_order): fists, electro baton, pistol, dual
 // pistol, machine gun, silenced machine gun, shotgun, rocket launcher, electrogun, flamethrower, molotov cocktail,
-// grenade, the rest.
-const s16 kOrder[] = {kFists, 7, 0, 10, 1, 9, 6, 2, 3, 8, 4, 5, 11, 12, 13, 14};
+// grenade. The types the game was left without (Cut) have no piece: their pictures are the HUD's letters.
+const s16 kOrder[] = {kFists, 7, 0, 10, 1, 9, 6, 2, 3, 8, 4, 5};
 const s32 kMaxItems = 32;
 const s32 kCarFirst = weapon_type::car_bomb; // 15
 const s32 kFootEnd = weapon_type::car_bomb;
@@ -96,6 +102,12 @@ bool HasWeapon(Player* p, s16 w)
     return w == kFists || (w >= 0 && w < kCarEnd && p->mWeapons[w] && p->mWeapons[w]->HasAmmo());
 }
 
+// What the wheel shows: not the slots of the weapons cut from the game, which a cheat fills all the same.
+bool Shown(Player* p, s16 w)
+{
+    return HasWeapon(p, w) && !Cut(w);
+}
+
 bool Driving(Player* p)
 {
     return p->mPlayerPed && p->mPlayerPed->get_car() != NULL;
@@ -124,7 +136,7 @@ void Collect(Player* p)
     bool carAny = false;
     for (s32 w = kCarFirst; w < kCarEnd; w++)
     {
-        carAny = carAny || HasWeapon(p, static_cast<s16>(w));
+        carAny = carAny || Shown(p, static_cast<s16>(w));
     }
     if (sDriving && carAny)
     {
@@ -134,7 +146,7 @@ void Collect(Player* p)
     {
         for (s32 i = 0; i < static_cast<s32>(sizeof(kOrder) / sizeof(kOrder[0])) && sNItem < kMaxItems; i++)
         {
-            if (HasWeapon(p, kOrder[i]))
+            if (Shown(p, kOrder[i]))
             {
                 sItem[sNItem++] = kOrder[i];
             }
@@ -144,7 +156,7 @@ void Collect(Player* p)
     {
         for (s32 w = kCarFirst; w < kCarEnd; w++)
         {
-            if (HasWeapon(p, static_cast<s16>(w)))
+            if (Shown(p, static_cast<s16>(w)))
             {
                 sItem[sNItem++] = static_cast<s16>(w);
             }
@@ -493,7 +505,7 @@ u32 InputWord(u32 inputs)
         sViewFoot = sDriving && p->mCurrWeaponIdx < kFootEnd;
         sSel = -1;
         Collect(p);
-        sSel = ItemOf(static_cast<s16>(p->mCurrWeaponIdx));
+        sSel = ItemOf(static_cast<s16>(PortVRPlay::Carried(p->mCurrWeaponIdx))); // reG2-3D (PLAN-VR): the holster's too
         sSelMs = now;
         sToggleArmed = true;
         if (sDbg)
@@ -585,7 +597,7 @@ u32 InputWord(u32 inputs)
         sViewFoot = false;
         sSel = -1;
         Collect(p);
-        sSel = ItemOf(static_cast<s16>(p->mCurrWeaponIdx));
+        sSel = ItemOf(static_cast<s16>(PortVRPlay::Carried(p->mCurrWeaponIdx))); // reG2-3D (PLAN-VR): the holster's too
     }
     Collect(p);
     PointWithStick();

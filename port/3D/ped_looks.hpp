@@ -28,12 +28,11 @@ struct Look
 // `heroJacket`: the player's CHARACTER option (PortSettings::HeroJacket): NEW, the jacket; CLASSIC, the vest.
 inline Look Of(int blockBase, int remap, bool heroJacket = false)
 {
-    // The NEKKID cheat (Source/Char_Pool.cpp: dummy peds spawn with remap 26, ped_remap_naked_dummy): in 3D they wear
-    // the mannequin body — a smooth store dummy with none of the clothing layers (kPedMannequin hides every other
-    // ped part, build_ped.py's ped_mannequin), so the cheat reads as the featureless dummy the 2D picture draws.
+    // The NEKKID cheat (Source/Char_Pool.cpp: dummy peds spawn with remap 26, ped_remap_naked_dummy): in 3D a man in
+    // short trunks, his skin the sprite's (kPedMannequin draws build_ped.py's ped_mannequin and hides every garment).
     if (remap == 26)
     {
-        return {"mannequin", kPedMannequin};
+        return {"undressed", kPedMannequin};
     }
     if (blockBase == 158 && remap == 25)
     {

@@ -3588,3 +3588,249 @@ before the loading screen goes. `BuildModel` takes the copies at once. Vulkan wr
 **Open.** A jump across the map still sends some 10 MB in one frame (9 ms on Vulkan, FULL). The first frame of a level takes about 105 ms on
 Vulkan and 148 ms on the 610M, hardly any of it for the meshes. Most of the loading screen is the map's bake (0.5 to 1.1 s on the PC), whose
 largest part is the walls' relief (616 ms of one run).
+
+## Turn 1101 — virtual reality is part of the game: controllers, hands, the steering wheel, car doors, magazines
+
+- **Date:** 2026-12-30
+- **Area:** vr, input, renderer, weapons, settings
+- **Files:** `port/vr/*`, `port/tests/test_vr.cpp`, `tools/vr/*`, `3rdParty/openxr/`, `port/cmake3d.cmake`, `port/3D/frame3d.cpp`,
+  `port/3D/models3d_draw.cpp`, `port/3D/pass3d.cpp`, `port/compat/src/pad.cpp`, `port/renderer/sdl_gl_context.cpp`, `port/src/settings.cpp`,
+  `tools/models/propsmith/weapons.py`, `assets/models/weapons/wpn_20..24.glb`
+- **Verified:** hidden runs with a pretended headset, the pictures looked at; the pretended runtime behind the real loader: three variants, 0
+  errors each, the desktop OpenGL one with Khronos' core validation clean; 10 of 10 ctests; the changed files compile for Windows (syntax only).
+  **Not verified:** a real headset or runtime, the comfort, the frame rate in one, a Windows build.
+
+**Asked for by the owner:** finish VR and make it part of the main executable: controls, animations, getting in and out of cars, a wheel turned by
+hand, better weapon handling, better hands and fingers. This replaces the decision of 2026-12-29 to leave VR out of the build.
+**What there is.** See "Virtual reality" in `REFERENCE-3D.md`: the controls, the four settings, the code and how to test it.
+**Found by the pretended runtime.** On Linux the game makes an OpenGL ES context, and a runtime that offers desktop OpenGL only left it on the window.
+The game now asks the runtime before it makes its window.
+**Also changed.** An effect quad can keep its strength at a wall (`Quad::mSharp`): the soft particles faded the aim dot out completely.
+**Open.** Tuning in a headset; the lens is drawn symmetric, which wastes pixels; no HUD on the wrist, no slide to pull, no left-handed layout; the 18 vehicles
+without a cockpit have no wheel to hold; a faint seam on the bare right forearm (an older fault of the model).
+
+## Turn 1102 — the pedestrians and the hero get a man's proportions, better clothes and a smooth mannequin
+
+- **Date:** 2026-12-30
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `tools/models/pedholds.py`, `tools/atlas/detail_textures.py`,
+  `port/3D/models3d_draw.cpp`, `assets/models/peds/*.glb`, `assets/atlases/ped_cloth.rgba`, `ped_denim.rgba`, `ped_knit.rgba`
+- **Verified:** hidden runs, the pictures looked at: 20 looks on the three bodies, 5 looks in 16 poses (walk, run, seven armed holds, smoking,
+  punch, jump, lying, driving, riding) on OpenGL, 3 looks in 11 poses on Vulkan; 159 models, 0 failed; `pedclips.py --check` worst 1.3 px;
+  `pedholds.py`: guns and hands where they were, launcher in the trunk 9.8 -> 3.4 mm when aiming.
+
+**Asked for by the owner:** realistic models of the pedestrians and the player that keep their style, better clothes, and a plain silhouette for
+the naked look.
+**Changed.** See "The figure" in `models-kb/06-peds.md`: narrower shoulders that slope, a slimmer trunk, arms and legs closer. The clothes have
+deeper folds, smaller collars, quieter seams, a denim and a knit texture. The mannequin is one smooth body without anatomy. Looks, colours
+and outfits are the same as before. The arm holds were solved again, so every gun is where it was.
+**Fixed on the way.** The Krishna parka's hem let the trousers through; the new shoulder map had a 3 mm step at the sleeve seams.
+**Open.** Some thread lines (hems, the hoodie's yoke) still look dashed from a distance.
+
+## Turn 1103 — the undressed look is a man in trunks, not a shop dummy
+
+- **Date:** 2026-12-30
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `tools/models/modelsheet.py`, `port/3D/models3d_draw.cpp`,
+  `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp`, `port/3D/ped_looks.hpp`, `assets/models/peds/*.glb`
+- **Verified:** hidden runs, the pictures looked at: two bodies from five sides, and the poses of turn 1102 on OpenGL and Vulkan.
+
+**Asked for by the owner:** the look should be a human being, without details if need be, but not a typical mannequin.
+**Changed.** Remap 26 has a skin colour, a face, hair and a beard like everybody else, a body with muscles, and short dark trunks. See "The
+undressed body" in `models-kb/06-peds.md`. The four face materials of the dummy are gone.
+
+## Turn 1104 — VR: one gun in the holster, solid hands, things to touch, a settings page, the Quest 3's controls
+
+- **Date:** 2026-12-30
+- **Area:** vr, input, weapons, settings, renderer
+- **Files:** `port/vr/*`, `port/tests/test_vr.cpp`, `tools/vr/mock_runtime.cpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.*`,
+  `port/src/settings.*`, `menu.cpp`, `menu_modern.inl`, `pad_layout.cpp`, `weapon_wheel.cpp`, `port/resources/translations/*_ui.txt`
+- **Verified:** ctest 10 of 10; hidden runs with a pretended headset, the pictures looked at; the pretended OpenXR runtime with Khronos' validation
+  layer on OpenGL and without the Touch Plus profile on OpenGL ES: 1,788 frames with eyes each, 0 errors; Windows syntax check of the changed files.
+  **Not tried on a real headset.**
+
+**Asked for by the owner:** more interaction with the world, right collisions, the gun from the weapon wheel in the holster instead of all of them on
+the body, drawn and put away at any time, more settings, controls planned on the Quest 3's controllers.
+**Added.** See "Virtual reality" in `REFERENCE-3D.md`. One gun on the back or at the hip; hands, barrels and the head stop at walls, cars, props and
+people; pickups and ringing phones taken by hand; radio and handbrake by hand; the player's own steps walk the character; an OPTIONS page VIRTUAL
+REALITY with 18 rows; GAMEPAD LAYOUT shows the headset's controllers.
+**Measured.** A blow at a pedestrian 0.9 m away costs him 20 health and knocks him down; from 1.7 m it misses. A walk into a wall by the player's own
+steps leaves 0.03 cells of slide.
+**Fixed on the way.** Cars and people turned to glass close to the head (the chase camera's fade, now off in a headset). A hand coming back from
+the holster struck a blow. `far` is a macro in the Windows headers.
+**Open.** Tuning in a real headset (hand and holster places, reach, comfort), 90 frames a second, a full left-handed mirror.
+
+## Turn 1105 — VR: blows only knock down, vehicle weapons follow the look, the tank is seen from its hatch
+
+- **Date:** 2026-12-30
+- **Area:** vr, weapons, vehicles, renderer
+- **Files:** `port/patches/Ped.cpp.patch`, `port/vr/vr_play.*`, `port/3D/frame3d.*`, `port/3D/models3d_draw.cpp`, `port/src/twin_stick.*`
+- **Verified:** ctest 10 of 10; hidden runs with a pretended headset and without one, on OpenGL and Vulkan, the pictures looked at: tank, fire truck,
+  gun jeep, machine guns, mines, oil, bomb. **Not tried on a real headset.**
+
+**Asked for by the owner:** a blow should not take health, only knock down; check and support shooting from vehicles (tank turret, fire truck water,
+changing the car's weapons); look at the tank's view in first person and VR.
+**Changed.** In the headset a blow leaves the pedestrian's health alone; he falls and gets up. The original's rule stays without a headset. The turret,
+the water and the jeep's gun follow the look; before, they stayed where the car pointed. The first-person view works in the tank, from the
+turret's hatch. The right grip fires there too. Each shot is felt in the hands. A crosshair in vehicles without a headset.
+**Measured.** Health 100 before and after a blow, state lying, then walking. The stick goes round no weapon, oil 16, mines 17, machine guns 18. The bomb's
+ammunition goes from 50 to 40 with one press.
+**Fixed on the way.** The windscreen wrote depth and hid water, tracers and flames from the driver. Looking down in a car showed into the open neck of
+the player's own body; he sits 0.045 cells further back in the headset now.
+**Open.** The vehicle controls on a real headset. The fire truck's flamethrower was not tried by itself.
+
+## Turn 1106 — the tank has a room inside, with windows on the street, to drive and aim from
+
+- **Date:** 2026-12-30
+- **Area:** models, vehicles, vr, renderer
+- **Files:** `tools/models/carsmith/turret.py` (new), `build.py`, `core.py`, `cabincheck.py`, `assets/models/cars/car_054.glb`, `port/3D/frame3d.cpp`,
+  `port/3D/models3d.*`, `port/3D/models3d_draw.cpp`, `port/vr/vr_play.*`
+- **Verified:** ctest 11 of 11; the pretended OpenXR runtime 1,788 frames, 0 errors; hidden runs with a pretended headset and without one, on OpenGL,
+  Vulkan and the phones' plain shaders, the pictures looked at; `cabincheck.py 54` flags nothing. **Not tried on a real headset.**
+
+**Asked for by the owner:** a better tank: a modelled inside and a window on the street, and aiming in first person as well as in VR.
+**Added.** A cupola with six windows (the front one 78 degrees), instruments, wheel, pedals, seat, shells, wireless, hatch. See "The tank's room" in
+`REFERENCE-3D.md`. In the headset the right hand takes the gunner's handle and its trigger fires; the wheel is turned by hand, as in the cars.
+**Changed.** The view is no longer from an open hatch (`NoteHatchEye` is gone), and the bare right grip no longer fires.
+**Measured.** At the handle one pull costs one shell and the tank stands still; both hands on the wheel and the gas: it drives and turns. The model has 43,089
+triangles (15,512 before); the room's are drawn only from inside.
+**Open.** Reach and comfort in a real headset. Looking down over a shoulder in VR shows the body's open collar.
+
+## Turn 1107 — people with faces and necks, bodies that fall by their own weight, both hands on every gun
+
+- **Date:** 2026-12-30
+- **Area:** peds, weapons, vr, renderer
+- **Files:** `port/3D/ped_physics.*` (new), `port/tests/test_ped_physics.cpp` (new), `port/3D/models3d_draw.*`, `port/3D/frame3d.cpp`,
+  `port/3D/shader/models.frag.glsl`, `port/vr/vr_play.cpp`, `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `assets/models/peds/*.glb`
+- **Verified:** ctest 11 of 11; `check_shaders.py` all sound; `pedclips.py --check` worst 1.3 px; hidden games on OpenGL and Vulkan and with a pretended
+  headset, the pictures looked at. **Not tried on a real headset or phone.**
+
+**Asked for by the owner:** better models than turn 1102's, better faces and necks, a rebuilt, physical skeleton, better animation, and weapons held properly
+in third person, first person and VR.
+**Models.** Faces, ears, lids and heads cut again; a neck with its muscles; blood under the skin. See 06-peds.md, 2d.
+**Skeleton.** The 57 bones stay; springs, feet that find the ground, a hand that finds the gun and a real fall are laid over the old poses. See "The bodies'
+physics" in `REFERENCE-3D.md`. A standing body now shifts its weight from leg to leg.
+**Fixed.** The left hand passed the pistol's grip and lay on the right wrist, which only the first-person view showed.
+**Measured.** 5.92 ms of processor time a frame without the physics, 5.95 ms with it, on a quiet street; a crowd was not measured.
+**Open.** Feet on a slope were checked by the unit test only, not looked at in the game. The holds and the pistol's two-handed grip want trying in a real headset.
+
+## Turn 1108 — RAGDOLL and BODY PHYSICS in the settings
+
+- **Date:** 2026-12-30
+- **Area:** frontend, peds
+- **Files:** `port/src/settings.*`, `port/3D/frame3d.cpp`, `port/resources/translations/*_ui.txt`
+- **Verified:** `ui_translations.py check` 0 problems; ctest 11 of 11; hidden games: the page in English, Polish and Russian, BODY PHYSICS turned off there and
+  found in the registry, a death with RAGDOLL on and off.
+
+**Asked for by the owner:** the switches of turn 1107 in the game's menu. They are the PEOPLE group of the EFFECTS page, on by default, in every language, and act
+at once. The environment switches stay for tests.
+
+## Turn 1109 — VR: it starts by itself, a HUD on the wrists, a menu of its own, reloads that work, straight arms
+
+- **Date:** 2026-12-30
+- **Area:** vr, frontend, hud, weapons
+- **Files:** `port/vr/vr_detect.cpp`, `vr_menu.*`, `vr_wrist.inl`, `vr_arm.hpp` (new), `port/vr/vr_play.*`, `vr_logic.*`, `xr_session.*`, `port/src/hud_sa.*`,
+  `minimap.*`, `pause_menu.cpp`, `pad_layout.cpp`, `settings.cpp`, `menu.cpp`, `port/compat/src/mouse.cpp`, `port/3D/frame3d.cpp`, `models3d_draw.*`,
+  `tools/models/propsmith/*`, `assets/models/weapons/wpn_31/32/39.glb`, `port/resources/translations/*_ui.txt`
+- **Verified:** ctest 11 of 11; the mock OpenXR runtime (desktop GL, no Touch Plus, OpenGL ES, and in the game with both eyes) 0 errors; hidden games with a pretended
+  headset, the pictures looked at: a whole reload, the panels on foot, in a car and in the tank, every page of the menu, the main menu, Polish; the detection for a
+  WiVRn service, a parent process and a plain start; OPTIONS on the desktop has no VR page; `ui_translations.py check` 0 problems; the changed files compile
+  for Windows (syntax only). **These changes were not tried in a real headset.**
+
+**Asked for by the owner**, who plays on a Quest 3: the magazine could not be taken out, so the gun could not be reloaded or fired; other controls; the HUD on the wrists; the arms were
+bent; VR by itself when the game is started from the headset, with no switch and no VR settings on the desktop; a menu for VR.
+**Magazines.** The belt was a small place that turned with the head, and only a full pull freed the magazine. Now B or the trigger of an empty gun drops it, the belt
+is anywhere round the hips, and a second B loads by itself.
+**Controls.** On foot A jumps, B reloads, X draws and puts away, Y gets in; the right stick's click opens the wheel. In a car A fires, B is the handbrake, the right
+stick's click is the horn. The table is in `REFERENCE-3D.md`, "Virtual reality", with the panels, the menu and the detection.
+**Fixed on the way.** The player's own car kept its seat view only while the game's camera had it in sight.
+**Open.** The panels' place and size, the belt and the elbows want trying in the headset.
+
+## Turn 1110 — VR: the HUD on the wrists without frames
+
+- **Date:** 2026-12-30
+- **Area:** vr, hud
+- **Files:** `port/vr/vr_wrist.inl`, `port/vr/vr_play.*`, `port/vr/xr_session.cpp`, `port/src/minimap.cpp`
+- **Verified:** ctest 11 of 11; the mock OpenXR runtime 0 errors; hidden games with a pretended headset, the pictures looked at: empty hands, a longer look at either wrist, a gun
+  and a whole reload, wanted heads, armour, little health, power-ups, a car and the tank; the changed files compile for Windows (syntax only). **Not tried in a real headset.**
+
+**Asked for by the owner:** the framed panels of turn 1109 would look bad; the HUD should be part of the scene and come up by itself.
+**Now** the left wrist wears the radar as a watch, with health and armour as arcs; the right one shows the gun's magazine as an arc, or the speed. What is not needed is
+not there: it comes out when it changes, or after half a second's look. See "The HUD on the wrists" in `REFERENCE-3D.md`.
+**Open.** The size, and how the dials sit on the arm, want trying in the headset. They are layers of their own, so a hand held in front of one does not hide it.
+
+## Turn 1111 — VR: hands that close round what they hold, eyes that go up with a jump, no stripe at a shot
+
+- **Date:** 2026-12-30
+- **Area:** vr, weapons, renderer, hud
+- **Files:** `port/vr/hand_fit.hpp` (new), `port/vr/vr_play.cpp`, `vr_logic.cpp`, `port/3D/models3d_draw.*`, `port/3D/frame3d.cpp`, `port/3D/shader/models.vert.glsl`,
+  `models_sprite.vert.glsl`, `port/src/weapon_wheel.*`, `port/src/gun_fx.cpp`, `port/tests/test_vr.cpp`
+- **Verified:** ctest 11 of 11 (`TestGrasp` is new); `check_shaders.py` all sound; the mock OpenXR runtime (desktop GL, no Touch Plus, OpenGL ES) 0 errors; the changed files
+  compile for Windows (syntax only); hidden games with a pretended headset, the pictures looked at: weapons 0 to 10 in the hand from four sides, the left hand under the long
+  guns, the five magazines and three reloads, the steering wheel of two cars and of the tank, the gunner's handle, a jump and a jump over a car, the holstered gun, the weapon wheel
+  after every weapon was given. **Not tried in a real headset.**
+
+**Asked for by the owner**, who plays on a Quest 3: guns, magazines and the wheel slid out of the hands; the body went through the head in a jump; the pattern on a gun swam with
+the view; a stripe came up when shooting with the head tilted; the weapon wheel had letters in it.
+**Hands.** The shape of the hand and of the thing are now measured from the models, and the fingers are closed joint by joint until they touch. See "What a hand holds" in
+`REFERENCE-3D.md`. In the player's own hands the guns are drawn at 70 to 92 % of their size.
+**Fixed.** The eyes rise with the jump, and the pose hangs from the neck, so the chest stays under them. The gun's grain is laid on the gun and not on the world. The stripe was the
+game's flat bullet card seen from its edge, and the ejected cases were 16 cm long and flew past the face. Weapons 11 to 14 and those from 23 up are car weapons or were cut from
+the game: the wheel and the stick pass over them.
+**Found on the way.** While the game's own camera was still on its way to the player, his body joined the frame after his hands had been placed, and they stayed at his sides. In the
+tank the hand at the gunner's handle also took the brake, and the wheel was lost.
+**Measured.** Fitting a gun takes about 15 to 20 ms, once for each gun when it is first drawn (37 to 50 ms before the search was cut).
+**Open.** The guns' sizes and the angle of the grip against the controller want trying in the headset.
+
+## Turn 1112 — a handbrake lever in every cabin, pulled by hand in VR
+
+- **Date:** 2026-12-30
+- **Area:** cars, vr, renderer
+- **Files:** `tools/models/carsmith/interior.py`, `turret.py`, `assets/models/cars/*.glb`, `port/3D/models3d.*`, `models3d_draw.*`, `frame3d.cpp`,
+  `port/vr/vr_logic.*`, `vr_play.*`, `port/tests/test_vr.cpp`
+- **Verified:** ctest 11 of 11 (`TestBrake` is new); `cabincheck.py` 0 flagged, as before; all 66 vehicles with a cabin have the lever, and nothing is nearer than 3.6 cm to its
+  upper half, let go or pulled; hidden games with a pretended headset, 8 vehicles (0, 5, 11, 12, 36, 41, 46, 54): taken, pulled, let go, and pulled while the
+  left hand turns the wheel (not in the tank); Vulkan without a headset. **Not tried in a real headset.**
+
+**Asked for by the owner:** levers for the handbrake in the vehicles' interiors, for VR above all.
+**Before** there was a small still stick beside the gear lever, none in cars with the gear lever on the column and none in the tank, and in VR any grip low between the seats was the brake.
+**Now** see "The handbrake moves" in `models-kb/14-carsmith.md` and "Cars" in `REFERENCE-3D.md`.
+**Fixed on the way.** Holding the brake took the other hand off the steering wheel, so a handbrake turn could not be steered by hand.
+**Open.** In low sports cars the grip lies level with the eyes, beside the hip: whether that is comfortable wants trying in the headset.
+
+## Turn 1113 — VR: the gun lies in the palm, everything on the left wrist, the intro and the credits in the headset
+
+- **Date:** 2026-12-30
+- **Area:** vr, weapons, hud, movies
+- **Files:** `port/vr/hand_fit.hpp`, `vr_play.*`, `vr_menu.*`, `vr_wrist.inl`, `xr_session.*`, `port/3D/models3d_draw.cpp`, `frame3d.cpp`, `port/src/hud_sa.*`, `pause_menu.cpp`,
+  `frontend_page.cpp`, `settings.cpp`, `port/renderer/gl_renderer.*`, `port/compat/src/video_port.cpp`, `bink.cpp`, `port/tests/test_vr.cpp`, translations
+- **Verified:** ctest all passed; `check_shaders.py` all sound; translations 0 problems; the mock OpenXR runtime (desktop GL, no Touch Plus, OpenGL ES, and one start with the
+  intro) 0 errors; the changed files compile for Windows (syntax only); hidden games with a pretended headset, the pictures looked at: weapons 0, 1, 2, 3, 6, 8, 9 and 10 from the
+  player's eyes and five sides, a pistol in both hands, the support hand, a magazine, two pistols, the left wrist with and without a wanted level, the pause, the intro, the
+  credits; the intro ended by the trigger, the game by the left trigger in the credits. **Not tried in a real headset.**
+
+**Asked for by the owner**, who played turn 1111 on a Quest 3: the gun still did not fit the hand; the HUD should tell more (wanted level, gangs' respect, cash) and show the sprite
+of what is looked at beside the map; the intro and the outro should be visible and clickable.
+**The hold.** The gun lay turned the wrong way in the palm: the hand was beside the grip, not behind it, and the thumb stayed on the fingers' side. It now lies the other way
+across the palm, and the thumb crosses the grip's back to its far side.
+**The HUD.** What came out only on a change or a long look is now always on the left wrist, with the card of the aimed sprite; the pause has a strip with the same.
+**The intro.** A movie's frames went to the window only, and the headset got no frame at all while one played. The trigger did not end the credits either: over a page the beam is
+the mouse, and the credits know only keys.
+**Open.** The angle of the grip against the controller and the size of the wrist's lower rows want trying in the headset.
+
+## Turn 1114 — the peds' shading: no stripes, no seam at the wrist, no lines along the arms and before the ears
+
+- **Date:** 2026-12-30
+- **Area:** peds, vr, renderer
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb`, `port/3D/models3d_draw.cpp`
+- **Verified:** ctest 11 of 11; in the built peds no point of the arms or the faces has two normals (over 5 degrees apart) or two shades, where the arm had 36 and the faces 52 to 199;
+  hidden VR games at noon, dusk and night (the hero's arms, a pistol in the hand, a pedestrian with four faces); without a headset four looks in OpenGL and in Vulkan and
+  four cars. **Not tried in a real headset.**
+
+**Reported by the owner:** the models' shading is wrong, most of all in VR.
+**Causes.** The baked shade counted the trunk and the thigh as standing over the arm, as they do only in the rest pose: brown stripes down the inner arms. The hero's bare arm was
+not read as skin while the hand was: a hard seam at the wrist. Blender split the normals where two materials share an edge: a line along the whole forearm. The faces
+after the first were cut in two between vertices and their copies: a line before the ears.
+**Now** see "Baked shade" and the two rules after it in `models-kb/06-peds.md`.
+**Open.** The rear lamps of cars 22 to 27 and 30 have normals against their faces on a fifth to a quarter of their area; nothing was seen of it in the pictures. At the hero's
+armpit a little skin shows through the gilet when the arms are lifted, as before.

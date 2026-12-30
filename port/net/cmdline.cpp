@@ -17,6 +17,8 @@ const char kUsage[] =
     "  --data <folder>       the game folder (or its data folder): else $GTA2_DIR, the current folder or the\n"
     "                        executable's when they hold data/, else the per-user folder\n"
     "  --setup               the setup screens, to replace the game data or add the music\n"
+    "  --vr, --desktop       play in the VR headset, or on the window; with neither, in the headset if it started the\n"
+    "                        game or is on (OpenXR)\n"
     "  --prepare [--game=<copy>]  no window: copy the game data from your GTA2 copy (folder, installer, .iso,\n"
     "                        .zip, .7z) into the game folder, then quit; prints progress lines (RecompLauncher)\n"
     "  --help                this list\n"

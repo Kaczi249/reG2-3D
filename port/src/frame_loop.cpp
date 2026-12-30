@@ -31,6 +31,7 @@
 #include "winmain.hpp"
 // reG2-3D: the 3D view's CAMERA DISTANCE, for the in-game zoom keys (GitHub #214)
 #include "../3D/options3d.hpp"
+#include "../vr/vr_play.hpp"
 #include <dinput.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -186,7 +187,7 @@ u32 sFps;
 
 bool Original()
 {
-    return sLimit == 30;
+    return sLimit == 30 && !PortVR::Running(); // reG2-3D (PLAN-VR): the headset wants its every frame
 }
 
 // reG2-3D (GitHub #63): nothing moves in a paused game but the menu, which steps 30 times a second: 60 frames a second
@@ -491,7 +492,8 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
 
     unsigned long long wake = now + (sStepNs - sAccumulated);
     // reG2-3D: through RefreshNs, for a hidden test run's pretended screen
-    const unsigned long long refreshNs = Original() ? 0 : RefreshNs();
+    // reG2-3D (PLAN-VR): the headset paces the frames (xrWaitFrame), not the window's screen
+    const unsigned long long refreshNs = Original() || PortVR::Running() ? 0 : RefreshNs();
     sRefreshesPerFrame = refreshNs ? RefreshesPerFrame(refreshNs) : 0;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sDrawReturnNs && refreshNs)
@@ -549,7 +551,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
         // No vsync, or no known refresh rate: a timer at the frame limit.
         if (now >= sNextDraw)
         {
-            const unsigned long long interval = sMaxFps ? 1000000000ull / sMaxFps : 0;
+            const unsigned long long interval = sMaxFps && !PortVR::Running() ? 1000000000ull / sMaxFps : 0;
             sNextDraw = now - sNextDraw > interval ? now + interval : sNextDraw + interval;
             sAlpha = AlphaNow(now);
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code

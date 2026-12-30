@@ -31,6 +31,7 @@ set(RE_G2_3D_RENDER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/car_livery.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/models3d_draw.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/ped_physics.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/device_bench.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/pass3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/scene_shader.cpp
@@ -70,32 +71,30 @@ if(TARGET gta2gl)
                                               ${CMAKE_CURRENT_LIST_DIR}/src)
 endif()
 
-# PLAN-VR stage 2: the headset through OpenXR (port/vr/xr_session.cpp, REG2_VR=1 at run time). A Linux desktop build
-# that finds the OpenXR and EGL headers gets it; the loader itself is opened at run time, so nothing is linked and the
-# binary starts on a machine without one. Every other build compiles the header's empty stand-ins.
-# 2026-12-29: off by default (the owner: VR is not part of v0.2.0, switched off in the code). The option has a new
-# name, REG2_VR_BUILD, so a build tree that cached the old REG2_VR=ON drops the headset too; -DREG2_VR_BUILD=ON
-# builds it in again.
-option(REG2_VR_BUILD "PC VR through OpenXR (docs-3d/PLAN-VR.md); off: not part of the releases" OFF)
-set(REG2_VR ${REG2_VR_BUILD})
+# PLAN-VR: the headset, its controllers and what they do in the game (port/vr), a part of every desktop build on Linux and
+# Windows. The OpenXR headers are the repository's own (3rdParty/openxr) and the runtime is opened as the game runs, so
+# nothing more is needed to build it or to start it on a machine with no headset. The game started from a headset plays there
+# by itself (vr_detect.cpp); --vr, --desktop and REG2_VR decide it. Android, the web and macOS compile the headers' empty stand-ins; so does -DREG2_VR_BUILTIN=OFF. (The option's
+# name is new, so that a build tree which remembers the old REG2_VR_BUILD=OFF gets it too.)
+option(REG2_VR_BUILTIN "PC VR through OpenXR (docs-3d/PLAN-VR.md)" ON)
 if(TARGET gta2gl)
     target_include_directories(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr)
 endif()
 if(TARGET gta2)
     target_include_directories(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr)
 endif()
-if(REG2_VR AND TARGET gta2gl AND TARGET gta2 AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
-    find_path(REG2_OPENXR_INCLUDE_DIR openxr/openxr.h)
-    find_path(REG2_EGL_INCLUDE_DIR EGL/egl.h)
-    if(REG2_OPENXR_INCLUDE_DIR AND REG2_EGL_INCLUDE_DIR)
-        target_sources(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/xr_session.cpp)
-        target_include_directories(gta2gl PRIVATE ${REG2_OPENXR_INCLUDE_DIR} ${REG2_EGL_INCLUDE_DIR})
-        target_compile_definitions(gta2gl PRIVATE REG2_VR)
-        target_compile_definitions(gta2 PRIVATE REG2_VR)
-        message(STATUS "reG2-3D: VR (OpenXR) is built in")
-    else()
-        message(STATUS "reG2-3D: VR left out, no OpenXR or EGL headers")
+if(REG2_VR_BUILTIN AND TARGET gta2gl AND TARGET gta2 AND NOT ANDROID AND NOT EMSCRIPTEN AND NOT GTA2_PORT_DIRECTX AND
+   (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    target_sources(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/xr_session.cpp ${CMAKE_CURRENT_LIST_DIR}/vr/vr_logic.cpp
+                   ${CMAKE_CURRENT_LIST_DIR}/vr/vr_detect.cpp)
+    target_sources(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/vr_play.cpp ${CMAKE_CURRENT_LIST_DIR}/vr/vr_menu.cpp)
+    target_include_directories(gta2gl PRIVATE ${ROOT}/3rdParty/openxr)
+    target_compile_definitions(gta2gl PRIVATE REG2_VR)
+    target_compile_definitions(gta2 PRIVATE REG2_VR)
+    if(WIN32)
+        target_link_libraries(gta2gl PRIVATE advapi32 opengl32)
     endif()
+    message(STATUS "reG2-3D: VR (OpenXR) is built in")
 endif()
 
 # The 3D pass writes its PNG captures with zlib (pass3d.cpp). Windows takes it from the linker's default libraries
@@ -205,6 +204,12 @@ if(TARGET gta2gl)
             get_filename_component(REG2_VK_NDK_INCLUDE "${REG2_VK_NDK_INCLUDE}" DIRECTORY)
             set(REG2_VK_HEADERS "${REG2_VK_NDK_INCLUDE}")
         endif()
+    endif()
+    # PLAN-VR: the headset on the Vulkan renderer (port/vr/xr_vulkan.cpp), where RENDERER is VULKAN.
+    if(WIN32 AND REG2_VR_BUILTIN AND REG2_VK_HEADERS AND TARGET gta2 AND NOT GTA2_PORT_DIRECTX)
+        target_sources(gta2gl PRIVATE "${CMAKE_CURRENT_LIST_DIR}/vr/xr_vulkan.cpp")
+        target_include_directories(gta2gl PRIVATE "${REG2_VK_HEADERS}")
+        target_compile_definitions(gta2gl PRIVATE REG2_VR_VULKAN)
     endif()
     find_program(REG2_GLSLC NAMES glslc glslangValidator HINTS "$ENV{VULKAN_SDK}/bin")
     if(REG2_VK_HEADERS AND REG2_GLSLC)
