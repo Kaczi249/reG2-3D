@@ -50,6 +50,8 @@ struct Quad
     // slope the owner is drawn one layer up, after the slope's own blocks, which would cover what stays below.
     s32 mLayer = 0;
     bool mSharp = false; // keeps its strength right at a wall; the others fade out there (a gun's aim dot, PLAN-VR)
+    const void* mMuzzle = nullptr; // a shot's flash in the 3D views: the sprite of the ped whose gun it is at
+    bool mMuzzleLeft = false;      // the gun in the left hand
 };
 
 // The quad angle that lays its x along a direction in the map (z up), in the view being drawn. pShare: how much of the

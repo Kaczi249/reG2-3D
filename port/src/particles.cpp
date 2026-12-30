@@ -150,6 +150,10 @@ void Emit(const Quad& q)
     {
         PortModels3DDraw::AddEffect(q.mTexture, q.mX, q.mY, q.mZ, q.mWidth, q.mHeight, q.mAngle, q.mColour,
                                    q.mAdditive, q.mFlat, q.mNoDepth, q.mGlow, q.mSharp);
+        if (q.mMuzzle)
+        {
+            PortModels3DDraw::SetLastEffectMuzzle(q.mMuzzle, q.mMuzzleLeft);
+        }
         sEmitted3D++;
         return;
     }

@@ -436,12 +436,14 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 // then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
 // under the sprite. False when that body was not drawn holding a weapon this frame (or at all).
 // `left`: the gun in the left hand, for a body that holds the paired pistols (else the one it has).
-bool PedMuzzle(const void* pSource, float out[3], bool left = false);
+// Until the body is posed in this frame it is the muzzle of the frame before; `pBodyNow` (x, y), where the body's sprite is
+// now, moves it along.
+bool PedMuzzle(const void* pSource, float out[3], bool left = false, const float* pBodyNow = nullptr);
 // Frames since the body's muzzle was recorded; -1: never (REG2_3D_TRACERDBG's line).
 int PedMuzzleAge(const void* pSource);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
 // along the gun rather than down the body's facing.
-bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3]);
+bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow = nullptr);
 // The action clip the body added last plays (the jump, the car doors, the punch, the falls and the lying poses).
 // `down` is a body that has gone down, which holds no weapon; `shock` 0..1 the current that shakes it.
 // The body's own physics (ped_physics.hpp), kept by the caller from frame to frame: `motion` is what its springs give this
@@ -585,6 +587,8 @@ void AddEffect(int slot, float x, float y, float z, float width, float height, f
 void SetLastEffectAxis(const float axis[3], float length);
 // The camera the effects' angles were made for, while other ones (a headset's eyes) draw them; null: the same.
 void EffectsMadeFor(const PortPass3D::Camera* pCamera);
+// The effect added last is a shot's flash: it is drawn at that body's gun as it is posed in this frame (PedMuzzle).
+void SetLastEffectMuzzle(const void* pSource, bool left);
 int Count();
 // Fingerprint of the dynamic casters (models, sprite cards) whose geometry can reach the sphere (x, y, z, reach):
 // two equal values mean nothing inside it moved, appeared or changed pose since the last call. The lamp shadow pass

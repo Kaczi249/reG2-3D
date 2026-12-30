@@ -211,6 +211,8 @@ struct EffectQuad
     bool mSharp;   // does not fade out where it nears a surface (PortParticles::Quad::mSharp)
     float mAxis[3] = {}; // the way it lies in the level (SetLastEffectAxis); all 0 for one that has only mAngle
     float mFull = 0.0f;  // and its length seen from the side
+    const void* mMuzzle; // a shot's flash: the body whose gun it is at (SetLastEffectMuzzle), or null
+    bool mMuzzleLeft;
 };
 std::vector<EffectQuad> sEffects;
 // The camera the effects' angles were worked out for, while the headset's eyes draw them (EffectsMadeFor).
@@ -1940,6 +1942,8 @@ struct MuzzleSlot
     int mSeq;
     float mLeft[3]; // the left hand's gun, of a body that holds the paired pistols
     bool mPaired;
+    float mBody[2]; // where the body stood
+    bool mEye;      // the first-person body, which stands off its sprite
 };
 MuzzleSlot sMuzzles[64];
 int sMuzzleNext;
@@ -2042,10 +2046,27 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], const
     pSlot->mD[0] = dirX;
     pSlot->mD[1] = dirY;
     pSlot->mD[2] = dirZ;
+    pSlot->mBody[0] = instance.mX;
+    pSlot->mBody[1] = instance.mY;
+    pSlot->mEye = instance.mFirstPerson;
     pSlot->mSeq = sMuzzleSeq;
 }
 
-bool PedMuzzle(const void* pSource, float out[3], bool left)
+// What was recorded in an earlier frame, moved along with the body to where it stands now.
+static void MuzzleFollow(const MuzzleSlot& slot, const float* pBodyNow, float at[3])
+{
+    if (pBodyNow && !slot.mEye && slot.mSeq != sMuzzleSeq)
+    {
+        const float dx = pBodyNow[0] - slot.mBody[0], dy = pBodyNow[1] - slot.mBody[1];
+        if (dx * dx + dy * dy < 1.0f) // farther than that he was moved, he did not run
+        {
+            at[0] += dx;
+            at[1] += dy;
+        }
+    }
+}
+
+bool PedMuzzle(const void* pSource, float out[3], bool left, const float* pBodyNow)
 {
     if (!pSource)
     {
@@ -2060,6 +2081,7 @@ bool PedMuzzle(const void* pSource, float out[3], bool left)
             out[0] = pAt[0];
             out[1] = pAt[1];
             out[2] = pAt[2];
+            MuzzleFollow(sMuzzles[i], pBodyNow, out);
             return true;
         }
     }
@@ -2078,7 +2100,7 @@ int PedMuzzleAge(const void* pSource)
     return -1;
 }
 
-bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3])
+bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow)
 {
     if (!pSource)
     {
@@ -2093,6 +2115,7 @@ bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3])
                 outPos[a] = sMuzzles[i].mP[a];
                 outDir[a] = sMuzzles[i].mD[a];
             }
+            MuzzleFollow(sMuzzles[i], pBodyNow, outPos);
             return true;
         }
     }
@@ -2137,6 +2160,8 @@ void AddEffect(int slot, float x, float y, float z, float width, float height, f
     e.mNoDepth = noDepth;
     e.mSharp = sharp;
     e.mGlow = glow && !additive;
+    e.mMuzzle = nullptr;
+    e.mMuzzleLeft = false;
     sEffects.push_back(e);
 }
 
@@ -2189,6 +2214,15 @@ static void EffectInView(const EffectQuad& e, const PortPass3D::Camera& camera, 
     if (axis)
     {
         *pLength = e.mFull * (0.40f + 0.60f * seen);
+    }
+}
+
+void SetLastEffectMuzzle(const void* pSource, bool left)
+{
+    if (!sEffects.empty())
+    {
+        sEffects.back().mMuzzle = pSource;
+        sEffects.back().mMuzzleLeft = left;
     }
 }
 
@@ -14969,6 +15003,27 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
 {
     if (sSpriteProgram != 0 && !sEffects.empty())
     {
+        if (!marks)
+        {
+            // The bodies of this frame are posed by now: a flash goes to the gun as it is drawn. Where it was put when it was
+            // added is the gun of the frame before, which a running body has left behind.
+            static const bool sMuzzleDbg = getenv("REG2_3D_MUZZLEDBG") != nullptr;
+            for (EffectQuad& e : sEffects)
+            {
+                float at[3];
+                if (e.mMuzzle && PedMuzzle(e.mMuzzle, at, e.mMuzzleLeft))
+                {
+                    if (sMuzzleDbg)
+                    {
+                        fprintf(stderr, "[muzzledbg] flash moved %.4f to %.3f %.3f %.3f, gun's record %d frames old\n",
+                                hypotf(at[0] - e.mX, at[1] - e.mY), at[0], at[1], at[2], PedMuzzleAge(e.mMuzzle));
+                    }
+                    e.mX = at[0];
+                    e.mY = at[1];
+                    e.mZ = at[2];
+                }
+            }
+        }
         EnsureEffectTextures(gl);
         // Turn 727: this walk is the Vulkan capture of the particle quads in Vulkan-only mode — the sprite program's
         // GL state and uniforms below are GL-only work and are skipped there (sModelSkipGl).

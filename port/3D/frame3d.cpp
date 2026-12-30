@@ -8751,8 +8751,13 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
                         continue;
                     }
                     float muzzle[3];
-                    if (pPart->mpSprite &&
-                        PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle, FlashAtLeft(p, pPart->mpSprite, particleFrame)))
+                    if (pPart->mpSprite)
+                    {
+                        // (at the gun of the frame before; the draw moves it to this frame's)
+                        q->mMuzzle = pPart->mpSprite;
+                        q->mMuzzleLeft = FlashAtLeft(p, pPart->mpSprite, particleFrame);
+                    }
+                    if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle, q->mMuzzleLeft))
                     {
                         fx = muzzle[0];
                         fy = muzzle[1];
@@ -10147,7 +10152,8 @@ bool HideSprite(void* pSprite)
         {
             float muzzle[3];
             float barrel[3];
-            if (PortModels3DDraw::PedMuzzleRay(pShooter, muzzle, barrel))
+            const float body[2] = {ToF(pShooter->mXy.x), ToF(pShooter->mXy.y)};
+            if (PortModels3DDraw::PedMuzzleRay(pShooter, muzzle, barrel, body))
             {
                 const float shA = ToF(pShooter->mRotation.rValue) * kAng16ToRadians;
                 const float fwdX = sinf(shA), fwdY = cosf(shA);   // Ang16's polar: forward and the body's right

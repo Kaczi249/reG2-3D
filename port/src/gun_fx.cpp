@@ -183,7 +183,8 @@ s32 Muzzles(const Sprite* pSprite, Muzzle* pOut)
     // The muzzle the 3D view drew the gun's barrel ending at (port/3D/models3d_draw.cpp PedMuzzle), so the smoke
     // comes out of the barrel; the old estimate stays for a body drawn as a sprite.
     float muzzle[3];
-    if (PortModels3DDraw::PedMuzzle(pSprite, muzzle))
+    const float body[2] = {pSprite->mXy.x.ToFloat(), pSprite->mXy.y.ToFloat()};
+    if (PortModels3DDraw::PedMuzzle(pSprite, muzzle, false, body))
     {
         m.mX = muzzle[0];
         m.mY = muzzle[1];

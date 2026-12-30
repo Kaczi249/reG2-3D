@@ -3834,3 +3834,20 @@ after the first were cut in two between vertices and their copies: a line before
 **Now** see "Baked shade" and the two rules after it in `models-kb/06-peds.md`.
 **Open.** The rear lamps of cars 22 to 27 and 30 have normals against their faces on a fifth to a quarter of their area; nothing was seen of it in the pictures. At the hero's
 armpit a little skin shows through the gilet when the arms are lifted, as before.
+
+## Turn 1117 — The muzzle flash stays at the gun of a running shooter (GitHub #66)
+
+- **Date:** 2026-12-30
+- **Area:** effects
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp`, `port/src/particles.cpp`,
+  `port/src/particles.hpp`, `port/src/gun_fx.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs, side-stepping and firing: SMG on Vulkan (60 and 20 fps, and 30 fps in first person) and on OpenGL
+  (30 fps), old and new build compared on OpenGL; the flamethrower on OpenGL; the paired pistols by the log only. **Not verified:**
+  the reporter's machine; a headset. The issue's other half, the speed of MODERN LIGHTING, is turn 1118.
+
+**Problem.** Firing while side-stepping, the flash hung in the air beside the shooter, the farther the lower the frame rate.
+**Cause.** A flash is placed before the bodies of the frame are posed, so `PedMuzzle` answered with the gun of the frame before: 0.04
+cells behind on average at 60 fps, 0.10 at 20, up to 0.31.
+**Fix.** The effect quad remembers whose gun it belongs to (`SetLastEffectMuzzle`) and `DrawEffects` puts it at the muzzle as posed in
+this frame. The barrel's smoke and the flamethrower's stream, which take the muzzle earlier, move it along with the body
+(`pBodyNow`).
