@@ -34,6 +34,7 @@
 #include "touch_controls.hpp"
 #endif
 #include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR)
+#include "../vr/xr_session.hpp"
 #if defined(REG2_VR)
 #include "minimap.hpp"
 #include "pause_menu.hpp"
@@ -1168,6 +1169,12 @@ void DrawDamageFlash()
     }
     if (!PortSettings::DamageFlash() || sFlash <= 0.01f || !gViewCamera)
     {
+        return;
+    }
+    // reG2-3D (PLAN-VR): the HUD hangs in the headset as a sheet, and its edges are not the view's: the eyes redden.
+    if (PortVR::EyesReady())
+    {
+        PortVR::SetHurt(sFlash);
         return;
     }
     DrawDamageEdge(0.55f * sFlash);

@@ -61,18 +61,20 @@ void EaseFingers(Fingers* pNow, const Fingers& to, float dt);
 class SteeringWheel
 {
 public:
-    static constexpr float kLock = 2.0f;    // radians from the middle to the stop
     static constexpr float kReach = 0.11f;  // how far from the rim a hand still takes it
     static constexpr float kDrop = 0.30f;   // and how far it may stray before it loses it
 
     void Reset();
+    // How far it turns from the middle to the stop, in radians. It stays with the wheel over Reset.
+    void SetLock(float lock) { mLock = lock; }
+    float Lock() const { return mLock; }
     // `hold` whether the hand is squeezed. True when a hand took the rim just now (for a tick in the controller).
     bool Update(const Vec hand[2], const bool hold[2], float radius, float dt);
     bool Held(int hand) const { return mHeld[hand != 0]; }
     bool AnyHeld() const { return mHeld[0] || mHeld[1]; }
     // To the driver's right positive.
     float Angle() const { return mAngle; }
-    float Steer() const { return mAngle / kLock; }
+    float Steer() const { return mAngle / mLock; }
     // Where on the rim the hand holds it now: 0 at the driver's right, a quarter turn at the top.
     float RimAngle(int hand) const { return mGrip[hand != 0] - mAngle; }
 
@@ -81,6 +83,22 @@ private:
     float mLast[2] = {0.0f, 0.0f};  // the hand's own angle in the plane, a step ago
     float mGrip[2] = {0.0f, 0.0f};  // the place on the rim it holds, as if the wheel stood straight
     float mAngle = 0.0f;
+    float mLock = 2.36f;
+};
+
+// What the front wheels get of the steering wheel's turn (or the stick's push). A hand in the air is never still and has no
+// spring to lean on, so the middle is gentle and the whole turn is there at the stop only; and the wheels follow in a
+// moment, not at once, so a jerk of the arm does not throw the car across the road.
+class SteerFeel
+{
+public:
+    // `wanted` and the result -1..1; `power` how gentle the middle is, 1 straight.
+    float Update(float wanted, float power, float dt);
+    void Reset() { mNow = 0.0f; }
+    float Now() const { return mNow; }
+
+private:
+    float mNow = 0.0f;
 };
 
 // The handbrake's lever, pulled by the hand that holds its grip. The hand's place goes in seen from the lever's pin, in
@@ -259,6 +277,47 @@ public:
 private:
     bool mArmed = true;
     float mWait = 0.0f;
+};
+
+// A greeting: the open hand held up beside the head and swung to and fro, three turns of it within a second and a half.
+class Waving
+{
+public:
+    static constexpr float kLeast = 0.05f; // metres a swing has to be long
+
+    void Reset() { *this = Waving(); }
+    // `side` where the hand is across the player's view (metres), `up` it is held high and open. True as it becomes a wave.
+    bool Update(float side, bool up, float dt);
+    bool Going() const { return mTurns > 0; } // it swings to and fro: no blow
+
+private:
+    float mTurnedAt = 0.0f, mFurthest = 0.0f, mSince = 0.0f;
+    int mWay = 0, mTurns = 0;
+};
+
+// A bottle or a grenade leaves the hand as it is let go: the way and the speed are those of the swing's fastest part a
+// moment before, for a finger always opens a little late.
+class Throwing
+{
+public:
+    static constexpr float kWindow = 0.17f; // seconds before the letting go that count
+    static constexpr float kLeast = 1.7f;   // metres a second: a slower hand throws nothing
+    static constexpr float kGain = 2.1f;    // a controller is swung with less force than a grenade
+    static constexpr float kSlowest = 6.0f, kFastest = 18.0f, kLob = 9.0f;
+
+    void Reset() { *this = Throwing(); }
+    // Once for each of the headset's frames: how the hand moves.
+    void Feed(const Vec& velocity, float dt);
+    // The hand lets go now. False when it did not swing; else what flies, in metres a second.
+    bool LetGo(Vec* pVelocity) const;
+    // A throw without a swing: an easy arc the way the hand points.
+    static Vec Lob(const Vec& ahead);
+
+private:
+    static constexpr int kKept = 32;
+    Vec mSpeed[kKept];
+    float mAge[kKept] = {};
+    int mCount = 0, mNext = 0;
 };
 
 // The right stick's turn: `snap` degrees at a push, or at 0 a smooth one of `speed` radians a second. The answer is in radians, to the left positive.

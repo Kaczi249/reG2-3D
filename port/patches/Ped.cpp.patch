@@ -9,7 +9,9 @@
    the camera point stays where it was.
 3. Not a fix, a rule of the headset's own (PLAN-VR, asked for by the owner): a blow of the player's hands knocks a
    pedestrian down and takes no health. HandleClosePedInteraction() took 20 and knocked down one in ten until 30 were left;
-   from there on it only knocks down, and in the headset it does so from the first blow. Without a headset nothing changes.
+   from there on it only knocks down, and in the headset it does so from the first blow. It strikes the one the fist gets
+   to (PortVRPlay::Struck), not whoever is nearest, and from behind when it comes from there. Without a headset nothing
+   changes.
 
 --- a/Source/Ped.cpp
 +++ b/Source/Ped.cpp
@@ -37,7 +39,17 @@
  
      this->set_health(100);
      this->SetPedType(ped_type::player_2);
-@@ -1700,7 +1704,8 @@
+@@ -1673,7 +1677,8 @@
+ {
+     s16 rng;
+ 
+-    Ped* pNearPed = FindNearbyPed();
++    // reG2-3D (PLAN-VR): a blow of the hand in the headset meets whom the fist gets to
++    Ped* pNearPed = PortVRPlay::Struck(this, FindNearbyPed());
+     if (pNearPed)
+     {
+         if (abs_sub_less_than_epislon(this->mCam.z, pNearPed->get_cam_z()))
+@@ -1700,7 +1705,8 @@
                  pNearPed->mDeathCause = ped_death_cause::punched_10;
                  pNearPed->mKillerIdTimer = 50;
                  rng = gRng.get_int(20);
@@ -47,7 +59,16 @@
                  {
                      if (pNearPed->PedTypeIs(ped_type::player_2))
                      {
-@@ -4460,6 +4465,12 @@
+@@ -1733,7 +1739,7 @@
+                     pNearPed->ChangeNextPedState2(ped_state_2::lying_on_floor_22);
+                     pNearPed->ChangeNextPedState1(ped_state_1::immobilized_8);
+                     pNearPed->SetStateInitPending();
+-                    pNearPed->mGameObject->SetCharState(Char_B4_state::Hit_From_Front_33);
++                    pNearPed->mGameObject->SetCharState(PortVRPlay::StruckFromBehind(pNearPed) ? Char_B4_state::Hit_From_Behind_34 : Char_B4_state::Hit_From_Front_33);
+                 }
+                 else
+                 {
+@@ -4460,6 +4466,12 @@
      }
  }
  
@@ -60,7 +81,7 @@
  MATCH_FUNC(0x462e70)
  bool Ped::PoolUpdate()
  {
-@@ -4589,6 +4600,10 @@
+@@ -4589,6 +4601,10 @@
      // Port: a broken snapshot leaves a network client's ped without a body and without a car. The game read his car.
      if (mBf21C.bActive && !mGameObject && !mCar)
      {
@@ -71,7 +92,7 @@
          Ped::Deallocate();
          return false;
      }
-@@ -4637,7 +4652,8 @@
+@@ -4637,7 +4653,8 @@
                          mPedState1 = ped_state_1::dead_9;
                          mPedState2 = ped_state_2::ped2_dead_15;
                      }

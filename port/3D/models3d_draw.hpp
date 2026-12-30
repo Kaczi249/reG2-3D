@@ -130,6 +130,7 @@ struct OwnBody
     int mLoose = -1;
     float mLooseAt[3] = {}, mLooseAhead[3] = {}, mLooseTop[3] = {};
     bool mGunOpen = false; // the gun in the hand has no magazine in it
+    bool mNoGun = false;   // the weapon the game has him hold is not drawn: a grenade just thrown
 };
 
 struct Instance
@@ -621,6 +622,9 @@ bool CarAt(int index, float* pX, float* pY, float* pZ, float* pAngle);
 // the lens along that lamp's own direction, in cells — a beam light is placed past it so the car does not shadow
 // its own headlights.
 bool HeadlampNear(float x, float y, float maxDist, float* pOutZ, float* pOutX, float* pOutY, float* pOutAhead);
+// The glow round every lit car lamp that looks at the camera, as the game's official renders draw it. `strength` 0..1: how
+// much of the night there is.
+void AddLampGlows(const PortPass3D::Camera& camera, float strength);
 
 // Builds the program and loads the sprite sheets; false when the addons carry no models.
 bool Ensure(const GLFuncs& gl);

@@ -10,6 +10,7 @@
 
 #include "vr_arm.hpp"
 
+#include <string.h>
 #include <vector>
 
 namespace PortVRHand
@@ -245,15 +246,16 @@ inline float ToPalm(const Hand& hand, const std::vector<Triangle>& thing, const 
 }
 
 // `at` is where the thing's own origin goes in y and z (its x is found here). `trigger`: the point the first finger pulls at,
-// in the thing's own space; null for a thing without one, and then that finger closes with the others.
+// in the thing's own space; null for a thing without one, and then that finger closes with the others. `press`: how far the
+// thing is pressed into the flesh of the palm.
 inline Grasp Close(const Hand& hand, const std::vector<Triangle>& thing, const V3& at, const V3* trigger = nullptr,
-                   const V3* rest = nullptr)
+                   const V3* rest = nullptr, float press = 0.0009f)
 {
-    const float kGive = 0.0009f, kTouch = 0.80f; // the flesh gives: a finger stops this much of its radius away
+    const float kTouch = 0.80f; // the flesh gives: a finger stops this much of its radius away
     const int kSteps = 40;
     Grasp grasp;
     grasp.mOn = true;
-    grasp.mShift = {ToPalm(hand, thing, at, kGive), at.y, at.z};
+    grasp.mShift = {ToPalm(hand, thing, at, press), at.y, at.z};
     std::vector<Triangle> held, whole;
     held.reserve(thing.size());
     whole.reserve(thing.size());
@@ -321,6 +323,47 @@ inline Grasp Close(const Hand& hand, const std::vector<Triangle>& thing, const V
     }
     if (trigger)
     {
+        // Closed all at once the fingers come against the front of a gun's grip with their tips and stay there, stretched. A
+        // hand that holds one lays every bone of them on it and gets as far round it as they go.
+        for (int f = 1; f < 4; f++)
+        {
+            float least = 1e9f, found[3] = {};
+            // Every other place first, then the ones round the best of them.
+            int middleA = 0, middleB = 0, bestA = 0, bestB = 0;
+            for (int step = 0; step < (7 * 7 + 3 * 3) * 4; step++)
+            {
+                const int place = step / 4;
+                if (step == 7 * 7 * 4)
+                {
+                    middleA = bestA;
+                    middleB = bestB;
+                }
+                const int a = place < 49 ? 2 * (place / 7) : middleA + (place - 49) / 3 - 1;
+                const int b = place < 49 ? 2 * (place % 7) : middleB + (place - 49) % 3 - 1;
+                const float second = 0.35f + 0.11f * static_cast<float>(b);
+                const float angle[3] = {0.20f + 0.09f * static_cast<float>(a), second, second * (0.35f + 0.15f * static_cast<float>(step % 4))};
+                V3 p[4];
+                FingerAt(hand, f, angle, p);
+                float cost = -0.0011f * (angle[0] + angle[1] + angle[2]);
+                for (int i = 0; i < 3 && f > 1; i++)
+                {
+                    cost += 0.0016f * fabsf(angle[i] - grasp.mAngle[f - 1][i]); // beside its neighbour
+                }
+                for (int i = 2; i >= 0 && cost < least; i--)
+                {
+                    const float want = kTouch * hand.mThick[f][i], off = Clearance(p[i], p[i + 1], held, 4.0f * want) - want;
+                    cost += (i ? 1.0f : 0.5f) * (off < 0.0f ? -5.0f * off : off);
+                }
+                if (cost < least)
+                {
+                    least = cost;
+                    bestA = a;
+                    bestB = b;
+                    memcpy(found, angle, sizeof(found));
+                }
+            }
+            memcpy(grasp.mAngle[f], found, sizeof(found));
+        }
         // The pad of the last joint on the trigger, the two first ones clear of the gun's side.
         const V3 to = *trigger + grasp.mShift;
         float best = 1.0f;

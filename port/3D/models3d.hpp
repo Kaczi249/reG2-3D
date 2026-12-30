@@ -159,6 +159,9 @@ struct Model
     float mLampFront[3];
     bool mHasLampRear;
     float mLampRear[3];
+    // How far either lamp of the pair stands from the car's centre line: mLampFront is the middle between the two.
+    float mLampFrontSide;
+    float mLampRearSide;
     // Turn 869: how far the body reaches past the lens — mFrontZ is the front-most vertex of the whole model
     // (model space, negative z forward), mBackZ the rear-most. `PortModels3DDraw::HeadlampNear` pushes a car's beam
     // light out to beyond this point so the nose/bumper never shades the light's own pool.

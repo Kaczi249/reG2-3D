@@ -175,7 +175,9 @@ void EaseFingers(Fingers* pNow, const Fingers& to, float dt)
 
 void SteeringWheel::Reset()
 {
+    const float lock = mLock;
     *this = SteeringWheel();
+    mLock = lock;
 }
 
 bool SteeringWheel::Update(const Vec hand[2], const bool hold[2], float radius, float dt)
@@ -212,7 +214,7 @@ bool SteeringWheel::Update(const Vec hand[2], const bool hold[2], float radius, 
     {
         // Both hands turn it by what they agree on. The hand goes up on its left side for a turn to the right.
         const float before = mAngle;
-        mAngle = Clamp(mAngle - turned / static_cast<float>(turning), -kLock, kLock);
+        mAngle = Clamp(mAngle - turned / static_cast<float>(turning), -mLock, mLock);
         // At the stop the hands slide along the rim instead of winding up a turn that has to be undone first.
         const float slid = -turned / static_cast<float>(turning) - (mAngle - before);
         for (int i = 0; i < 2; i++)
@@ -223,10 +225,22 @@ bool SteeringWheel::Update(const Vec hand[2], const bool hold[2], float radius, 
     else if (!AnyHeld())
     {
         // Let go, it runs back to the middle as a rolling car's does.
-        mAngle *= expf(-dt / 0.16f);
+        mAngle *= expf(-dt / 0.20f);
         mAngle = fabsf(mAngle) < 0.004f ? 0.0f : mAngle;
     }
     return took;
+}
+
+float SteerFeel::Update(float wanted, float power, float dt)
+{
+    const float push = fminf(fabsf(wanted), 1.0f);
+    const float to = push < 0.02f ? 0.0f : copysignf(powf(push, power), wanted);
+    // Eased, and from the middle to the stop in a third of a second at the soonest; back to the middle as fast as it likes.
+    const bool returning = fabsf(to) < fabsf(mNow) && to * mNow >= 0.0f;
+    const float most = (returning ? 6.0f : 3.0f) * dt;
+    mNow += fmaxf(fminf((to - mNow) * (1.0f - expf(-dt / 0.06f)), most), -most);
+    mNow = to == 0.0f && fabsf(mNow) < 0.004f ? 0.0f : mNow;
+    return mNow;
 }
 
 void BrakeLever::Reset()
@@ -738,6 +752,92 @@ bool Swing::Update(const Vec& velocity, const Vec& away, float dt, bool touching
         return true;
     }
     return false;
+}
+
+bool Waving::Update(float side, bool up, float dt)
+{
+    if (!up)
+    {
+        Reset();
+        return false;
+    }
+    mSince += dt;
+    if (mWay == 0)
+    {
+        mWay = 1;
+        mFurthest = mTurnedAt = side;
+    }
+    if (mTurns > 0 && mSince > 0.75f)
+    {
+        mTurns = 0; // it has come to rest
+    }
+    if ((side - mFurthest) * static_cast<float>(mWay) > 0.0f)
+    {
+        mFurthest = side;
+    }
+    else if (fabsf(side - mFurthest) > 0.015f)
+    {
+        // It goes the other way now. A tremble does not count.
+        mTurns = fabsf(mFurthest - mTurnedAt) >= kLeast ? mTurns + 1 : 0;
+        mSince = 0.0f;
+        mTurnedAt = mFurthest;
+        mFurthest = side;
+        mWay = -mWay;
+    }
+    if (mTurns < 3)
+    {
+        return false;
+    }
+    mTurns = 0;
+    return true;
+}
+
+void Throwing::Feed(const Vec& velocity, float dt)
+{
+    for (int i = 0; i < mCount; i++)
+    {
+        mAge[i] += dt;
+    }
+    mSpeed[mNext] = velocity;
+    mAge[mNext] = 0.0f;
+    mNext = (mNext + 1) % kKept;
+    mCount = mCount < kKept ? mCount + 1 : kKept;
+}
+
+bool Throwing::LetGo(Vec* pVelocity) const
+{
+    float peak = 0.0f;
+    for (int i = 0; i < mCount; i++)
+    {
+        peak = mAge[i] <= kWindow ? fmaxf(peak, Length(mSpeed[i])) : peak;
+    }
+    if (peak < kLeast)
+    {
+        return false;
+    }
+    // The mean way of the fast part: a single frame's one shakes.
+    Vec sum;
+    for (int i = 0; i < mCount; i++)
+    {
+        if (mAge[i] <= kWindow && Length(mSpeed[i]) >= 0.7f * peak)
+        {
+            sum = Add(sum, mSpeed[i]);
+        }
+    }
+    if (Length(sum) < 1e-4f)
+    {
+        return false;
+    }
+    Vec way = Unit(sum);
+    // Let go late the hand is already on its way down: a little of the lift it had is given back.
+    way = Unit(Add(way, {0.0f, 0.2f * sqrtf(way.x * way.x + way.z * way.z), 0.0f}));
+    *pVelocity = Scale(way, fmaxf(kSlowest, fminf(peak * kGain, kFastest)));
+    return true;
+}
+
+Vec Throwing::Lob(const Vec& ahead)
+{
+    return Scale(Unit(Add(Unit(ahead), {0.0f, 0.45f, 0.0f})), kLob);
 }
 
 float StickTurn::Update(float x, int snap, float dt, float speed)

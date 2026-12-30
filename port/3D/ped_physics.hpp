@@ -38,6 +38,10 @@ struct Motion
     float mGunYaw = 0.0f, mGunNod = 0.0f;         // a held gun behind the turn of the body
     float mCrouch = 0.0f;                         // how far the pelvis comes down over bent knees
     float mTurnStep = 0.0f, mTurnPhase = 0.0f;    // the small steps of a body that turns on the spot
+    // PLAN-VR (turn 1119): both hands raised before a gun, 0..1; the right one waving, 0..1, and where in its swing it is,
+    // -1..1; and the speed of the blow that knocks him down (cells a second), none for the way his clip falls.
+    float mHandsUp = 0.0f, mWave = 0.0f, mWaveTurn = 0.0f;
+    float mBlow[3] = {};
 };
 
 struct Spring

@@ -87,7 +87,7 @@ if(REG2_VR_BUILTIN AND TARGET gta2gl AND TARGET gta2 AND NOT ANDROID AND NOT EMS
    (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     target_sources(gta2gl PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/xr_session.cpp ${CMAKE_CURRENT_LIST_DIR}/vr/vr_logic.cpp
                    ${CMAKE_CURRENT_LIST_DIR}/vr/vr_detect.cpp)
-    target_sources(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/vr_play.cpp ${CMAKE_CURRENT_LIST_DIR}/vr/vr_menu.cpp)
+    target_sources(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/vr/vr_play.cpp ${CMAKE_CURRENT_LIST_DIR}/vr/vr_people.cpp ${CMAKE_CURRENT_LIST_DIR}/vr/vr_menu.cpp)
     target_include_directories(gta2gl PRIVATE ${ROOT}/3rdParty/openxr)
     target_compile_definitions(gta2gl PRIVATE REG2_VR)
     target_compile_definitions(gta2 PRIVATE REG2_VR)

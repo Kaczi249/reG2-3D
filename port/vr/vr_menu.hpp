@@ -23,8 +23,6 @@ bool ComeHome();
 // The keys, and the page with the pointer on it. Both in the frontend's style; the canvas is the pause menu's.
 PortMenu::Result Key(PortMenu::Input input);
 PortMenu::Result Draw(f32 scale, f32 left, f32 top);
-// After it, in the game's own style: how the game stands, on the home page (PortHudSa::DrawStatus).
-void DrawStatus();
 #else
 inline bool Pointing() { return false; }
 inline void Open() {}
@@ -32,6 +30,5 @@ inline bool Shown() { return false; }
 inline bool ComeHome() { return false; }
 inline PortMenu::Result Key(PortMenu::Input) { return PortMenu::kNothing; }
 inline PortMenu::Result Draw(f32, f32, f32) { return PortMenu::kNothing; }
-inline void DrawStatus() {}
 #endif
 } // namespace PortVRMenu

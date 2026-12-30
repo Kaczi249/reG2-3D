@@ -23,6 +23,8 @@ struct Look
     // the beards (0 none .. 4 stubble) its bodies are picked from. Null: any, as on the street (PedHeadLook).
     const char* mHair = nullptr;
     const char* mBeard = nullptr;
+    // The faces (ped_skin_f0..7) its bodies are picked from. Null: any of the eight.
+    const char* mFace = nullptr;
 };
 
 // `heroJacket`: the player's CHARACTER option (PortSettings::HeroJacket): NEW, the jacket; CLASSIC, the vest.
@@ -100,8 +102,8 @@ inline Look Of(int blockBase, int remap, bool heroJacket = false)
         return {"yellow scientist", kPedJacket | kPedBoots | kPedGloves | kPedLab, "0138", "0"};
     case 8:
         // The Zaibatsu Z-Men (ConceptArt-GTA2-Render-ZMen2): shaven heads, dark glasses, the black suit over a white
-        // shirt and a black tie, the company's Z on the breast (turn 1039).
-        return {"zaibatsu", kPedSuit | kPedGlasses | kPedZaibatsu, "-", "0"};
+        // shirt and a black tie, the company's Z on the breast (turn 1039). The render's jaw is the square face's (1).
+        return {"zaibatsu", kPedSuit | kPedGlasses | kPedZaibatsu, "-", "0", "1"};
     case 9:
         // The Hare Krishnas: the saffron parka of their concept art, the mark on the forehead and the tract pinned to
         // the chest.

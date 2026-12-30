@@ -165,7 +165,7 @@ struct WristPanel
     float mWide = 0.0f, mOpen = 0.0f;
 };
 Chain sWristChain;
-WristPanel sWrist[2];
+WristPanel sWrist[2], sTag;
 bool sWristDrawn;
 // The pointer: a beam from the hand and a dot on the menu, both of one small picture made once.
 Chain sPointerChain;
@@ -175,6 +175,8 @@ const int kPointerSize = 64;
 float sBuzzScale = 1.0f, sHeight = 0.0f; // SetBuzz, SetHeight
 bool sTouchPlus; // the runtime knows the Quest 3's controllers by their own name
 float sDark, sVignette;
+float sHurt, sHurtNext; // SetHurt: this frame's, and what the HUD being drawn asks for
+float sMood[4];         // SetMood: its colour and its strength
 Chain sShadeChain; // the two over the eyes, where the picture itself is not shaded (Vulkan)
 
 // The eye the 3D pass draws into, and the window's copy of it.
@@ -183,7 +185,7 @@ int sEyeTexW, sEyeTexH;
 
 // The copy into the headset's pictures.
 GLuint sMidTex, sMidFbo, sOutFbo, sProgram, sVao;
-GLint sImageLoc = -1, sFlipLoc = -1, sLinearLoc = -1, sAlphaLoc = -1, sShadeLoc = -1, sCropLoc = -1;
+GLint sImageLoc = -1, sFlipLoc = -1, sLinearLoc = -1, sAlphaLoc = -1, sShadeLoc = -1, sTintLoc = -1, sCropLoc = -1;
 int sMidW, sMidH;
 
 const GLFuncs& Gl()
@@ -267,6 +269,7 @@ bool MakeProgram()
                         "uniform float uLinear;\n"
                         "uniform float uAlpha;\n"
                         "uniform vec2 uShade;\n"
+                        "uniform vec4 uTint;\n"
                         "uniform vec4 uCrop;\n"
                         "in vec2 vUv;\n"
                         "out vec4 oColour;\n"
@@ -278,6 +281,7 @@ bool MakeProgram()
                         "    vec3 c = clamp(t.rgb / max(a, 0.004), 0.0, 1.0);\n"
                         "    float edge = length(vUv - 0.5) * 2.0;\n"
                         "    c *= (1.0 - uShade.x) * (1.0 - uShade.y * smoothstep(1.05 - 0.65 * uShade.y, 1.35 - 0.65 * uShade.y, edge));\n"
+                        "    c = mix(c, uTint.rgb, uTint.a * (0.10 + 0.90 * smoothstep(0.30, 1.20, edge)));\n"
                         "    vec3 lin = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));\n"
                         "    oColour = vec4(mix(c, lin, uLinear) * a, a);\n"
                         "}\n";
@@ -316,6 +320,7 @@ bool MakeProgram()
     sLinearLoc = gl.glGetUniformLocation(sProgram, "uLinear");
     sAlphaLoc = gl.glGetUniformLocation(sProgram, "uAlpha");
     sShadeLoc = gl.glGetUniformLocation(sProgram, "uShade");
+    sTintLoc = gl.glGetUniformLocation(sProgram, "uTint");
     sCropLoc = gl.glGetUniformLocation(sProgram, "uCrop");
     gl.glGenVertexArrays(1, &sVao);
     gl.glGenFramebuffers(1, &sMidFbo);
@@ -1408,7 +1413,7 @@ bool EnsureFrame()
 // first, an OpenXR picture its bottom row. Through a texture of the rectangle's size, so a multisampled frame resolves
 // and the picture is scaled with a filter.
 bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, int height, Chain* pChain, bool alpha,
-                 float dark, float vignette)
+                 float dark, float vignette, const float* pTint = nullptr)
 {
     if (width <= 0 || height <= 0 || pChain->mImages.empty())
     {
@@ -1479,6 +1484,7 @@ bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, 
     gl.glUniform1f(sLinearLoc, pChain->mSrgb ? 1.0f : 0.0f);
     gl.glUniform1f(sAlphaLoc, alpha ? 1.0f : 0.0f);
     gl.glUniform2f(sShadeLoc, dark, vignette);
+    gl.glUniform4f(sTintLoc, pTint ? pTint[0] : 0.0f, pTint ? pTint[1] : 0.0f, pTint ? pTint[2] : 0.0f, pTint ? pTint[3] : 0.0f);
     gl.glUniform4f(sCropLoc, 0.0f, 0.0f, 1.0f, 1.0f);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
@@ -1640,10 +1646,23 @@ void PixelsToChain(GLRenderer* pRenderer, const std::vector<unsigned char>& pixe
     gl.glDeleteTextures(1, &tex);
 }
 
-// SetShade's two over an eye the game does not shade itself: black, as thick as the copy shader's own (MakeProgram) makes
-// the picture dark. The headset mixes light, not the picture's encoded values, hence the power.
+// The colour the eyes' edges take on: a wound's red goes before the mood's.
+void EyeTint(float out[4])
+{
+    const float hurt = 0.70f * sHurt;
+    const bool wound = hurt > sMood[3];
+    out[0] = wound ? 0.72f : sMood[0];
+    out[1] = wound ? 0.02f : sMood[1];
+    out[2] = wound ? 0.02f : sMood[2];
+    out[3] = wound ? hurt : sMood[3];
+}
+
+// SetShade's two and the tint over an eye the game does not shade itself: black and the colour, as thick as the copy
+// shader's own (MakeProgram) makes them. The headset mixes light, not the picture's encoded values, hence the power.
 bool MakeShade(GLRenderer* pRenderer)
 {
+    float tint[4];
+    EyeTint(tint);
     if (sShadeChain.mImages.empty() && !MakeChain(&sShadeChain, kPointerSize, kPointerSize))
     {
         return false;
@@ -1658,8 +1677,16 @@ bool MakeShade(GLRenderer* pRenderer)
             const float from = 1.05f - 0.65f * sVignette;
             const float t = fminf(fmaxf((sqrtf(u * u + v * v) * 2.0f - from) / 0.30f, 0.0f), 1.0f);
             const float light = (1.0f - sDark) * (1.0f - sVignette * t * t * (3.0f - 2.0f * t));
-            pixels[static_cast<size_t>(y * kPointerSize + x) * 4 + 3] =
-                static_cast<unsigned char>((1.0f - powf(light, 2.2f)) * 255.0f + 0.5f);
+            const float outer = fminf(fmaxf((sqrtf(u * u + v * v) * 2.0f - 0.30f) / 0.90f, 0.0f), 1.0f);
+            const float tinted = tint[3] * (0.10f + 0.90f * outer * outer * (3.0f - 2.0f * outer));
+            const float cover = 1.0f - powf(light * (1.0f - tinted), 2.2f); // of the picture's light
+            unsigned char* pPixel = &pixels[static_cast<size_t>(y * kPointerSize + x) * 4];
+            for (int c = 0; c < 3 && cover > 0.0f; c++)
+            {
+                // Weighted with the cover, as the whole layer is; the colour itself by its share of it.
+                pPixel[c] = static_cast<unsigned char>(tint[c] * powf(tinted / fmaxf(cover, tinted), 1.0f / 2.2f) * cover * 255.0f + 0.5f);
+            }
+            pPixel[3] = static_cast<unsigned char>(cover * 255.0f + 0.5f);
         }
     }
     PixelsToChain(pRenderer, pixels, &sShadeChain);
@@ -1716,19 +1743,25 @@ struct Sheet
     float mWide, mTall;
 };
 
-int Sheets(Sheet out[4])
+constexpr int kMostSheets = 5;
+int Sheets(Sheet out[kMostSheets])
 {
     int count = 0;
     if (sWristDrawn && !sMenuOpen)
     {
+        const float all = static_cast<float>(kWristWide * 2 + kTagWide), panelPart = static_cast<float>(kWristWide) / all;
+        if (sTag.mOpen > 0.03f) // first: a wrist held before it hides it
+        {
+            out[count++] = {"tag", &sWristChain, 2.0f * panelPart, 1.0f, sTag.mAt, sTag.mWide, sTag.mWide * static_cast<float>(kWristTall) / static_cast<float>(kTagWide)};
+        }
         for (int hand = 0; hand < 2; hand++)
         {
             const WristPanel& panel = sWrist[hand];
             if (panel.mOpen > 0.03f)
             {
-                const float tall = panel.mWide * static_cast<float>(sWristChain.mH) / (static_cast<float>(sWristChain.mW) * 0.5f);
+                const float tall = panel.mWide * static_cast<float>(kWristTall) / static_cast<float>(kWristWide);
                 // It grows out of the arm.
-                out[count++] = {hand ? "wrist1" : "wrist0", &sWristChain, hand * 0.5f, hand * 0.5f + 0.5f, panel.mAt, panel.mWide * panel.mOpen, tall * panel.mOpen};
+                out[count++] = {hand ? "wrist1" : "wrist0", &sWristChain, static_cast<float>(hand) * panelPart, static_cast<float>(hand + 1) * panelPart, panel.mAt, panel.mWide * panel.mOpen, tall * panel.mOpen};
             }
         }
     }
@@ -1773,7 +1806,7 @@ void DumpPlaces(const std::string& path, bool eyes, bool quad)
         const float wide = eyes ? HudWide() : kScreenWide;
         line(eyes ? "hud" : "quad", eyes ? sHudPose : Relative(sOrigin, sScreenPose), wide, wide * sShape, 0.0f, 1.0f);
     }
-    Sheet sheets[4];
+    Sheet sheets[kMostSheets];
     const int count = Sheets(sheets);
     for (int i = 0; i < count; i++)
     {
@@ -1824,6 +1857,7 @@ void MirrorUnder(GLRenderer* pRenderer, GLuint fbo, int width, int height)
     gl.glUniform1f(sLinearLoc, 0.0f);
     gl.glUniform1f(sAlphaLoc, 0.0f);
     gl.glUniform2f(sShadeLoc, sDark, 0.0f);
+    gl.glUniform4f(sTintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
     const float shape = static_cast<float>(width) / static_cast<float>(height);
     const float own = static_cast<float>(eyeW) / static_cast<float>(eyeH);
     const float wide = shape > own ? 1.0f : shape / own, tall = shape > own ? own / shape : 1.0f;
@@ -2008,6 +2042,19 @@ void SetShade(float dark, float vignette)
     sVignette = vignette < 0.0f ? 0.0f : (vignette > 1.0f ? 1.0f : vignette);
 }
 
+void SetHurt(float strength)
+{
+    sHurtNext = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
+}
+
+void SetMood(float red, float green, float blue, float strength)
+{
+    sMood[0] = red;
+    sMood[1] = green;
+    sMood[2] = blue;
+    sMood[3] = strength;
+}
+
 void SetMenu(bool open)
 {
     sMenuPlaced = sMenuPlaced && open;
@@ -2049,6 +2096,11 @@ void SetWrist(int hand, const Pose& at, float wide, float open)
     sWrist[hand != 0] = {at, wide, open};
 }
 
+void SetTag(const Pose& at, float wide, float open)
+{
+    sTag = {at, wide, open};
+}
+
 bool WristOpen(int hand)
 {
     return sHudOpen && !sMenuOpen && sWrist[hand != 0].mOpen > 0.03f;
@@ -2062,7 +2114,7 @@ void TakeWrist(GLRenderer* pRenderer, float width, float height)
     }
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
-    if (sWristChain.mImages.empty() && !MakeChain(&sWristChain, kWristWide * 2, kWristTall))
+    if (sWristChain.mImages.empty() && !MakeChain(&sWristChain, kWristWide * 2 + kTagWide, kWristTall))
     {
         BeginHud(pRenderer);
         return;
@@ -2251,7 +2303,9 @@ void SubmitEye(int eye, GLRenderer* pRenderer)
     {
         return;
     }
-    sEyeSubmitted[eye] = CopyToChain(pRenderer, sEyeFbo, 0, 0, sEyeTexW, sEyeTexH, &sEyeChain[eye], false, sDark, sVignette);
+    float tint[4];
+    EyeTint(tint);
+    sEyeSubmitted[eye] = CopyToChain(pRenderer, sEyeFbo, 0, 0, sEyeTexW, sEyeTexH, &sEyeChain[eye], false, sDark, sVignette, tint);
 }
 
 void BeginHud(GLRenderer* pRenderer)
@@ -2300,7 +2354,11 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
     {
         MakePointer(pRenderer);
     }
-    const bool shaded = sVulkan && eyes && sShouldRender && (sDark > 0.0f || sVignette > 0.0f) && MakeShade(pRenderer);
+    // Asked for by the HUD, drawn after the eyes: it goes with the next frame's, and ends when the HUD stops asking.
+    sHurt = sHurtNext;
+    sHurtNext = 0.0f;
+    const bool tinted = sHurt > 0.0f || sMood[3] > 0.0f;
+    const bool shaded = sVulkan && eyes && sShouldRender && (sDark > 0.0f || sVignette > 0.0f || tinted) && MakeShade(pRenderer);
     if (sShouldRender && eyes)
     {
         // What the game drew over the eyes hangs ahead of the player; the window gets the right eye's picture
@@ -2356,9 +2414,9 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
         XrCompositionLayerQuad screen = {XR_TYPE_COMPOSITION_LAYER_QUAD};
         XrCompositionLayerProjectionView shadeViews[2] = {blank, blank};
         XrCompositionLayerProjection shade = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
-        const XrCompositionLayerBaseHeader* pLayers[7] = {};
+        const XrCompositionLayerBaseHeader* pLayers[3 + kMostSheets] = {};
         XrCompositionLayerQuad blankQuad = {XR_TYPE_COMPOSITION_LAYER_QUAD};
-        XrCompositionLayerQuad sheetLayers[4] = {blankQuad, blankQuad, blankQuad, blankQuad};
+        XrCompositionLayerQuad sheetLayers[kMostSheets] = {blankQuad, blankQuad, blankQuad, blankQuad, blankQuad};
         uint32_t layerCount = 0;
         if (eyes)
         {
@@ -2398,7 +2456,7 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
             screen.size = {wide, wide * shape};
             pLayers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&screen);
         }
-        Sheet sheets[4];
+        Sheet sheets[kMostSheets];
         const int sheetCount = sShouldRender && layerCount ? Sheets(sheets) : 0;
         for (int i = 0; i < sheetCount; i++)
         {

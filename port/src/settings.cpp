@@ -174,8 +174,8 @@ const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[
 // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page
 const Id kVrSettings[] = {kVrHeight, kVrComfort,
                           kVrMoveGroup, kVrTurn, kVrTurnSpeed, kVrMoveHand, kVrSticks, kVrRoomWalk,
-                          kVrHandsGroup, kVrCarry, kVrHolster, kVrGrip, kVrReload, kVrCollision, kVrBlows, kVrSteer, kVrRumble,
-                          kHudGroup, kVrHudSize, kVrHudAway};
+                          kVrHandsGroup, kVrCarry, kVrHolster, kVrGrip, kVrReload, kVrCollision, kVrBlows, kVrSteer, kVrWheelTurn, kVrRumble,
+                          kHudGroup, kVrLookedAt, kVrHudSize, kVrHudAway};
 const s32 kNumVrSettings = sizeof(kVrSettings) / sizeof(kVrSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -260,7 +260,11 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"WEAPONS CARRIED", L"HOLSTER", L"GRIP BUTTON", L"HAND COLLISION", L"REAL PUNCHES",
                                        L"STEERING WHEEL", L"CONTROLLER RUMBLE", L"HUD SIZE", L"HUD DISTANCE",
                                        // reG2-3D (turn 1108): the bodies' physics (port/3D/ped_physics.hpp)
-                                       L"RAGDOLL", L"BODY PHYSICS"};
+                                       L"RAGDOLL", L"BODY PHYSICS",
+                                       // reG2-3D (PLAN-VR, turn 1116)
+                                       L"WHEEL TURN",
+                                       // reG2-3D (PLAN-VR, turn 1119)
+                                       L"LOOKED-AT PICTURE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1648,6 +1652,56 @@ const Translation kTranslations[] = {
       L"LADE NACH",
       L"RICARICA",
       L"RECARGANDO"}},
+    {L"HOLD THE TRIGGER, SWING, LET GO", NULL, "r2_756",
+     {L"TENEZ LA GÂCHETTE, LANCEZ LE BRAS, LÂCHEZ",
+      L"ABZUG HALTEN, AUSHOLEN, LOSLASSEN",
+      L"TIENI IL GRILLETTO, SLANCIA, LASCIA",
+      L"MANTÉN EL GATILLO, LANZA EL BRAZO, SUELTA"}},
+    {L"HOLD, SWING, LET GO", NULL, "r2_757",
+     {L"TENIR, LANCER, LÂCHER",
+      L"HALTEN, AUSHOLEN, LOSLASSEN",
+      L"TIENI, SLANCIA, LASCIA",
+      L"MANTÉN, LANZA, SUELTA"}},
+    {L"WHEEL TURN", NULL, "r2_758",
+     {L"COURSE DU VOLANT",
+      L"LENKEINSCHLAG",
+      L"CORSA DEL VOLANTE",
+      L"GIRO DEL VOLANTE"}},
+    {L"HOW FAR THE STEERING WHEEL TURNS EACH WAY. MORE IS CALMER", NULL, "r2_759",
+     {L"JUSQU'OÙ LE VOLANT TOURNE DE CHAQUE CÔTÉ. PLUS, C'EST PLUS DOUX",
+      L"WIE WEIT SICH DAS LENKRAD JE SEITE DREHT. MEHR IST RUHIGER",
+      L"QUANTO GIRA IL VOLANTE PER LATO. DI PIÙ È PIÙ DOLCE",
+      L"CUÁNTO GIRA EL VOLANTE A CADA LADO. MÁS ES MÁS SUAVE"}},
+    {L"LOOKED-AT PICTURE", NULL, "r2_760",
+     {L"IMAGE DE L'OBJET VU",
+      L"BILD DES ANGESEHENEN",
+      L"IMMAGINE DI CIÒ CHE GUARDI",
+      L"IMAGEN DE LO QUE MIRAS"}},
+    {L"AT THE THING", NULL, "r2_761",
+     {L"SUR L'OBJET",
+      L"AM OBJEKT",
+      L"SULL'OGGETTO",
+      L"EN EL OBJETO"}},
+    {L"ON THE WRIST", NULL, "r2_762",
+     {L"AU POIGNET",
+      L"AM HANDGELENK",
+      L"AL POLSO",
+      L"EN LA MUÑECA"}},
+    {L"REST YOUR EYES ON A CAR OR A PICKUP AND ITS PICTURE COMES UP OVER IT", NULL, "r2_763",
+     {L"FIXEZ UNE VOITURE OU UN BONUS: SON IMAGE APPARAÎT AU-DESSUS",
+      L"SIEH EIN AUTO ODER EXTRA LÄNGER AN, DANN ERSCHEINT SEIN BILD DARÜBER",
+      L"FISSA UN'AUTO O UN BONUS E LA SUA IMMAGINE APPARE SOPRA",
+      L"FIJA LA VISTA EN UN COCHE U OBJETO Y SU IMAGEN APARECE ENCIMA"}},
+    {L"WHAT YOU LOOK AT IS SHOWN BESIDE THE RADAR ON YOUR LEFT WRIST", NULL, "r2_764",
+     {L"CE QUE VOUS REGARDEZ S'AFFICHE PRÈS DU RADAR AU POIGNET GAUCHE",
+      L"WAS DU ANSIEHST, STEHT NEBEN DEM RADAR AM LINKEN HANDGELENK",
+      L"CIÒ CHE GUARDI APPARE ACCANTO AL RADAR SUL POLSO SINISTRO",
+      L"LO QUE MIRAS SE VE JUNTO AL RADAR EN LA MUÑECA IZQUIERDA"}},
+    {L"NO PICTURE OF WHAT YOU LOOK AT", NULL, "r2_765",
+     {L"AUCUNE IMAGE DE CE QUE VOUS REGARDEZ",
+      L"KEIN BILD VON DEM, WAS DU ANSIEHST",
+      L"NESSUNA IMMAGINE DI CIÒ CHE GUARDI",
+      L"SIN IMAGEN DE LO QUE MIRAS"}},
     {L"TRIGGER - QUIT THE GAME", NULL, "r2_755",
      {L"GÂCHETTE - QUITTER LE JEU",
       L"ABZUG - SPIEL BEENDEN",
@@ -2017,12 +2071,16 @@ const char* ScreenName(Id id)
             return "port_vr_blows";
         case kVrSteer:
             return "port_vr_steer";
+        case kVrWheelTurn:
+            return "port_vr_wheel_turn";
         case kVrRumble:
             return "port_vr_rumble";
         case kVrHudSize:
             return "port_vr_hud_size";
         case kVrHudAway:
             return "port_vr_hud_away";
+        case kVrLookedAt:
+            return "port_vr_looked_at";
         // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
         case kHandling:
             return "port_handling";
@@ -2119,9 +2177,18 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
+    // reG2-3D (turn 1119): the picture of what is looked at is on the wrist, by the owner's wish
+    if (id == kVrLookedAt)
+    {
+        return 1;
+    }
     if (id == kVrTurnSpeed)
     {
         return 2;
+    }
+    if (id == kVrWheelTurn)
+    {
+        return 135;
     }
     if (id == kVrRumble || id == kVrHudSize)
     {
@@ -3458,6 +3525,11 @@ s32 VrSteer()
     return Clamp(Screen(kVrSteer), 0, 1);
 }
 
+s32 VrWheelTurn()
+{
+    return Clamp(Screen(kVrWheelTurn), 90, 270);
+}
+
 s32 VrRumble()
 {
     return Clamp(Screen(kVrRumble), 0, 150);
@@ -3466,6 +3538,11 @@ s32 VrRumble()
 s32 VrHudSize()
 {
     return Clamp(Screen(kVrHudSize), 60, 140);
+}
+
+s32 VrLookedAt()
+{
+    return Clamp(Screen(kVrLookedAt), 0, 2);
 }
 
 s32 VrHudAway()
@@ -3908,12 +3985,17 @@ const wchar_t* Help(Id id)
             return L"A FAST SWING OF THE HAND STRIKES. OFF: ONLY THE TRIGGER DOES";
         case kVrSteer:
             return L"TAKE THE RIM WITH THE GRIP AND TURN IT, OR STEER WITH THE STICK ALONE";
+        case kVrWheelTurn:
+            return L"HOW FAR THE STEERING WHEEL TURNS EACH WAY. MORE IS CALMER";
         case kVrRumble:
             return L"HOW HARD THE HEADSET'S CONTROLLERS SHAKE";
         case kVrHudSize:
             return L"HOW LARGE THE HUD HANGS AHEAD OF YOU";
         case kVrHudAway:
             return L"HOW FAR AHEAD THE HUD HANGS";
+        case kVrLookedAt:
+            return VrLookedAt() == 0 ? L"REST YOUR EYES ON A CAR OR A PICKUP AND ITS PICTURE COMES UP OVER IT"
+                                     : (VrLookedAt() == 1 ? L"WHAT YOU LOOK AT IS SHOWN BESIDE THE RADAR ON YOUR LEFT WRIST" : L"NO PICTURE OF WHAT YOU LOOK AT");
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
         case kPunch:
             return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
@@ -4558,6 +4640,9 @@ void Value(Id id, wchar_t* pOut)
         case kVrSteer:
             Format(pOut, kValueLength, L"%ls", Translate(VrSteer() ? L"BY STICK" : L"BY HAND"));
             break;
+        case kVrWheelTurn:
+            Format(pOut, kValueLength, Translate(L"%d DEGREES"), VrWheelTurn());
+            break;
         case kVrComfort:
             Format(pOut, kValueLength, L"%ls", Translate(VrComfort() == 0 ? L"OFF" : (VrComfort() == 1 ? L"LIGHT" : L"STRONG")));
             break;
@@ -4569,6 +4654,9 @@ void Value(Id id, wchar_t* pOut)
             break;
         case kVrHudAway:
             swprintf(pOut, L"%d.%d M", VrHudAway() / 10, VrHudAway() % 10);
+            break;
+        case kVrLookedAt:
+            Format(pOut, kValueLength, L"%ls", Translate(VrLookedAt() == 0 ? L"AT THE THING" : (VrLookedAt() == 1 ? L"ON THE WRIST" : L"OFF")));
             break;
         case kRadioStyle:
             Format(pOut, kValueLength, L"%ls", Translate(kRadioStyles[RadioStyle()]));
@@ -4910,6 +4998,9 @@ void Change(Id id, s32 delta)
         case kVrHeight:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrHeight() + delta * 5, -40, 60));
             break;
+        case kVrWheelTurn:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrWheelTurn() + delta * 15, 90, 270));
+            break;
         case kVrTurnSpeed:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrTurnSpeed() - 1 + delta, 3) + 1);
             break;
@@ -4921,6 +5012,9 @@ void Change(Id id, s32 delta)
             break;
         case kVrHudAway:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrHudAway() + delta, 10, 30));
+            break;
+        case kVrLookedAt:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrLookedAt() + delta, 3));
             break;
         case kRadioStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Clamp(Screen(id), 0, 1) + delta, 2));

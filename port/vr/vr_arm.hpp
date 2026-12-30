@@ -41,6 +41,7 @@ struct Arm
     V3 mShoulder, mWrist;
     float mUpper = 0.0f, mFore = 0.0f; // the bones' lengths
     Axes mHand;
+    V3 mAlong;            // the way of a straight forearm, back from the hand; 0: the hand's own (mHand.y)
     bool mRight = false;
 };
 struct Solved
@@ -94,6 +95,88 @@ inline float Cost(const Arm& arm, const V3& shoulder, const Solved& s, const V3&
     const float in = fmaxf(own * 0.92f - side, 0.0f) / 0.03f, high = fmaxf(s.mElbow.y - shoulder.y + 0.004f, 0.0f) / 0.03f;
     cost += in * in * (s.mElbow.z > -0.030f ? 1.0f : 0.35f) + 0.8f * high * high;
     return cost;
+}
+// The player's own shoulder and the length of his arm are not known, and a wrist bent by what the guess is off by is what he
+// sees: his real one is straight more often than not. So the elbow goes on towards the place straight behind the hand, as
+// far as the shoulder can come along and the upper arm, which he hardly sees, can be a little shorter or longer.
+inline void Straighten(const Arm& arm, float upper, Solved* pOut)
+{
+    const V3 wrist = arm.mWrist, hinge0 = pOut->mUpper.x, shoulder0 = pOut->mShoulder;
+    const V3 now = pOut->mFore.y, hand = Unit(arm.mAlong, arm.mHand.y); // both from the hand's end back along the arm
+    const float fore = Length(wrist - pOut->mElbow);
+    const V3 across = Cross(now, hand);
+    const float sine = Length(across);
+    if (sine < 0.02f || fore < 1e-4f)
+    {
+        return;
+    }
+    const V3 axis = across * (1.0f / sine);
+    const float bend = atan2f(sine, Dot(now, hand));
+    const float own = arm.mRight ? -shoulder0.x : shoulder0.x;
+    const auto place = [&](float turn, V3* pShoulder) {
+        const V3 elbow = wrist + About(now, axis, turn) * fore;
+        const V3 off = elbow - shoulder0;
+        const float length = Length(off), wrong = length - upper;
+        const float along = fmaxf(fminf(wrong, kGive), -kGive);
+        *pShoulder = shoulder0 + off * (along / fmaxf(length, 1e-4f));
+        return elbow;
+    };
+    const auto cost = [&](float turn) {
+        V3 shoulder;
+        const V3 elbow = place(turn, &shoulder);
+        const float left = bend - turn, off = (Length(elbow - shoulder) / upper - 1.0f) / 0.30f;
+        const float side = arm.mRight ? -elbow.x : elbow.x;
+        const float in = fmaxf(own * 0.80f - side, 0.0f) / 0.03f * (elbow.z > -0.030f ? 1.0f : 0.3f);
+        const float high = fmaxf(elbow.y - shoulder0.y - 0.010f, 0.0f) / 0.04f;
+        const float fold = Dot(Cross(Unit(elbow - shoulder), Unit(wrist - elbow)), hinge0);
+        const float over = fmaxf(0.10f - fold, 0.0f) / 0.15f; // an elbow does not fold the other way
+        return 2.2f * left * left + off * off + in * in + high * high + over * over;
+    };
+    float best = 0.0f, least = cost(0.0f);
+    const float kStep = bend / 24.0f;
+    for (int i = 1; i <= 24; i++)
+    {
+        const float c = cost(kStep * static_cast<float>(i));
+        if (c < least)
+        {
+            least = c;
+            best = kStep * static_cast<float>(i);
+        }
+    }
+    float half = kStep;
+    for (int i = 0; i < 8; i++)
+    {
+        half *= 0.5f;
+        const float before = cost(fmaxf(best - half, 0.0f)), after = cost(best + half);
+        if (before < least || after < least)
+        {
+            best = before < after ? fmaxf(best - half, 0.0f) : best + half;
+            least = fminf(before, after);
+        }
+    }
+    V3 shoulder;
+    const V3 elbow = place(best, &shoulder);
+    // The joint's hinge stays across the two bones, on the side it was.
+    const V3 up = Unit(elbow - shoulder), ahead = Unit(wrist - elbow);
+    V3 hinge = Cross(up, ahead);
+    hinge = Dot(hinge, hinge0) < 0.0f ? hinge * -1.0f : hinge;
+    const float bent = fminf(Length(hinge) / 0.25f, 1.0f); // of a straight arm the old one
+    hinge = Unit(Unit(hinge, hinge0) * bent + hinge0 * (1.0f - bent), hinge0);
+    const auto lay = [&](const V3& way, Axes* pAxes) {
+        pAxes->y = way * -1.0f;
+        pAxes->x = Unit(hinge - pAxes->y * Dot(hinge, pAxes->y), hinge0);
+        pAxes->z = Cross(pAxes->x, pAxes->y);
+    };
+    pOut->mShoulder = shoulder;
+    pOut->mElbow = elbow;
+    lay(up, &pOut->mUpper);
+    lay(ahead, &pOut->mFore);
+    const V3 to = pOut->mFore.y;
+    pOut->mBend = acosf(fmaxf(fminf(Dot(arm.mHand.y, to), 1.0f), -1.0f));
+    const V3 turned = Cross(arm.mHand.y, to);
+    const float rest = Length(turned);
+    const V3 thumb = rest > 1e-4f ? About(arm.mHand.z, turned * (1.0f / rest), pOut->mBend) : arm.mHand.z;
+    pOut->mTwist = atan2f(Dot(Cross(pOut->mFore.z, thumb), to), Dot(pOut->mFore.z, thumb));
 }
 } // namespace Detail
 
@@ -150,6 +233,7 @@ inline Solved Solve(const Arm& arm)
     at(bestAngle, &best);
     best.mShoulder = shoulder;
     best.mStretch = stretch;
+    Detail::Straighten(arm, a, &best);
     // The forearm's own share of the turn.
     const float turn = fmaxf(fminf(best.mTwist, 1.5f), -1.5f) * kShare;
     best.mFore.x = About(best.mFore.x, best.mFore.y, turn);

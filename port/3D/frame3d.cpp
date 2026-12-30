@@ -67,6 +67,7 @@ static bool TouchShown()
 #include "../src/loading.hpp"
 #include "Camera.hpp"
 #include "Game.hpp"
+#include "Gang.hpp"
 // reG2-3D (turn 843): the brief's HUD and the text table, for the API's `brief` test command
 #include "Hud.hpp"
 #include "TextTable.hpp"
@@ -3250,8 +3251,19 @@ float BodyPitch()
     return pitch < 0.0f ? pitch * (1.0f - sFpHandsFull) : pitch;
 }
 
+// PLAN-VR: wasted or busted, the player leaves his body: the eyes stand still in the street behind it, whatever becomes
+// of it, until he is on his feet again. 0 no, 1 wasted, 2 busted.
+int sAway;
+PortPass3D::Vec3 sAwayEye;
+float sAwayYaw;
+float sAwayFrom[2]; // where the body lay when the place was chosen
+
 bool EyeViewNow()
 {
+    if (sAway)
+    {
+        return false;
+    }
     // On its way into the head the camera is still outside the body, which is drawn whole until it arrives.
     if (!sEyeView || sEyeDiveDir > 0 || !sTppOn || sTopDownAudit || sTopDownGamePose)
     {
@@ -3426,6 +3438,19 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
         pCamera->mAspect = aspect;
         pCamera->mValid = true;
         pCamera->mNear = kEyeNear;
+        return;
+    }
+    if (sAway)
+    {
+        BuildCameraBasis(viewYaw, 0.0f, pCamera);
+        pCamera->mEye = sAwayEye;
+        pCamera->mTanHalfFov = EyeTanHalfFov();
+        pCamera->mAspect = aspect;
+        pCamera->mValid = true;
+        pCamera->mNear = kEyeNear;
+        sCameraDistanceNow = 0.0f;
+        sYawFit = 0.0f;
+        sBonnet = 0.0f;
         return;
     }
     if (EyeViewNow())
@@ -3955,6 +3980,7 @@ struct PedLook
     unsigned int mOutfit;  // PortModels3DDraw::PedOutfitBits: the garment layers the model wears
     const char* mHair;     // the haircuts and the beards of the look (PortPedLooks::Look), null for any
     const char* mBeard;
+    const char* mFace;
     bool mValid;
 };
 
@@ -5579,8 +5605,12 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
     {
         // The model is authored about its own middle, so the tumble turns it in place.
         const float clock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
-        PortModels3DDraw::Add(model, px, py, pz, 1.0f, angle);
-        PortModels3DDraw::AddCarTilt(-fmodf(clock * 11.0f, 6.2831853f), 0.0f);
+        // PLAN-VR: it is made five times its size, to be seen from above. Out of the player's own hand it flies hardly
+        // larger than it was there, and one that has come to rest lies still.
+        const bool headset = PortVR::Running();
+        const bool lies = headset && pObject->mObj3c && !pObject->mObj3c->mbAirborne;
+        PortModels3DDraw::Add(model, px, py, pz, !headset ? 1.0f : (objectIdx == objects::grenade_obj_183 ? 0.28f : 0.38f), angle);
+        PortModels3DDraw::AddCarTilt(lies ? 1.5707963f : -fmodf(clock * 11.0f, 6.2831853f), 0.0f);
     }
     else if (kind == kPropRocket)
     {
@@ -5830,6 +5860,14 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
         for (int k = 0; k < 3; k++)
         {
             out[10][k] = 0.5f + 0.5f * part[kPartHair][k];
+            // The run is the lit top of the helmet, all the sprite sees of it; the pictures show the paint: the same hue, deep.
+            out[8][k] = part[kPartHair][k] * 0.52f;
+        }
+        // The goggles' frame is the pictures' amber, drawn a third of the way to the vest it is worn with.
+        static const float kAmber[3] = {0.80f, 0.56f, 0.19f};
+        for (int k = 0; k < 3; k++)
+        {
+            out[9][k] = kAmber[k] * 0.67f + part[kPartArmour][k] * 0.33f;
         }
     }
     else if ((*pOutfit & kOuter) != 0u && !ownJacket)
@@ -6062,6 +6100,7 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     pLook->mOutfit = 0u;
     pLook->mHair = nullptr;
     pLook->mBeard = nullptr;
+    pLook->mFace = nullptr;
     // The fallback is a pedestrian-sized body, not a doubled one: a missing visual shape must not make the character
     // tower over the street.
     pLook->mScale = 0.6f;
@@ -6154,6 +6193,7 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     pLook->mOutfit = look.mOutfit;
     pLook->mHair = look.mHair;
     pLook->mBeard = look.mBeard;
+    pLook->mFace = look.mFace;
     const STexture* pLookTexture = pTexture;
     if (const STexture* pBase = gTextureCache_15D8->GetSpriteTexture(spriteType,
                                                                    static_cast<u16>(blockBase), palette,
@@ -7021,6 +7061,8 @@ const float kAimKeepRange = 13.0f;
 const float kAimLeadMax = 4.5f;
 AimPed sAimPeds[kAimPeds];
 int sAimPedCount;
+AimPed sPeople[kAimPeds]; // the last frame's bodies, for the headset's hands and eyes and for the test API
+int sPeopleSeen;
 float sAimLockX, sAimLockY, sAimLockZ;
 float sAimLockScreenX, sAimLockScreenY;
 // reG2-3D (turn 999): the point under the crosshair for a shot fired at nothing locked (TppAimPoint), and the heading
@@ -7032,7 +7074,6 @@ float sAimPointYaw;
 float sAimPointHitZ;
 bool sAimPointValid;
 Ped* sAimLockPed; // reG2-3D (turn 775): the locked body itself, for the shot's vertical half (TppAimTargetPed)
-bool sAimLockScreenValid;
 bool sAimLocked;
 int sAimLockClass = -1;
 } // namespace
@@ -7202,8 +7243,8 @@ static void ResetAimedSprite()
     sAimSpriteCount = 0;
     sAimedSpriteValid = false;
     sAimPedCount = 0;
+    sPeopleSeen = 0;
     sAimLocked = false;
-    sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
     sAimPointValid = false;
@@ -7261,7 +7302,6 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     // reG2-3D (turn 782): the body locked last frame, for the sticky lock (reset below, the keep test reads this copy)
     Ped* const prevPed = sAimLockPed;
     sAimLocked = false;
-    sAimLockScreenValid = false;
     sAimLockClass = -1;
     sAimLockPed = nullptr;
     // reG2-3D (turn 806, turn 999): where the crosshair meets the world for the shots fired at nothing locked
@@ -7432,6 +7472,8 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     }
     // Turn 1013: with the touch controls the assist is on whenever he is on foot in the 3D view — a thumb cannot hold
     // AIM, turn the camera and fire at once, and the reticle is on the screen all the time there (DrawReticle).
+    memcpy(sPeople, sAimPeds, sizeof(sPeople[0]) * static_cast<size_t>(sAimPedCount));
+    sPeopleSeen = sAimPedCount;
     if (!camera.mValid || !sTppOn || sTopDown3D || !pViewPed || pViewPed->get_car() ||
         !(port_AimPadHeld() || TouchShown()) || !PortSettings::AimAssist() || getenv("REG2_3D_NOAIMASSIST"))
     {
@@ -7566,7 +7608,7 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
             }
         }
         const float world[3] = {sAimLockX, sAimLockY, sAimLockZ};
-        sAimLockScreenValid = ProjectToHud(camera, world, &sAimLockScreenX, &sAimLockScreenY);
+        ProjectToHud(camera, world, &sAimLockScreenX, &sAimLockScreenY);
     }
     if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
     {
@@ -7716,9 +7758,79 @@ static bool CrosshairReaches(const float* eye, const float* dir, float reach)
     return true;
 }
 
+// PLAN-VR (turn 1119): what the player looks at with a headset on. Nobody points his nose at a thing: the eyes are up to a
+// few degrees beside it. So a thing the line runs through is taken first, then the one nearest to it within `kNear`; the one
+// looked at so far is kept a little longer (`kKeep`), or the picture changes with every tremble of the head. What the eye is
+// inside of (his own car) is not looked at.
+static bool ResolveSeen(const float eye[3], const float dir[3])
+{
+    const float kNear = 0.060f, kKeep = 0.110f; // radians beside the thing's edge
+    static AimSprite sKept;
+    static bool sHasKept;
+    int best = -1;
+    float least = 1e9f, away = 0.0f;
+    for (int i = 0; i < sAimSpriteCount; i++)
+    {
+        const AimSprite& s = sAimSprites[i];
+        float t = 0.0f, score;
+        const float middle[3] = {s.mX, s.mY, s.mZ + 0.5f * (s.mMin[2] + s.mMax[2])};
+        const float to[3] = {middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]};
+        const float length = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        if (length < 0.05f || length > kAimSpriteRange)
+        {
+            continue;
+        }
+        // The same thing as before: its picture, about where it was (a car drives on).
+        const bool kept = sHasKept && s.mType == sKept.mType && s.mSprite == sKept.mSprite && s.mRemap == sKept.mRemap &&
+                          fabsf(s.mX - sKept.mX) + fabsf(s.mY - sKept.mY) < 0.8f;
+        if (RayMeetsAimSprite(s, eye, dir, &t))
+        {
+            if (t <= 0.0f)
+            {
+                continue; // the eye is in it
+            }
+            score = t * 1e-3f - 1.0f; // the nearest of those the line runs through
+        }
+        else
+        {
+            const float ahead = (to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2]) / length;
+            const float half = 0.25f * fminf(s.mMax[0] - s.mMin[0] + s.mMax[1] - s.mMin[1], 2.0f); // between its length and its width
+            const float beside = acosf(ahead > 1.0f ? 1.0f : (ahead < -1.0f ? -1.0f : ahead)) - atanf(half / length);
+            if (beside > (kept ? kKeep : kNear))
+            {
+                continue;
+            }
+            score = fmaxf(beside, 0.0f) - (kept ? 0.06f : 0.0f);
+            t = length - half;
+        }
+        if (score < least)
+        {
+            least = score;
+            best = i;
+            away = t;
+        }
+    }
+    sHasKept = false;
+    if (best < 0)
+    {
+        return false;
+    }
+    const AimSprite& s = sAimSprites[best];
+    const float to[3] = {s.mX - eye[0], s.mY - eye[1], s.mZ + 0.5f * (s.mMin[2] + s.mMax[2]) - eye[2]};
+    const float length = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    const float straight[3] = {to[0] / length, to[1] / length, to[2] / length};
+    if (!CrosshairReaches(eye, least < -0.5f ? dir : straight, fmaxf(away - kAimSpritePad, 0.0f)))
+    {
+        return false;
+    }
+    sAimedSprite = sKept = s;
+    sHasKept = true;
+    return true;
+}
+
 // Which model the middle of the screen is on, once the frame's models are all noted (the game's sprites are drawn
 // before PresentTpp, the props' models inside it, so the call comes after those).
-static void ResolveAimedSprite(const PortPass3D::Camera& camera)
+static void ResolveAimedSprite(const PortPass3D::Camera& camera, bool eyes = false)
 {
     sAimedSpriteValid = false;
     int hidden = -1; // the sprite of a model that is behind a wall, for the debug line
@@ -7728,7 +7840,8 @@ static void ResolveAimedSprite(const PortPass3D::Camera& camera)
         const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
         const float dir[3] = {camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ};
         float best = kAimSpriteRange;
-        for (int i = 0; i < sAimSpriteCount; i++)
+        sAimedSpriteValid = eyes && ResolveSeen(eye, dir);
+        for (int i = 0; i < sAimSpriteCount && !eyes; i++)
         {
             float t = 0.0f;
             if (RayMeetsAimSprite(sAimSprites[i], eye, dir, &t) && t < best)
@@ -7739,13 +7852,13 @@ static void ResolveAimedSprite(const PortPass3D::Camera& camera)
             }
         }
         // Turn 1043: not through a wall. The nearest model decides: whatever is behind it is farther along the same ray.
-        if (sAimedSpriteValid && !CrosshairReaches(eye, dir, best))
+        if (sAimedSpriteValid && !eyes && !CrosshairReaches(eye, dir, best))
         {
             sAimedSpriteValid = false;
             hidden = sAimedSprite.mSprite;
         }
     }
-    if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
+    if (getenv("REG2_3D_AIMDBG"))
     {
         static int sLast = -1;
         const int now = sAimedSpriteValid ? static_cast<int>(sAimedSprite.mSprite) : -1;
@@ -7815,6 +7928,20 @@ bool TppAimedSprite(int* pType, short* pSprite, int* pPalette, short* pRemap)
     {
         *pRemap = static_cast<s16>(sAimedSprite.mRemap);
     }
+    return true;
+}
+
+bool TppAimedPlace(float top[3], bool* pStands)
+{
+    if (!sAimedSpriteValid)
+    {
+        return false;
+    }
+    top[0] = sAimedSprite.mX;
+    top[1] = sAimedSprite.mY;
+    top[2] = sAimedSprite.mZ + sAimedSprite.mMax[2] - kAimSpritePad;
+    // A car, or something to be taken; not a lamp post, a bush or a hydrant.
+    *pStands = sAimedSprite.mType != sprite_types_enum::car_2 && sAimedSprite.mSolid;
     return true;
 }
 
@@ -8034,6 +8161,10 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
     {
         const char cut = look.mHair[(hash >> 17) % strlen(look.mHair)];
         hair = cut == '-' ? kPedShaven : cut - '0';
+    }
+    if (look.mFace && !isPlayer)
+    {
+        face = look.mFace[(hash >> 21) % strlen(look.mFace)] - '0';
     }
     if (look.mBeard && !isPlayer)
     {
@@ -10523,7 +10654,9 @@ bool HideSprite(void* pSprite)
                     static const bool sNoDoll = getenv("REG2_3D_NORAGDOLL") != nullptr;
                     const bool falls = !sNoDoll && PortSettings::Ragdoll() && !shocked && sink <= 0.0f &&
                                        (clip.mClip == PedClips::kFallFront || clip.mClip == PedClips::kFallBehind || clip.mClip == PedClips::kLie);
-                    PortModels3DDraw::SetLastBody(&physics, PortPedPhysics::Motion(), sWorldDt, sFrameCounter, falls, PedFloorAt);
+                    PortPedPhysics::Motion struck; // PLAN-VR: he falls the way the hand struck him
+                    PortVRPlay::PoseOf(pPed, &struck);
+                    PortModels3DDraw::SetLastBody(&physics, struck, sWorldDt, sFrameCounter, falls, PedFloorAt);
                     // A body off its feet lies on the ground it fell on. On a ramp it used to lie level: the end that
                     // pointed up the slope went into the road and the other hung in the air. It takes the ramp's own
                     // plane now, read under the head and the feet and both sides as a car's is (CarSlopeTilt), about
@@ -10895,7 +11028,11 @@ bool HideSprite(void* pSprite)
                                 {
                                     rel += 6.28318531f;
                                 }
-                                if (fabsf(rel) < 1.05f)
+                                if (PortVRPlay::Regards(pPed)) // PLAN-VR: something is between the two
+                                {
+                                    lookTarget = rel > 1.15f ? 1.15f : (rel < -1.15f ? -1.15f : rel);
+                                }
+                                else if (fabsf(rel) < 1.05f)
                                 {
                                     // Across the shoulder at arm's length, fading to a glance at the edge of the range.
                                     const float nearK = 1.0f - 0.55f * sqrtf(d2) * 0.25f;
@@ -11035,6 +11172,10 @@ bool HideSprite(void* pSprite)
                         {
                             motion = PortPedPhysics::Motion(); // the headset is his head: nothing leans but he
                         }
+                    }
+                    if (!isPlayer)
+                    {
+                        PortVRPlay::PoseOf(pPed, &motion);
                     }
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x) + fpX, ToF(p->mXy.y) + fpY, jumpZ + fpZ,
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f), bodyAngle, look.mColours,
@@ -12607,6 +12748,37 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         // The player's wanted points (cop_level_ped_enum: 600, 1600, 3000, 5000, 8000, 12000 for one to six heads), for
         // the crews each of them calls out.
         int points = 0;
+        if (strcmp(pCommand, "people") == 0) // turn 1119: who is about, the nearest first ones of the list
+        {
+            int used = snprintf(pReply, static_cast<size_t>(replySize), "ok");
+            for (int i = 0; i < sPeopleSeen && used > 0 && used < replySize - 96; i++)
+            {
+                const Ped* pBody = sPeople[i].mPed;
+                const Sprite* pAt = pBody->IsActive() && pBody->mGameObject ? pBody->GetSprite() : nullptr;
+                if (pAt)
+                {
+                    used += snprintf(pReply + used, static_cast<size_t>(replySize - used), " %u:%.2f,%.2f,%.2f,%d,t%d,r%d,o%d/%d,s%d/%d,h%d", pBody->mId, ToF(pAt->mXy.x),
+                                     ToF(pAt->mXy.y), ToF(pAt->mZpos), pBody->mGameObject->mRotation.rValue, pBody->mPedType, pBody->mThreatReaction,
+                                     pBody->mObjective, pBody->mInternalObjective, pBody->mPedState1, pBody->mPedState2, pBody->get_health());
+                }
+            }
+            return;
+        }
+        int respect[3];
+        if (sscanf(pCommand, "respect %d %d %d", &respect[0], &respect[1], &respect[2]) == 3) // turn 1121: the district's gangs, in order
+        {
+            Player* pLocal = gGame_0x40 ? gGame_0x40->mLocalPlayer : nullptr;
+            int i = 0;
+            for (Gang* pGang = pLocal && gGangPool_CA8 ? gGangPool_CA8->FirstGang() : nullptr; pGang; pGang = gGangPool_CA8->NextGang())
+            {
+                if (i < 3 && pGang->mArrowColour >= 1 && pGang->mArrowColour <= 7)
+                {
+                    pGang->SetRespect(pLocal->get_idx(), static_cast<char_type>(respect[i++]));
+                }
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), i ? "ok respect" : "err respect: no gangs");
+            return;
+        }
         if (sscanf(pCommand, "wanted %d", &points) == 1)
         {
             Ped* pPed = gGame_0x40 && gGame_0x40->mDrawPlayer ? gGame_0x40->mDrawPlayer->GetCameraModePed() : nullptr;
@@ -13225,6 +13397,117 @@ static PortVRPlay::Solid StreetSolid(const float at[3], float radius)
     return PortVRPlay::kFree;
 }
 
+// PLAN-VR (turn 1119): the people on their feet, as they were drawn in the last frame, for the player's hands, gun and eyes (PortVRPlay::Scene).
+static bool Upright(const AimPed& body)
+{
+    return body.mPed && body.mPed->IsActive() && body.mPed->mGameObject && !PedIsDown(body.mPed->mGameObject);
+}
+
+static Ped* BodyAt(const float at[3], float radius)
+{
+    Ped* pBest = nullptr;
+    float best = 0.040f + radius;
+    for (int i = 0; i < sPeopleSeen; i++)
+    {
+        const AimPed& body = sPeople[i];
+        const float away = hypotf(at[0] - body.mX, at[1] - body.mY);
+        if (away < best && at[2] > body.mZ && at[2] < body.mZ + body.mHeight + radius && Upright(body))
+        {
+            best = away;
+            pBest = body.mPed;
+        }
+    }
+    return pBest;
+}
+
+static Ped* BodyOnRay(const float from[3], const float way[3], float reach, float wide)
+{
+    const AimPed* pBest = nullptr;
+    float best = reach;
+    for (int i = 0; i < sPeopleSeen; i++)
+    {
+        const AimPed& body = sPeople[i];
+        // Where the line comes nearest to his upright middle, from above; a steep line has no such place.
+        const float level = way[0] * way[0] + way[1] * way[1];
+        if (level < 0.05f || !Upright(body))
+        {
+            continue;
+        }
+        const float t = ((body.mX - from[0]) * way[0] + (body.mY - from[1]) * way[1]) / level;
+        const float off = hypotf(from[0] + way[0] * t - body.mX, from[1] + way[1] * t - body.mY), z = from[2] + way[2] * t;
+        if (t > 0.0f && t < best && off < wide && z > body.mZ && z < body.mZ + body.mHeight * 1.05f)
+        {
+            best = t;
+            pBest = &body;
+        }
+    }
+    if (!pBest)
+    {
+        return nullptr;
+    }
+    const float to[3] = {from[0] + way[0] * best, from[1] + way[1] * best, from[2] + way[2] * best};
+    return AimLineClear(from, to) ? pBest->mPed : nullptr;
+}
+
+static int BodiesAhead(const float from[3], const float way[3], float reach, Ped** ppOut, int most)
+{
+    int count = 0;
+    for (int i = 0; i < sPeopleSeen && count < most; i++)
+    {
+        const AimPed& body = sPeople[i];
+        const float to[3] = {body.mX, body.mY, body.mZ + body.mHeight * 0.85f};
+        const float dx = to[0] - from[0], dy = to[1] - from[1], away = hypotf(dx, dy);
+        if (away < reach && dx * way[0] + dy * way[1] > 0.6f * away * hypotf(way[0], way[1]) && Upright(body) && AimLineClear(from, to))
+        {
+            ppOut[count++] = body.mPed;
+        }
+    }
+    return count;
+}
+
+// PLAN-VR: the eyes' place out of the body (sAway): behind it the way the player looked, or on the side where there is
+// the most room, at a standing man's height and a little over it. A longer body, a car, is seen from further off.
+static void StepAway(const Player* pPlayer, const PortPass3D::Vec3& focus)
+{
+    const int now = !pPlayer || !pPlayer->mWastedOrBusted || !sEyeView ? 0 : (pPlayer->mBusted ? 2 : 1);
+    const float dx = focus.mX - sAwayFrom[0], dy = focus.mY - sAwayFrom[1];
+    const bool gone = dx * dx + dy * dy > 36.0f; // the police car has driven off with him
+    if (!now || (now == sAway && !gone))
+    {
+        sSnapYaw = sSnapYaw || (sAway && !now);
+        sAway = now;
+        return;
+    }
+    sAway = now;
+    sAwayFrom[0] = focus.mX;
+    sAwayFrom[1] = focus.mY;
+    const float height = focus.mZ - sFocusLift - kFocusHeight + kEyeHeight + 0.10f;
+    const float wanted = sInVehicle ? 0.70f * sDistanceScale + 0.45f : 0.85f;
+    const float yaw = sInVehicle ? sFocusAngle : sYaw;
+    float best = 0.0f;
+    static const float kTurns[7] = {0.0f, 0.6f, -0.6f, 1.3f, -1.3f, 2.2f, -2.2f};
+    for (const float turn : kTurns)
+    {
+        const float s = sinf(yaw + turn), c = cosf(yaw + turn);
+        float way = 0.0f;
+        while (way < wanted && !CameraBlocked({focus.mX - s * (way + 0.05f), focus.mY - c * (way + 0.05f), height}, 0.06f, 0.05f))
+        {
+            way += 0.05f;
+        }
+        if (way > best + 0.10f)
+        {
+            best = way;
+            sAwayYaw = yaw + turn;
+            sAwayEye = {focus.mX - s * way, focus.mY - c * way, height};
+        }
+    }
+    if (best == 0.0f)
+    {
+        sAwayYaw = yaw;
+        sAwayEye = {focus.mX, focus.mY, height};
+    }
+}
+
 // PLAN-VR: what the headset's controls have to know of the player this frame.
 static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
 {
@@ -13234,6 +13517,9 @@ static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
     pScene->mBlocked = sHeadInWall;
     pScene->mOnCar = HandOnCar;
     pScene->mSolid = StreetSolid;
+    pScene->mBodyAt = BodyAt;
+    pScene->mBodyOnRay = BodyOnRay;
+    pScene->mBodies = BodiesAhead;
     memcpy(pScene->mAt, sFocus, sizeof(pScene->mAt));
     if (!pChar)
     {
@@ -13588,6 +13874,10 @@ void PresentTpp()
                 else if (strcmp(what, "me") == 0)
                 {
                     PortGore::TestKillPlayer();
+                }
+                else if (strcmp(what, "bust") == 0 && pPed)
+                {
+                    pPed->mBf21C.bBusted = true;
                 }
                 else
                 {
@@ -14025,6 +14315,10 @@ void PresentTpp()
     {
         Car* pOwn = pPed->get_car();
         Sprite* pS = pOwn ? pOwn->mCarSprite : (PortVR::Running() ? pPed->GetSprite() : nullptr);
+        if (pS && !pS->mpVisualShape && PortVR::Running())
+        {
+            pS->EnsureVisualShape(); // the corpse of a player whom the game has not drawn since he died
+        }
         if (pS && pS->mpVisualShape && std::find(sSpritesSeen.begin(), sSpritesSeen.end(), pS) == sSpritesSeen.end())
         {
             HideSprite(pS);
@@ -14039,8 +14333,14 @@ void PresentTpp()
     {
         // PLAN-VR: the stick's turn, the room he moves about in, and the cut into a car and out of it.
         HeadsetScene(pPed, &vrScene);
+        StepAway(gGame_0x40->mDrawPlayer, focus);
+        vrScene.mAway = sAway;
         sYaw += PortVRPlay::BeginFrame(vrScene);
-        if (vrScene.mInCar)
+        if (sAway)
+        {
+            sYaw = sAwayYaw;
+        }
+        else if (vrScene.mInCar)
         {
             sYaw = sFocusAngle; // the seat turns with the car, not after it
             sOrbit = 0.0f;
@@ -14050,12 +14350,16 @@ void PresentTpp()
         sViewReady = true;
         vrScene.mYaw = sYaw;
     }
+    else
+    {
+        sAway = 0;
+    }
     BuildCamera(focus, &camera, ViewAspect());
     // PLAN-VR stage 2: in first person the head's pose goes on top of the game's eye and heading, before anything
     // is culled or lit for the camera.
-    PortPass3D::SetEyeFrame(EyeViewNow() || sCabinTestAge <= 2);
+    PortPass3D::SetEyeFrame(EyeViewNow() || sAway || sCabinTestAge <= 2);
     const PortPass3D::Camera gameCamera = camera;
-    const bool headset = (EyeViewNow() || sCabinTestAge <= 2) && !sTopDownGamePose &&
+    const bool headset = (EyeViewNow() || sAway || sCabinTestAge <= 2) && !sTopDownGamePose &&
                          PortVR::HeadCamera(&camera, 1.0f / kMetresPerCell);
     if (headset && !PortPass3D::Ensure(pRenderer)) // the first frame in the headset: from the window's size to an eye's
     {
@@ -14076,7 +14380,7 @@ void PresentTpp()
         sHeadInWall = CameraBlocked(camera.mEye, 0.012f, 0.012f);
     }
     PortPass3D::Camera aimCamera = camera;
-    if (headset && inHeadset)
+    if (headset && inHeadset && !sAway)
     {
         PortVRPlay::PlaceHands(vrScene, &aimCamera);
     }
@@ -14946,6 +15250,10 @@ void PresentTpp()
     }
 
     GatherFrameLights(focus, levelLight);
+    if (PortSettings::Bloom() > 0)
+    {
+        PortModels3DDraw::AddLampGlows(PortPass3D::GetCamera(), levelLight.mLights);
+    }
     // REG2_3D_MAPLIGHTS=1: the map's own light table, which is where the original put its street lamps — the same
     // data the game hands to gLight_1D4CC. Counts and a sample, because the table runs to thousands of entries and
     // the question is what a lamp entry looks like.
@@ -15009,7 +15317,9 @@ void PresentTpp()
     AddStaticObjectModels();
     // The models of this frame are all noted by now (the cars from HideSprite, the props and the crane's mast above):
     // the crosshair's ray picks the nearest one for the HUD's card above the radar.
-    ResolveAimedSprite(headset && inHeadset && PortVRPlay::Gun().mDrawn ? aimCamera : camera); // PLAN-VR: a gun in the hand points for itself
+    // PLAN-VR: a gun in the hand points for itself, and the eyes see more than a line.
+    const bool byGun = headset && inHeadset && PortVRPlay::Gun().mDrawn;
+    ResolveAimedSprite(byGun ? aimCamera : camera, headset && inHeadset && !byGun);
     // Turn 556: cars and bodies dissolve in when the game hands them in and a fading ghost carries on for a moment
     // when it drops them, instead of popping. Only the 3D view's own models take part: the top-down 3D view draws the
     // sprites with shadow-only models, and during the view switch the swoop gates the models itself.
@@ -15949,5 +16259,6 @@ void ResetLevel()
     PortPass3D::ResetWeather();
     ResetAimedSprite();
     PortShot3D::Reset(); // reG2-3D (turn 806): the old level's 3D SHOTS are gone
+    PortVRPlay::ResetLevel();
 }
 } // namespace PortFrame3D

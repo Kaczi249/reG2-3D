@@ -3,7 +3,6 @@
 
 #if defined(REG2_VR)
 
-#include "hud_sa.hpp"
 #include "menu_shell.hpp"
 #include "pad_layout.hpp"
 #include "settings.hpp"
@@ -93,18 +92,13 @@ struct Box
 Box TileBox(const Tile& tile)
 {
     const f32 left = PortMenuShell::Left(), wide = (PortMenuShell::Right() - left + kGap) / 4.0f;
-    const f32 tall[4] = {80.0f, 70.0f, 70.0f, 48.0f};
+    const f32 tall[4] = {94.0f, 90.0f, 90.0f, 78.0f};
     f32 top = kTop;
     for (s32 row = 0; row < tile.mRow; row++)
     {
         top += tall[row] + kGap;
     }
     return {left + wide * static_cast<f32>(tile.mColumn), top, left + wide * static_cast<f32>(tile.mColumn + tile.mSpan) - kGap, top + tall[tile.mRow]};
-}
-
-Box StatusBox()
-{
-    return {PortMenuShell::Left(), TileBox(kTiles[kToGame]).mBottom + kGap, PortMenuShell::Right(), kBottom + 6.0f};
 }
 
 // The canvas of the frame being drawn.
@@ -300,10 +294,6 @@ void DrawHome(f32 x, f32 y, bool moved, bool click, PortMenu::Result* pResult)
             Text(PortSettings::Translate(tile.mNote), middle, box.mTop + high * 0.5f + 12.0f, 1.15f, 0, most, true);
         }
     }
-    // How the game stands, under the tiles (DrawStatus fills it).
-    const Box strip = StatusBox();
-    PortMenuShell::Panel(strip.mLeft, strip.mTop, strip.mRight, strip.mBottom);
-    PortMenuShell::Fill(strip.mLeft, strip.mTop, strip.mRight, strip.mBottom, 0x16171C, 0.85f);
 }
 
 void DrawSettings(f32 x, f32 y, bool moved, bool click, PortMenu::Result* pResult)
@@ -663,15 +653,6 @@ PortMenu::Result Draw(f32 scale, f32 left, f32 top)
                          PortSettings::Translate(L"BACK"));
     Text(text, 320.0f, 449.0f, 1.25f, 0, 590.0f, true);
     return result;
-}
-
-void DrawStatus()
-{
-    if (Shown() && sPage == kHome)
-    {
-        const Box box = StatusBox();
-        PortHudSa::DrawStatus(sScale, sLeft, sTop, box.mLeft, box.mTop, box.mRight, box.mBottom);
-    }
 }
 } // namespace PortVRMenu
 

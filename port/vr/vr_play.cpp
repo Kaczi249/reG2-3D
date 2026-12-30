@@ -1,6 +1,7 @@
 // reG2-3D, PLAN-VR: the controllers in the game (see vr_play.hpp).
 #include "vr_play.hpp"
 #include "vr_menu.hpp"
+#include "vr_people.hpp"
 
 #if defined(REG2_VR)
 
@@ -41,6 +42,7 @@ namespace PortVRPlay
 namespace
 {
 const float kWristPixel = 0.20f / 640.0f;     // metres a pixel of the wrists' panels, at VR HUD SIZE 100
+const float kEmptyHand = 0.5f;                // seconds after a throw till the hand has the next one
 const float kCellsPerMetre = 1.0f / 4.15f; // kMetresPerCell of frame3d.cpp
 // The controls by their number (compat/src/pad.cpp).
 enum
@@ -77,9 +79,16 @@ bool sStale[kControls];  // held since before it meant anything (Control)
 bool sSprint;            // a click of the left stick, till the stick is let go
 Fingers sFingers[2];
 Swing sSwing[2];
+Waving sWaving[2];
+bool sWaves[2];          // this frame
+bool sStrikes[2];        // a blow begins, for this frame's PlaceHands
+Vec sHardest[2];         // the hand's greatest speed of the last moment: at the blow itself it is already stopped
+float sHardestAge[2];
+Vec sPressed[2];         // how far the player's own hand is past where it was stopped, in the level
 int sBlowSteps;          // the steps a blow still holds the attack down
 StickTurn sTurn;
 SteeringWheel sSteer;
+SteerFeel sFeel;
 float sRimEase[2];       // 0 the hand is free .. 1 it is on the rim
 Magazine sMagazine;
 bool sPulling;           // the left hand has closed on the magazine in the gun
@@ -128,8 +137,26 @@ BrakeLever sLever;       // the handbrake's lever, where the vehicle has one
 float sLeverEase[2];     // 0 the hand is free .. 1 it is on the grip
 bool sAtGun;             // the right hand has the gunner's handle: its trigger fires
 float sGunEase;
-Vec sThrow;              // the way the hand last flew
+Vec sThrow;              // the way the hand last flew (a network game, where the game itself throws)
 float sThrowAge = 1.0f;
+Throwing sThrowing;      // the right hand's swing
+bool sPinTrigger, sPinGrip; // the grenade is held by the trigger, by the grip
+float sPinFor;           // for how long the trigger has held it
+int sThrowSteps;         // a throw waits for the game's next step: the steps it still may
+Vec sThrowSpeed;         // it, in the level, metres a second
+float sThrowAt[3];
+bool sThrowStow;         // GRIP: HOLD, the hand that threw is empty and goes on so
+float sSinceThrow = 10.0f;
+int sThrows;             // since the game was started
+// What flies: it falls as a stone does, not as the game's own throws do (their fall grows quicker all the time).
+struct Flight
+{
+    Object* mpThing = nullptr;
+    const Sprite* mpSprite = nullptr;
+    int mModel = 0, mAge = 0;
+    Fix16 mSpeed, mFall;
+};
+Flight sFlights[8];
 float sSinceDraw = 1.0f; // seconds since a holster was reached for
 bool sAttackWas;
 
@@ -139,6 +166,7 @@ bool sInCar, sHorn;
 bool sAtDoor;            // the hand holds the inside handle
 float sDoorFrom;
 float sDark, sHoldDark, sVignette, sBoardFor;
+int sAway; // Scene::mAway, last frame's
 
 // The controllers as the player has them: MOVE STICK changes the two sticks over.
 bool ReadHands(Rig* pRig)
@@ -199,6 +227,12 @@ bool IsLong(int weapon)
 bool IsThrown(int weapon)
 {
     return weapon == weapon_type::molotov || weapon == weapon_type::grenade;
+}
+
+// The hand itself throws. In a network game only key presses reach the others, so there the game's own throw stays.
+bool HandThrows(int weapon)
+{
+    return IsThrown(weapon) && !IsNetworkGame();
 }
 
 bool IsBlow(int weapon)
@@ -503,6 +537,71 @@ void WorkMagazine()
     }
 }
 
+// A bottle or a grenade in the right hand: the trigger or the grip holds it, and it flies as the hand lets go. A short pull
+// of the trigger alone lobs it where the hand points.
+void HoldThrown(int weapon, float dt)
+{
+    const Controller& c = sRig.mHand[1];
+    sSinceThrow += dt;
+    if (!c.mOn || !HandThrows(weapon))
+    {
+        sThrowing.Reset();
+        sPinTrigger = sPinGrip = false;
+        return;
+    }
+    sThrowing.Feed(c.mSpeed, dt);
+    static bool sWas;
+    const bool pulled = sTrigger[1] && !sWas;
+    sWas = sTrigger[1];
+    if (sThrowSteps > 0 || sSinceThrow < kEmptyHand || PieOpen())
+    {
+        sPinTrigger = sPinGrip = false;
+        return;
+    }
+    if (pulled)
+    {
+        sPinTrigger = true;
+        sPinFor = 0.0f;
+        Buzz(1, 0.35f, 0.03f);
+    }
+    // The grip that drew it may throw it too, once the hand has had time to come back from the holster.
+    sPinGrip = sGrip[1] && (sPinGrip || sSinceDraw > 0.5f);
+    sPinFor += dt;
+    const bool byTrigger = sPinTrigger && !sTrigger[1], byGrip = sGripOff[1] && sSinceDraw > 0.5f;
+    sPinTrigger = sPinTrigger && !byTrigger;
+    if (!byTrigger && !byGrip)
+    {
+        return;
+    }
+    Vec speed;
+    const bool swung = sThrowing.LetGo(&speed);
+    if (!swung && byTrigger && sPinFor < 0.35f)
+    {
+        speed = Throwing::Lob(Turn(c.mAim.mTurn, {0.0f, 0.0f, -1.0f}));
+    }
+    else if (!swung)
+    {
+        return; // it stays in the hand
+    }
+    const PortPass3D::Vec3 way = WayInLevel(speed), at = PlaceInLevel(c.mGrip.mAt);
+    sThrowSpeed = {way.mX, way.mY, way.mZ};
+    sThrowAt[0] = at.mX;
+    sThrowAt[1] = at.mY;
+    sThrowAt[2] = at.mZ;
+    if (sShownOk[1])
+    {
+        sThrowAt[0] = sShown[1].x; // the hand held off by a wall
+        sThrowAt[1] = sShown[1].y;
+        sThrowAt[2] = sShown[1].z;
+    }
+    sThrowSteps = 8;
+    sPinTrigger = sPinGrip = false;
+    if (sDbg)
+    {
+        fprintf(stderr, "[vr] %s: %.1f m/s, up %.1f\n", swung ? "thrown" : "lobbed", Length(speed), speed.y);
+    }
+}
+
 // The edges of what is held and pressed, once for each of the headset's frames.
 void Poll(float dt)
 {
@@ -546,6 +645,7 @@ void Poll(float dt)
     sButtonX = x;
     if (InMenu())
     {
+        sPinTrigger = sPinGrip = false;
         return;
     }
     const Controller& left = sRig.mHand[0];
@@ -577,13 +677,16 @@ void Poll(float dt)
     {
         sCarryAsk = kAskEither;
     }
+    HoldThrown(WeaponInHand(Local()), dt);
     if (sGripNew[1])
     {
         ReachForHolster();
     }
     else if (sGripOff[1] && OneGun() && PortSettings::VrGripHold() && sCarry.Drawn())
     {
-        sCarryAsk = kAskStow;
+        // Thrown by the grip it has to leave the hand first.
+        sThrowStow = sThrowSteps > 0;
+        sCarryAsk = sThrowStow ? kAskNothing : kAskStow;
     }
     // He cannot see behind his back: a tick says that the hand has found the gun, or the place for it.
     const bool atGun = OneGun() && sCarry.Weapon() >= 0 && AtGun(1);
@@ -602,8 +705,14 @@ void Poll(float dt)
         const bool busy = (hand == 1 && sSinceDraw < 0.5f) ||
                           (weapon >= 0 && weapon != weapon_type::electro_batton &&
                            (sSinceDraw < 0.7f || sGrip[hand] || sTrigger[hand] || Length(c.mSpeed) < 2.6f));
+        sHardestAge[hand] += dt;
+        if (Length(c.mSpeed) >= Length(sHardest[hand]) || sHardestAge[hand] > 0.15f)
+        {
+            sHardest[hand] = c.mSpeed;
+            sHardestAge[hand] = 0.0f;
+        }
         const bool touching = sTouch[hand] == kThing || sTouch[hand] == kBody;
-        if (PortSettings::VrBlows() && c.mOn && sSwing[hand].Update(c.mSpeed, away, dt, touching) && !IsThrown(weapon) && !busy)
+        if (PortSettings::VrBlows() && c.mOn && sSwing[hand].Update(c.mSpeed, away, dt, touching) && !IsThrown(weapon) && !busy && !sWaving[hand].Going())
         {
             // A fist or the baton strikes; with a gun drawn it is the PUNCH control's blow.
             if (IsBlow(weapon))
@@ -615,7 +724,12 @@ void Poll(float dt)
                 Pulse(kPunch);
             }
             Buzz(hand, 0.6f, 0.06f);
+            sStrikes[hand] = true;
         }
+        // A greeting: the empty open hand beside the head.
+        const Vec beside = Turn(Inverse(YawTurn(YawOf(sRig.mHead.mTurn))), Sub(c.mGrip.mAt, sRig.mHead.mAt));
+        sWaves[hand] = sWaving[hand].Update(beside.x, c.mOn && !sGrip[hand] && !sTrigger[hand] && (hand == 0 || weapon < 0) && beside.y > -0.22f &&
+                                                          beside.z < 0.05f, dt);
     }
     const float speed = Length(sRig.mHand[1].mSpeed);
     sThrowAge += dt;
@@ -813,6 +927,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     if (sDbg && (sTold += scene.mDt) > 1.0f)
     {
         sTold = 0.0f;
+        printf("[vr] steer angle %.3f share %.3f out %.3f\n", sSteer.Angle(), sSteer.Steer(), sFeel.Now());
         const Vec gun = FromLevel(Of(sCabin.mTrigger));
         printf("[vr] wheel at %.3f %.3f %.3f axis %.2f %.2f %.2f radius %.3f held %d %d ease %.2f %.2f on %d, trigger %d at %.3f %.3f %.3f held %d\n", hub.x, hub.y, hub.z, axis.x,
                axis.y, axis.z, radius, sSteer.Held(0), sSteer.Held(1), sRimEase[0], sRimEase[1], pBody->mHand[1].mOn, sCabin.mHasTrigger, gun.x, gun.y, gun.z, sAtGun);
@@ -857,8 +972,9 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     }
     const float before = sSteer.Angle();
     const bool had[2] = {sSteer.Held(0), sSteer.Held(1)};
+    sSteer.SetLock(static_cast<float>(PortSettings::VrWheelTurn()) * 0.01745329f);
     sSteer.Update(at, hold, radius, scene.mDt);
-    if (fabsf(sSteer.Angle()) >= SteeringWheel::kLock && fabsf(before) < SteeringWheel::kLock)
+    if (fabsf(sSteer.Angle()) >= sSteer.Lock() && fabsf(before) < sSteer.Lock())
     {
         Buzz(0, 0.5f, 0.04f);
         Buzz(1, 0.5f, 0.04f);
@@ -1000,6 +1116,7 @@ int MagazineModel(int weapon)
 }
 
 float sPanelOpen[2], sPanelLook[2];
+bool sReadsWatch;
 
 // The HUD on the wrists (vr_wrist.inl): each dial lies on its forearm behind the hand, on the back of the wrist, but slides
 // round the arm to the side the eyes are on, and is tipped to them. So it is worn, not hung up, and still read from anywhere.
@@ -1033,6 +1150,10 @@ void PlaceWrists(const Scene& scene, const Vec fingers[2])
         const Vec at = Add(wrist, Scale(out, scene.mInCar ? 0.085f : (gun ? 0.075f : 0.05f)));
         const Vec face = Unit(Add(Scale(eye, 0.75f), Scale(out, 0.35f)));
         const float seen = Dot(look, Scale(eye, -1.0f));
+        if (hand == 0)
+        {
+            sReadsWatch = seen > (sReadsWatch ? 0.93f : 0.955f); // the dial's middle within 17 degrees of the look's
+        }
         const bool atGun = armed && sRig.mHand[1].mOn && Length(Sub(c.mGrip.mAt, sRig.mHand[1].mGrip.mAt)) < 0.26f;
         const bool busy = hand == 0 && (sTwoEase > 0.5f || sMagazine.InHand() || sPulling || atGun);
         const bool open = c.mOn && !busy && !InMenu() && !scene.mBoarding && !scene.mDown && away < 1.0f && away > 0.16f &&
@@ -1060,6 +1181,27 @@ void Straighten()
     Buzz(0, 0.6f, 0.08f);
 }
 
+namespace
+{
+// The wheel in the hands, else the left stick.
+void Steer(const Scene& scene)
+{
+    if (!scene.mInCar)
+    {
+        sFeel.Reset();
+        return;
+    }
+    if (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f)
+    {
+        sFeel.Update(-sSteer.Steer(), 1.6f, scene.mDt);
+        return;
+    }
+    const float x = sRig.mHand[0].mStick[0];
+    const float push = fabsf(x) > 0.15f ? copysignf((fabsf(x) - 0.15f) / 0.85f, -x) : 0.0f;
+    sFeel.Update(push, 1.4f, scene.mDt);
+}
+} // namespace
+
 float BeginFrame(const Scene& scene)
 {
     if (!Running())
@@ -1073,6 +1215,22 @@ float BeginFrame(const Scene& scene)
     sCabinAge += sCabinAge < 1000 ? 1 : 0;
     if (!sHaveRig)
     {
+        return 0.0f;
+    }
+    if (scene.mAway != sAway)
+    {
+        // Out of the body and back into it behind a blink. The word itself hangs large ahead of him.
+        sAway = scene.mAway;
+        sDark = 1.0f;
+        sHoldDark = 0.10f;
+        Recentre(false);
+        ReadHands(&sRig);
+        SetMood(sAway == 2 ? 0.02f : 0.42f, 0.02f, sAway == 2 ? 0.38f : 0.02f, sAway ? 0.62f : 0.0f);
+    }
+    if (sAway)
+    {
+        SetHud(4.4f * PortSettings::VrHudSize() * 0.01f, PortSettings::VrHudAway() * 0.1f + 0.7f);
+        Shade(scene, false);
         return 0.0f;
     }
     if (scene.mInCar != sInCar)
@@ -1154,6 +1312,7 @@ float BeginFrame(const Scene& scene)
     }
     memcpy(sWasAt, scene.mAt, sizeof(sWasAt));
     sHaveWas = !scene.mInCar;
+    Steer(scene);
     Shade(scene, turning);
     return turn;
 }
@@ -1238,8 +1397,10 @@ Vec Stopped(const Scene& scene, int hand)
     if (!PortSettings::VrCollision() || !scene.mSolid || scene.mInCar || scene.mBoarding || scene.mDown || Barred(chest, &around))
     {
         sShownOk[hand] = false;
+        sPressed[hand] = {};
         return wanted;
     }
+    sPressed[hand] = {};
     if (LineFree(chest, wanted, &around))
     {
         sShown[hand] = wanted;
@@ -1253,6 +1414,7 @@ Vec Stopped(const Scene& scene, int hand)
     sShown[hand] = SlideTo(sShown[hand], wanted, 0.0036f, Barred, &around);
     sShownOk[hand] = true;
     const float place[3] = {sShown[hand].x, sShown[hand].y, sShown[hand].z};
+    sPressed[hand] = Sub(wanted, sShown[hand]);
     if (Length(Sub(wanted, sShown[hand])) > 0.002f)
     {
         const Solid now = scene.mSolid(place, kHandRadius * 1.7f);
@@ -1332,6 +1494,51 @@ void ForThings()
     }
 }
 
+// The people in the street: whom the hands strike, push and greet, whom the gun is held at (vr_people.cpp).
+void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int weapon, const Vec& aim)
+{
+    const bool may = !scene.mInCar && !scene.mBoarding && !scene.mDown && !InMenu() && !PieOpen() && !IsNetworkGame() && !PortSaves::Replaying();
+    PortVRPeople::Frame frame;
+    for (int hand = 0; hand < 2 && may; hand++)
+    {
+        const Controller& c = sRig.mHand[hand];
+        PortVRPeople::Hand& own = frame.mHand[hand];
+        own.mOn = c.mOn && body.mHand[hand].mOn;
+        if (!own.mOn)
+        {
+            continue;
+        }
+        own.mOpen = !sGrip[hand] && !body.mHand[hand].mGun;
+        own.mTouches = sTouch[hand] == kBody;
+        own.mWaves = sWaves[hand];
+        memcpy(own.mAt, body.mHand[hand].mAt, sizeof(own.mAt));
+        Copy(own.mSpeed, WayInLevel(Scale(c.mSpeed, kCellsPerMetre)));
+        own.mPress[0] = sPressed[hand].x;
+        own.mPress[1] = sPressed[hand].y;
+        own.mPress[2] = sPressed[hand].z;
+        if (sStrikes[hand])
+        {
+            float speed[3];
+            Copy(speed, WayInLevel(Scale(sHardest[hand], kCellsPerMetre)));
+            PortVRPeople::Strike(scene, own.mAt, speed);
+        }
+    }
+    sStrikes[0] = sStrikes[1] = sWaves[0] = sWaves[1] = false;
+    Copy(frame.mEye, PlaceInLevel(sRig.mHead.mAt));
+    Copy(frame.mLook, WayInLevel(Turn(sRig.mHead.mTurn, {0.0f, 0.0f, -1.0f})));
+    frame.mGun = may && weapon >= 0 && !IsBlow(weapon) && !IsThrown(weapon) && body.mHand[1].mOn && !sBarred;
+    Copy(frame.mGunWay, WayInLevel(aim));
+    memcpy(frame.mGunAt, body.mHand[1].mAt, sizeof(frame.mGunAt));
+    Scene seen = scene;
+    if (!may)
+    {
+        seen.mBodyAt = nullptr;
+        seen.mBodyOnRay = nullptr;
+        seen.mBodies = nullptr;
+    }
+    PortVRPeople::Look(seen, frame);
+}
+
 // The gun in its holster, on the back or at the hip.
 void HangGun(PortModels3DDraw::OwnBody* pBody)
 {
@@ -1376,6 +1583,11 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
         // While he climbs in or out and while he lies on the ground his arms do what the game has them do.
         own.mOn = c.mOn && !scene.mBoarding && !scene.mDown;
         own.mGun = own.mOn && ((hand == 1 && (armed || baton)) || (hand == 0 && weapon == weapon_type::dual_pistol && !scene.mInCar));
+        if (hand == 1 && HandThrows(weapon) && sSinceThrow < kEmptyHand)
+        {
+            own.mGun = false; // it has just flown off
+            body.mNoGun = true;
+        }
         const bool gun = (hand == 1 && armed) || (hand == 0 && weapon == weapon_type::dual_pistol && !scene.mInCar);
         // A fist does not stand square on what it holds: at a straight wrist the handle leans ahead, and where the controller
         // points lies near the way of the forearm. Taken from the handle alone the hands hung down from the wrists.
@@ -1498,12 +1710,14 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
             }
         }
     }
+    ForPeople(scene, body, weapon, aim);
     PlaceWrists(scene, along);
     PortModels3DDraw::SetOwnBody(body);
     if (armed && body.mHand[1].mOn && pAim)
     {
-        // What the gun points at, not what the eyes look at. A bottle or a grenade goes the way the hand threw it.
-        const Vec way = IsThrown(weapon) && sThrowAge < 0.30f ? sThrow : aim;
+        // What the gun points at, not what the eyes look at. A bottle or a grenade goes the way the hand threw it: see
+        // ThrowAs, and in a network game the game's own throw is aimed that way here.
+        const Vec way = IsThrown(weapon) && !HandThrows(weapon) && sThrowAge < 0.30f ? sThrow : aim;
         const Quat turn = Facing(way, {0.0f, 1.0f, 0.0f});
         pAim->mEye = PlaceInLevel(Add(sRig.mHand[1].mGrip.mAt, Scale(Turn(sRig.mHand[1].mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.05f)));
         pAim->mEye.mX += moved[1].x;
@@ -1648,15 +1862,10 @@ float Axis(int axis)
 
 namespace
 {
-// The steering, -1 (right) .. 1 (left): the wheel in the hands, else the left stick.
+// The steering, -1 (right) .. 1 (left), as BeginFrame worked it out for this frame.
 float Steering()
 {
-    if (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f)
-    {
-        return -sSteer.Steer();
-    }
-    const float x = sRig.mHand[0].mStick[0];
-    return fabsf(x) > 0.2f ? (x > 0.0f ? -1.0f : 1.0f) * (fabsf(x) - 0.2f) / 0.8f : 0.0f;
+    return sFeel.Now();
 }
 } // namespace
 
@@ -1677,9 +1886,9 @@ bool Held(int control)
             case kBack:
                 return left.mInput.mTrigger > 0.06f;
             case kLeft:
-                return Steering() > 0.03f;
+                return Steering() > 0.01f;
             case kRight:
-                return Steering() < -0.03f;
+                return Steering() < -0.01f;
             case kAttack:
                 return right.mPrimary || (sAtGun && right.mInput.mTrigger > 0.30f);
             case kEnterExit:
@@ -1736,6 +1945,12 @@ bool Control(int control)
     }
     // A press begun in a menu, or the gas still held as he gets out, is not the game's: it waits for the next one.
     const bool held = Held(control);
+    if (control == kAttack && !sInCar && HandThrows(WeaponInHand(Local())))
+    {
+        // The hand throws by itself (HoldThrown). The trigger still held as the last one is gone fires no other gun.
+        sStale[control] = held;
+        return Playing() && Pulsing(control);
+    }
     sStale[control] = held && (sStale[control] || !Playing());
     return Playing() && (Pulsing(control) || (held && !sStale[control]));
 }
@@ -1746,12 +1961,14 @@ bool Drive(float* pForward, float* pBackward, float* pSteer)
     {
         return false;
     }
-    const float least = PortDriving::Modern() ? 0.0f : 0.6f; // as the pad's stick (port_UpdatePad)
     const float forward = sAtGun ? 0.0f : sRig.mHand[1].mInput.mTrigger, back = sRig.mHand[0].mInput.mTrigger;
     const float steer = fabsf(Steering());
+    // The original handling does not answer less than a fifth of the turn, so there the first of the wheel's way leads up to
+    // that. The pad's stick starts at three fifths (port_UpdatePad): a wheel turned a little threw the car aside with that.
+    const float least = PortDriving::Modern() ? 0.0f : 0.18f * fminf(steer / 0.07f, 1.0f);
     *pForward = forward > 0.06f ? fminf((forward - 0.06f) / 0.90f, 1.0f) : 1.0f;
     *pBackward = back > 0.06f ? fminf((back - 0.06f) / 0.90f, 1.0f) : 1.0f;
-    *pSteer = steer > 0.03f ? fminf(least + (1.0f - least) * steer, 1.0f) : 1.0f;
+    *pSteer = steer > 0.01f ? fminf(least + (1.0f - least) * steer, 1.0f) : 1.0f;
     return true;
 }
 
@@ -1859,6 +2076,109 @@ static void FeelCarGun(const Player* p, bool attack)
     sAmmo = ammo;
 }
 
+bool ThrowFrom(const Ped* pPed, float at[3])
+{
+    const Player* p = Local();
+    if (sThrowSteps <= 0 || !Running() || !p || pPed != p->mPlayerPed)
+    {
+        return false;
+    }
+    memcpy(at, sThrowAt, sizeof(sThrowAt));
+    return true;
+}
+
+void ThrowAs(const Ped* pPed, Object* pThing)
+{
+    const Player* p = Local();
+    if (sThrowSteps <= 0 || !Running() || !p || pPed != p->mPlayerPed || !pThing || !pThing->mObj3c)
+    {
+        return;
+    }
+    // Metres a second to cells a step; his own walk goes along.
+    const float k = kCellsPerMetre / 30.0f;
+    Fix16_Point way(Fix16(sThrowSpeed.x * k), Fix16(sThrowSpeed.y * k));
+    if (pPed->mGameObject)
+    {
+        way.x += pPed->mGameObject->mVelocityVector.x;
+        way.y += pPed->mGameObject->mVelocityVector.y;
+    }
+    pThing->mObj3c->mSpeed = Fix16(0);
+    pThing->SetMovementVector(way);
+    pThing->mObj3c->mZSpeed = Fix16(sThrowSpeed.z * k);
+    pThing->mObj3c->mbAirborne = 1;
+    Flight* pFlight = &sFlights[0];
+    for (Flight& flight : sFlights)
+    {
+        pFlight = flight.mAge > pFlight->mAge || !flight.mpThing ? &flight : pFlight;
+        if (!flight.mpThing)
+        {
+            break;
+        }
+    }
+    *pFlight = Flight();
+    pFlight->mpThing = pThing;
+    pFlight->mpSprite = pThing->mSprite;
+    pFlight->mModel = pThing->mModel;
+    sThrowSteps = 0;
+    sSinceThrow = 0.0f;
+    sThrows++;
+    Buzz(1, 0.7f, 0.06f);
+}
+
+// Each step before the game moves things: a stone's fall, and a grenade that comes down hops on.
+static void Fly()
+{
+    // 9.8 metres a second each second, in cells a step each step; UpdatePhysics adds the game's own bit of fall (8 units).
+    const int kFall = static_cast<int>(9.8f * kCellsPerMetre / 900.0f * 16384.0f);
+    for (Flight& flight : sFlights)
+    {
+        Object* pThing = flight.mpThing;
+        if (!pThing)
+        {
+            continue;
+        }
+        if (pThing->mSprite != flight.mpSprite || !flight.mpSprite || pThing->mModel != flight.mModel || !pThing->mObj3c || ++flight.mAge > 150)
+        {
+            flight = Flight();
+            continue;
+        }
+        Object_3C& body = *pThing->mObj3c;
+        const bool stopped = body.mSpeed.mValue == 0 && body.mZSpeed.mValue == 0 && !body.mbAirborne;
+        if (stopped && flight.mModel == objects::grenade_obj_183 && flight.mFall.mValue < -330)
+        {
+            // The game stops dead what comes down no quicker than this; a grenade keeps some of its way.
+            body.mSpeed.mValue = flight.mSpeed.mValue * 45 / 100;
+            body.mZSpeed.mValue = -flight.mFall.mValue * 35 / 100;
+            body.mbAirborne = 1;
+        }
+        if (body.mbAirborne)
+        {
+            body.mZAccel.mValue = -kFall + 8;
+        }
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] flight %d: %.2f %.2f z %.3f speed %.4f fall %.4f\n", flight.mAge, pThing->mSprite->mXy.x.ToFloat(),
+                    pThing->mSprite->mXy.y.ToFloat(), pThing->mSprite->mZpos.ToFloat(), body.mSpeed.ToFloat(), body.mZSpeed.ToFloat());
+        }
+        flight.mSpeed = body.mSpeed;
+        flight.mFall = body.mZSpeed;
+    }
+}
+
+// The level's objects are gone: nothing thrown in the last one is followed into the next.
+void ResetLevel()
+{
+    for (Flight& flight : sFlights)
+    {
+        flight = Flight();
+    }
+    sThrowing.Reset();
+    sThrowSteps = 0;
+    sThrowStow = false;
+    sPinTrigger = sPinGrip = false;
+    PortVRPeople::Reset();
+}
+
 bool OnlyKnocksDown(const Ped* pPed)
 {
     const Player* p = Local();
@@ -1868,9 +2188,16 @@ bool OnlyKnocksDown(const Ped* pPed)
 unsigned int InputWord(unsigned int inputs)
 {
     Player* p = Local();
+    Fly();
+    if (p && OnlyKnocksDown(p->mPlayerPed))
+    {
+        PortVRPeople::Step(p->mPlayerPed, Playing() && !p->mPlayerPed->get_car() && !p->mDisableAllControls && !p->mWastedOrBusted);
+    }
     if (!Playing() || !p || !p->mPlayerPed || PortSaves::Replaying() || !sRig.mHand[1].mOn)
     {
         sDraw = -2;
+        sThrowSteps = 0;
+        sThrowStow = false;
         sBlowSteps = sCarryAsk = 0;
         sGrab[0] = sGrab[1] = false;
         return inputs;
@@ -1878,6 +2205,8 @@ unsigned int InputWord(unsigned int inputs)
     const float kStep = 1.0f / 30.0f;
     if (p->mPlayerPed->get_car())
     {
+        sThrowSteps = 0;
+        sThrowStow = false;
         FeelCarGun(p, (inputs & input_bit::Attack) != 0);
         return inputs;
     }
@@ -1916,6 +2245,26 @@ unsigned int InputWord(unsigned int inputs)
         sDraw = -2;
     }
     const int weapon = WeaponInHand(p);
+    if (sThrowSteps > 0)
+    {
+        // The attack let go of with a charge is the game's throw (Weapon::ChuckThrowable). The charge is also what the
+        // fuse has burnt, of 96: from here about two seconds are left of it, and none of it burns in the hand.
+        if (may && HandThrows(weapon) && --sThrowSteps > 0)
+        {
+            p->mThrowCharge = 32;
+            inputs &= ~input_bit::Attack;
+        }
+        else
+        {
+            sThrowSteps = 0;
+            p->mThrowCharge = 0;
+        }
+    }
+    else if (sThrowStow)
+    {
+        sThrowStow = false;
+        sCarryAsk = kAskStow;
+    }
     const int rounds = weapon >= 0 ? RoundsLeft(p->mWeapons[weapon], weapon) : 0;
     const int before = sMagazine.Rounds();
     static int sBeforeWeapon = -1;
@@ -1970,6 +2319,11 @@ GunState Gun()
     {
         gun.mWeapon = sCarry.Weapon();
     }
+    if (gun.mDrawn && HandThrows(gun.mWeapon))
+    {
+        gun.mHint = kHintThrow;
+        gun.mLearnt = sThrows >= 2;
+    }
     gun.mSize = MagazineSize(gun.mWeapon);
     gun.mCounts = gun.mDrawn && !p->mKfWeaponMode && Reload() != kReloadAuto && gun.mSize > 0;
     if (!gun.mCounts)
@@ -1990,6 +2344,11 @@ GunState Gun()
 float WristLook(int hand)
 {
     return sPanelLook[hand != 0];
+}
+
+bool ReadsWatch()
+{
+    return sReadsWatch && sPanelOpen[0] > 0.03f;
 }
 
 bool WristHud()

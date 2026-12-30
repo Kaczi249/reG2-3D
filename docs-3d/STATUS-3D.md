@@ -88,7 +88,7 @@ after a teleport the camera lags behind, so it removed the player's own. Fixed i
 **44** (the peds' clothing layers) — the three `ped_*.glb` come from `build_ped.py` and carry every layer (turn 1039).
 
 **46** (the 56 concept-art files, `gta2-artwork`) — all used that has a place in the game: palettes and police gear (t957–964), the
-night city (t968), the dusk (t973), the characters (turns 1039, 1061, 1074), the weapons' lamps. The car renders belonged to item
+night city (t968), the dusk (t973), the characters (turns 1039, 1061, 1074), the weapons' lamps; a second comparison in turn 1122. The car renders belonged to item
 45; the "Unknown 1..9", Shooter and HareKrishna2 sheets, the logo and the magazine covers have no use in the game.
 
 Closed by the owner on 2026-12-29, the rest not to be done: **35** (port candidates from
@@ -3835,6 +3835,37 @@ after the first were cut in two between vertices and their copies: a line before
 **Open.** The rear lamps of cars 22 to 27 and 30 have normals against their faces on a fifth to a quarter of their area; nothing was seen of it in the pictures. At the hero's
 armpit a little skin shows through the gilet when the arms are lifted, as before.
 
+## Turn 1115 — VR: grenades and bottles are thrown with the arm
+
+- **Date:** 2026-12-30
+- **Area:** vr, weapons, input
+- **Files:** `port/vr/vr_logic.*`, `port/vr/vr_play.*`, `port/vr/vr_wrist.inl`, `port/patches/Weapon.cpp.patch`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.*`, `port/src/pad_layout.cpp`, `port/src/settings.cpp`, `port/tests/test_vr.cpp`
+- **Verified:** ctest 11 of 11; hidden games with pretended hands: thrown by the trigger and by the grip, lobbed, kept after a slow release, thrown at a wall, GRIP on HOLD; a throw of
+  10.8 m/s went 9.5 m and hopped once. Linux, Windows and Android built. **Not tried in a real headset.**
+
+**Reported by the owner:** throwing in VR is odd, and it is not clear how to throw at all.
+**Causes.** The hand gave only the direction. How far it went was the time the trigger was held, a grenade held for 3.2 s went off in the hand, it left from over the head and not from
+the hand, and nothing in the game said any of this.
+**Now** the grenade is held by the trigger or the grip and flies as the arm swung when it is let go; see "Throwing" in `REFERENCE-3D.md`. A hint says how.
+**Open.** The gain (`Throwing::kGain`) and the least speed want trying in the headset.
+
+## Turn 1116 — VR: a round red for wounds, WASTED and BUSTED in the full view, calmer steering, straight wrists
+
+- **Date:** 2026-12-30
+- **Area:** vr, input, models, hud
+- **Files:** `port/vr/xr_session.*`, `port/vr/vr_play.*`, `port/vr/vr_logic.*`, `port/vr/vr_arm.hpp`, `port/vr/hand_fit.hpp`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.*`, `port/src/hud_sa.cpp`, `port/src/settings.*`,
+  `port/tests/test_vr.cpp`, `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb`
+- **Verified:** ctest 11 of 11, shaders, translations, the pretended OpenXR runtime with 0 errors; pictures of hidden games: eight guns, two hands, reload, two pistols, the steering wheel, WASTED on foot
+  and in a car, BUSTED, GAME OVER. **Not tried in a real headset.** The tints on Vulkan were not seen in a picture.
+
+**Reported by the owner:** the red after a hit is a square in the view; the hand with a gun is bent, its fingers lie oddly and there are black stripes under the wrists; WASTED and BUSTED should be in
+full VR; steering by hand throws the car from side to side.
+**Causes.** The red was drawn on the HUD's rectangle. The elbow hung where the arm's bones had their own length, which bent the wrist by more than 50 degrees. The fingers closed all at once and stopped
+with their tips on the grip's front. One stripe was the strap of the hero's watch; the other a strip of skin turned inside out, because `_wrist_skin` joined two points of the rim in the wrong
+order. A death left the first-person view, and with it the headset's. `Drive` gave at least 0.6 of the steering for any turn of the wheel: at 10 degrees of it the car turned by 102 in 1.3 s.
+**Now** see "Virtual reality" in `REFERENCE-3D.md`. The same 10 degrees keep the car straight, 30 turn it by 18, 60 by 40 and 100 by 73 (ORIGINAL handling; MODERN 60: 67, 100: 141).
+**Open.** The three models were corrected in place; Blender's build with the corrected script was not run. The steering's powers want trying in the headset.
+
 ## Turn 1117 — The muzzle flash stays at the gun of a running shooter (GitHub #66)
 
 - **Date:** 2026-12-30
@@ -3871,3 +3902,89 @@ start a tier lower.
 (OPENGL, which AUTO picks up to HIGH); day 47 before, 57 and 84 after. The new HIGH values alone at scale 0.75, three alternating pairs at
 night: OPENGL 40.6 to 43.6 fps on average, VULKAN 31.3 both. Most of the gain is the tier and the renderer that comes with it.
 **Known limit.** A RENDERER already saved as VULKAN stays: on the 610M it costs about a quarter of the frames of OPENGL at HIGH.
+
+## Turn 1119 — the headset: the picture of a thing hangs over it, and the people answer the hands
+
+- **Date:** 2026-12-30
+- **Area:** vr, peds
+- **Files:** `port/vr/{vr_people,vr_play,vr_logic,xr_session}.*`, `port/vr/vr_wrist.inl`, `port/3D/{frame3d,models3d_draw}.cpp`, `port/3D/ped_physics.hpp`, `port/patches/Ped.cpp.patch`, `port/src/settings.*`,
+  `port/resources/translations/*_ui.txt`, `port/tests/test_vr.cpp`, `port/cmake3d.cmake`
+- **Verified:** ctest 11 of 11; hidden games with a pretended headset, pictures looked at: gun (hands up, turns from 64 to 782 of 1440 with 783 wanted, runs), wave, push, blow from the front and from behind, the picture over a parked car and on the wrist; the wave and blow runs on the address and undefined-behaviour build 0 reports. Not tried: a real headset.
+
+**Asked for by the owner:** the sprite of the thing looked at does not feel natural; better interaction with the people; whatever else is worth adding.
+**The picture.** The card on the wrist stood still while the wrist was seen, kept an old thing for 8 s and needed the exact middle of the view. Now the sprite comes up over the car or the pickup itself, and the choice
+allows for eyes that are a little beside the thing. LOOKED-AT PICTURE chooses:
+on the wrist, where the card is live now (the default, by the owner's wish), at the thing, or off.
+**The people.** A blow strikes whom the fist meets and he falls that way; a hand pushes; a gun held at a passer-by stops him with his hands up; a wave is waved back; a look is returned. See REFERENCE-3D, *The people in the street*.
+**Found on the way.** The strike took the hand's speed at the blow, when it has already stopped: it is the greatest of the last 0.15 s now. The list of bodies was empty at the time the hands are placed: the last frame's is used.
+**Open.** All times and distances were set without a headset and wait for the owner's trial.
+
+## Turn 1120 — every car straightened and given a facelift after the official renders
+
+- **Date:** 2026-12-30
+- **Area:** cars
+- **Files:** `tools/models/carsmith/{styles,hull,belly,footprint,core,parts,details,car,decals,slim}.py`, `assets/models/cars`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** all 83 cars: `carcheck.py` 0 flagged, `cabincheck.py` 0 flagged, `pixelcheck.py` 1228 missing and 1248 extra of 216,463 (1080 and 1198 before); `check_shaders.py` sound; the pack 0 damaged; 12 cars looked at in the hidden Vulkan game by day, two at night (lamps unlit)
+
+**Asked for by the owner:** straighten the crumpled roofs and bonnets, and give all cars one retro-futuristic look between the sprites and the renders, keeping the forties to sixties.
+**Straightened.** The curves of bonnet, wings and boot are smoothed along the car, the roof is bent as one sheet. The larger fault was elsewhere: `belly.ease`, which presses a finished car onto its picture, folded bumpers and headlamps at the
+corners. It gives way gradually now, and lamps are moved whole. Bumpers have real round corners. Markings shine like the panel under them.
+**Facelift.** Larger headlamps in deep chrome barrels standing on the wings; heavier bumpers with posts and a rail, bullets or blocks; thicker grilles; a pressed spine on the bonnet; round jet tail lamps; portholes, small fins and vaned wheel
+covers on the fifties; full discs on bubbles and streamliners, spats on 1, 31, 42 and 71; side exhausts on 13, 48, 49 and 62.
+**Kept.** Outline, colours, lamp places and roof markings are the sprite's.
+**The two Bugs.** The Big Bug (38) stood 0.448 high among saloons of 0.34 to 0.39: now 0.385, on the same balloon tyres, with a taller windscreen pane (95 % of the driver's view, 65 % before). The Bug (8) went from 0.399 to 0.369.
+**Cost.** 148 more sprite pixels uncovered, at the corners of noses that the hull rounds more than the picture.
+
+## Turn 1121 — the headset: no numbers in the pause menu, the gangs' respect in steps
+
+- **Date:** 2026-12-30
+- **Area:** vr, frontend
+- **Files:** `port/vr/vr_menu.*`, `port/vr/vr_wrist.inl`, `port/src/{hud_sa.hpp,pause_menu.cpp}`, `port/3D/frame3d.cpp`
+- **Verified:** hidden game with a pretended headset, pictures looked at: the pause page, the wrist at respect 0/0/0, 30/-50/100 and -100/70/-10, the right wrist's row; ctest 11 of 11. Not tried: a real headset.
+
+**Asked for by the owner:** take the HUD's numbers out of the pause menu, as the wrist has them all; make the levels of respect easier to read.
+**The pause.** The strip under the tiles is gone (`DrawStatus`), and the tiles take its room.
+**The respect.** A thin ring round a small sign was hard to read. Now each sign is larger and has five steps of 20 points beside it: green and rising for liking, red and falling for hatred, the last one filled in part.
+
+## Turn 1122 — the official renders again: helmets with goggles, halos of the headlamps, five cars, walnut grips, two builds
+
+(Made before turn 1119, as 1117; that number was given twice.)
+
+- **Date:** 2026-12-30
+- **Area:** cars, peds, weapons, renderer
+- **Files:** `port/3D/models3d_draw.*`, `port/3D/models3d.*`, `port/3D/frame3d.cpp`, `port/3D/ped_looks.hpp`, `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `tools/models/modelsheet.py`,
+  `tools/models/carsmith/{styles,car,decals,extras}.py`, `tools/models/propsmith/weapons.py`, `tools/atlas/weapon_textures.py`, `assets/models/{cars,peds,weapons}`, `assets/atlases/wpn_{wood,grip_check}.rgba`
+- **Verified:** ctest 11 of 11; `carcheck.py` 5 cars, 0 flagged; `pixelcheck.py` over the five cars 51 pixels missing and 76 extra of 9709 (49 and 76 before); pictures of hidden games: police, SWAT, army, four gangs, armed and unarmed, a night street on OpenGL and Vulkan. `check_shaders.py` sound on both renderers. A redneck at the wheel was not looked at.
+
+**Asked for by the owner:** compare the game with the official art once more and take over what is missing, as a compromise between the sprites and the renders.
+**The rule.** What the sprite shows from above stays the sprite's: colours, outline, the lamps' places. The sides, the front and the small parts come from the renders.
+**Cars.** Cop Car 12: a domed siren with four pods and a chrome bumper. 35: the twin grille and a badge on the nose. Taxi 51: the checker along the sides and a larger sign. 53: a wide mouth, a split bumper, oval lamps.
+70: a tall grille, the Z mascot, lamps on stands.
+**Police.** The helmet has ear and nape shells, a peak and a round dome; the goggles are two framed lenses on a strap. They had lost their amber: slot 9 was filled with the shoes' colour. SWAT gloves cover the fingers.
+**Headlamps.** `AddLampGlows` draws an additive halo at every lit lamp that looks towards the camera, on both renderers (Vulkan has no bloom pass, so its lamps had none). It follows the BLOOM option;
+`REG2_3D_LAMPGLOW=<scale>` changes its strength, 0 turns it off. The quads are `sharp`: the particles' soft edge put them out over the car's own bodywork.
+**Weapons.** Walnut grips and pump; the shapes and the steel are as they were.
+**Builds.** `WidenTrunk` widens the trunk's bones of two looks: a belly for the rednecks, a massive trunk for the Krishnas. Arms, hands and guns stay where the pose puts them. The Z-Men all have the square face (`Look::mFace`).
+**Also.** The three ped models are now a full Blender build with the corrected `_wrist_skin` (open in turn 1116), thinned once by `pedslim.py`.
+**Not taken over,** because the sprites say otherwise: olive steel, the army's camouflage, the Russians' brown trousers, shirtless Yakuza, a more violet sky.
+**Open.** `obj_10`, `obj_138`, `obj_183` and `obj_215` differ from what `propsmith` builds, also before this turn. One hidden game stopped once with `amdgpu: command stream overflowed` while four ran at a time; it did not come back.
+
+## Turn 1123 — an audit of the code: a freed grenade, the count of prepared sheets, warnings, sanitizers, tests before a push
+
+(Made before turn 1119, as 1118; that number was given twice.)
+
+- **Date:** 2026-12-30
+- **Area:** build, vr, renderer
+- **Files:** `port/vr/vr_play.*`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`, `port/3D/vk3d.cpp`, `port/CMakeLists.txt`, `port/compat/src/pad.cpp`, `port/src/{menu,pause_menu,weapon_wheel}.cpp`,
+  `port/net/core/bitstream.cpp`, `port/net/engine/sound_pool.cpp`, `port/net/eval/neteval.cpp`, `port/net/tests/{test_encoder,test_transport}.cpp`, `tools/repo/git-hooks/{pre-push,post-commit}`
+- **Verified:** ctest 11 of 11 on a Release and on an address + undefined-behaviour build; hidden tours on OpenGL and Vulkan 0 reports; thread sanitizer 0 races (sound off); the Windows program links. Not tried: a real headset, a live network game, sound.
+
+**Asked for by the owner:** look for what can still be mended or made faster, without touching the original's gameplay.
+**A freed grenade.** With the headset, a level left while a thrown grenade was in the air kept a pointer to it, and the next level read freed memory (`vr_play.cpp`, reproduced under the address sanitizer).
+`PortVRPlay::ResetLevel` now forgets the flights and the half-done throw; `ResetLevel` of the 3D view calls it. The same scenario gives 0 reports.
+**Prepared sheets.** A sheet dropped with its model stayed in the byte count and in the order list, so the store thought itself fuller than it was. `DropPreparedSheets` does both. Found by reading; the effect was not measured.
+**Warnings.** `REG2_WARN_PORT` (on) shows clang's warnings for the port's own files, never for `Source/`; the ones it printed are gone (wrong log formats, dead variables). `REG2_SANITIZE=address|thread` makes a sanitizer build.
+**Pushes.** `pre-push` runs the tests on the commit that is sent (about 18 s, `REG2_NO_PUSH_TESTS=1` skips it); a failed background push is now written to `.git/push-failed.log` and shown. `test_transport` takes the next free port when another run holds its own.
+**Windows.** `AddLampGlows` (turn 1122) had a variable named `far`, a macro there, and did not compile.
+**Measured, left alone.** The CPU's share of the 3D passes is 0.6 to 2.7 ms of a 6.95 ms frame; about 2000 `getenv` calls a frame cost 0.05 ms; memory is level after 50 s.
+**Open.** The repository grows with every rebuilt model (Git LFS would rewrite the history: the owner's decision). The largest functions are worth splitting when they are next worked on.

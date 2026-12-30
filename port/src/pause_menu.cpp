@@ -1070,7 +1070,6 @@ void Draw()
         UseFrontendStyle(false);
         const PortMenu::Result chosen = PortVRMenu::Draw(scale, left, top);
         UseGameStyle();
-        PortVRMenu::DrawStatus(); // from the game's own sprites
         Apply(chosen);
         return;
     }
@@ -1123,7 +1122,6 @@ void Draw()
         }
         UseFrontendStyle(false);
         PortPauseMenuGta2::DrawMapText(scale, left, menuTop);
-        const f32 panelLeft = -left / scale;
         // reG2-3D (turn 1011): MENU STYLE NEW: the shell's header, tab row and footer
         if (modern)
         {

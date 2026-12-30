@@ -1,7 +1,7 @@
 // reG2-3D, PLAN-VR (turn 1110): the HUD of the headset, worn on the wrists. No panels and no frames: what is shown lies
 // straight over the arm and comes up only when it matters. The left wrist wears the radar as a watch wears its dial, with
-// the health and the armour as arcs round it, the time over it, the wanted level at its left and the sprite of what is aimed
-// at to its right; under it stand the lives, the cash, the multiplier and the gangs' respect (turn 1113).
+// the health and the armour as arcs round it, the time over it, the wanted level at its left and, if it is asked for there, the
+// sprite of what is looked at to its right; under it stand the lives, the cash, the multiplier and the gangs' respect (turn 1113).
 // The right wrist has nothing while the hand is empty; with a gun its rounds stand in an arc round it, in a vehicle the
 // speed does. A longer look brings the gangs' respect there too.
 // Part of port/src/hud_sa.cpp, whose digits and sprites it is built from. Drawn at the start of the HUD on its clear layer
@@ -186,14 +186,34 @@ void Round(f32 angle, f32 radius, f32* pX, f32* pY)
     *pY = kDialY - cosf(angle * kPi / 180.0f) * radius;
 }
 
-// The gangs' respect: each one's sign in a ring that fills to the right in green or to the left in red.
-void DrawGangs(const Canvas& c, Player* pPlayer, f32 y, f32 size, f32 middle = kDialX)
+// An upright box of one colour.
+void Block(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom, u32 colour)
+{
+    const f32 x[2] = {c.X(left), c.X(right)}, y[2] = {c.Y(top), c.Y(bottom)};
+    static const s32 kCorner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+    f32 xyuv[6 * 4];
+    u32 colours[6];
+    for (s32 i = 0; i < 6; i++)
+    {
+        xyuv[i * 4 + 0] = x[kCorner[i][0]];
+        xyuv[i * 4 + 1] = y[kCorner[i][1]];
+        xyuv[i * 4 + 2] = xyuv[i * 4 + 3] = 0.0f;
+        colours[i] = colour;
+    }
+    port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, 6);
+}
+
+// The gangs' respect: each one's sign and right of it five steps of 20, green and rising while they like him, red and
+// falling while they hate him, so that the shape tells it too. The step he is on is filled as far as he has come.
+void DrawGangs(const Canvas& c, Player* pPlayer, f32 y, f32 size)
 {
     s32 count = 0;
     for (Gang* pGang = gGangPool_CA8 ? gGangPool_CA8->FirstGang() : NULL; pGang; pGang = gGangPool_CA8->NextGang())
     {
         count += pGang->mArrowColour >= 1 && pGang->mArrowColour <= 7 ? 1 : 0;
     }
+    const f32 kPitch = 232.0f, kSign = 74.0f, kWide = 20.0f, kStep = 25.0f, kFoot = 34.0f; // at size 1
+    size = count ? fminf(size, kPanelW / (kPitch * static_cast<f32>(count))) : size;
     s32 i = 0;
     for (Gang* pGang = count ? gGangPool_CA8->FirstGang() : NULL; pGang; pGang = gGangPool_CA8->NextGang())
     {
@@ -201,19 +221,23 @@ void DrawGangs(const Canvas& c, Player* pPlayer, f32 y, f32 size, f32 middle = k
         {
             continue;
         }
-        const f32 x = middle + (static_cast<f32>(i++) - static_cast<f32>(count - 1) * 0.5f) * 104.0f * size;
-        const f32 respect = static_cast<f32>(static_cast<s8>(pGang->GetRespectForPlayer(pPlayer->get_idx()))) * 1.8f;
-        Shade(c, x, y, 58 * size, 58 * size, 0.7f);
-        Arc(c, 32 * size, 39 * size, 0, 360, 1, 1, 1, 0.16f, x, y);
-        if (respect > 0.0f)
+        const f32 middle = kDialX + (static_cast<f32>(i++) - static_cast<f32>(count - 1) * 0.5f) * kPitch * size;
+        const s32 respect = static_cast<s8>(pGang->GetRespectForPlayer(pPlayer->get_idx()));
+        const f32 steps = fminf(fabsf(static_cast<f32>(respect)) / 20.0f, 5.0f);
+        Shade(c, middle, y, 124 * size, 66 * size, 0.75f);
+        DrawSprite(c, static_cast<s16>(pGang->mArrowColour + 63), middle - 66 * size, y, kSign * size, palette_types_enum::sprites_2, 0);
+        for (s32 k = 0; k < 5; k++)
         {
-            Arc(c, 32 * size, 39 * size, 0, fminf(respect, 180.0f) * 2.0f, 0.35f, 0.90f, 0.35f, 1, x, y);
+            const f32 left = middle + (-20.0f + kStep * static_cast<f32>(k)) * size, right = left + kWide * size;
+            const f32 tall = (24.0f + 11.0f * static_cast<f32>(respect < 0 ? 4 - k : k)) * size, foot = y + kFoot * size;
+            const f32 full = fminf(fmaxf(steps - static_cast<f32>(k), 0.0f), 1.0f), rim = 2.5f * size;
+            Block(c, left - rim, foot - tall - rim, right + rim, foot + rim, PortMinimap::Rgba(0.02f, 0.02f, 0.03f, 0.85f));
+            Block(c, left, foot - tall, right, foot, PortMinimap::Rgba(1, 1, 1, 0.20f));
+            if (full > 0.0f)
+            {
+                Block(c, left, foot - tall * full, right, foot, respect > 0 ? PortMinimap::Rgba(0.30f, 0.95f, 0.35f, 1) : PortMinimap::Rgba(1.0f, 0.24f, 0.20f, 1));
+            }
         }
-        else
-        {
-            Arc(c, 32 * size, 39 * size, 360.0f + fmaxf(respect, -180.0f) * 2.0f, 360, 0.92f, 0.22f, 0.20f, 1, x, y);
-        }
-        DrawSprite(c, static_cast<s16>(pGang->mArrowColour + 63), x, y, 46 * size, palette_types_enum::sprites_2, 0);
     }
 }
 
@@ -238,42 +262,99 @@ void DrawCount(const Canvas& c, s16 sprite, s32 number, f32 x, f32 y, f32 size)
     PanelNumber(c, number, x + size * 0.68f, y - size * 0.54f, size * 1.08f, false);
 }
 
-// The card beside the radar: the sprite of what the player looks at, or his gun points at. To read it he turns his eyes to
-// the wrist, so with no gun in the hand it keeps the last thing he looked at for a moment, not what his eyes brushed on the way.
+// The picture of what the player looks at, or his gun points at. AT THE THING it hangs over the thing itself, comes up once
+// the look rests there and goes with it: nothing has to be looked for on the arm. ON THE WRIST it is a card beside the radar
+// that shows what is looked at while the arm is in the corner of the eye; as the eyes go down to it, it holds the last thing.
+struct Seen
+{
+    int mType = -1, mPalette = 0;
+    short mSprite = 0, mRemap = 0;
+    bool operator==(const Seen& o) const
+    {
+        return mType == o.mType && mPalette == o.mPalette && mSprite == o.mSprite && mRemap == o.mRemap;
+    }
+};
+
+void DrawSeen(const Canvas& c, const Seen& seen, f32 x, f32 y, f32 size, f32 out)
+{
+    Shade(c, x, y, 0.85f * size * out, 0.85f * size * out, 0.80f);
+    PortMinimap::DrawHudSprite(seen.mType, seen.mSprite, seen.mPalette, seen.mRemap, c.X(x), c.Y(y), size * out * c.mUi, 1.0f);
+}
+
 void DrawCard(const Canvas& c, bool shown, f32 dt)
 {
-    struct Seen
-    {
-        int mType = -1, mPalette = 0;
-        short mSprite = 0, mRemap = 0;
-        bool operator==(const Seen& o) const
-        {
-            return mType == o.mType && mPalette == o.mPalette && mSprite == o.mSprite && mRemap == o.mRemap;
-        }
-    };
     static Seen sSeen, sCard;
     static f32 sFor, sAge = 100.0f, sOut;
-    const bool gun = PortVRPlay::Gun().mDrawn;
+    const bool gun = PortVRPlay::Gun().mDrawn, wanted = PortSettings::VrLookedAt() == 1;
     Seen now;
-    const bool any = (gun || !shown) && PortFrame3D::TppAimedSprite(&now.mType, &now.mSprite, &now.mPalette, &now.mRemap);
+    const bool any = wanted && (gun || !PortVRPlay::ReadsWatch()) && PortFrame3D::TppAimedSprite(&now.mType, &now.mSprite, &now.mPalette, &now.mRemap);
     sFor = any && now == sSeen ? sFor + dt : 0.0f;
     sSeen = any ? now : Seen();
     sAge = fminf(sAge + dt, 100.0f);
-    if (any && sFor > (gun ? 0.05f : 0.20f))
+    if (any && sFor > 0.12f)
     {
         sCard = now;
         sAge = 0.0f;
     }
-    const f32 keeps = gun ? 1.5f : 8.0f;
-    sOut += ((sAge < keeps ? 1.0f : 0.0f) - sOut) * (1.0f - expf(-dt / 0.09f));
-    if (!shown || sOut < 0.03f || sCard.mType < 0)
+    // Read at once or not at all: a thing passed long ago is not what he looks at.
+    const f32 keeps = PortVRPlay::ReadsWatch() ? 2.5f : 0.6f;
+    sOut += ((wanted && sAge < keeps ? 1.0f : 0.0f) - sOut) * (1.0f - expf(-dt / 0.09f));
+    if (shown && sOut > 0.03f && sCard.mType >= 0)
     {
-        return;
+        DrawSeen(c, sCard, kDialX + 285.0f, kDialY - 20.0f, 132.0f, sOut);
     }
-    const f32 x = kDialX + 285.0f, y = kDialY - 20.0f;
-    Shade(c, x, y, 112 * sOut, 112 * sOut, 0.85f);
-    Arc(c, 98 * sOut, 102 * sOut, 0, 360, 1, 1, 1, 0.22f, x, y);
-    PortMinimap::DrawHudSprite(sCard.mType, sCard.mSprite, sCard.mPalette, sCard.mRemap, c.X(x), c.Y(y), 132.0f * sOut * c.mUi, 1.0f);
+}
+
+// The same over the thing itself (PortVR::SetTag). Its size to the eye is the same near and far. True while it is out.
+bool DrawTag(const Canvas& c, f32 dt)
+{
+    static Seen sSeen, sShown;
+    static f32 sFor, sLost = 1.0f, sOut;
+    static f32 sTop[3];
+    Seen now;
+    f32 top[3] = {};
+    bool stands = false;
+    PortVR::Rig rig;
+    const Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : NULL;
+    const bool walks = pPlayer && pPlayer->mPlayerPed && !pPlayer->mPlayerPed->mCar; // not at the wheel: the street is full of cars
+    const bool may = PortSettings::VrLookedAt() == 0 && walks && PortVR::EyesReady() && PortVR::ReadRig(&rig) && !PortPauseMenu::IsOpen();
+    const bool any = may && PortFrame3D::TppAimedSprite(&now.mType, &now.mSprite, &now.mPalette, &now.mRemap) &&
+                     PortFrame3D::TppAimedPlace(top, &stands) && !stands;
+    const auto beside = [](const f32* a, const f32* b) { return fabsf(a[0] - b[0]) + fabsf(a[1] - b[1]) < 0.5f; };
+    static f32 sWas[3];
+    sFor = any && now == sSeen && beside(top, sWas) ? sFor + dt : 0.0f;
+    sSeen = any ? now : Seen();
+    memcpy(sWas, top, sizeof(sWas));
+    const bool same = any && now == sShown && beside(top, sTop);
+    if (same)
+    {
+        memcpy(sTop, top, sizeof(sTop)); // it goes along with a car
+    }
+    sLost = same ? 0.0f : sLost + dt;
+    // The look rests: it comes. Another thing first lets the last one go.
+    if (!same && sOut < 0.05f && sFor > 0.40f)
+    {
+        sShown = now;
+        memcpy(sTop, top, sizeof(sTop));
+        sLost = 0.0f;
+    }
+    const bool on = may && sShown.mType >= 0 && sLost < 0.30f;
+    sOut += ((on ? 1.0f : 0.0f) - sOut) * (1.0f - expf(-dt / (on ? 0.10f : 0.07f)));
+    if (sOut < 0.03f || !may)
+    {
+        sOut = may ? sOut : 0.0f;
+        PortVR::SetTag(PortVR::Pose(), 0.0f, 0.0f);
+        return false;
+    }
+    PortVR::Vec at = PortVR::FromLevel({sTop[0], sTop[1], sTop[2]});
+    const f32 away = PortVR::Length(PortVR::Sub(at, rig.mHead.mAt));
+    const f32 tall = fminf(fmaxf(away * 0.115f, 0.16f), 3.0f); // metres the picture is high: between six and seven degrees
+    at.y += tall * 0.65f;
+    const PortVR::Vec look = PortVR::Sub(at, rig.mHead.mAt);
+    const f32 kPicture = 170.0f; // the picture's larger side in the tag's pixels
+    PortVR::SetTag({at, PortVR::Facing(look, {0.0f, 1.0f, 0.0f})}, tall * static_cast<f32>(PortVR::kTagWide) / kPicture, sOut);
+    DrawSeen(c, sShown, 2.0f * kPanelW + static_cast<f32>(PortVR::kTagWide) * 0.5f, kPanelH * 0.5f, kPicture, 0.6f + 0.4f * sOut);
+    return true;
 }
 
 void DrawWatch(const Canvas& c, Player* pPlayer, bool shown, f32 dt)
@@ -318,7 +399,7 @@ void DrawWatch(const Canvas& c, Player* pPlayer, bool shown, f32 dt)
     DrawMoneySa(PartOf(c, kRight - 43.0f, kMoneyDollarTop + 8.0f, kDialX, kRow, 2.7f), pPlayer);
     DrawCount(c, 17, pPlayer->mLives.get_value(), kDialX - 265, kRow, 44);
     DrawCount(c, 18, pPlayer->mMultipliers.get_value(), kDialX + 195, kRow, 44);
-    DrawGangs(c, pPlayer, 548.0f, 1.15f);
+    DrawGangs(c, pPlayer, 548.0f, 1.12f);
 }
 
 // What is to be done with the magazine now.
@@ -334,6 +415,8 @@ const wchar_t* HintText(PortVRPlay::Hint hint)
             return PortSettings::Translate(L"EMPTY: PRESS B");
         case PortVRPlay::kHintWait:
             return PortSettings::Translate(L"RELOADING");
+        case PortVRPlay::kHintThrow:
+            return PortSettings::Translate(L"HOLD THE TRIGGER, SWING, LET GO");
         default:
             return NULL;
     }
@@ -488,7 +571,7 @@ void DrawWrists()
     }
     const bool open[2] = {PortVR::WristOpen(0), PortVR::WristOpen(1)};
     const f32 dt = WristSeconds();
-    const f32 k = fminf(fminf(static_cast<f32>(gViewCamera->mScreenPxWidth) / (2.0f * kPanelW), static_cast<f32>(gViewCamera->mScreenPxHeight) / kPanelH), 1.0f);
+    const f32 k = fminf(fminf(static_cast<f32>(gViewCamera->mScreenPxWidth) / (2.0f * kPanelW + static_cast<f32>(PortVR::kTagWide)), static_cast<f32>(gViewCamera->mScreenPxHeight) / kPanelH), 1.0f);
     sPanelSlot = 0;
     for (s32 hand = 0; hand < 2; hand++)
     {
@@ -500,40 +583,27 @@ void DrawWrists()
         // A shut one is not drawn, but it still sees what changes.
         hand ? DrawGunDial(c, pPlayer, open[1], dt) : DrawWatch(c, pPlayer, open[0], dt);
     }
-    if (!open[0] && !open[1])
+    Canvas whole;
+    whole.mUi = k;
+    whole.mRight = kRight * k;
+    whole.mTop = 0.0f;
+    whole.mBottom = kPanelH * k;
+    const bool tag = DrawTag(whole, dt);
+    if (!open[0] && !open[1] && !tag)
     {
         return;
     }
-    PortVR::TakeWrist(PortPass3D::Renderer(), 2.0f * kPanelW * k, kPanelH * k);
+    PortVR::TakeWrist(PortPass3D::Renderer(), (2.0f * kPanelW + static_cast<f32>(PortVR::kTagWide)) * k, kPanelH * k);
 }
 
-// Ahead of the player: what to do while the gun has no magazine, for who does not look at his wrist.
+// Ahead of the player: what to do while the gun has no magazine, and how a grenade is thrown until he has thrown two, for
+// who does not look at his wrist.
 void DrawWristHint()
 {
-    const PortVRPlay::Hint hint = PortVRPlay::Gun().mHint;
-    if ((hint == PortVRPlay::kHintBelt || hint == PortVRPlay::kHintInsert) && !PortPauseMenu::IsOpen() && !gHud_2B00->mBrief.mCurrBriefs)
+    const PortVRPlay::GunState gun = PortVRPlay::Gun();
+    const PortVRPlay::Hint hint = gun.mHint;
+    if ((hint == PortVRPlay::kHintBelt || hint == PortVRPlay::kHintInsert || (hint == PortVRPlay::kHintThrow && !gun.mLearnt)) && !PortPauseMenu::IsOpen() && !gHud_2B00->mBrief.mCurrBriefs)
     {
         PanelText(MakeCanvas(), HintText(hint), 320, 372, 15, 0, 400);
     }
-}
-
-void DrawStatus(f32 scale, f32 canvasLeft, f32 canvasTop, f32 left, f32 top, f32 right, f32 bottom)
-{
-    Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : NULL;
-    if (!pPlayer || !gHud_2B00 || !gGtx_0x106C || !gTextureCache_15D8)
-    {
-        return;
-    }
-    Canvas c;
-    c.mUi = scale;
-    c.mRight = canvasLeft + kRight * scale;
-    c.mTop = canvasTop;
-    c.mBottom = canvasTop + 480.0f * scale;
-    sPanelSlot = 0;
-    const f32 middle = (left + right) * 0.5f, row = top + (bottom - top) * 0.27f;
-    DrawHeads(c, 30, [&](s32 i, f32* pX, f32* pY) { *pX = left + 24.0f + 30.0f * static_cast<f32>(i); *pY = row; });
-    DrawMoneySa(PartOf(c, kRight - 43.0f, kMoneyDollarTop + 8.0f, middle, row, 1.5f), pPlayer);
-    DrawCount(c, 17, pPlayer->mLives.get_value(), right - 150.0f, row, 21);
-    DrawCount(c, 18, pPlayer->mMultipliers.get_value(), right - 66.0f, row, 21);
-    DrawGangs(c, pPlayer, top + (bottom - top) * 0.74f, 0.50f, middle);
 }

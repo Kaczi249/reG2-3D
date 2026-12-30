@@ -626,6 +626,7 @@ bool Load(const char* path, Model* pModel)
     pModel->mHasLampFront = false;
     pModel->mLampFront[0] = pModel->mLampFront[1] = pModel->mLampFront[2] = 0.0f;
     pModel->mHasLampRear = false;
+    pModel->mLampFrontSide = pModel->mLampRearSide = 0.0f;
     pModel->mLampRear[0] = pModel->mLampRear[1] = pModel->mLampRear[2] = 0.0f;
     pModel->mFrontZ = 0.0f;
     pModel->mBackZ = 0.0f;
@@ -989,8 +990,9 @@ bool Load(const char* path, Model* pModel)
                 }
             }
         }
-        const auto centroid = [](const LampSet& set, float out[3]) {
+        const auto centroid = [](const LampSet& set, float out[3], float* pSide) {
             float sum[3] = {0.0f, 0.0f, 0.0f};
+            float side = 0.0f;
             size_t count = 0;
             for (size_t v = 0; v + 2 < set.mPts.size(); v += 3)
             {
@@ -1001,6 +1003,7 @@ bool Load(const char* path, Model* pModel)
                     continue;
                 }
                 sum[0] += set.mPts[v];
+                side += fabsf(set.mPts[v]);
                 sum[1] += set.mPts[v + 1];
                 sum[2] += z;
                 count++;
@@ -1013,10 +1016,11 @@ bool Load(const char* path, Model* pModel)
             {
                 out[c] = sum[c] / static_cast<float>(count);
             }
+            *pSide = side / static_cast<float>(count);
             return true;
         };
-        pModel->mHasLampFront = centroid(front, pModel->mLampFront);
-        pModel->mHasLampRear = centroid(rear, pModel->mLampRear);
+        pModel->mHasLampFront = centroid(front, pModel->mLampFront, &pModel->mLampFrontSide);
+        pModel->mHasLampRear = centroid(rear, pModel->mLampRear, &pModel->mLampRearSide);
         pModel->mFrontZ = minZ;
         pModel->mBackZ = maxZ;
     }

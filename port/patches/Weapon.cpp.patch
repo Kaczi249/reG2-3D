@@ -1,9 +1,19 @@
 AIMED SHOTS (port/src/twin_stick.cpp, ShotSpeed): a shot takes on all of the shooter's own movement, so one fired while
 walking sideways drifts off the aim (upstream issue #278). With the option on, the player's own shots keep only the part
 of it along the shot; off, and for everybody else, ShotSpeed gives the speed back unchanged.
+THROWS IN THE HEADSET (port/vr/vr_play.cpp, ThrowFrom and ThrowAs): what the player's hand throws starts at the hand and flies the
+way and as fast as it was swung; everybody else's throws, and his without a headset, are the original's.
 --- a/Source/Weapon.cpp
 +++ b/Source/Weapon.cpp
-@@ -273,7 +273,12 @@
+@@ -38,6 +38,7 @@
+ #include "../port/src/twin_stick.hpp"
+ // reG2-3D (turn 806): 3D SHOTS, the flight's z (port/src/shot3d.cpp)
+ #include "../port/src/shot3d.hpp"
++#include "../port/vr/vr_play.hpp" // reG2-3D (PLAN-VR)
+ #endif
+ 
+ DEFINE_GLOBAL_INIT(Fix16, kFP16Quarter_706CF4, Fix16(0x1000, 0), 0x706CF4);
+@@ -273,7 +274,12 @@
      else
      {
          sbAllowFlameSegment = true;
@@ -16,3 +26,43 @@ of it along the shot; off, and for everybody else, ShotSpeed gives the speed bac
  #if defined(GTA2_PORT)
          // reG2-3D (turn 775, turn 806): in the 3D view's TPP camera the player's own shot climbs to its target — the
          // locked body's feet, or the camera's pitch when nothing is locked (port/src/shot3d.cpp). The bullet keeps the
+@@ -682,7 +688,29 @@
+                         }
+                         gObject_5C->SetPendingDamageOwner(mpPed->get_ped_ref_idx());
+ 
++#if defined(GTA2_PORT)
++                        // reG2-3D (PLAN-VR): what the headset's player throws leaves his hand. Where that place is taken
++                        // (a wall, a body) the game's own is good.
++                        Object* pProjectile = NULL;
++                        f32 hand_at[3];
++                        if (PortVRPlay::ThrowFrom(mpPed, hand_at))
++                        {
++                            pProjectile = gObject_5C->NewMovingObjUnlessBlocked(obj_idx,
++                                                                               Fix16(hand_at[0]),
++                                                                               Fix16(hand_at[1]),
++                                                                               Fix16(hand_at[2]),
++                                                                               mpPed->GetAimAngle(),
++                                                                               mpPed->GetAimAngle(),
++                                                                               speed,
++                                                                               -kFpOne512th,
++                                                                               kFpPoint1_706CF0);
++                            gObject_5C->SetPendingDamageOwner(pProjectile ? 0 : mpPed->get_ped_ref_idx());
++                        }
++                        if (!pProjectile)
++                        pProjectile = gObject_5C->NewMovingObjUnlessBlocked(obj_idx,
++#else
+                         Object* pProjectile = gObject_5C->NewMovingObjUnlessBlocked(obj_idx,
++#endif
+                                                                                mpPed->get_cam_x(),
+                                                                                mpPed->get_cam_y(),
+                                                                                mpPed->get_cam_z() + kFP16Half_706DA8,
+@@ -707,6 +735,9 @@
+                                     pProjectile->mObj3c->mSpeed += kThrowSpeedBonus;
+                                 }
+                             }
++#if defined(GTA2_PORT)
++                            PortVRPlay::ThrowAs(mpPed, pProjectile); // reG2-3D (PLAN-VR): it flies as the hand swung
++#endif
+                             if (obj_idx == objects::moving_molotov_138)
+                             {
+                                 Object* pLightObj = gObject_5C->NewLight(94, 138, 2, 0xFF8000, 3, 255);

@@ -1599,6 +1599,25 @@ Windows machine).
 `-fsanitize-recover=address` — without it the first report in the game code (`KeyboardLayout::GetLayout`,
 `DrawTextureScaled` — matching the original) terminates the process before exit.
 
+### Sanitizer builds and the port's warnings (turn 1123)
+
+`-DREG2_SANITIZE=address` (memory errors and undefined behaviour) or `thread` (data races) builds the whole game with them; about
+40 seconds in a tree of its own, never in `build/build-linux`:
+
+```sh
+cmake -S port -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DREG2_SANITIZE=address -DREG2_BUILD_CARS=OFF \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/port/toolchain-linux64-clang.cmake" -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build/asan/out" \
+  -DREG2_RUNTIME_DIR="$PWD/build/asan/out"
+ninja -C build/asan
+```
+
+Run it with `ASAN_OPTIONS=detect_leaks=0:alloc_dealloc_mismatch=0:halt_on_error=0:log_path=asan`: the game's own `operator new` is a
+`malloc`, which is not a fault. `log_path` takes no spaces, so give a relative one. For `thread` suppress the driver
+(`called_from_lib:libgallium`, `libvulkan_radeon.so`, `libSDL3.so.0`).
+
+`REG2_WARN_PORT` (on by default) compiles the port's own files with the warnings that find mistakes (`port_warnings` at the end of
+`port/CMakeLists.txt`); `Source/` and the vendored libraries stay without. The port has none now: keep it so.
+
 ### Build on Windows (MSYS2 clang64, alongside the Linux one)
 
 ```sh
@@ -1971,8 +1990,10 @@ deforming body) and is not shipped; the GLBs are `build_ped.py`'s layered body:
 | `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves` | `ped_belt` always; the rest `kPedDutyBelt` / `kPedGloves` (rear pouches, pistol grip and lower thigh strap, turn 728) | `gear` (new) |
 | `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` (boot laces are in `ped_shoes_boot`) | `shoes` |
 | `ped_pants_pocket` | `kPedCargoPants` (bellows pocket + flap) | `pants` |
-| `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `helmet` (slot 8: a sampled look derives it as the shirt × 0.45; the police palette gives it the uniform's navy) |
-| `ped_helmet_visor` | `kPedHelmet` (the goggle band across the dome front, turn 959) | `goggles` (slot 9: the gear colour on a sampled look, the artwork's amber on the police/SWAT) |
+| `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `helmet` (slot 8: on the police body, block 316, the sprite's own helmet colour × 0.52, turn 1122; elsewhere a sampled look derives it as the shirt × 0.45) |
+| `ped_helmet_visor` | `kPedHelmet` (the frames of the goggles pushed up on the dome, turn 1122; a band in turn 959) | `goggles` (slot 9: on the police body two parts of the artwork's amber to one of the sprite's armour) |
+| `ped_helmet_glass` | `kPedHelmet` (the two lenses, turn 1122) | none: its own dark glass |
+| `ped_fingers` | `kPedBalaclava` (the SWAT's full-finger gloves over the half gloves, turn 1122) | `gear` |
 | `ped_helmet_badge` | `kPedHelmet` (the shield badge above the goggles, turn 959) | `trim` (slot 10) |
 | `ped_vest_stripe` | `kPedVest` (two reflective bands low on the vest front, turn 959) | `trim` (slot 10: the vest's own tone on a sampled look, pale silver on the police/SWAT) |
 | `ped_vest_pad` | `kPedPads` (turn 964: the amber shoulder pad round each upper arm — the Sketch-Sheet cop and the SWAT2 art) | `vest` (the pad's place inside the vest's name; the vest's own colour) |
@@ -5665,6 +5686,8 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `car <model>` | turn 1000: that car in front of the player on foot |
 | `carweapon [<kind> <clips>]` | in a car: gives it that weapon (`weapon_type`: 16 oil, 17 mines, 18 machine guns; a clip is 10 shots) and answers which weapon ATTACK fires and its ammo; without arguments it only answers |
 | `pad <button or axis> <value>` | a virtual gamepad (attached at the first use) by SDL's names: `pad a 1`, `pad rightshoulder 0`, `pad righttrigger 0.5`, `pad lefty -1`; it stays as set. With `REG2_3D_PADDBG=1` the log shows the controls it presses |
+| `respect <a> <b> <c>` | turn 1121: the player's respect with the district's gangs, -100 to 100, in the order the wrist shows them |
+| `people` | turn 1119: the people drawn in the last frame, each as `id:x,y,z,rotation,t<type>,r<reaction>,o<objective>/<internal>,s<state 1>/<state 2>,h<health>` |
 | `wanted <points>` | turn 1039: the player's wanted points: 600, 1600, 3000, 5000, 8000, 12000 for one to six heads |
 | `touch <finger> down\|move\|up <x> <y>` | turn 1000: a finger on the screen (0..1 of the window); only in a build with `-DREG2_TOUCH_DESKTOP=ON`. A hidden window needs `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` for the virtual pad |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
@@ -6926,6 +6949,10 @@ the cuff and the palm). Previews in `pedpose.py`.
   night.
 - `docs-3d/NEXT-PLAN.md` was merged into the "Open items" section of `docs-3d/STATUS-3D.md` and deleted; the
   pointers in `STATUS-3D.md` and `PLAN-3D.md` were updated.
+- **The tests run before a push** (turn 1123): `tools/repo/git-hooks/pre-push` builds and runs `ctest` and the check of the
+  translations on the commit that is pushed, not on the working tree, in about 20 seconds; a failure stops the push (the output is in
+  `.git/push-tests.log`). Models and documents alone are pushed without. `REG2_NO_PUSH_TESTS=1` leaves the tests out. When the push
+  after a commit does not go through, a desktop notification says so and `.git/push-failed.log` says why.
 - **Pushing is automatic**: `tools/repo/git-hooks/post-commit` (installed with
   `git config core.hooksPath tools/repo/git-hooks`) pushes every `main` commit in the background, and
   `.github/copilot-instructions.md` now tells a session to commit *and* push each turn, run the ledger check after
@@ -10532,7 +10559,7 @@ list in the headset shows a program whose `.desktop` file has the category `X-Wi
 OPENGL: an OpenGL session, as on Linux. VULKAN: the session is made on the Vulkan renderer's own device, which starts again with the extensions and the graphics
 card that the runtime names (`PortVk3D::SetHeadset`). Its shot of each eye is copied into the headset's picture inside the same command buffer
 (`WorldParams::mEyeImage`), so nothing goes through OpenGL or the CPU; both eyes share the casters, the shadow maps and the water mirror of the first
-(`PortVkModels::NextEye`). `SetShade`'s dark is a black layer over the eyes there. The HUD, the menus and the wrists are OpenGL's with either renderer:
+(`PortVkModels::NextEye`). `SetShade`'s dark and the tints of `SetHurt` and `SetMood` are a layer over the eyes there (`MakeShade`). The HUD, the menus and the wrists are OpenGL's with either renderer:
 they reach a Vulkan session in textures whose memory both share (`GL_EXT_memory_object_win32`). Linux and Android keep to OpenGL in the headset.
 
 **Under Proton only VULKAN reaches the headset.** Its OpenXR (wineopenxr) passes Vulkan and Direct3D sessions on and does not translate an OpenGL one. With
@@ -10547,9 +10574,9 @@ controllers have bindings too). In a headset OPTIONS, GAMEPAD LAYOUT and the men
 | --- | --- | --- |
 | left stick | walk; click: sprint, or a taunt when standing | steer, while no hand has the wheel; click: radio dial |
 | right stick | left / right: turn; up / down: next / previous weapon; click: weapon wheel | up / down: car weapon; left / right: radio; click: horn |
-| right trigger | fire, strike, throw | gas |
+| right trigger | fire, strike; a grenade or a bottle: hold, swing, let go | gas |
 | left trigger | aim | brake, reverse |
-| right grip | at the holster: draw or put away; at a thing: take it | the wheel; in the tank, at the handle right of the wheel: the right trigger fires while it is held |
+| right grip | at the holster: draw or put away; at a thing: take it; a grenade or a bottle: hold, swing, let go | the wheel; in the tank, at the handle right of the wheel: the right trigger fires while it is held |
 | left grip | magazine, second hand on the gun, a thing, a car's door | the wheel, the door's handle |
 | A / B | jump / reload | fire the car's weapon / handbrake |
 | X / Y | draw or put away / get in | next station / get out |
@@ -10572,20 +10599,34 @@ controllers have bindings too). In a headset OPTIONS, GAMEPAD LAYOUT and the men
   pose. `Close` lays the thing on the palm (`ToPalm`), bends each finger until it touches (`Clearance`), looks for the thumb's place, and for a gun finds the first finger's bend
   along the guard and on the trigger. One fit is kept for each model and thing: a fist (guns, magazines), the support hand (`kFitFore`) and a bar (`kFitRim`: the steering wheel,
   the gunner's handle; `OwnHand::mRimThick` is half its thickness). The place in the hand where the controller is goes with the fit, so hand and thing cannot part.
-  A gun lies 20 degrees across the palm (`mYaw` -0.35), its back in the web between the thumb and the first finger. The thumb has a fourth way to move, out of the palm
-  (`SwingThumb`, `kThumbSwings`), and is sought nearest to its place on the grip's far side, under the frame (`rest`; turn 1113).
+  A gun lies 14 degrees across the palm (`mYaw` -0.25), its back in the web between the thumb and the first finger. The thumb has a fourth way to move, out of the palm
+  (`SwingThumb`, `kThumbSwings`), and is sought nearest to its place on the grip's far side, under the frame (`rest`; turn 1113). The other three fingers
+  are then laid on the grip bone by bone, as far round it as they go (turn 1116): closed all at once, they stopped with their tips on its front and stayed stretched. The flesh gives
+  by `press` (4 mm for a gun), or the fingers of this hand would not reach the grip's other side.
   `OwnScale` holds the sizes of the guns in the player's own hands. On the steering wheel the hand turns round the rim until it goes on from the forearm.
 - *Jumps* (turn 1111). The headset's eye goes up with the body (`sOwnJump` in `frame3d.cpp`), and `KeepNeck` hangs the pose from the neck, so no pose brings the chest over the eyes.
 - *The arms* (`vr_arm.hpp`, turn 1109). The elbow is guessed as the place where the wrist and the forearm are twisted and bent least while it still hangs as an elbow does.
   Both bones are laid with the joint's own hinge, and the forearm shows 0.55 of the hand's turn at its middle. The shoulder comes along 9 cm with a long reach.
+  `Straighten` (turn 1116) then moves the elbow behind the hand, so that the forearm goes on from the gun's barrel (`mAlong`) and the wrist bends 30 degrees at most in the poses tried;
+  the upper arm may become 0.7 to 1.3 of its length for it, which the player hardly sees.
 - *Solid things* (`Scene::mSolid`, `StreetSolid` in `frame3d.cpp`). A hand is stopped by walls, floors, cars, street props and people, slides along
   them (`SlideTo`) and buzzes once at the touch. Cars and props are tested against a 40 x 40 height grid of their model (`Relief`), not against a
   box. A barrel in a wall pushes the gun back; more than 0.28 m of it and the gun does not fire. The head cannot be put into a wall either
   (`HeadOut`). None of this moves the game's own objects.
+- *Throwing* (turn 1115; `Throwing` in `vr_logic.*`, `HoldThrown`, `ThrowFrom`, `ThrowAs` and `Fly` in `vr_play.cpp`). The trigger, or the grip, holds the grenade or the
+  bottle; it flies as either is let go. The way is the mean of the swing's fast part in the last 0.17 s, for a finger opens late, with a little lift; the speed is the swing's peak
+  times 2.1, 6 to 18 m/s, and his own walk is added. A hand slower than 1.7 m/s throws nothing and keeps it. A short pull (under 0.35 s) without a swing lobs it at 9 m/s where the hand
+  points. It leaves from the hand, falls at 9.8 m/s² instead of the game's quickening fall, and a grenade hops once. No fuse burns in the hand: about two seconds of it are left
+  from the letting go (the game's own burns from the press and goes off in the hand after 3.2 s). The hand is empty for half a second, then has the next one; with GRIP on HOLD the
+  hand goes on empty and the next one is drawn. The game still makes the object and counts the ammunition (`Weapon::ChuckThrowable`, patched). In flight the model has nearly
+  its size in the hand; the view from above has it five times as large. How to throw stands ahead of the player until he has thrown two, and on the right wrist always. In a network
+  game the trigger charges the game's own throw as before.
 - *Things to touch.* The grip within 0.28 cells (1.2 m) of a pickup, a ringing phone or a secret token takes it, through the object's own
   `HandleImpact`, as walking into it does; the hand buzzes when one is in reach. A quick swing of the empty hand or the baton strikes with the game's own punch.
 - *Cars.* A grip at a car's door gets in: the game's own boarding, darkened for the climb into the seat. Inside, a hand that grips the rim turns
-  the wheel, one or both (`SteeringWheel`); let go, it runs back. A hand laid on the hub sounds the horn. A finger on the radio takes the next station,
+  the wheel, one or both (`SteeringWheel`); let go, it runs back in 0.2 s. WHEEL TURN (90 to 270 degrees, 135 to begin with; turn 1116) is how far it goes each way. `SteerFeel` makes the
+  steering from it: little near the middle (the power 1.6 of the way; 1.4 for the stick), eased over 0.06 s and never faster than from the middle to the lock in a third of a second. `Drive`
+  adds the least that the ORIGINAL handling answers to (0.18), growing from nothing at the middle; MODERN needs none. A hand laid on the hub sounds the horn. A finger on the radio takes the next station,
   a grip there opens the dial. The handbrake's lever is taken by its grip
   (either hand, within 12 cm) and pulled: it follows the hand, ticks at each of its six notches, brakes from 40 % of its way and falls back when let go
   (`BrakeLever` in `vr_logic.cpp`, `PullLever` in `vr_play.cpp`; turn 1112). The other hand keeps the wheel meanwhile. The B button moves the lever too. The handle beside the seat, pushed outwards, gets out.
@@ -10603,21 +10644,45 @@ controllers have bindings too). In a headset OPTIONS, GAMEPAD LAYOUT and the men
   only, by the owner's wish: without one, in network games and in replays the original's 20 health for a blow stays.
 - *Own steps* (`RoomWalk`). Steps in the room walk the character by the game's own walking; where a wall stops him, the view stays with him.
 
+**The people in the street** (`vr_people.*`, turn 1119). Up to 16 people the player has to do with are kept by number (`Person`). Only on the headset, in single player and
+outside a replay (`OnlyKnocksDown`); the bodies come from the last drawn frame (`BodyAt`, `BodyOnRay`, `BodiesAhead` in `frame3d.cpp`).
+
+- *A blow* strikes whom the fist meets, or nobody, in place of the game's nearest pedestrian (`Struck`, in the patched `Ped.cpp`). He falls the way of the blow, from behind too.
+- *A push*: an open hand or a fist laid on somebody and pushed on shoves him by the game's own repulsion between bodies; he speaks up and looks round.
+- *A gun held at somebody* for a third of a second, within ten metres: he stops, raises his hands and turns to the player; 0.8 s after the gun has left him he runs. Only passers-by who
+  would run from a shot (`Yields`): not the police, gangs, armed people or anybody of a mission or with an objective.
+- *A wave* of the raised, open, empty hand (`Waving`, three turns of 5 cm or more) is waved back by the people within ten metres ahead who can see it. While a hand waves it strikes nobody.
+- *A look* of 0.35 s from up to six metres is returned (`Regards`).
+- The poses are in `PortPedPhysics::Motion` (`mHandsUp`, `mWave`, `mBlow`) and are laid on in `MotionAnim`. The test API's `people` lists who is drawn.
+
+**The picture of what is looked at** (LOOKED-AT PICTURE, `port_vr_looked_at`; turn 1119). AT THE THING: once the look has rested on a car or a pickup for 0.4 s its sprite comes
+up over it, turned to the eyes and between six and seven degrees high near and far (`DrawTag`, `SetTag`); it goes along with a car and leaves 0.3 s after the look. Not in a vehicle.
+ON THE WRIST (the default, by the owner's wish): the card beside the radar, below. OFF: neither. `ResolveSeen` picks the thing: what the middle of the view runs through, else the nearest within 3.4 degrees of its edge; the
+one seen so far is kept up to 6.3 degrees, so that a tremble of the head does not change it. What the eye is inside of does not count, nor what is behind a wall. The desktop's card above the
+radar is as before.
+
 **The HUD on the wrists** (`vr_wrist.inl`, `PlaceWrists` in `vr_play.cpp`; turns 1109, 1110, 1113). It has no panels and no frames, and shows what matters now. Nothing hangs in
 front of the eyes but the game's messages and hints.
 
 - *Left wrist*: the radar as a watch's dial with a soft edge, the time over it, health as a red arc on its left and armour as a blue one on its right (only while there is any).
   The wanted level stands round the health, six heads of which the ones that count are lit (`DrawHeads`). Under the dial lie the lives, the cash and the multiplier, and under
-  them the gangs' respect, each sign in a ring that fills green or red. Health of 30 or less beats. All of it is there whenever the wrist is looked at.
-- *The card* right of the radar (`DrawCard`): the sprite of what the gun points at, or with no gun in the hand of what the player looked at last (for 0.2 s or more; it stays for
-  8 s, as he has to look away from it to read the wrist). The desktop's card above the radar has the same source (`TppAimedSprite`).
+  them the gangs' respect (`DrawGangs`): right of each sign five steps of 20 points, green and rising while the gang likes him, red and falling while it hates him. Health of 30 or less beats. All of it is there whenever the wrist is looked at.
+- *The card* right of the radar (`DrawCard`), only with LOOKED-AT PICTURE set to ON THE WRIST: the sprite of what the gun points at, or with no gun in the hand of what the player
+  looks at. It follows the look while the wrist is at the edge of the view, and holds the last thing for 2.5 s once the eyes are on the dial (`ReadsWatch`), else for 0.6 s.
 - *Right wrist*: nothing while the hand is empty. With a gun its picture, the rounds in it and on the belt, and the magazine as an arc with a mark for each round (up to 30),
   red in its last quarter; the next step of a reload stands under it. In a vehicle the speed with its arc (full at 200 km/h) and the vehicle's weapon; its name for 4 s.
 - *A longer look*: half a second straight at a wrist (`WristLook`) brings the gangs' respect on the right one too.
 - *Where*: each dial lies on the forearm, 12.5 cm behind the grip, slides round the arm to the side the eyes are on and is tipped to them. With a gun it keeps to the outer side,
   clear of the sights; in a car beside the wheel. It grows out of the arm when looked at. The left one stays shut while that hand is at the gun.
-- Both are one 1600x600 picture, shown as two quad layers 25 cm wide (HUD SIZE changes it); the dial, 9 cm across, stands at the wrist.
-- *In the pause* the same numbers stand in a strip under the first page's tiles (`PortHudSa::DrawStatus`).
+- Both are parts of one 1900x600 picture (two panels of 800 and the tag of `kTagWide` = 300), shown as quad layers, the wrists' 25 cm wide (HUD SIZE changes it); the dial, 9 cm across, stands at the wrist.
+- *In the pause* none of it is shown: the first page has its tiles only (turn 1121).
+
+**A wound's red** (turn 1116). In the headset the HUD does not draw the flash on its own rectangle, whose edges were in sight. It gives the strength to `PortVR::SetHurt` every frame, and the
+eyes' own pictures take the red, round and from the edge inwards (`uTint` in `xr_session.cpp`).
+
+**WASTED, BUSTED and GAME OVER** (turn 1116; `StepAway` in `frame3d.cpp`) stay in the full view. After a blink of dark the eyes stand 0.85 cells behind the body, or further off from a car, on
+the side where there is room, and stay there while the head looks about; the body lies in front of them. The view's edge is red, or blue for BUSTED (`SetMood`), and the words stand larger and
+further off. The hands are not drawn meanwhile. `REG2_3D_TESTGORE=-1:me` and `-1:bust` try it.
 
 **The menu** (`vr_menu.*`; turn 1109). The menu button opens a sheet that stands still in the room, 2.2 m wide at 1.75 m. The right hand's beam is the mouse, the
 trigger its button; the stick, A and B work too. Its first page has CONTINUE, CENTRE THE VIEW, MAP, VR SETTINGS, CONTROLS, BRIEF, STATS, OPTIONS, LOAD and SAVE
@@ -10630,13 +10695,13 @@ movie stands on its first frame until the headset shows the game, 5 s at most. E
 
 **The settings** (`kVrSettings`, registry `port_vr_*`): VR TURN (30 or 45 degrees, or smooth) and its speed, the height of the eyes
 (-40 to +60 cm), where forward leads (head or hand), which stick walks, room walk, comfort (off, light, strong), one gun or all, holster, grip (press or
-hold), reload (by hand, by button, automatic), collision, blows, steering (by hand or stick), rumble (0 to 150%), the HUD's size (60 to 140%) and
+hold), reload (by hand, by button, automatic), collision, blows, steering (by hand or stick), how far the wheel turns, rumble (0 to 150%), the HUD's size (60 to 140%) and
 distance (1 to 3 m).
 
 **The code.** `port/vr/xr_session.*`: session, pictures, actions, the player's space. `port/vr/vr_logic.*`: poses, the wheel, magazines, holsters,
 swings, with no game and no OpenXR in it (`port/tests/test_vr.cpp`). `port/vr/vr_play.*`: what the controllers do in the game. `frame3d.cpp`
 draws the first-person view once for each eye, then the HUD, the wrists and the beam on layers of their own; the main menu and the top-down view are a flat screen 2 m ahead. The arms
-follow the hands in `models3d_draw.cpp` (`SetOwnBody`), each finger by itself. Apart from the blows above, the game's rules are not
+follow the hands in `models3d_draw.cpp` (`SetOwnBody`), each finger by itself. Apart from the blows and the throws above, the game's rules are not
 touched: VR only feeds the pad's controls (`port/compat/src/pad.cpp`).
 
 **OpenGL.** On Linux the context is made through EGL (`XR_MNDX_egl_enable`), as OpenGL ES like the rest of the game, or as desktop OpenGL 3.3 when
@@ -10648,9 +10713,9 @@ the runtime offers only that (`NeedsDesktopGl`).
   buttons, `REG2_VR_DUMP=<prefix>` writes the pictures (`REG2_VR_DUMP_AFTER=<frames>` waits first, for the main menu), `REG2_VR_DEBUG=1` logs what the hands do. All can be set in the running game by
   the test API's `env`. With `REG2_VR_DEBUG`, `REG2_VR_REACHDBG=<cells>` lists the things near the hand and `REG2_VR_STOWAT=<x,y,z>` moves the
   holstered gun, to look at it. The test API answers only in a game: `REG2_VR_FAKE_FILE=<path>`, a file of `NAME value` lines read each time it is new, sets them in the main menu,
-  the movies and the credits.
+  the movies and the credits. The pretended headset takes OpenGL's pictures only: with the Vulkan renderer its eyes stand still.
 - `REG2_VR_LOOKFROM=<yaw,pitch,roll,x,y,z>` moves the picture and leaves the body, to look at the hands from outside. `REG2_VR_FITDBG=1` logs each fit,
-  `REG2_VR_FITTUNE=<yaw>,<y>,<z>` tries another place for the guns, `REG2_VR_HANDDBG=1` logs the elbows and wrists.
+  `REG2_VR_FITTUNE=<yaw>,<y>,<z>,<press>` tries another place for the guns, `REG2_VR_HANDDBG=1` logs the elbows and wrists.
 - `sh tools/vr/mock.sh <reG23D> --vr`: a pretended OpenXR runtime behind the real loader and Khronos' validation layer. The session starts, stops,
   comes back and ends; calls out of order and bindings a controller does not have are errors. `REG2_MOCK_API=es` checks the OpenGL ES path,
   which the validation layer does not know, `REG2_VR_NOLOADER=1` the path without the loader, `REG2_MOCK_NOPLUS=1` a runtime without the Touch Plus profile.

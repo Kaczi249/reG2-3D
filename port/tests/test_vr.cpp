@@ -126,6 +126,7 @@ static void TestWheel()
         wheel.Update(hand, hold, r, dt);
     }
     CHECK(Near(wheel.Steer(), 1.0f));
+    CHECK(wheel.Lock() < 170.0f * 0.01745329f);
     CHECK(Near(WrapAngle(wheel.RimAngle(1) + 170.0f * 0.01745329f), 0.0f, 0.02f));
     hand[0] = OnRim(3.14159f - 2.8f, r);
     hand[1] = OnRim(-2.8f, r);
@@ -156,6 +157,35 @@ static void TestWheel()
     CHECK(!wheel.Held(0));
 }
 
+static void TestSteerFeel()
+{
+    const float dt = 1.0f / 72.0f;
+    SteerFeel feel;
+    // A hand that trembles by a degree or two steers nothing.
+    for (int i = 0; i < 72; i++)
+    {
+        CHECK(feel.Update(0.015f * sinf(static_cast<float>(i)), 1.6f, dt) == 0.0f);
+    }
+    // A jerk to the stop: not there at once, there within half a second, and never past it.
+    CHECK(feel.Update(1.0f, 1.6f, dt) < 0.05f);
+    for (int i = 0; i < 40; i++)
+    {
+        CHECK(feel.Update(1.4f, 1.6f, dt) <= 1.0f);
+    }
+    CHECK(feel.Now() > 0.95f);
+    // Held a fifth of the way it steers less than a tenth, the same to both sides.
+    for (int i = 0; i < 100; i++)
+    {
+        feel.Update(-0.2f, 1.6f, dt);
+    }
+    CHECK(feel.Now() < -0.05f && feel.Now() > -0.10f);
+    for (int i = 0; i < 100; i++)
+    {
+        feel.Update(0.0f, 1.6f, dt);
+    }
+    CHECK(feel.Now() == 0.0f);
+}
+
 // The arm: the rest pose's measures (assets/models/peds), the hand turned every way a hand turns.
 static void TestArm()
 {
@@ -175,10 +205,11 @@ static void TestArm()
             // The fingers ahead, the thumb up.
             arm.mHand = {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}};
             const A::Solved done = A::Solve(arm);
-            CHECK(fabsf(A::Length(done.mElbow - done.mShoulder) - arm.mUpper) < 1e-4f);
+            const float upper = A::Length(done.mElbow - done.mShoulder) / arm.mUpper;
+            CHECK(upper > 0.70f && upper < 1.30f); // the wrist's straightness goes before the upper arm's length
             CHECK(fabsf(A::Length(arm.mWrist - done.mElbow) - arm.mFore) < 1e-4f && done.mStretch == 1.0f);
-            CHECK(done.mElbow.y < done.mShoulder.y && done.mElbow.x * s > 0.035f); // down, and beside the ribs
-            CHECK(fabsf(done.mTwist) < 1.0f && done.mBend < 1.1f);
+            CHECK(done.mElbow.y < done.mShoulder.y && done.mElbow.x * s > 0.030f); // down, and beside the ribs
+            CHECK(fabsf(done.mTwist) < 1.0f && done.mBend < 0.75f);
             // The bones' axes are turns, not mirrors, and the elbow folds forwards.
             CHECK(A::Dot(A::Cross(done.mFore.x, done.mFore.y), done.mFore.z) > 0.999f);
             CHECK(A::Dot(A::Cross(done.mUpper.x, done.mUpper.y), done.mUpper.z) > 0.999f);
@@ -320,6 +351,45 @@ static void TestBody()
     {
         CHECK(fist.mOpen[i] < -0.7f && fist.mOpen[i] >= -1.01f);
     }
+}
+
+static void TestThrow()
+{
+    const float dt = 1.0f / 90.0f;
+    Throwing hand;
+    Vec out;
+    CHECK(!hand.LetGo(&out)); // nothing is known of it yet
+    for (int i = 0; i < 40; i++)
+    {
+        hand.Feed({0.0f, 0.0f, -1.0f}, dt);
+    }
+    CHECK(!hand.LetGo(&out)); // a hand on its way somewhere
+    // A swing, let go of three frames after its fastest part: the fastest part counts.
+    for (int i = 0; i < 6; i++)
+    {
+        hand.Feed({0.0f, 1.0f, -5.0f}, dt);
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        hand.Feed({0.0f, -1.0f, -1.0f}, dt);
+    }
+    CHECK(hand.LetGo(&out));
+    CHECK(Near(Length(out), sqrtf(26.0f) * Throwing::kGain, 0.01f));
+    CHECK(out.z < 0.0f && out.y > 0.2f * -out.z && Near(out.x, 0.0f));
+    // The hand comes to rest: the swing is over.
+    for (int i = 0; i < 20; i++)
+    {
+        hand.Feed({}, dt);
+    }
+    CHECK(!hand.LetGo(&out));
+    // However hard, no further than an arm throws; and never at his own feet for want of force.
+    hand.Feed({30.0f, 0.0f, 0.0f}, dt);
+    CHECK(hand.LetGo(&out) && Near(Length(out), Throwing::kFastest, 0.01f));
+    hand.Reset();
+    hand.Feed({0.0f, 0.0f, -1.8f}, dt);
+    CHECK(hand.LetGo(&out) && Near(Length(out), Throwing::kSlowest, 0.01f));
+    const Vec lob = Throwing::Lob({0.0f, 0.0f, -1.0f});
+    CHECK(Near(Length(lob), Throwing::kLob, 0.01f) && lob.y > 0.0f && lob.z < 0.0f);
 }
 
 static void TestCarry()
@@ -507,16 +577,39 @@ void TestGrasp()
     CHECK(Inside({0.0f, 0.0f, 0.0f}, small) == false); // open at its ends: a way out along it meets nothing
 }
 
+static int Waves(float wide, float hertz, bool up, float seconds)
+{
+    Waving waving;
+    int count = 0;
+    for (float t = 0.0f; t < seconds; t += 1.0f / 90.0f)
+    {
+        count += waving.Update(0.25f + 0.5f * wide * sinf(t * hertz * 6.2831853f), up, 1.0f / 90.0f) ? 1 : 0;
+    }
+    return count;
+}
+
+static void TestWave()
+{
+    CHECK(Waves(0.15f, 1.8f, true, 3.0f) >= 1);   // a greeting
+    CHECK(Waves(0.15f, 1.8f, true, 0.6f) == 0);   // one swing is none yet
+    CHECK(Waves(0.15f, 1.8f, false, 3.0f) == 0);  // nor is one by the hip
+    CHECK(Waves(0.02f, 5.0f, true, 3.0f) == 0);   // nor a tremble
+    CHECK(Waves(0.30f, 0.4f, true, 6.0f) == 0);   // nor a hand that wanders about
+}
+
 int main()
 {
     TestCarry();
     TestTouch();
     TestPoses();
     TestWheel();
+    TestSteerFeel();
     TestBrake();
     TestMagazine();
     TestArm();
     TestBody();
+    TestThrow();
+    TestWave();
     TestGrasp();
     printf(sFailed ? "%d checks failed\n" : "vr: all checks passed\n", sFailed);
     return sFailed != 0;

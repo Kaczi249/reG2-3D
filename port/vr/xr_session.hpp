@@ -79,6 +79,10 @@ void SetBuzz(float scale);
 void SetHeight(float metres);
 // How dark the picture is (0..1), and how far its edge closes in (0..1): for a cut, a wall and a fast ride.
 void SetShade(float dark, float vignette);
+// A wound's red round the whole view (0..1), for this frame's picture: DAMAGE FLASH asks for it every frame.
+void SetHurt(float strength);
+// A colour round the whole view that stays until it is set again (the player is wasted or busted).
+void SetMood(float red, float green, float blue, float strength);
 
 // The game's menu is open over the level: its picture is larger and stands still in the room.
 void SetMenu(bool open);
@@ -93,8 +97,12 @@ void SetPointer(bool on, const Vec& from, const Vec& to, bool pressed);
 constexpr int kWristWide = 800, kWristTall = 600;
 constexpr float kWristDial = 240.0f; // how far under a panel's top the middle of its dial is
 void SetWrist(int hand, const Pose& at, float wide, float open);
+// The picture beside the thing that is looked at, kTagWide pixels right of the two panels in the same drawing: where it
+// hangs, how wide it is (metres), and how far it has come up (0..1, 0 none).
+constexpr int kTagWide = 300;
+void SetTag(const Pose& at, float wide, float open);
 bool WristOpen(int hand);
-// What has been drawn since BeginHud is the two panels, side by side in the frame's top left corner, so many of the
+// What has been drawn since BeginHud is the two panels and the tag, side by side in the frame's top left corner, so many of the
 // frame's pixels altogether; the HUD begins on a clear layer after it.
 void TakeWrist(GLRenderer* pRenderer, float width, float height);
 
@@ -136,10 +144,13 @@ inline void SetHud(float, float) {}
 inline void SetBuzz(float) {}
 inline void SetHeight(float) {}
 inline void SetShade(float, float) {}
+inline void SetHurt(float) {}
+inline void SetMood(float, float, float, float) {}
 inline void SetMenu(bool) {}
 inline bool PointAt(const Pose&, float*, float*, Vec*) { return false; }
 inline void SetPointer(bool, const Vec&, const Vec&, bool) {}
 inline void SetWrist(int, const Pose&, float, float) {}
+inline void SetTag(const Pose&, float, float) {}
 inline bool WristOpen(int) { return false; }
 inline void TakeWrist(GLRenderer*, float, float) {}
 inline bool HeadCamera(PortPass3D::Camera*, float) { return false; }

@@ -26,7 +26,4 @@ void DrawOverlays(s16 textFont);
 
 // reG2-3D (PLAN-VR): the HUD on the wrists in a headset (port/vr/vr_wrist.inl), before anything else of the HUD.
 void DrawWrists();
-// The cash, the wanted level, the lives, the multiplier and the gangs' respect in a row, in this box of a menu canvas
-// (its scale, left and top in the frame): the headset's pause menu.
-void DrawStatus(f32 scale, f32 canvasLeft, f32 canvasTop, f32 left, f32 top, f32 right, f32 bottom);
 } // namespace PortHudSa

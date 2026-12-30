@@ -434,7 +434,7 @@ void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
                                           {L"GRIP", {L"DRAW OR PUT AWAY", L"GRAB"}, {L"STEERING WHEEL", L"HANDBRAKE"}},
                                           {L"A", {L"JUMP", NULL}, {L"ATTACK", NULL}},
                                           {L"B", {L"RELOAD", NULL}, {L"HANDBRAKE", NULL}},
-                                          {NULL, {NULL, NULL}, {NULL, NULL}}}};
+                                          {L"GRENADE", {L"HOLD, SWING, LET GO", NULL}, {NULL, NULL}}}};
     // The hands side by side, as large as the page has the room for: it is read on a screen two metres off.
     const f32 step = fminf(42.0f, (areaBottom - areaTop) / static_cast<f32>(kRows + 1));
     const f32 kColumn = 290.0f, kDoes = 88.0f;
@@ -456,7 +456,11 @@ void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
             const Row& row = kHands[hand][i];
             const wchar_t* const* pDoes = sInCar ? row.mCar : row.mFoot;
             const f32 y = areaTop + step * (static_cast<f32>(i) + 0.95f);
-            put(row.mButton, x, y, 1.0f, kDoes - 10.0f, false);
+            if (!pDoes[0])
+            {
+                continue; // nothing in a car
+            }
+            put(PortSettings::Translate(row.mButton), x, y, 1.0f, kDoes - 10.0f, false);
             if (pDoes[1])
             {
                 PortSettings::Format(text, room, L"%ls / %ls", PortSettings::Translate(pDoes[0]), PortSettings::Translate(pDoes[1]));

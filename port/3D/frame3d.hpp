@@ -90,6 +90,8 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
 // booth or a traffic light seen from behind reads just as little). Turn 933: every model the 3D view draws, except
 // the bodies (peds); cars were the first. False when the middle of the screen meets no model this frame.
 bool TppAimedSprite(int* pType, short* pSprite, int* pPalette, short* pRemap);
+// PLAN-VR (turn 1119): the middle of that thing's top in the level; `pStands` for a part of the street, not a car or a pickup.
+bool TppAimedPlace(float top[3], bool* pStands);
 
 // reG2-3D (turn 775): the 3D view's aim assist. Every body drawn this frame is noted with its class — an aggressor
 // (aiming at or attacking the player) first, then an armed ped (a weapon in hand or chosen), then anyone else — and

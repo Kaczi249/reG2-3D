@@ -179,6 +179,10 @@ enum Id
     // reG2-3D (turn 1108): the EFFECTS page's PEOPLE group (port/3D/ped_physics.hpp)
     kRagdoll,
     kBodyPhysics,
+    // reG2-3D (PLAN-VR, turn 1116): how far the steering wheel in the hands turns
+    kVrWheelTurn,
+    // reG2-3D (PLAN-VR, turn 1119): where the picture of what is looked at shows
+    kVrLookedAt,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -469,9 +473,11 @@ bool VrGripHold(); // the gun is in the hand only while it is squeezed
 bool VrCollision();
 bool VrBlows();
 s32 VrSteer();   // 0 the wheel in the hands, 1 the stick
+s32 VrWheelTurn(); // degrees from the middle to the stop
 s32 VrRumble();  // percent
 s32 VrHudSize(); // percent
 s32 VrHudAway(); // tenths of a metre
+s32 VrLookedAt(); // the picture of what is looked at: 0 at the thing, 1 on the wrist, 2 off
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (pad_layout.hpp): 0 AUTO (the pad at hand), 1 XBOX,
 // 2 PLAYSTATION, 3 NINTENDO.
 s32 PadPicture();

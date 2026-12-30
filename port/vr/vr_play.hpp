@@ -5,7 +5,12 @@
 
 #include "xr_session.hpp"
 
+class Object;
 class Ped;
+namespace PortPedPhysics
+{
+struct Motion;
+}
 
 namespace PortVRPlay
 {
@@ -45,10 +50,16 @@ struct Scene
     bool mDown = false;      // he lies on the ground
     bool mWalking = false;
     bool mBlocked = false;   // the head is in a wall (last frame's)
+    int mAway = 0;           // the eyes are out of his body: 1 he is wasted, 2 busted
     float mYaw = 0.0f;       // where the player's own space faces in the level
     float mAt[3] = {};       // the character's own place in the level
     bool (*mOnCar)(const float at[3]) = nullptr; // is this place at a car's door
     Solid (*mSolid)(const float at[3], float radius) = nullptr; // what a ball there touches (all in cells)
+    // The people on their feet (vr_people.cpp): the one a ball touches; the nearest one within `reach` that a line goes by
+    // no further than `wide` from, with no wall before him; and all within `reach` ahead, of whom the count comes back.
+    Ped* (*mBodyAt)(const float at[3], float radius) = nullptr;
+    Ped* (*mBodyOnRay)(const float from[3], const float way[3], float reach, float wide) = nullptr;
+    int (*mBodies)(const float from[3], const float way[3], float reach, Ped** ppOut, int most) = nullptr;
 };
 
 #if defined(REG2_VR)
@@ -76,8 +87,22 @@ bool Drive(float* pForward, float* pBackward, float* pSteer);
 void Rumble(float low, float high, int ms);
 // A step's input word: the magazine lets the gun fire or not, a blow strikes, a hand at a holster draws.
 unsigned int InputWord(unsigned int inputs);
+// What his hand throws (port/patches/Weapon.cpp.patch): the place it leaves the hand, false when the game is to place it
+// itself; and, once it is made, how it flies.
+bool ThrowFrom(const Ped* pPed, float at[3]);
+void ThrowAs(const Ped* pPed, Object* pThing);
+// A level starts (PortFrame3D::ResetLevel): what was thrown in the last one is forgotten.
+void ResetLevel();
 // The player's own fists in the headset knock a pedestrian down and take no health (port/patches/Ped.cpp.patch).
 bool OnlyKnocksDown(const Ped* pPed);
+// Whom the player's punch meets (port/patches/Ped.cpp.patch): a blow of the hand strikes the one the fist gets to, or
+// nobody; any other punch the nearest one, as ever. And whether it came from behind him.
+Ped* Struck(const Ped* pBy, Ped* pNearest);
+bool StruckFromBehind(const Ped* pPed);
+// What passes between the player and somebody in the street shows on that one (vr_people.cpp): he looks at the player, he
+// raises his hands, waves, and falls the way he was struck.
+bool Regards(const Ped* pPed);
+void PoseOf(const Ped* pPed, PortPedPhysics::Motion* pMotion);
 // The gun he carries, drawn or in the holster, for the weapon wheel's first piece; `current` without a headset.
 int Carried(int current);
 // What the panel over the right wrist tells of the gun (port/vr/vr_wrist.inl).
@@ -88,6 +113,7 @@ enum Hint
     kHintInsert,  // it is in the hand: bring it to the gun
     kHintEject,   // the one in the gun is empty
     kHintWait,    // the change runs by itself
+    kHintThrow,   // how a grenade is thrown
 };
 struct GunState
 {
@@ -97,12 +123,15 @@ struct GunState
     bool mIn = false;
     int mRounds = 0, mSize = 0, mBelt = 0;
     Hint mHint = kNoHint;
+    bool mLearnt = false; // he has thrown by hand before: the hint stays on the wrist
 };
 GunState Gun();
 // The view straight ahead is where the head looks now (the menu button held, and the menu's own CENTRE THE VIEW).
 void Straighten();
 // How long a wrist (0 the left one) is being looked at straight: 0 a glance, 1 a look that wants to know more.
 float WristLook(int hand);
+// The left wrist is what the eyes are on, not something they pass over.
+bool ReadsWatch();
 // The headset draws the wrists' HUD in place of the usual HUD's numbers.
 bool WristHud();
 // A movie or the credits are on: any button and either trigger ends them.
@@ -122,6 +151,13 @@ inline bool Drive(float*, float*, float*) { return false; }
 inline void Rumble(float, float, int) {}
 inline unsigned int InputWord(unsigned int inputs) { return inputs; }
 inline bool OnlyKnocksDown(const Ped*) { return false; }
+inline Ped* Struck(const Ped*, Ped* pNearest) { return pNearest; }
+inline bool StruckFromBehind(const Ped*) { return false; }
+inline bool Regards(const Ped*) { return false; }
+inline void PoseOf(const Ped*, PortPedPhysics::Motion*) {}
+inline bool ThrowFrom(const Ped*, float*) { return false; }
+inline void ThrowAs(const Ped*, Object*) {}
+inline void ResetLevel() {}
 inline int Carried(int current) { return current; }
 struct GunState
 {
