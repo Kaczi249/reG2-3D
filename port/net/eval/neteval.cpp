@@ -333,7 +333,7 @@ void Single(const std::vector<Block>& blocks)
     }
     std::vector<unsigned char> s0;
     SaveWorld(blocks, s0);
-    int same = 0, samePos = 0, moved = 0, n = 0;
+    int same = 0, samePos = 0, moved = 0;
     for (size_t i = 0; i < moving.size(); i++)
     {
         Object* o = moving[i];
@@ -358,7 +358,6 @@ void Single(const std::vector<Block>& blocks)
         }
         moved++;
         const bool removed = o->PoolUpdate();
-        n++;
         same += !removed && !memcmp(full.data(), o, sizeof(Object));
         samePos += !removed && o->mSprite->mXy.x == x1 && o->mSprite->mXy.y == y1;
         RestoreWorld(blocks, s0);

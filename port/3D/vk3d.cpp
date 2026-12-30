@@ -5483,8 +5483,6 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (sWorldCache.mFreshVertices)
         {
-            const unsigned int vertexBytes =
-                totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
             void* pMapped = nullptr;
             if (MapMemory(o.mVertexMemory, &pMapped) != VK_SUCCESS)
             {

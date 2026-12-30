@@ -501,7 +501,7 @@ void Press(int control, bool down)
     if (getenv("REG2_3D_PADDBG"))
     {
         fprintf(stderr, "[paddbg] control %d %s (pad code %d, key %u)\n", control, down ? "down" : "up",
-                port_GetPadBinding(control), static_cast<unsigned long>(sHeldKey[control]));
+                port_GetPadBinding(control), static_cast<unsigned int>(sHeldKey[control]));
     }
 }
 

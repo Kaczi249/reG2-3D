@@ -96,8 +96,13 @@ void Losses(int lossPercent, int lossBurst, double* pRate, double* pBurst)
 int main()
 {
     std::string error;
-    const uint16_t port = 27999;
+    // Another run of the tests (a push tests the commit it sends) may hold the port: take the next free one.
+    uint16_t port = 27999;
     net::Transport* server = net::CreateServerTransport(port, 4, &error);
+    while (!server && port < 28019)
+    {
+        server = net::CreateServerTransport(++port, 4, &error);
+    }
     CHECK(server);
     net::Transport* client = net::CreateClientTransport("127.0.0.1", port, &error);
     CHECK(client);
@@ -168,8 +173,8 @@ int main()
     delete client;
     delete server;
 
-    // Nobody listening: the attempt ends in a disconnect
-    net::Transport* lone = net::CreateClientTransport("127.0.0.1", port + 1, &error);
+    // Nobody listening (100 below: no run of this test serves there): the attempt ends in a disconnect
+    net::Transport* lone = net::CreateClientTransport("127.0.0.1", port - 100, &error);
     CHECK(lone);
     bool failed = false;
     // reG2-3D: 15.5 s, ENet looks at its 10 s only when it sends again (at 0.5, 1.5, 3.5, 7.5 and 15.5)

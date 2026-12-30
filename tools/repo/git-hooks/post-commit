@@ -6,5 +6,13 @@
 branch=$(git symbolic-ref --short -q HEAD) || exit 0
 [ "$branch" = "main" ] || exit 0
 # Non-blocking and never fatal: a commit that is already made must stay made, even offline.
-( git push --quiet origin main >/dev/null 2>&1 || true ) &
+# pre-push tests the commit first. What git said of a push that did not go through is in .git/push-failed.log.
+failed=$(git rev-parse --absolute-git-dir)/push-failed.log
+(
+    if git push --quiet origin main >"$failed" 2>&1; then
+        rm -f "$failed"
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send "reG2-3D: the commit was not pushed" "$(tail -n 3 "$failed")"
+    fi
+) >/dev/null 2>&1 &
 exit 0

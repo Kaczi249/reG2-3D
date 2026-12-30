@@ -516,7 +516,7 @@ u32 InputWord(u32 inputs)
             {
                 int iw = 0, ih = 0;
                 const s32 nat = sItem[i] >= 0 ? IconSize(85 + sItem[i], &iw, &ih) : (sItem[i] == kFists ? kFistW : 0);
-                fprintf(stderr, "[wheel]   %d: weapon %d (%ldx%ld texels)\n", i, sItem[i], iw, ih);
+                fprintf(stderr, "[wheel]   %d: weapon %d (%dx%d texels)\n", i, sItem[i], iw, ih);
                 (void)nat;
             }
         }

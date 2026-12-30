@@ -48,7 +48,7 @@ void* SoundPosEntry::operator new(size_t size)
 void SoundPosEntry::operator delete(void* p)
 {
     unsigned char* c = (unsigned char*)p;
-    if (c >= gPool.mEntries[0] && c < gPool.mEntries[kEntries])
+    if (c >= gPool.mEntries[0] && c < gPool.mEntries[0] + sizeof(gPool.mEntries))
     {
         const int i = (int)((c - gPool.mEntries[0]) / sizeof(SoundPosEntry));
         gPool.mNext[i] = gPool.mHead;

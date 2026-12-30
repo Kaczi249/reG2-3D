@@ -87,6 +87,27 @@ set(warning_flags -w)
 if(GTA2_WARN_SHORTEN)
     set(warning_flags -Wno-everything -Wshorten-64-to-32)
 endif()
+# reG2-3D: the port's own files (port_warnings, at the end of this file) are compiled with the warnings that find
+# mistakes; the original's code in Source/ stays without. -w would silence them whatever comes after it.
+option(REG2_WARN_PORT "Warnings that find mistakes, for the port's own files" ON)
+if(REG2_WARN_PORT AND NOT GTA2_WARN_SHORTEN)
+    set(warning_flags -Wno-everything)
+endif()
+
+# reG2-3D: a build that finds memory errors ("address": also undefined behaviour) or data races ("thread"); see
+# docs-3d/REFERENCE-3D.md, "Sanitizer builds". The game has its own operator new, hence muldefs.
+set(REG2_SANITIZE "" CACHE STRING "Sanitizers for the whole build: address, thread or nothing")
+if(REG2_SANITIZE STREQUAL "address")
+    set(sanitize_flags -fsanitize=address,undefined -fno-sanitize=function,alignment,vptr)
+elseif(REG2_SANITIZE STREQUAL "thread")
+    set(sanitize_flags -fsanitize=thread)
+elseif(REG2_SANITIZE)
+    message(FATAL_ERROR "REG2_SANITIZE is ${REG2_SANITIZE}: address, thread or nothing")
+endif()
+if(sanitize_flags)
+    add_compile_options(${sanitize_flags} -fno-omit-frame-pointer)
+    add_link_options(${sanitize_flags} -Wl,-z,muldefs)
+endif()
 
 # Windows can also build with DMA's DLLs (DirectX renderer and video, Miles, Bink) next to the exe.
 option(GTA2_PORT_DIRECTX "Windows: use the original DirectX, Miles and Bink DLLs instead of SDL3" OFF)
@@ -464,3 +485,22 @@ endif()
 # reG2-3D: everything the 3D view adds to the build is in this file (extra sources, zlib, the asset staging), so the
 # port's own build script stays exactly as upstream wrote it. See docs-3d/UPSTREAM-3D.md.
 include("${CMAKE_CURRENT_LIST_DIR}/cmake3d.cmake")
+
+# reG2-3D: REG2_WARN_PORT's warnings, for every file of the port in the game's targets (not Source/, not the libraries).
+if(REG2_WARN_PORT AND NOT GTA2_WARN_SHORTEN)
+    set(port_warnings -Wformat -Wuninitialized -Wsometimes-uninitialized -Wconditional-uninitialized -Wreturn-type
+        -Wself-assign -Wself-move -Wdangling -Winfinite-recursion -Wtautological-compare -Wsizeof-pointer-memaccess
+        -Wsizeof-array-argument -Warray-bounds -Wdelete-incomplete -Wunused-value -Wunused-but-set-variable)
+    foreach(t gta2 gta2gl gta2setup)
+        if(TARGET ${t})
+            get_target_property(port_files ${t} SOURCES)
+            foreach(f ${port_files})
+                get_filename_component(f "${f}" ABSOLUTE BASE_DIR ${CMAKE_CURRENT_LIST_DIR})
+                string(FIND "${f}" "${CMAKE_CURRENT_LIST_DIR}/" at)
+                if(at EQUAL 0 AND f MATCHES "\\.cpp$" AND NOT f MATCHES "/(3rdParty|enet)/")
+                    set_property(SOURCE "${f}" APPEND PROPERTY COMPILE_OPTIONS ${port_warnings})
+                endif()
+            endforeach()
+        endif()
+    endforeach()
+endif()

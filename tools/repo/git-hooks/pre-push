@@ -1,0 +1,65 @@
+#!/bin/sh
+# Runs the unit tests of the commit that is being pushed (about 20 seconds); a failed one stops the push. The commit is
+# tested, not the working tree: other sessions edit that one. post-commit pushes in the background, and tells of a push
+# that did not go through.
+#
+#   REG2_NO_PUSH_TESTS=1 git push    without the tests (or git push --no-verify)
+#
+# The tree is .git/push-tests, the last run's output .git/push-tests.log. Without cmake, ninja or clang nothing is tested.
+[ -n "$REG2_NO_PUSH_TESTS" ] && exit 0
+for tool in cmake ninja clang++ tar; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "pre-push: no $tool, the tests are left out" >&2; exit 0; }
+done
+[ "$(uname -s)" = Linux ] || exit 0
+
+root=$(git rev-parse --show-toplevel) || exit 0
+git_dir=$(git rev-parse --absolute-git-dir) || exit 0
+work=$git_dir/push-tests
+log=$git_dir/push-tests.log
+zero=0000000000000000000000000000000000000000
+
+# Two pushes at once: one after the other.
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$git_dir/push-tests.lock"
+    flock 9
+fi
+
+run_tests() {
+    rm -rf "$work/new" && mkdir -p "$work/new" "$work/src" &&
+        git -C "$root" archive "$1" port CMakeLists.txt Source tools | tar -x -C "$work/new" &&
+        python3 - "$work/new" "$work/src" <<'PY' &&
+# The files that differ are copied, so the build makes only those again.
+import filecmp, os, shutil, sys
+new, src = sys.argv[1:]
+def files(top):
+    return {os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs}
+now = files(new)
+for f in files(src) - now:
+    os.remove(os.path.join(src, f))
+for f in now:
+    a, b = os.path.join(new, f), os.path.join(src, f)
+    if not os.path.isfile(b) or not filecmp.cmp(a, b, shallow=False):
+        os.makedirs(os.path.dirname(b), exist_ok=True)
+        shutil.copyfile(a, b)
+PY
+        cmake -S "$work/src/port" -B "$work/build" -G Ninja -DGTA2_GAME=OFF -DGTA2_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$work/src/port/toolchain-linux64-clang.cmake" &&
+        nice ninja -C "$work/build" &&
+        ctest --test-dir "$work/build" -j8 --timeout 120 --output-on-failure &&
+        python3 "$work/src/port/tools/ui_translations.py" check
+}
+
+while read -r _ sha _ remote_sha; do
+    [ "$sha" = "$zero" ] && continue
+    # Nothing the tests read has changed: models and documents go as they are.
+    if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha" 2>/dev/null &&
+        git diff --quiet "$remote_sha" "$sha" -- port Source CMakeLists.txt; then
+        continue
+    fi
+    if ! run_tests "$sha" >"$log" 2>&1; then
+        echo "pre-push: the tests of $(git rev-parse --short "$sha") failed, nothing is pushed: $log" >&2
+        tail -n 25 "$log" >&2
+        exit 1
+    fi
+done
+exit 0

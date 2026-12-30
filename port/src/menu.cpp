@@ -1981,7 +1981,7 @@ void GetLayout(Layout* pLayout)
     const bool centred = sPage == kStatsPage || sPage == kTranscriptPage || sPage == kPlayersPage;
     const f32 x = controls ? 80.0f : (saves ? 40.0f : (centred ? 320 - Width(ItemName(pItems[0]), normal) / 2 : 140.0f));
     f32 columnX[kNumColumns];
-    f32 right;
+    f32 right = 0;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): a pause options/saves page centres its columns as a block on the 640 canvas.
     f32 startX = 0;
     if (pauseBlock)
