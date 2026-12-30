@@ -111,18 +111,22 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
     const float ex = instance.mX - eye.mX, ey = instance.mY - eye.mY, ez = instance.mZ - eye.mZ;
     const float viewDist = sqrtf(ex * ex + ey * ey + ez * ez);
     const bool farLists = PedLodReach() > 0.0f && viewDist > PedLodReach();
+    const float lodReach = LodReach();
+    const int lodLevel = LodLevel(gpu, instance, lodReach, viewDist);
+    const std::vector<GpuMesh>& meshes = LodMeshes(gpu, lodLevel);
     const bool shut = instance.mDoors[0] <= 0.0f && instance.mDoors[1] <= 0.0f && instance.mDoors[2] <= 0.0f &&
                       instance.mDoors[3] <= 0.0f;
     draw.mModel = instance.mModel;
-    for (size_t m = 0; m < gpu.mMeshes.size(); m++)
+    for (size_t m = 0; m < meshes.size(); m++)
     {
-        const GpuMesh& range = gpu.mMeshes[m];
+        const GpuMesh& range = meshes[m];
         if (!PedWears(instance, range.mPed) || range.mLook.mEmblem ||
+            (pModel && LodDrops(gpu, pModel->mKind, lodLevel, range, lodReach, viewDist)) ||
             (range.mLook.mEnclosed && shut && viewDist > gpu.mRadius * instance.mScale))
         {
             continue;
         }
-        draw.mMesh = static_cast<int>(m);
+        draw.mMesh = lodLevel < 0 ? static_cast<int>(m) : LodCode(lodLevel, m);
         const bool farList = farLists && range.mFarCount > 0;
         draw.mIndexCount = farList ? range.mFarCount : range.mIndexCount;
         draw.mFirstIndex = farList ? range.mIndexCount : 0;
@@ -181,6 +185,8 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
     }
     const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
     r[1][3] = r[2][2] = r[3][1] = r[3][2] = r[7][3] = r[8][0] = r[9][0] = r[11][3] = 0.0f;
+    const int weaponLevel = weaponGpu.mLods.empty() ? -1 : lodLevel;
+    const std::vector<GpuMesh>& weaponMeshes = LodMeshes(weaponGpu, weaponLevel);
     memset(r[4], 0, sizeof(r[4]));
     memset(r[6], 0, sizeof(r[6]));
     r[3][0] = 1.0f;
@@ -193,10 +199,10 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
         {
             draw.mAttachMatrix[c] = -draw.mAttachMatrix[c]; // the left pistol is the right one's mirror image
         }
-        for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)
+        for (size_t m = 0; m < weaponMeshes.size(); m++)
         {
-            draw.mMesh = static_cast<int>(m);
-            draw.mIndexCount = weaponGpu.mMeshes[m].mIndexCount;
+            draw.mMesh = weaponLevel < 0 ? static_cast<int>(m) : LodCode(weaponLevel, m);
+            draw.mIndexCount = weaponMeshes[m].mIndexCount;
             PortVkModels::AddDraw(draw);
         }
     }
@@ -267,7 +273,7 @@ static void CheckCasters(const GLFuncs& gl, const PortPass3D::Vec3& centre, floa
         const PortVkModels::Draw& b = *PortVkModels::GetCasterDraw(list[drawn + i]);
         // Draw() sets uShadowPush only for a mesh with a material: one without gets what the mesh before it left there (a
         // car's window pane), here it is 0.
-        const bool noMaterial = sModels[static_cast<size_t>(a.mModel)].mMeshes[static_cast<size_t>(a.mMesh)].mMaterial < 0;
+        const bool noMaterial = PortModels3DDraw::SourceMesh(a.mModel, a.mMesh)->mMaterial < 0;
         bool equal = a.mModel == b.mModel && a.mMesh == b.mMesh && a.mIndexCount == b.mIndexCount &&
                      a.mFirstIndex == b.mFirstIndex && a.mPoseKey == b.mPoseKey &&
                      memcmp(a.mRows, b.mRows, sizeof(float) * 7) == 0 &&

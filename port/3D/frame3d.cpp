@@ -123,6 +123,7 @@ void port_LogText(const char* text);
 #include <map>
 #include <deque>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <algorithm>
 #include <stdlib.h>
@@ -1093,11 +1094,13 @@ void ProfLogFrame()
     {
         total += sProfFrameMs[i];
     }
-    char line[384];
+    char line[448];
+    const PortModels3D::UploadMeter meshes = std::exchange(PortModels3D::Uploads(), PortModels3D::UploadMeter());
     int len = snprintf(line, sizeof(line),
-                       "[fl] %d period %.2f present %.2f passes %.2f inst %d up %d plan %.2f |", sFrameCounter,
-                       sProfFramePeriodMs, sProfFramePresentMs, total, PortModels3DDraw::Count(),
-                       PortModels3DDraw::DbgUploads(), PortModels3DDraw::DbgPlanMs());
+                       "[fl] %d period %.2f present %.2f passes %.2f inst %d up %d plan %.2f meshes %d %lld KB %.2f |",
+                       sFrameCounter, sProfFramePeriodMs, sProfFramePresentMs, total, PortModels3DDraw::Count(),
+                       PortModels3DDraw::DbgUploads(), PortModels3DDraw::DbgPlanMs(), meshes.mMeshes,
+                       meshes.mBytes / 1024, meshes.mMs);
     for (int i = 0; i < kProfCount && len > 0 && len < static_cast<int>(sizeof(line)); i++)
     {
         len += snprintf(line + len, sizeof(line) - static_cast<size_t>(len), " %s %.2f", kProfNames[i],
@@ -6626,11 +6629,13 @@ void PreloadLevel()
     gViewCamera = &gGame_0x40->mDrawPlayer->mViewCamera;
     EnsureModelsLoaded();
     const Uint64 modelsNs = SDL_GetTicksNS();
+    PortModels3DDraw::PrepareAhead();
     BakeWorld();
     const Uint64 bakeNs = SDL_GetTicksNS();
     // The programs and the atlases the 3D pass draws the models and the sprites with: PortModels3DDraw::Ensure
     // builds the model program only once the addons' models are in, hence the load above comes first.
     PortModels3DDraw::Ensure(PortPass3D::Funcs());
+    PortModels3DDraw::FinishAhead(PortPass3D::Funcs());
     const Uint64 programsNs = SDL_GetTicksNS();
     // The top-down view's own lighting pass: the sun's map, which is the Vulkan shadow shot on the Vulkan path. It
     // is what the game's renderer would run at the start of its first scene, so it runs here with the same state the

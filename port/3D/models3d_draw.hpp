@@ -8,6 +8,11 @@
 
 #include <vector>
 
+namespace PortModels3D
+{
+struct Mesh;
+}
+
 namespace PortModels3DDraw
 {
 // The garment layers of a pedestrian's body (tools/blender/build_ped.py): the model carries every garment at once
@@ -572,6 +577,15 @@ void ResetLevel();
 // CarSheetTexture), the worker also resamples the car's sheet at the 2x and 4x tiers, so the frame that meets a new
 // car only uploads it. Zero leaves the sheet build to the draw, as before.
 void RequestPrepare(const void* pKey, bool carPaint, float planW = 0.0f, float planH = 0.0f, float sheetTop = 0.0f);
+
+// The geometry a captured draw names (PortVkModels::Draw::mMesh): a mesh of the model, or of one of its coarse copies
+// (models3d_lod.inl). Null when there is none.
+const PortModels3D::Mesh* SourceMesh(int model, int mesh);
+
+// The level's loading screen: what the frames would otherwise work out as they meet it (the coarse copies, the effects'
+// pictures) starts on threads once the models are read, and what of it goes to the card goes there at the end.
+void PrepareAhead();
+void FinishAhead(const GLFuncs& gl);
 
 void Shutdown();
 // Drops every GL object without deleting it: its context is gone (PortFrame3D::ContextLost).

@@ -3492,3 +3492,99 @@ The world alone took 42 ms of the GPU, for shaders whose extra light was switche
 **Fix.** `PortDeviceTier::SimpleShaders`: such a phone takes `REG2_LOW`. It is asked once a start.
 **Measured.** The world's GPU time 42 -> 6 ms; 23 to 26 frames a second by day, 17 to 18 by night.
 **Open.** What limits it now is the CPU: 7 to 25 ms for the models and 6 ms for the world.
+
+## Turn 1097 — phones draw coarse copies of the far models, without interiors
+
+- **Date:** 2026-12-30
+- **Area:** android, renderer
+- **Files:** `port/3D/models3d_lod.inl` (new), `port/3D/models3d_draw.cpp`, `port/3D/device_tier.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** Android 16 emulator, tier LOW, MODERN LIGHTING off, level bil, one street by day and by night; the copies switched off and
+  on in the running game; pictures looked at, no holes. MEDIUM and HIGH with MODERN LIGHTING start on Linux
+  (OpenGL), no shader failed; `check_shaders.py`: all sound. **Not verified:** a real phone.
+
+**Problem.** Are the models what slows a phone down? With sprites in their place a frame on a software GPU took 73 / 92 ms (day / night),
+with the models 119 / 186. A car 50 pixels long was drawn with 20 000 to 25 000 triangles. The interiors cost next to nothing: LOW
+left them out already, but for a car near by with a door open.
+**Fix.** When a model is built the game makes three coarse copies of it (`BuildLods`), used from 5, 10 and 20 cells on LOW. A car goes from
+some 37 000 triangles in 43 meshes to 6 600 in 9, 2 000 in 8 and 500 in 6. Patches of a body under a dozen triangles and the lesser
+parts of a far prop are left out.
+**Measured.** Off -> on, the same start, traffic grows during a run: triangles a frame 1.0-1.7 -> 0.35-0.40 million by day, 1.9-2.4 ->
+0.33-0.44 by night; draw calls 884-1340 -> 825-872 and 1646-1988 -> 1012-1096. A frame on the software GPU: 124-174 -> 122 ms by day,
+222-231 -> 154 by night. Making the copies: 75 ms for a body's model, 7 to 11 ms for a car, on the PC's processor.
+**Open.** The models of the cars are built when the first one of a kind comes into view; on a phone the copies add to that moment.
+
+## Turn 1098 — desktops draw the coarse copies too: Vulkan, the shadow maps, a reach by the picture's size
+
+- **Date:** 2026-12-30
+- **Area:** renderer
+- **Files:** `port/3D/models3d_lod.inl`, `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/models3d_casters.inl`,
+  `port/3D/vk3d.cpp`, `port/3D/pass3d.cpp`, `port/3D/pass3d.hpp`, `port/3D/device_tier.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs on Linux, level bil, OpenGL and Vulkan, pictures by day and night looked at. `check_shaders.py`: all sound in the
+  four configurations. `REG2_3D_CASTERCHECK=1`: no caster wrong once the level is loaded (some 19 million draws, the copies switched off
+  and on); while it loads the two walks of a frame can see a model before and after its copies arrive. **Not verified:** Windows, NVIDIA,
+  Intel, a real phone, a headset.
+
+**Asked for by the owner:** the copies of turn 1097 on a desktop, for weaker computers.
+**Fix.** `REG2_3D_LOD` is `auto` where no tier says otherwise: the first copy starts where its grid is about a pixel (18 cells at 1080 lines and
+full scale). A copy's mesh has a number of its own (`LodCode`), by which Vulkan finds its geometry (`SourceMesh`). A thread makes the
+copies while the level loads, so a car seen for the first time no longer waits for them (that was open in turn 1097).
+**Measured.** Radeon 610M, OpenGL, one street, off / on / off / on in the running game (traffic grows meanwhile), frames a second:
+
+| | day | night |
+| --- | --- | --- |
+| LOW | 123 / 163 / 110 / 165 | 75 / 98 / 76 / 127 |
+| HIGH, what it picks by itself | 50 / 68 / 49 / 59 | 38 / 38 / 35 / 44 |
+| Vulkan, FULL | 15.4 / 16.5 / 15.4 / 15.3 | 10.4 / 11.9 / 11.0 / 12.0 |
+
+LOW was run with `auto` in place of its 5 cells. Vulkan FULL is held back by the lighting of each pixel there, not by the models.
+
+## Turn 1099 — a car's interior takes no memory until somebody comes near; open cars keep theirs in the coarse copies
+
+- **Date:** 2026-12-30
+- **Area:** renderer, cars
+- **Files:** `port/3D/models3d_lod.inl`, `port/3D/models3d_draw.cpp`, `port/3D/device_tier.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs on Linux, OpenGL and Vulkan; `check_shaders.py`: all sound; an open car photographed from afar with the copies off
+  and on. **Not verified:** a real phone, Windows.
+
+**Asked for by the owner:** no interiors for cars that are far away. They were not drawn already (LOW and MEDIUM: never through shut windows;
+HIGH from 10 cells, ULTRA and FULL from 15), but OpenGL gave them memory with the rest of the car.
+**Fix.** A mesh gets its OpenGL buffers before its first draw (`MeshVao`): a cabin when it is first seen, and nothing at all where Vulkan draws
+the picture. HIGH clears the windows from 6 cells instead of 10, so its cars also take their coarse copy sooner where that is allowed.
+**Also fixed.** The coarse copies of turn 1098 left every cabin out, so an open car was hollow from afar. Only one behind glass is left out now.
+Bodies went bald in their copies (the skull came through the hair) and lost bare arms: they take half the grid now, what covers a body is
+lifted a part of a grid cell (`CoverLift`), and hair and skin are never dropped.
+**Measured.** The cabins are 56 MB of the 178 MB of all 83 cars' buffers (0.67 of 2.14 MB a car, worked out from the files). Radeon 610M, HIGH, windows
+clear from 10 / 6 / 10 / 6 cells: 63 / 71 / 69 / 69 frames a second by day, 44 / 48 / 47 / 49 by night. On ULTRA 15 against 8 cells made no
+difference beyond the traffic's, so it stays at 15.
+
+## Turn 1100 — the models stream faster: read on all cores, coarse copies ready before the first frame, no 80 ms at the first effect
+
+- **Date:** 2026-12-30
+- **Area:** renderer, performance
+- **Files:** `port/3D/models3d.cpp`, `port/3D/models3d.hpp`, `port/3D/models3d_lod.inl`, `port/3D/models3d_draw.cpp`,
+  `port/3D/models3d_draw.hpp`, `port/3D/vk3d.cpp`, `port/3D/frame3d.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs on Linux (Radeon 610M and RX 9070 XT, OpenGL and Vulkan), five jumps over the level with every frame logged;
+  pictures looked at; `REG2_3D_CASTERCHECK=1`: 0 wrong of 10.4 million draws; Android 16 emulator, four cores. **Not verified:** a real phone,
+  Windows, a headset.
+
+**Asked for by the owner:** can the streaming of the models be made faster.
+**Cause.** The 154 models were read one after the other, and each was copied twice on the way. The coarse copies were begun by the first frame, on
+one thread, and a model took its copies only the second time it was asked for: every far car sent its fine mesh to the card once, for nothing.
+Apart from the models, the first effect of a level (a shot, a splash) worked out the pictures of all effects within its frame.
+**Fix.** The cores share the files out, a file of the pack is read where it lies, and a model is moved, not copied (`LoadAll`). `PrepareAhead`
+starts the coarse copies (up to four threads) and the effects' pictures while the map is baked; `FinishAhead` hands the pictures to the card
+before the loading screen goes. `BuildModel` takes the copies at once. Vulkan writes a mesh straight into the card's memory.
+**Measured.**
+
+| | before | after |
+| --- | --- | --- |
+| reading the models, PC | 154 ms | 35 to 60 ms |
+| reading the models, emulator with 4 cores | 457 ms (one thread, new code) | 200 ms |
+| first frame's meshes, 610M, OpenGL, LOW | 6.5 MB | 1.2 MB |
+| meshes of the whole drive, same | 57 MB | 34 MB |
+| the same, RX 9070 XT, Vulkan, FULL | 95 MB, 126 ms | 82 MB, 74 ms |
+| frame of the first effect | 82 to 84 ms | gone |
+
+**Open.** A jump across the map still sends some 10 MB in one frame (9 ms on Vulkan, FULL). The first frame of a level takes about 105 ms on
+Vulkan and 148 ms on the 610M, hardly any of it for the meshes. Most of the loading screen is the map's bake (0.5 to 1.1 s on the PC), whose
+largest part is the walls' relief (616 ms of one run).

@@ -174,6 +174,7 @@ bool Failed();
 // The 3D target's size as a fraction of the game frame (turn 694: Android starts at 0.4 and adapts between 0.2
 // and 0.5 from the measured frame time; REG2_3D_RENDERSCALE overrides it and turns the adaptation off).
 float BaseRenderScale();
+int FrameHeight(); // the game frame's own, in pixels
 float RenderScale();
 void SetRenderScale(float scale);
 bool AdaptiveRenderScale();

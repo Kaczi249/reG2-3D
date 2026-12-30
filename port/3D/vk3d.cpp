@@ -1842,12 +1842,12 @@ void NearCasterTiles(const float pRows[][4], int modelCount, int spriteCount, in
         {
             continue;
         }
-        const PortModels3D::Model* pModel = PortModels3D::Get(pDraw->mModel);
-        if (!pModel || pDraw->mMesh < 0 || static_cast<size_t>(pDraw->mMesh) >= pModel->mMeshes.size())
+        const PortModels3D::Mesh* pSource = PortModels3DDraw::SourceMesh(pDraw->mModel, pDraw->mMesh);
+        if (!pSource)
         {
             continue;
         }
-        const auto& mesh = pModel->mMeshes[static_cast<size_t>(pDraw->mMesh)];
+        const PortModels3D::Mesh& mesh = *pSource;
         const bool attached = pDraw->mRows[3][0] > 0.5f; // hung on a hand or a hinge: that far from the origin at most
         float reach = 0.0f, hung = 0.0f;
         for (int c = 0; c < 3; c++)
@@ -3787,46 +3787,22 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
     ShotMeshBuffers buffers;
     sShotMeshes[key] = buffers;
     ShotMeshBuffers& slot = sShotMeshes[key];
-    const PortModels3D::Model* pModel = PortModels3D::Get(model);
-    if (!pModel || mesh < 0 || static_cast<size_t>(mesh) >= pModel->mMeshes.size())
+    const PortModels3D::Mesh* pSource = PortModels3DDraw::SourceMesh(model, mesh);
+    if (!pSource)
     {
         return nullptr;
     }
-    const PortModels3D::Mesh& src = pModel->mMeshes[static_cast<size_t>(mesh)];
+    const PortModels3D::Mesh& src = *pSource;
     if (src.mPos.empty() || src.mIdx.empty())
     {
         return nullptr;
     }
+    const Uint64 start = SDL_GetTicksNS();
     const size_t vertexCount = src.mPos.size() / 3u;
-    std::vector<float> vertices;
-    vertices.reserve(vertexCount * 16u);
-    for (size_t v = 0; v < vertexCount; v++)
-    {
-        const bool haveNrm = src.mNrm.size() > v * 3 + 2;
-        const bool haveUv = src.mUv.size() > v * 2 + 1;
-        const float values[16] = {src.mPos[v * 3 + 0],
-                                  src.mPos[v * 3 + 1],
-                                  src.mPos[v * 3 + 2],
-                                  haveNrm ? src.mNrm[v * 3 + 0] : 0.0f,
-                                  haveNrm ? src.mNrm[v * 3 + 1] : 0.0f,
-                                  haveNrm ? src.mNrm[v * 3 + 2] : 1.0f,
-                                  haveUv ? src.mUv[v * 2 + 0] : 0.0f,
-                                  haveUv ? src.mUv[v * 2 + 1] : 0.0f,
-                                  src.mJoints.size() > v * 4 + 0 ? static_cast<float>(src.mJoints[v * 4 + 0]) : -1.0f,
-                                  src.mJoints.size() > v * 4 + 1 ? static_cast<float>(src.mJoints[v * 4 + 1]) : -1.0f,
-                                  src.mJoints.size() > v * 4 + 2 ? static_cast<float>(src.mJoints[v * 4 + 2]) : -1.0f,
-                                  src.mJoints.size() > v * 4 + 3 ? static_cast<float>(src.mJoints[v * 4 + 3]) : -1.0f,
-                                  src.mWeights.size() > v * 4 + 0 ? src.mWeights[v * 4 + 0] : 0.0f,
-                                  src.mWeights.size() > v * 4 + 1 ? src.mWeights[v * 4 + 1] : 0.0f,
-                                  src.mWeights.size() > v * 4 + 2 ? src.mWeights[v * 4 + 2] : 0.0f,
-                                  src.mWeights.size() > v * 4 + 3 ? src.mWeights[v * 4 + 3] : 0.0f};
-        vertices.insert(vertices.end(), values, values + 16);
-    }
-    const unsigned int vertexBytes = static_cast<unsigned int>(vertices.size() * sizeof(float));
-    // The far list follows the fine one (PortVkModels::Draw::mFirstIndex).
-    std::vector<unsigned int> indices(src.mIdx.begin(), src.mIdx.end());
-    indices.insert(indices.end(), src.mFarIdx.begin(), src.mFarIdx.end());
-    const unsigned int indexBytes = static_cast<unsigned int>(indices.size() * sizeof(unsigned int));
+    const unsigned int vertexBytes = static_cast<unsigned int>(vertexCount * 16u * sizeof(float));
+    const unsigned int fineBytes = static_cast<unsigned int>(src.mIdx.size() * sizeof(unsigned int));
+    const unsigned int farBytes = static_cast<unsigned int>(src.mFarIdx.size() * sizeof(unsigned int));
+    const unsigned int indexBytes = fineBytes + farBytes;
     // Turn 670: the meshes are read every frame — device-local host visible (the BAR) when the device has one.
     VkBufferUsageFlags traced = 0;
 #if defined(REG2_VK_RAYS)
@@ -3835,12 +3811,14 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
         traced = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     }
 #endif
+    void* pVertices = nullptr;
+    void* pIndices = nullptr;
     if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | traced, &slot.mVertex, &slot.mVertexMemory,
                           kHostDeviceLocal) ||
-        !UploadBuffer(slot.mVertex, slot.mVertexMemory, &vertices[0], vertexBytes) ||
+        MapMemory(slot.mVertexMemory, &pVertices) != VK_SUCCESS ||
         !CreateHostBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | traced, &slot.mIndex, &slot.mIndexMemory,
                           kHostDeviceLocal) ||
-        !UploadBuffer(slot.mIndex, slot.mIndexMemory, &indices[0], indexBytes))
+        MapMemory(slot.mIndexMemory, &pIndices) != VK_SUCCESS)
     {
         Log("model mesh upload failed");
         if (slot.mVertex) { sVk.vkDestroyBuffer(sDevice, slot.mVertex, nullptr); slot.mVertex = VK_NULL_HANDLE; }
@@ -3849,8 +3827,38 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
         if (slot.mIndexMemory) { FreeMemory(slot.mIndexMemory); slot.mIndexMemory = VK_NULL_HANDLE; }
         return nullptr;
     }
+    // Straight into the card's memory, front to back and never read again: it is write-combined.
+    for (size_t v = 0; v < vertexCount; v++)
+    {
+        const bool haveNrm = src.mNrm.size() > v * 3 + 2;
+        const bool haveUv = src.mUv.size() > v * 2 + 1;
+        float values[16] = {src.mPos[v * 3 + 0],
+                            src.mPos[v * 3 + 1],
+                            src.mPos[v * 3 + 2],
+                            haveNrm ? src.mNrm[v * 3 + 0] : 0.0f,
+                            haveNrm ? src.mNrm[v * 3 + 1] : 0.0f,
+                            haveNrm ? src.mNrm[v * 3 + 2] : 1.0f,
+                            haveUv ? src.mUv[v * 2 + 0] : 0.0f,
+                            haveUv ? src.mUv[v * 2 + 1] : 0.0f};
+        for (size_t k = 0; k < 4; k++)
+        {
+            values[8 + k] = src.mJoints.size() > v * 4 + k ? static_cast<float>(src.mJoints[v * 4 + k]) : -1.0f;
+            values[12 + k] = src.mWeights.size() > v * 4 + k ? src.mWeights[v * 4 + k] : 0.0f;
+        }
+        memcpy(static_cast<unsigned char*>(pVertices) + v * sizeof(values), values, sizeof(values));
+    }
+    // The far list follows the fine one (PortVkModels::Draw::mFirstIndex).
+    memcpy(pIndices, src.mIdx.data(), fineBytes);
+    if (farBytes)
+    {
+        memcpy(static_cast<unsigned char*>(pIndices) + fineBytes, src.mFarIdx.data(), farBytes);
+    }
     slot.mIndexCount = static_cast<unsigned int>(src.mIdx.size());
     slot.mVertexCount = static_cast<unsigned int>(vertexCount);
+    PortModels3D::UploadMeter& meter = PortModels3D::Uploads();
+    meter.mMeshes++;
+    meter.mBytes += vertexBytes + indexBytes;
+    meter.mMs += static_cast<double>(SDL_GetTicksNS() - start) * 1e-6;
     return &slot;
 }
 

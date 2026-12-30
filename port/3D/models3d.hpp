@@ -219,4 +219,13 @@ const Model* Get(int index);
 // How many models are loaded, and the total triangle count, for the log and the debug overlay.
 int Count();
 long long Triangles();
+
+// What the frame spent on handing meshes to the graphics card, either renderer (REG2_3D_FRAMELOG prints and clears it).
+struct UploadMeter
+{
+    int mMeshes = 0;
+    long long mBytes = 0;
+    double mMs = 0.0;
+};
+UploadMeter& Uploads();
 } // namespace PortModels3D

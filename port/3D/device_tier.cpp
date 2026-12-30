@@ -80,12 +80,14 @@ const Knob kKnobs[] = {
     // Vulkan alone: its gather takes the OpenGL pass's number of samples and sends no rays through the scene.
     {"REG2_3D_GATHERLITE", {"1", "1", "1", "1"}},
     {"REG2_3D_SOFTFX", {"0", "0", "0.35", "0.35"}},
-    {"REG2_3D_CLEARGLASS", {"0", "0", "10", "15"}},
+    {"REG2_3D_CLEARGLASS", {"0", "0", "6", "15"}},
     {"REG2_3D_CLUSTER", {"64", "64", "32", "32"}},
     {"REG2_3D_WORLDFAR", {"120", "150", "200", "0"}},
     {"REG2_3D_MODELREACH", {"100", "120", "160", "0"}},
     {"REG2_3D_TREEREACH", {"90", "110", "150", "0"}},
     {"REG2_3D_MESHLOD", {"20", "25", "40", "0"}},
+    // Where the coarse copies of the models start (models3d_lod.inl): about a pixel off at the tier's render scale.
+    {"REG2_3D_LOD", {"5", "8", "auto", "auto"}},
     {"REG2_3D_FXREACH", {"60", "80", "120", "200"}},
     {"REG2_3D_FXCOUNT", {"900", "1500", "2500", "4096"}},
     // The 3D target's size, of the frame: where the frame-time controller starts and how far it may go either way.

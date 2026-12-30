@@ -14,9 +14,11 @@
 #include "asset_pack.hpp"
 #include "models3d.hpp"
 #include "pass3d.hpp"
+#include "xr_session.hpp"
 #include "tex_rgba.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -28,6 +30,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <numeric>
 #include <string>
@@ -59,7 +62,7 @@ using PortModels3DDraw::Instance;
 
 struct GpuMesh
 {
-    GLuint mVao; // the mesh's vertices, indices and their layout: one bind before its draw
+    mutable GLuint mVao; // the mesh's vertices, indices and their layout: one bind before its draw; 0 until then (MeshVao)
     int mIndexCount;
     // The far list (PortModels3D::Mesh::mFarIdx): it follows the fine one in the same index buffer. 0 = none.
     int mFarCount;
@@ -125,6 +128,14 @@ struct GpuMesh
     Look mLook;
 };
 
+const int kLodLevels = 3;
+// One coarse copy of a model (models3d_lod.inl).
+struct ModelLod
+{
+    std::vector<GpuMesh> mMeshes;
+    int mMaxIndexCount;
+};
+
 struct GpuModel
 {
     std::vector<GpuMesh> mMeshes;
@@ -141,6 +152,7 @@ struct GpuModel
     float mHalf[3];  // half the size of the box around it, in the axes of mCenter
     bool mShut;      // its cabin is behind glass (extras `enclosed`), not under the open sky
     bool mHasCabin;  // a car with an interior to look into (GpuMesh::Look::mCabin)
+    std::vector<ModelLod> mLods; // coarse copies, nearest first; empty until the worker has made them
 };
 
 struct Vertex
@@ -205,6 +217,23 @@ int EffectSize(int slot)
     return slot >= PortParticles::kFireball ? kEffectSizeMax : 64;
 }
 GLuint sEffectTex[kEffectSlots];
+std::vector<unsigned int> sEffectPixels[kEffectSlots];
+std::once_flag sEffectOnce[kEffectSlots];
+// Works the pictures out while the level loads (PrepareAhead); the first shot or splash used to, in 80 ms of its frame.
+// Declared after what the thread writes, so a clean exit joins it first.
+struct EffectThread
+{
+    std::atomic<bool> mStop{false};
+    std::thread mThread;
+    ~EffectThread()
+    {
+        mStop = true;
+        if (mThread.joinable())
+        {
+            mThread.join();
+        }
+    }
+} sEffectThread;
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
 std::vector<CarShadow> sCarShadowCaptured;
@@ -720,6 +749,8 @@ int SheetOf(int model)
 // Defined with the material helpers below (it needs CarSlot, ObjSlot, PedSlot and the pickup lookups).
 static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMaterial);
 
+#include "models3d_lod.inl"
+
 void BuildModel(const GLFuncs& gl, int model)
 {
     if (model < 0 || static_cast<size_t>(model) >= sModels.size())
@@ -727,8 +758,10 @@ void BuildModel(const GLFuncs& gl, int model)
         return;
     }
     GpuModel& gpu = sModels[static_cast<size_t>(model)];
+    StartLods();
     if (gpu.mBuilt || gpu.mFailed)
     {
+        TakeLods(gpu, model);
         return;
     }
     gpu.mHasCabin = false;
@@ -761,25 +794,6 @@ void BuildModel(const GLFuncs& gl, int model)
             }
         }
         haveBounds = true;
-        std::vector<Vertex> vertices(mesh.mPos.size() / 3);
-        for (size_t v = 0; v < vertices.size(); v++)
-        {
-            Vertex& vertex = vertices[v];
-            vertex.mPos[0] = mesh.mPos[v * 3 + 0];
-            vertex.mPos[1] = mesh.mPos[v * 3 + 1];
-            vertex.mPos[2] = mesh.mPos[v * 3 + 2];
-            vertex.mNrm[0] = mesh.mNrm.size() > v * 3 + 2 ? mesh.mNrm[v * 3 + 0] : 0.0f;
-            vertex.mNrm[1] = mesh.mNrm.size() > v * 3 + 2 ? mesh.mNrm[v * 3 + 1] : 0.0f;
-            vertex.mNrm[2] = mesh.mNrm.size() > v * 3 + 2 ? mesh.mNrm[v * 3 + 2] : 1.0f;
-            vertex.mUv[0] = mesh.mUv.size() > v * 2 + 1 ? mesh.mUv[v * 2 + 0] : 0.0f;
-            vertex.mUv[1] = mesh.mUv.size() > v * 2 + 1 ? mesh.mUv[v * 2 + 1] : 0.0f;
-            for (int k = 0; k < 4; k++)
-            {
-                const size_t index = v * 4 + k;
-                vertex.mJoints[k] = mesh.mJoints.size() > index ? static_cast<float>(mesh.mJoints[index]) : -1.0f;
-                vertex.mWeights[k] = mesh.mWeights.size() > index ? mesh.mWeights[index] : 0.0f;
-            }
-        }
         GpuMesh range;
         range.mMaterial = mesh.mMaterial;
         range.mIndexCount = static_cast<int>(mesh.mIdx.size());
@@ -880,35 +894,7 @@ void BuildModel(const GLFuncs& gl, int model)
                                : nullptr);
         gpu.mHasCabin = gpu.mHasCabin || range.mLook.mCabin;
         gpu.mShut = gpu.mShut || (range.mLook.mCabin && range.mLook.mEnclosed);
-        gl.glGenVertexArrays(1, &range.mVao);
-        gl.glBindVertexArray(range.mVao);
-        GLuint buffers[2] = {0, 0};
-        gl.glGenBuffers(2, buffers);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
-        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), &vertices[0],
-                        GL_STATIC_DRAW);
-        static const int kFloats[5] = {3, 3, 2, 4, 4}; // the members of Vertex, in its order
-        size_t offset = 0;
-        for (GLuint a = 0; a < 5; a++)
-        {
-            gl.glEnableVertexAttribArray(a);
-            gl.glVertexAttribPointer(a, kFloats[a], GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(offset));
-            offset += sizeof(float) * static_cast<size_t>(kFloats[a]);
-        }
-        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
-        if (mesh.mFarIdx.empty())
-        {
-            gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.mIdx.size() * sizeof(uint32_t)),
-                            &mesh.mIdx[0], GL_STATIC_DRAW);
-        }
-        else
-        {
-            std::vector<uint32_t> both(mesh.mIdx);
-            both.insert(both.end(), mesh.mFarIdx.begin(), mesh.mFarIdx.end());
-            gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(both.size() * sizeof(uint32_t)),
-                            &both[0], GL_STATIC_DRAW);
-        }
+        range.mVao = 0;
         gpu.mMeshes.push_back(range);
     }
     // A door is several meshes (the painted panel and its window): they have to swing about ONE hinge — the outer
@@ -1040,6 +1026,7 @@ void BuildModel(const GLFuncs& gl, int model)
         fprintf(stderr, "\n");
     }
     gpu.mBuilt = true;
+    TakeLods(gpu, model); // here already: a far car's first frame would send its fine mesh to the card for nothing
 }
 
 const char* kSheetNames[3] = {"car.rgba", "ped.rgba", "veg.rgba"};
@@ -2384,15 +2371,12 @@ const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight)
     }
     // Turn 619: the classic top-down view draws a particle with this same texture (PortParticles, particles.cpp),
     // so the 2D picture and the 3D one are one description. Built on first use, independent of the GL context.
-    static std::vector<unsigned int> sPixels[kEffectSlots];
-    static bool sBuilt[kEffectSlots];
+    // Any thread: the first caller for a slot works it out, another one waits for it.
     const int size = EffectSize(slot);
-    if (!sBuilt[slot])
-    {
-        sPixels[slot].resize(static_cast<size_t>(size) * static_cast<size_t>(size));
-        MakeEffectPixels(slot, sPixels[slot].data(), size, size);
-        sBuilt[slot] = true;
-    }
+    std::call_once(sEffectOnce[slot], [slot, size] {
+        sEffectPixels[slot].resize(static_cast<size_t>(size) * static_cast<size_t>(size));
+        MakeEffectPixels(slot, sEffectPixels[slot].data(), size, size);
+    });
     if (pWidth)
     {
         *pWidth = size;
@@ -2401,7 +2385,26 @@ const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight)
     {
         *pHeight = size;
     }
-    return sPixels[slot].data();
+    return sEffectPixels[slot].data();
+}
+
+void PrepareAhead()
+{
+    StartLods();
+    if (!sEffectThread.mThread.joinable())
+    {
+        sEffectThread.mThread = std::thread([] {
+            for (int slot = 0; slot < kEffectSlots && !sEffectThread.mStop; slot++)
+            {
+                EffectPixels(slot, nullptr, nullptr);
+            }
+        });
+    }
+}
+
+void FinishAhead(const GLFuncs& gl)
+{
+    EnsureEffectTextures(gl);
 }
 
 void Add(int model, float x, float y, float z, float scale, float angle, bool alwaysDrawn)
@@ -11798,17 +11801,15 @@ void Draw(const GLFuncs& gl)
         const char* pMeshLod = getenv("REG2_3D_MESHLOD");
         return pMeshLod && *pMeshLod ? static_cast<float>(atof(pMeshLod)) : sMeshLodDefault;
     }() : 0.0f;
+    const float lodReach = LodReach();
     // A fading body comes after the solid ones, which its depth would hide. It is drawn twice: first at alpha 0, which
     // leaves only its depth, so that its near side then hides its far side (the collar showed through the head).
     std::vector<size_t> order(sReady ? sInstances.size() : 0);
     std::iota(order.begin(), order.end(), size_t{0});
     // See-through windows: near the eye a car with an interior is drawn without its panes, and the panes follow when every
-    // solid thing stands, the farthest car first. Beyond `sGlassReach` cells (REG2_3D_CLEARGLASS, 0 = never) the glass is
+    // solid thing stands, the farthest car first. Beyond `glassReach` cells (REG2_3D_CLEARGLASS, 0 = never) the glass is
     // the old dark one and the interior is left out; it clears over the last third of the way.
-    static const float sGlassReach = [] {
-        const char* pReach = getenv("REG2_3D_CLEARGLASS");
-        return pReach && *pReach ? static_cast<float>(atof(pReach)) : 15.0f;
-    }();
+    const float glassReach = GlassReach();
     std::vector<std::pair<float, size_t>> panes;
     size_t panesFrom = static_cast<size_t>(-1);
     bool depthOnly = false;
@@ -11871,7 +11872,7 @@ void Draw(const GLFuncs& gl)
             const bool open = pHost->mDoors[0] + pHost->mDoors[1] + pHost->mDoors[2] + pHost->mDoors[3] > 0.0f;
             const float hx = pHost->mX - viewCam.mEye.mX, hy = pHost->mY - viewCam.mEye.mY, hz = pHost->mZ - viewCam.mEye.mZ;
             if (!open && sModels[static_cast<size_t>(pHost->mModel)].mShut && !pHost->mEyeInside &&
-                hx * hx + hy * hy + hz * hz >= sGlassReach * sGlassReach)
+                hx * hx + hy * hy + hz * hz >= glassReach * glassReach)
             {
                 continue;
             }
@@ -12253,9 +12254,9 @@ void Draw(const GLFuncs& gl)
         }
         // How clear this car's windows are: 1 near by, 0 far off.
         float clearGlass = 0.0f;
-        if (colorPass && gpu.mHasCabin && viewDist < sGlassReach && !PortPass3D::ReflectionClipOn())
+        if (colorPass && gpu.mHasCabin && viewDist < glassReach && !PortPass3D::ReflectionClipOn())
         {
-            clearGlass = (sGlassReach - viewDist) / (sGlassReach * 0.33f);
+            clearGlass = (glassReach - viewDist) / (glassReach * 0.33f);
             clearGlass = clearGlass > 1.0f ? 1.0f : clearGlass;
         }
         // reG2-3D (turn 1067, GitHub #64): the car the eye sits in has clear windows whatever the reach. A phone's tiers
@@ -12275,7 +12276,10 @@ void Draw(const GLFuncs& gl)
         // the sun's map and the lamps' tiles take the same list, so a body's shadow is its own.
         static const float sPedLod = PedLodReach();
         const bool farLists = sPedLod > 0.0f && viewDist > sPedLod;
-        const int meshLodMin = gpu.mMaxIndexCount >> 3;
+        // The coarse copy it is drawn with from afar (models3d_lod.inl).
+        const int lodLevel = LodLevel(gpu, instance, lodReach, viewDist);
+        const std::vector<GpuMesh>& meshes = LodMeshes(gpu, lodLevel);
+        const int meshLodMin = (lodLevel < 0 ? gpu.mMaxIndexCount : gpu.mLods[static_cast<size_t>(lodLevel)].mMaxIndexCount) >> 3;
         // Turn 1087: a car's small parts (trim, lamps, handles) are most of its draw calls and throw no shadow of their
         // own past the body's. Where the tier leaves them out of the far picture they stay out of the shadow maps too.
         static const bool sShadowTrim = [] {
@@ -12283,9 +12287,9 @@ void Draw(const GLFuncs& gl)
             return pMeshLod && *pMeshLod && atof(pMeshLod) > 0.0;
         }();
         const bool shadowTrim = sShadowTrim && !colorPass && !PortPass3D::VulkanOnly() && pModel && pModel->mKind == 0;
-        for (size_t m = 0; m < gpu.mMeshes.size(); m++)
+        for (size_t m = 0; m < meshes.size(); m++)
         {
-            const GpuMesh& range = gpu.mMeshes[m];
+            const GpuMesh& range = meshes[m];
             // The ped model carries every hair style, beard, face and garment; a body only wears its own.
             if (!PedWears(instance, range.mPed) || (colorPass && instance.mNoHead && range.mPed.mHead))
             {
@@ -12314,6 +12318,11 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
+            }
+            if (pModel && LodDrops(gpu, pModel->mKind, lodLevel, range, lodReach, viewDist))
+            {
+                sStatLodSkipped++;
+                continue;
             }
             if (!emblem && (meshLodSkip || shadowTrim) && range.mIndexCount < meshLodMin)
             {
@@ -12826,9 +12835,10 @@ void Draw(const GLFuncs& gl)
                 ModelUniform1f(gl, uPlanTex, 0.0f);
                 ModelBindTexture(gl, emblemTex);
             }
+            const int code = lodLevel < 0 ? static_cast<int>(m) : LodCode(lodLevel, m);
             if (!sModelSkipGl)
             {
-                gl.glBindVertexArray(range.mVao);
+                gl.glBindVertexArray(MeshVao(gl, range, instance.mModel, code));
             }
             const bool farList = farLists && range.mFarCount > 0;
             const int drawCount = farList ? range.mFarCount : range.mIndexCount;
@@ -12837,7 +12847,7 @@ void Draw(const GLFuncs& gl)
 #if defined(REG2_VK3D)
             if (PortVkModels::Capturing())
             {
-                CaptureModelDraw(gl, instance.mModel, static_cast<int>(m), drawCount, drawFirst);
+                CaptureModelDraw(gl, instance.mModel, code, drawCount, drawFirst);
             }
 #endif
             const int before = dbg ? (int)gl.glGetError() : 0;
@@ -12915,9 +12925,11 @@ void Draw(const GLFuncs& gl)
                         ModelUniform1f(gl, uDoorSlide, 0.0f);
                         ModelUniform1f(gl, uTurretAngle, 0.0f);
                         ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
-                        for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)
+                        const int weaponLevel = weaponGpu.mLods.empty() ? -1 : lodLevel;
+                        const std::vector<GpuMesh>& weaponMeshes = LodMeshes(weaponGpu, weaponLevel);
+                        for (size_t m = 0; m < weaponMeshes.size(); m++)
                         {
-                            const GpuMesh& range = weaponGpu.mMeshes[m];
+                            const GpuMesh& range = weaponMeshes[m];
                             float colour[3] = {0.19f, 0.19f, 0.21f};
                             float spec = 0.16f;
                             float shininess = 48.0f;
@@ -12981,11 +12993,15 @@ void Draw(const GLFuncs& gl)
                             ModelUniform1f(gl, uGlow, weaponGlow);
                             ModelUniform3f(gl, uGlowColour, weaponGlowColour[0], weaponGlowColour[1],
                                            weaponGlowColour[2]);
-                            gl.glBindVertexArray(range.mVao);
+                            const int code = weaponLevel < 0 ? static_cast<int>(m) : LodCode(weaponLevel, m);
+                            if (!sModelSkipGl)
+                            {
+                                gl.glBindVertexArray(MeshVao(gl, range, weaponModel, code));
+                            }
     #if defined(REG2_VK3D)
                             if (PortVkModels::Capturing())
                             {
-                                CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
+                                CaptureModelDraw(gl, weaponModel, code, range.mIndexCount);
                             }
     #endif
                             if (!PortPass3D::VulkanOnly())
@@ -13647,6 +13663,28 @@ void ContextLost()
     sUniformValues.clear();
     sReady = false;
     sFailed = false;
+}
+
+const PortModels3D::Mesh* SourceMesh(int model, int mesh)
+{
+    const PortModels3D::Model* pModel = PortModels3D::Get(model);
+    if (!pModel || mesh < 0)
+    {
+        return nullptr;
+    }
+    if (mesh < kLodCode)
+    {
+        return static_cast<size_t>(mesh) < pModel->mMeshes.size() ? &pModel->mMeshes[static_cast<size_t>(mesh)] : nullptr;
+    }
+    const int level = mesh / kLodCode - 1;
+    const size_t part = static_cast<size_t>(mesh % kLodCode);
+    if (level >= kLodLevels || model >= sLodModels ||
+        !sLodSources[static_cast<size_t>(model)].mReady.load(std::memory_order_acquire))
+    {
+        return nullptr;
+    }
+    const std::vector<LodPart>& parts = sLodSources[static_cast<size_t>(model)].mParts[level];
+    return part < parts.size() ? &parts[part].mMesh : nullptr;
 }
 
 void Shutdown()

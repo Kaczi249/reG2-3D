@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -628,15 +630,27 @@ bool Load(const char* path, Model* pModel)
     pModel->mFrontZ = 0.0f;
     pModel->mBackZ = 0.0f;
 
-    std::vector<unsigned char> file;
+    // A file of the pack is read where it lies (its bytes stay for the run), any other one into memory.
+    std::vector<unsigned char> loose;
+    const unsigned char* file = nullptr;
+    size_t fileSize = 0;
     const char* pReadError = "cannot open";
-    if (!ReadWholeFile(path, &file, &pReadError))
+    if (PortAssetPack::IsPackPath(path) && PortAssetPack::Find(path, &file, &fileSize))
+    {
+        pReadError = "too small";
+    }
+    else if (ReadWholeFile(path, &loose, &pReadError))
+    {
+        file = loose.data();
+        fileSize = loose.size();
+    }
+    if (!file || fileSize < 20)
     {
         pModel->mError = pReadError;
         return false;
     }
 
-    if (memcmp(&file[0], "glTF", 4) != 0)
+    if (memcmp(file, "glTF", 4) != 0)
     {
         pModel->mError = "not a glb";
         return false;
@@ -647,14 +661,14 @@ bool Load(const char* path, Model* pModel)
     const unsigned char* pBin = nullptr;
     size_t binSize = 0;
     size_t offset = 12;
-    while (offset + 8 <= file.size())
+    while (offset + 8 <= fileSize)
     {
         uint32_t chunkLen;
         uint32_t chunkType;
         memcpy(&chunkLen, &file[offset], 4);
         memcpy(&chunkType, &file[offset + 4], 4);
         offset += 8;
-        if (offset + chunkLen > file.size())
+        if (offset + chunkLen > fileSize)
         {
             break;
         }
@@ -892,7 +906,7 @@ bool Load(const char* path, Model* pModel)
                     {
                         if (gltf.ReadVec4(static_cast<size_t>(pWeights->mNum), true, &weights))
                         {
-                            mesh.mWeights = weights;
+                            mesh.mWeights = std::move(weights);
                         }
                     }
                 }
@@ -904,7 +918,7 @@ bool Load(const char* path, Model* pModel)
             {
                 pModel->mHasUv = true;
             }
-            pModel->mMeshes.push_back(mesh);
+            pModel->mMeshes.push_back(std::move(mesh));
         }
     }
     if (pModel->mMeshes.empty())
@@ -1352,17 +1366,43 @@ int LoadAll(const char* addonsModelsDir, std::vector<Model>* pModels, int* pFail
 
     std::vector<std::string> names;
     const int count = ListGlb(addonsModelsDir, &names, 512);
-    int loaded = 0;
-    for (int i = 0; i < count; i++)
-    {
-        char path[1200];
-        snprintf(path, sizeof(path), "%s/%s", addonsModelsDir, names[i].c_str());
-        Model model;
-        if (Load(path, &model))
+    // A file is a job of its own: the cores share them out, and the models keep the order of the names.
+    std::vector<Model> models(static_cast<size_t>(count));
+    std::vector<unsigned char> sound(static_cast<size_t>(count), 0);
+    std::atomic<int> next{0};
+    const auto work = [&] {
+        for (int i = next++; i < count; i = next++)
         {
-            const std::string fileName = std::filesystem::path(names[i]).filename().string();
-            TagFromFileName(fileName.c_str(), &model);
-            pModels->push_back(model);
+            char path[1200];
+            snprintf(path, sizeof(path), "%s/%s", addonsModelsDir, names[i].c_str());
+            Model& model = models[static_cast<size_t>(i)];
+            if (Load(path, &model))
+            {
+                const std::string fileName = std::filesystem::path(names[i]).filename().string();
+                TagFromFileName(fileName.c_str(), &model);
+                sound[static_cast<size_t>(i)] = 1;
+            }
+        }
+    };
+    const char* pThreads = getenv("REG2_3D_LOADTHREADS");
+    const int wanted = pThreads && *pThreads ? atoi(pThreads) : std::min(SDL_GetNumLogicalCPUCores(), 8);
+    std::vector<std::thread> helpers;
+    for (int t = 1; t < std::min(wanted, count); t++)
+    {
+        helpers.emplace_back(work);
+    }
+    work();
+    for (std::thread& helper : helpers)
+    {
+        helper.join();
+    }
+    int loaded = 0;
+    pModels->reserve(pModels->size() + models.size());
+    for (size_t i = 0; i < models.size(); i++)
+    {
+        if (sound[i])
+        {
+            pModels->push_back(std::move(models[i]));
             loaded++;
         }
         else if (pFailed)
@@ -1586,6 +1626,12 @@ int FindPedByOrdinal(int ordinal)
         }
     }
     return -1;
+}
+
+UploadMeter& Uploads()
+{
+    static UploadMeter sMeter;
+    return sMeter;
 }
 
 int Count()

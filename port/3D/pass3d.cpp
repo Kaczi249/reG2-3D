@@ -134,6 +134,11 @@ int ShadowSize()
 // there the tier says where it starts and how far it adapts to the measured frame time (device_tier.cpp).
 // REG2_3D_RENDERSCALE overrides the scale (0.25..1) and turns the adaptation off; 1 keeps the desktop rendering
 // pixel for pixel.
+int FrameHeight()
+{
+    return sFrameHeight;
+}
+
 float BaseRenderScale()
 {
     static const float sScale = [] {
