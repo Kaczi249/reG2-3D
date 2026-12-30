@@ -57,6 +57,7 @@ struct Knob
 // "no cut". Turn 1087: every tier has the PC's own shaders and its lighting, the sun's and the lamps' shadows, the
 // occlusion and the glints with it; a tier says only how much of it: how large the maps, how many lights, taps and
 // steps. The cut-down shaders (REG2_LOW) are left for a driver that does not build the full ones (ForceLowProfile).
+// Turn 1096: and for a phone of the LOW tier with MODERN LIGHTING off (SimpleShaders).
 const Knob kKnobs[] = {
     {"REG2_3D_SHADOWSIZE", {"1024", "1024", "2048", "4096"}},
     {"REG2_3D_NEARSHADOWSIZE", {"512", "512", "1024", "2048"}},
@@ -340,6 +341,15 @@ void StoreAuto(int tier, int ceiling, const char* pWhy, float avgMs)
     fprintf(stderr, "[tier] the next start is %s, not %s: %s (frame %.1f ms)\n", kNames[tier], kNames[sTier], pWhy, avgMs);
 }
 } // namespace
+
+bool SimpleShaders()
+{
+#if defined(__ANDROID__)
+    return sTier == kLow && gRegistry.Get_Screen_Setting("port_3d_shaders", 0) == 0;
+#else
+    return false;
+#endif
+}
 
 int Current()
 {

@@ -2597,8 +2597,9 @@ already saved stays. The GRAPHICS page has the QUALITY row on both; FULL is its 
 The table in the source has the rest (reaches, effect budgets, clear glass). Where `REG2_3D_MESHLOD` is set, a car's small
 parts are left out of the OpenGL shadow maps too. "Android" with a single value in the switch table below means LOW.
 
-The cut-down shaders (`REG2_LOW`) are no tier's any more. They are the last resort for a driver that does not build the full
-programs (`ForceLowProfile`), or `REG2_3D_LOW=1` for a comparison.
+The cut-down shaders (`REG2_LOW`) are for a phone of the LOW tier with MODERN LIGHTING off (`PortDeviceTier::SimpleShaders`, turn
+1096, asked once a start: a change of MODERN LIGHTING takes the other shaders from the next start), for a driver that does not
+build the full programs (`ForceLowProfile`), and `REG2_3D_LOW=0` or `1` picks for a comparison.
 
 ### Shared GLSL files and the Vulkan world pass (turn 280)
 
@@ -5486,7 +5487,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_CLOUDSCALE=<0..1>` | turn 1089: the size of the clouds' own picture, of the 3D picture (default a third); 1 draws the sky in one piece as before |
 | `REG2_3D_CLOUDSFIRST=<0\|1>` | turn 1089, OpenGL: the clouds' picture is drawn before the main pass (default on Android, so a tile GPU need not store the main picture and load it again) or after the world, only where the sky is seen (default elsewhere) |
 | `REG2_3D_GATHERLITE=1` | turn 1089, Vulkan: the light gather takes 10 samples instead of 16 to 20 and sends no rays (set by every tier; `REG2_3D_RAYS=1` turns the rays back on) |
-| `REG2_3D_LOW=<0\|1>` | turn 694: the low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **0** everywhere since turn 1087 (Android had 1); `1` is for an A/B, and the game takes this profile by itself when a driver does not build the full shaders |
+| `REG2_3D_LOW=<0\|1>` | turn 694: the low-profile 3D shaders (`REG2_LOW` in `port/3D/shader/*.glsl`): no sun-shadow taps, tile bump/parallax, AO lookups, water wave layers, lamp/glass/metal specular or the model shader's procedural detail and rim averaging; default **0** since turn 1087, but on for a LOW phone with MODERN LIGHTING off (turn 1096); `0` or `1` is for an A/B, and the game takes this profile by itself when a driver does not build the full shaders |
 | `REG2_3D_TREEREACH=<cells>` | turn 694: foliage models (`tree_`, `bush_`) are drawn only within this many cells in the colour pass; default **90** on Android (turn 694), 0 (no limit) on a desktop. `0` disables the cut on Android |
 | `REG2_3D_CLUSTER=<cells>` | turn 773: the world batch clustering in cells per side (one batch per tile texture per cluster). Default **32**, Android **64** (fewer draw calls: 9 866 -> 5 178 batches; 1 895 -> 884 drawn at TPP) |
 | `REG2_3D_WORLDFAR=<cells>` | turn 773: the reach of the visible world passes in cells (0 = the whole 220-cell view). Default 0, Android **120**: a batch whose box's nearest point is past it is dropped, and `SceneFog` fades into the sky colour between 0.8x and 1.0x the reach (`uFogFar`) so nothing pops |

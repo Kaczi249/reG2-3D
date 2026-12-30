@@ -1277,6 +1277,12 @@ f32 WeaponReach(s32 type)
     }
 }
 
+// reG2-3D (turn 1095)
+bool RestingReticle()
+{
+    return PortSettings::Crosshair() && TouchShown() && !port_InVehicle();
+}
+
 void DrawReticle()
 {
 #if defined(GTA2_PORT_SDL)
@@ -1288,7 +1294,7 @@ void DrawReticle()
     // reG2-3D (turn 1013): with the touch controls it shows all the time on foot in the 3D view: the shots follow the
     // view's centre there with or without AIM, and a thumb needs to see where that is.
     if (!pSprite || !gViewCamera || !PortSettings::Crosshair() ||
-        (tpp && !PortFrame3D::TppAiming() && !(TouchShown() && !port_InVehicle())))
+        (tpp && !PortFrame3D::TppAiming() && !RestingReticle()))
     {
         return;
     }

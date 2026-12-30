@@ -3465,3 +3465,30 @@ day 137-150 / 67-81 ms, night 347-363 / 114-115 ms.
 **Cause.** The cabin is the narrowest of all, he sat close to its side, and `HoldWheel` held every driver's elbows out from the body.
 **Fix.** The elbows hang beside the body, in every car. The new style key `driver` puts the Schmidt's driver at 0.039 cells from the
 middle instead of 0.056 and his steering wheel at 0.030 instead of 0.052, 9 % smaller. By measurement the arm now clears the door.
+
+## Turn 1095 — the touch controls' reticle no longer lies on the hero's head
+
+- **Date:** 2026-12-30
+- **Area:** android, input
+- **Files:** `port/3D/frame3d.cpp`, `port/src/twin_stick.cpp`, `port/src/twin_stick.hpp`
+- **Verified:** a Mi 9 Lite, pictures looked at: standing, running through an alley, by night, with AIM held. **Not verified:** where
+  the shots land from the moved eye, a wall close on the right, a network game.
+
+**Problem.** With the touch controls the reticle shows all the time on foot (turn 1013), but the camera steps over the shoulder only
+while AIM is held. At rest his head was exactly under the reticle.
+**Fix.** While the reticle is on without AIM (`PortTwinStick::RestingReticle`) the eye stands 0.10 cells to the right (`kTouchSide`),
+less beside a wall. A pad, or the keyboard and mouse, keep the camera they had.
+
+## Turn 1096 — a LOW phone with MODERN LIGHTING off draws with the simple shaders again
+
+- **Date:** 2026-12-30
+- **Area:** android, renderer
+- **Files:** `port/3D/device_tier.cpp`, `port/3D/device_tier.hpp`, `port/3D/shader_common.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** a Mi 9 Lite (Adreno 616, tier LOW), level bil, the same places; pictures of both looked at, no difference seen but
+  weather and traffic. **Not verified:** other phones, MEDIUM and up (they keep the full shaders), LOW with MODERN LIGHTING on.
+
+**Problem.** The first run on a real phone since turn 1087: 15 to 17 frames a second by day and 4 to 5 by night, with MODERN LIGHTING off.
+The world alone took 42 ms of the GPU, for shaders whose extra light was switched off.
+**Fix.** `PortDeviceTier::SimpleShaders`: such a phone takes `REG2_LOW`. It is asked once a start.
+**Measured.** The world's GPU time 42 -> 6 ms; 23 to 26 frames a second by day, 17 to 18 by night.
+**Open.** What limits it now is the CPU: 7 to 25 ms for the models and 6 ms for the world.

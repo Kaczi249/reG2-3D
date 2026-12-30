@@ -15,6 +15,7 @@
 #include "ambient_occlusion.hpp"
 // reG2-3D (turn 806): 3D SHOTS — the shot's z and climb, for the tracer
 #include "../src/shot3d.hpp"
+#include "../src/twin_stick.hpp"
 #if defined(GTA2_TOUCH_CONTROLS)
 #include "../src/touch_controls.hpp"
 #endif
@@ -220,6 +221,10 @@ const float kFieldOfView = 1.05f;  // radians, vertical
 const float kAimBoomDolly = 0.22f;
 const float kAimFovNarrow = 0.16f;
 const float kAimSide = 0.13f;
+// Turn 1095: with the touch controls the reticle is on the screen without AIM as well, and the walking camera has the
+// character's head right under it: the eye stands this far over the right shoulder all the time there.
+const float kTouchSide = 0.10f;
+const float kTouchSideTau = 0.20f;
 const float kAimCamIn = 0.04f;
 const float kAimCamOut = 0.09f;
 const float kMouseYaw = 0.0032f;
@@ -342,6 +347,7 @@ float sBonnet;            // 0 the chase boom .. 1 the bonnet view (turn 625)
 float sPitch = kDefaultPitch;
 // reG2-3D (turn 779): the aim camera's blend (0 the normal view .. 1 aiming), see PollAimCam and BuildCamera.
 float sAimCam;
+float sTouchSide; // turn 1095: how far the eye is over the shoulder for the touch controls' reticle, in cells
 // The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
 // to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
 bool sTopDownAudit;
@@ -3660,6 +3666,26 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
         pCamera->mEye.mX += pCamera->mRight.mX * kAimSide * aimK;
         pCamera->mEye.mY += pCamera->mRight.mY * kAimSide * aimK;
         pCamera->mEye.mZ += pCamera->mRight.mZ * kAimSide * aimK;
+    }
+    {
+        // Turn 1095: what the aim camera has not moved already, and no further than the wall beside the eye.
+        const float want = footView && PortTwinStick::RestingReticle() ? kTouchSide : 0.0f;
+        sTouchSide = firstView ? want : sTouchSide + (want - sTouchSide) * (1.0f - expf(-sWalkDt / kTouchSideTau));
+        const float rest = sTouchSide - kAimSide * aimK;
+        const PortPass3D::Vec3 from = pCamera->mEye;
+        float side = 0.0f;
+        while (side < rest)
+        {
+            const float next = side + 0.01f < rest ? side + 0.01f : rest;
+            const PortPass3D::Vec3 at = {from.mX + pCamera->mRight.mX * next, from.mY + pCamera->mRight.mY * next, from.mZ};
+            if (CameraBlocked(at, kCameraWallRadius, kCameraVerticalRadius))
+            {
+                sTouchSide = side + kAimSide * aimK; // it comes back gently once the wall is past
+                break;
+            }
+            side = next;
+            pCamera->mEye = at;
+        }
     }
     pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f) / (1.0f + kAimFovNarrow * aimK); // turn 779: the aim camera's lens
     pCamera->mAspect = aspect;

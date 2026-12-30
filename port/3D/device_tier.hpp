@@ -39,6 +39,8 @@ void SetSetting(int value);
 // next start's tier, fast ones with both at the top raise it.
 void NoteWindow(float avgMs, float hiMs, float loMs, float scale, float minScale, float maxScale, float reach,
                 float minReach);
+// Turn 1096: a phone of the LOW tier with MODERN LIGHTING off takes the cut-down shaders (REG2_LOW). Asked once a start.
+bool SimpleShaders();
 // The full shaders did not build on this driver (frame3d.cpp's retry with the low profile): no tier above MEDIUM here.
 void NoteFullShadersFailed();
 } // namespace PortDeviceTier

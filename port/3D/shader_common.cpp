@@ -1,4 +1,5 @@
 #include "shader_common.hpp"
+#include "device_tier.hpp"
 
 #include "reg2_shaders_text.hpp"
 #include "../src/build_id.hpp"
@@ -25,6 +26,7 @@ char sFailure[64];
 
 // Turn 1087: every device compiles the full shaders, a phone too. The low profile is the last resort of a driver that
 // does not build them (ForceLowProfile), or REG2_3D_LOW=1 for an A/B measurement.
+// Turn 1096: a LOW phone with MODERN LIGHTING off takes it too: 4 frames a second at night became 15 on a Mi 9 Lite.
 // Turn 694: the low profile's shaders (REG2_LOW in shader/*.glsl) drop the sun shadow taps, the tile
 // relief/parallax, the ambient occlusion lookups, the water wave layers, the lamp specular and the model shader's
 // procedural detail — the fragment work a weak driver may refuse.
@@ -42,7 +44,7 @@ bool LowProfileOn()
                 return atoi(pSwitch) != 0;
             }
         }
-        return false;
+        return PortDeviceTier::SimpleShaders(); // turn 1096
     }();
     return sLow;
 }

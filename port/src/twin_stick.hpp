@@ -74,6 +74,8 @@ Sprite* VerticalAssist(Ped* pShooter, Object* pBullet);
 Ped* OnFootPlayer();
 // With the HUD.
 void DrawReticle();
+// reG2-3D (turn 1095): the 3D view's reticle is on the screen without AIM held: on foot with the touch controls.
+bool RestingReticle();
 // AIM CAMERA: after Camera::ApplyPanOffset in Camera::UpdateFollowPedCamera, the target moved along the aim.
 void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y);
 // With the game: the split frames' textures use its palettes, which it frees (TextureCache::FreePals).
