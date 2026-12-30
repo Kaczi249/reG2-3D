@@ -22,6 +22,8 @@ def jobs():
     for k in range(11):
         out["wpn_%d" % k] = ("weapons", lambda k=k: weapons.in_hand(k, weapons.draw(k)))
         out["obj_%d" % (200 + k)] = ("objects", lambda k=k: weapons.pickup(k, weapons.draw(k)))
+    for k in (*weapons.SPARE, *(30 + gun for gun in weapons.OPEN)):
+        out["wpn_%d" % k] = ("weapons", lambda k=k: weapons.in_hand(k, weapons.draw(k)))
     out["obj_218"] = ("objects", lambda: weapons.pickup(1, weapons.draw(1), weapons.RUST))
     for module, folder in (("pickups", "objects"), ("street", "objects"), ("plants", "vegetation")):
         if os.path.exists(os.path.join(HERE, module + ".py")):

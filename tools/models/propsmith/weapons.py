@@ -154,25 +154,28 @@ def pistol():
     return g.m
 
 
-def smg_body(g, d=0):
+def smg_body(g, d=0, magazine=True):
     g.action(14 + d, 26 + d)
     g.side(BODY, kit.soft([(15.2 + d, 13), (25.4 + d, 13), (25.4 + d, 18.6), (24.4 + d, 20.4), (17 + d, 20.4), (15.2 + d, 18)], .5), 3.0, .6)
-    g.magazine(18 + d, 24 + d, 19, 39)
+    if magazine:
+        g.magazine(18 + d, 24 + d, 19, 39)
+    else:                                                   # the empty well
+        g.side(DARK, [(18.4 + d, 19.6), (23.6 + d, 19.6), (23.6 + d, 20.9), (18.4 + d, 20.9)], 1.9, .2)
     g.rear(10 + d, 0)
 
 
-def smg():
+def smg(magazine=True):
     g = Gun()
     g.tube(DARK, 7.6, [(1.5, 1.2), (1.7, 1.5), (1.7, 6), (0, 6)], 18)
     g.muzzle(7.6, .9, 1.75, .65, DARK, 1.6, 18)
     g.tube(BODY, 7.6, [(0, 4.6), (2.6, 4.6), (4.0, 6.2), (4.4, 7.4), (4.4, 12), (4.0, 12.6), (4.0, 14.4), (0, 14.4)], 28)
     for c in (7.6, 9.3, 11):
         g.tube(DARK, 7.6, [(4.3, c - .35), (4.62, c - .2), (4.62, c + .3), (4.3, c + .45)], 28)
-    smg_body(g)
+    smg_body(g, 0, magazine)
     return g.m
 
 
-def silenced():
+def silenced(magazine=True):
     g = Gun()
     g.tube(DARK, 7.5, [(2.5, 1.2), (2.8, 1.6), (2.8, 20), (2.5, 20.4), (0, 20.4)], 24)
     g.muzzle(7.5, 1.0, 2.8, 1.5, DARK, 1.4, 24)
@@ -180,11 +183,11 @@ def silenced():
         g.tube(GRIP, 7.5, [(2.7, c), (3.0, c + .15), (3.0, c + .8), (2.7, c + .95)], 24)
     g.tube(BODY, 7.5, [(0, 19.8), (3.4, 19.8), (4.5, 21), (4.5, 27), (3.9, 27.6), (3.9, 29.4), (0, 29.4)], 28)
     g.tube(LIGHT, 7.5, [(4.4, 22), (4.75, 22.2), (4.75, 23.8), (4.4, 24)], 28)
-    smg_body(g, 15)
+    smg_body(g, 15, magazine)
     return g.m
 
 
-def launcher():
+def launcher(magazine=True):
     g = Gun()
     row = 13.6
     g.tube(TUBE, row, [(5.0, 1.4), (5.3, 1.8), (5.3, 16), (4.9, 16.4), (4.9, 85)], 24)
@@ -198,7 +201,8 @@ def launcher():
     g.side(BODY, kit.soft([(49, 15), (62, 13.6), (84, 12.4), (84, 13.8), (62, 15.2), (49, 17.4)], .4), 5.05, .3)
     g.action(17, 29, 9, 21, 5.4)
     g.side(BODY, kit.soft([(17, 20), (28.4, 20), (28.4, 26.4), (26.6, 27.6), (19, 27.6), (17, 25)], .6), 3.4, .7)
-    g.magazine(20, 26, 26, 46, 2.2)
+    if magazine:
+        g.magazine(20, 26, 26, 46, 2.2)
     g.rear(12, 7, 5.6, sight=False)
     g.side(BODY, [(28, 9.4), (33, 6), (42, 6), (46, 9.4)], 1.7, .4)                              # the scope's saddle
     g.tube(BODY, 4.4, [(1.6, 25), (1.7, 24.2), (2.6, 24.2), (2.6, 30), (2.1, 31), (2.1, 43), (2.4, 46), (2.8, 50), (2.8, 52), (1.8, 52.2), (1.8, 51)], 18)
@@ -356,7 +360,83 @@ PICKUP_PX = {0: 26, 1: 28, 2: 46, 3: 34, 4: 24, 5: 16, 6: 46, 7: 26, 8: 36, 9: 3
 TWO_HANDED = (1, 2, 6, 8, 9)
 
 
+# What a VR player's left hand brings from his belt (port/vr/vr_play.cpp, MagazineModel): drawn like the guns, standing
+# in the fist with its top past the thumb.
+BRASS = colour("wpn_brass", 176, 132, 60)
+
+
+def upright(m, mat, c, profile, sides=20):
+    """A turned part on the vertical through column c: [(radius, row)], from the bottom up."""
+    kit.turned(m, mat, (0, 0, c), (0, 1, 0), [(r, -row) for r, row in profile], sides)
+
+
+def clip_rounds(g, c0, c1, row, r):
+    """The two uppermost rounds between the lips of a magazine, lying along the barrel."""
+    for k, x in ((0, .35), (1, -.35)):
+        g.tube(BRASS, row + k * r * 1.5, [(0, c0 + .8), (r * .5, c0 + 1.1), (r, c0 + 2.2), (r, c1 - .5), (0, c1 - .5)], 12, x=x)
+
+
+def pistol_clip():
+    g = Gun()
+    g.side(BODY, kit.soft([(0, 1.6), (6, .6), (6, 17), (0, 17)], .4), 1.75, .4)
+    for k in range(4):
+        g.pin(BRASS, 6 + k * 2.4, 3, .55, 1.7, .08, 10)
+    clip_rounds(g, 0, 6, .9, 1.1)
+    g.side(DARK, kit.soft([(-.6, 16.6), (6.6, 16.6), (6.6, 18.2), (-.6, 18.2)], .4), 2.2, .3)
+    return g.m
+
+
+def smg_clip():
+    g = Gun()
+    g.magazine(0, 6, 1, 21)
+    clip_rounds(g, 0, 6, .5, 1.2)
+    return g.m
+
+
+def shell():
+    m = core.Mesh()
+    upright(m, BRASS, 0, [(0, 10.4), (1.75, 10.4), (1.75, 9.9), (1.5, 9.8), (1.5, 7.4), (0, 7.4)])
+    upright(m, FLAME_RED, 0, [(0, 7.6), (1.46, 7.6), (1.46, .5), (1.2, .1), (0, .1)])
+    return m
+
+
+def rocket():
+    m = core.Mesh()
+    upright(m, TUBE, 0, [(0, 34), (3.0, 34), (3.2, 33.4), (3.2, 14), (0, 14)], 24)
+    upright(m, LIGHT, 0, [(0, 14.4), (3.6, 14.4), (3.6, 12.2), (0, 12.2)], 24)
+    upright(m, BODY, 0, [(0, 12.6), (3.4, 12.6), (3.2, 8), (2.2, 3.4), (.9, .6), (0, .3)], 24)
+    side = kit.Frame((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    across = kit.Frame((0, 0, 1), (0, 1, 0), (1, 0, 0))
+    for s in (-1, 1):
+        fin = [(s * 2.6, -27), (s * 5.6, -30.5), (s * 5.6, -34.5), (s * 2.6, -34)]
+        for f in (side, across):
+            kit.plate(m, DARK, fin if s > 0 else fin[::-1], -.3, .3, .1, f)
+    return m
+
+
+def fuel():
+    m = core.Mesh()
+    upright(m, TUBE, 0, [(0, 26), (4.6, 26), (5.8, 24.8), (5.8, 7), (4.4, 4.6), (2, 3.8), (0, 3.8)], 24)
+    for row in (9, 21):
+        upright(m, DARK, 0, [(5.7, row + .9), (6.1, row + .7), (6.1, row - .7), (5.7, row - .9)], 24)
+    upright(m, LIGHT, 0, [(0, 4), (1.5, 4), (1.5, 1.4), (2.1, 1.2), (2.1, .2), (0, .2)], 16)
+    return m
+
+
+# model number -> (drawing, the point in the fist as (column, row), model units per pixel): the pistols', the two smgs',
+# the shotgun's, the rocket launcher's and the flamethrower's
+SPARE = {20: (pistol_clip, (3, 13.5), .00140), 21: (smg_clip, (3, 15.5), .00200), 22: (shell, (0, 6.5), .00190),
+         23: (rocket, (0, 22), .00170), 24: (fuel, (0, 17), .00170)}
+
+# A gun with its magazine out (OwnBody::mGunOpen): its number is the gun's own and 30.
+OPEN = (1, 2, 9)
+
+
 def draw(kind):
+    if kind - 30 in OPEN:
+        return GUNS[kind - 30][0](magazine=False)
+    if kind in SPARE:
+        return SPARE[kind][0]()
     return (GUNS.get(kind) or THROWN[kind])[0]()
 
 
@@ -367,7 +447,7 @@ def in_hand(kind, mesh):
         up = np.array([0, -THROWN_LEAN, -1.0]) / math.hypot(1, THROWN_LEAN)
         turn = np.stack([[1.0, 0, 0], up, np.cross([1.0, 0, 0], up)], 1)
         return kit.moved(mesh, turn, k, THROWN_FIST - up * hold * k)
-    _, (c, r), k = GUNS[kind]
+    _, (c, r), k = GUNS.get(kind if kind < 30 else kind - 30) or SPARE[kind]
     turn = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
     return kit.moved(mesh, turn, k, FIST - np.array([0, c, r]) * k)
 
