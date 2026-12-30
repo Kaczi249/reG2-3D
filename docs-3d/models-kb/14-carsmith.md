@@ -425,6 +425,11 @@ glass behind thick pillars and heavy, plain metal. In `styles.py`:
 - `kit`: names from `details.py` (visor, cowl, hinges, cap, board, spear, side_louvres, bonnet_louvres, rib, hooks,
   grab, west, markers, blocks, rivets). Hinges stay with the body; a spear is cut at the doors and moves with them.
 - `lamp_size`, `grille_size`: scale the front lamps and tall grilles of a whole family. Lamp kind `square` = Benson.
+- The facelift of turn 1120, retro-futuristic after the renders: `mouth_size`, `bars`, `bumper_size`, `tail_size` (how much
+  heavier than drawn), `ram` (`post` with a rail for the forties, `bullet` for fifties and bubbles, `box`), `ridge` (the
+  soft spine pressed into the bonnet), `fins`, `skirt` (spats), the wheel covers `moon` and `turbine`, the kits `ports`
+  (three ringed portholes) and `pipes` (side exhausts). A lamp has a deep stepped barrel (`parts.lamp(deep=True)`), and a round
+  one stands on the nose of its wing instead of half inside it.
 - A forties or fifties bumper deeper than about .015 pushes the plan overlap of some cars under carcheck's .90. Make
   it taller, not deeper.
 - What lies on a panel needs .002 cell of air: slim.py may move either surface by .00045.
@@ -445,7 +450,7 @@ also the side glass against the traced band: 4462 pixels, 1874 without a pane (3
 wall leant evenly from its foot to the roof, so the panes were two thirds of the band; now it leans where the glass is
 (`glass_lean = .95` of the lean between `win_sill` and `win_top`, two lattice rows on those two lines) and stands
 nearly upright under the sill and at the rail. What is left is the band rounded out to whole pixels and the frames).
-It is a measure, not a gate, and second to smooth sheet metal. Fleet on 2026-12-29: 216,463 sprite pixels, 1106
+It is a measure, not a gate, and second to smooth sheet metal. After the facelift of 2026-12-30: 1228 missing (0.57 %), 1248 extra (0.58 %), 3,191,555 triangles. Fleet on 2026-12-29: 216,463 sprite pixels, 1106
 missing (0.51 %) and 1264 extra (0.58 %) (772 and 1213 before the trucks' loads were straightened, below); with the hard cut on every vehicle 608 and 416, creased; before the drawn
 size, the trim and the plates 6500 (3.00 %) and 5099 (2.36 %). What is left: transparent pixels inside a picture that
 the model covers (the flat wagon's and the transporter's slots, 101 and 70; notches in a tail), car 26, corners a
@@ -480,6 +485,16 @@ flat wagon, 61), against 0.958 and 0.904 for the Blender fleet; carcheck 0 flagg
 "overhang" in `audit_car_models.py`: buffers, landing legs, smokestacks and the tow frame, all meant.
 
 ## Straight roofs and frames
+
+- **Crumples have three sources; look for them in this order.** (1) The drawing: the knots of the side elevation are joined
+  by cubics whose curvature jumps. `ease` (cells) smooths bonnet, wings, boot and valley along the car (`hull._ease`), and
+  `fair` bends the roof as one sheet (`hull._faired`). The same sheet over bonnet and boot made kinks where its held
+  edges met the wing: do not go back to it. (2) The presses: `belly.ease` changed its factor within a third of a
+  pixel and folded bumpers and lamps onto themselves. It changes over a pixel and a half now, the ends of the outline are
+  nowhere narrower than the row drawn, and lamps move whole (`Mesh.whole`, `press_points`). (3) `slim.py`: polished metal
+  has a stricter class of its own.
+- Judge it with stripes: a material that shows `sin(30 * reflection.z)` makes every dent a kink in a line.
+- Markings take the hull's own normals (`decals.Layer._put`); with flat ones the checkers and stripes shone in blocks.
 
 - The traced roof rail is one arc over the roof's core rows (`hull._curves`), not a knot per row: knots pinched the roof at
   both screens. The centre line's corners (roof front, roof rear, tail) are each rounded by their own blend.

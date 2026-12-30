@@ -550,7 +550,7 @@ class Car(object):
             x = half - .010 - (.006 if st["skirt"] and k else 0)
             for s in (1, -1):
                 P.wheel(m, s * x, r, z, s, r, w, st["rim"])
-                P.arch_liner(m, s, half - .012, max(half - w - .035, .03), r, z, r * st["arch"] + .003, st["sill"] * st["H"])
+                P.arch_liner(m, s, half - (.030 if st["skirt"] and k == len(self.axles) - 1 else .012), max(half - w - .035, .03), r, z, r * st["arch"] + .003, st["sill"] * st["H"])
             sweep(m, "car_trim", [(-x, r, z), (x, r, z)], (0, 1, 0), circle(.009, 6), caps=False)
 
     def flank_at(self, z, r):
@@ -585,7 +585,13 @@ class Car(object):
             if g[0] == "tall":
                 _, w0, w1, s0, s1, bars, spine = g
                 w0, w1 = w0 * st["grille_size"], w1 * st["grille_size"]
-                P.grille(m, self.ride, lambda t: w0 + (w1 - w0) * min(1, t * 1.5) if t < .85 else (w0 + (w1 - w0)) * (1 - (t - .85) * 1.6), s0, s1, bars, spine=spine)
+                if st["bumper"]:        # its foot stands on the bumper: behind it, it came through the bar
+                    top = (st["bumper"][1] * H) + st["bumper"][2] * st["bumper_size"] * .5 + .006
+                    at = np.linspace(0, .12, 61)
+                    low = at[np.argmax(self.ride.along(0, at)[0][:, 1] > top)]
+                    s0, s1 = max(s0, low), s1 + .4 * max(low - s0, 0)
+                P.grille(m, self.ride, lambda t: w0 + (w1 - w0) * min(1, t * 1.5) if t < .85 else (w0 + (w1 - w0)) * (1 - (t - .85) * 1.6), s0, s1, bars, spine=spine,
+                         frame_r=.0066 * st["bars"], bar_r=.0027 * st["bars"])
             elif g[0] in ("mouth", "twin"):
                 self.mouth(g)
         self.lamps_front()
@@ -593,10 +599,11 @@ class Car(object):
         b = st["bumper"]
         if b:
             mat, y, bh, bd = b
+            bh, bd = bh * st["bumper_size"], bd * st["bumper_size"]
             room = lambda gap: float(np.clip(gap - st["wheel"] * st["arch"] - .055, .003, .030))
-            P.bumper(m, h, True, y * H, bh, bd, wrap=room(st["zwf"] + o.L / 2), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42)
+            P.bumper(m, h, True, y * H, bh, bd, wrap=room(st["zwf"] + o.L / 2), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0))
             if st["rear_bumper"]:
-                P.bumper(m, h, False, y * H, bh, bd, wrap=room(o.L / 2 - st["zwr"]), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We1 * .42)
+                P.bumper(m, h, False, y * H, bh, bd, wrap=room(o.L / 2 - st["zwr"]), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We1 * .42, ram=st["ram"])
         for x, r0, r1, w0, w1 in st["strips"]:
             for s in ((1, -1) if x else (1,)):
                 P.strip(m, self.ride, s * x * st["cx"], st["z"](r0), st["z"](r1), w0, w1)
@@ -706,8 +713,12 @@ class Car(object):
         """A grille opening drawn on the face: a rounded slot cast onto the nose."""
         st, h, m = self.st, self.hull, self.m
         _, w, y0, y1, bars = g
-        H = st["H"]
-        cy, hh = (y0 + y1) / 2 * H, (y1 - y0) / 2 * H
+        H, k = st["H"], st["mouth_size"]
+        cy, hh = (y0 + y1) / 2 * H, (y1 - y0) / 2 * H * k
+        x0, r = self.lamp_place()
+        if r and st["lamps"][0] not in ("stand", "up"):     # the lamps come first, the opening ends beside their rims
+            w = max(w * .8, min(w * (1 + (k - 1) * .5), x0 - r * (3.9 if st["lamps"][0] == "twin" else 1.4) - .004))
+        t = st["bars"]
         slots = [(0, w)] if g[0] == "mouth" else [(w * .56, w * .44), (-w * .56, w * .44)]
         for cx, hw in slots:
             rc = hh * .38
@@ -732,34 +743,45 @@ class Car(object):
                 grid_p.append(col); grid_n.append(cn)
             grid_p, grid_n = np.array(grid_p), np.array(grid_n)
             m.grid("car_trim", grid_p, grid_n)
-            sweep(m, "car_chrome", rim, nn, rrect(.0050, .0058, .0018, 1), closed=True)
+            sweep(m, "car_chrome", rim, nn, rrect(.0050 * t, .0058 * t, .0018 * t, 1), closed=True)
             if g[0] == "mouth":
                 for k in range(bars):
                     f = (k + 1) / (bars + 1) * 4
                     a = min(int(f), 3)
                     q = grid_p[:, a] * (1 - (f - a)) + grid_p[:, a + 1] * (f - a)
-                    sweep(m, "car_chrome", q[1:-1] + grid_n[1:-1, a] * .0012, grid_n[1:-1, a], circle(.0017, 4), caps=False)
+                    sweep(m, "car_chrome", q[1:-1] + grid_n[1:-1, a] * .0012, grid_n[1:-1, a], circle(.0017 * t, 4), caps=False)
             else:
                 for k in range(1, nx, 2):
-                    sweep(m, "car_chrome", grid_p[k] + grid_n[k] * .0012, grid_n[k], circle(.0016, 4), caps=False)
+                    sweep(m, "car_chrome", grid_p[k] + grid_n[k] * .0012, grid_n[k], circle(.0016 * t, 4), caps=False)
+
+    def lamp_place(self):
+        """(distance of a headlight's centre from the centre line, its radius)."""
+        st, h = self.st, self.hull
+        kind, r, y, xf = st["lamps"][:4]
+        r *= st["lamp_size"] if kind != "stand" else 1.1
+        x0 = h.We0 * xf
+        if st["lamp_x"] and kind != "stand":      # where the game lights it; a pair stands about that point
+            x0 = float(np.clip(st["lamp_x"] + (r * 1.25 if kind == "twin" else 0), r * 1.2, h.We0 - r * 1.05))
+        return x0, r
 
     def lamps_front(self):
         st, h, m = self.st, self.hull, self.m
         kind, r, y, xf = st["lamps"][:4]
-        r *= st["lamp_size"] if kind != "stand" else 1
-        x0 = h.We0 * xf
-        if st["lamp_x"] and kind != "stand":      # where the game lights it; a pair stands about that point
-            x0 = float(np.clip(st["lamp_x"] + (r * 1.25 if kind == "twin" else 0), r * 1.2, h.We0 - r * 1.05))
+        x0, r = self.lamp_place()
         for s in (1, -1):
             if kind == "stand":      # free-standing lamps between bonnet and wing: `y` = rows behind the nose, `xf` = columns
                 z = st["z"](y)
                 p, n = h.top_y(s * xf * st["cx"], z)
                 c = p + np.array([0, r * .80, 0])
-                P.lamp(m, c, P.FWD, r, shell="car_chrome")
+                had = m.counts()
+                P.lamp(m, c, P.FWD, r, shell="car_chrome", deep=True)
+                m.whole(had)
                 continue
             if kind == "up":         # lids set into the wing tops, looking up and ahead
                 p, n = self.ride.along(s * x0, .055)
+                had = m.counts()
                 P.lamp(m, p[0] - n[0] * r * .1, unit(n[0] + P.FWD * .8), r, sx=1.0, sy=1.35, depth=.18, bezel="car_trim")
+                m.whole(had)
                 continue
             for k in range(2 if kind == "twin" else 1):
                 x = s * (x0 - k * r * 2.5)
@@ -767,17 +789,26 @@ class Car(object):
                 if hit is None:
                     continue
                 p, n = hit
+                if kind == "round":     # not half buried in the wing before it: it stands on the wing's nose
+                    low = h.front(x, y * st["H"] - r * .8)
+                    if low is not None and p[2] - low[0][2] > r * .5:
+                        p = p + [0, r * .25, -min(p[2] - low[0][2] - r * .2, r * 2.5)]
                 ax = unit(P.FWD * 1.6 + n * [.5, .35, .6])
                 if kind == "square":
+                    had = m.counts()
                     P.bar_lamp(m, p, ax, r * 1.10, r * .92, "car_lamp", r=.30, depth=.007, bezel="car_chrome")
+                    m.whole(had)
                     continue
                 sx, sy = {"oval": (1.25, .85), "slim": (1.6, .55)}.get(kind, (1, 1))
                 uv = self.sheet("panel", p, side=s)[0] if kind == "round" else None
-                P.lamp(m, p - ax * r * (.05 if kind == "round" else .18), ax, r, sx=sx, sy=sy, pod=uv, back=1.2)
+                had = m.counts()
+                P.lamp(m, p - ax * r * (.05 if kind == "round" else .18), ax, r, sx=sx, sy=sy, pod=uv, back=1.2, deep=True, sides=18)
+                m.whole(had)
 
     def lamps_rear(self):
         st, h, m = self.st, self.hull, self.m
         kind, r, y, xf = st["tails"][:4]
+        r *= st["tail_size"] if kind != "bar" else 1
         x0 = h.We1 * xf
         if st["tail_x"] and kind != "fin":        # (a fin carries its lamp, wherever the fin stands)
             reach = st["tails"][4] if kind == "bar" else r * 1.05
@@ -791,9 +822,13 @@ class Car(object):
                 p, n = hit
                 ax = unit(P.BACK + n * [.35, .15, .6])
                 if kind == "bar":
+                    had = m.counts()
                     P.bar_lamp(m, p, ax, r, st["tails"][4], "car_lamp_rear", bezel="car_chrome")
+                    m.whole(had)
                 else:
-                    P.lamp(m, p - ax * r * .15, ax, r, "car_lamp_rear", pod=self.sheet("panel", p, side=s)[0], depth=.7 if kind == "pod" else .4, sides=12, sy=1.25 if kind in ("pod", "fin") else 1)
+                    had = m.counts()
+                    P.lamp(m, p - ax * r * .15, ax, r, "car_lamp_rear", pod=self.sheet("panel", p, side=s)[0], depth={"pod": .7, "round": 1.15, "twin": .9}.get(kind, .4), sides=14, deep=kind != "fin", sy=1.25 if kind in ("pod", "fin") else 1)
+                    m.whole(had)
 
     def wipers(self):
         """Two wipers at rest: each lies along the foot of its half of the windscreen, clear of the view."""

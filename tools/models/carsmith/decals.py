@@ -6,6 +6,8 @@ belongs to that door and swings with it.
 """
 import numpy as np
 
+from core import unit
+
 LIFT = .0016
 TAXI = lambda a, b: [("check", "white", "black", r0, r1, 4) for r0, r1 in (a, b)]
 STAR = [("star", "star", 0, 27, 7.5)]
@@ -15,7 +17,7 @@ DECALS = {
     22: STAR, 30: STAR,
     34: [("life", "cross", "hood", 127.5, 17.5), ("belt", "belt", .445, .475, 30, 176)],
     49: [("bar", "stripe", -4.5, 4.5, 14, 35), ("bar", "stripe", -4.5, 4.5, 59, 93), ("bar", "stripe", -4.5, 4.5, 102, 121)],
-    51: TAXI((49, 58), (80, 108)),
+    51: TAXI((49, 58), (80, 108)) + [("band", "black", "white", .515, .575, 32, 104)],
     56: TAXI((37, 46), (71, 100)) + [("band", "black", "white", .42, .47, 16, 118)],
     71: [("bar", "stripe", s * 6.5, s * 13.5, r0, r1) for s in (1, -1) for r0, r1 in ((18, 57), (73, 107))],
     83: [("bar", "stripe", -5, 5, 26, 41), ("bar", "stripe", -6.5, 6.5, 58, 91), ("bar", "stripe", -5, 5, 108, 121)],
@@ -30,14 +32,13 @@ class Layer(object):
 
     def lay(self, colour, xz, lift=LIFT):
         """A lattice of (x, z) dropped onto the car from above."""
-        g = np.array([[q[0] + q[1] * lift for q in (self.car.hull.top_y(x, z) for x, z in row)] for row in xz])
-        self._put("car_paint", colour, g, g[..., 1].sum() * 0 + 1)
+        q = np.array([[self.car.hull.top_y(x, z) for x, z in row] for row in xz])
+        self._put("car_paint", colour, q[:, :, 0] + q[:, :, 1] * lift, q[:, :, 1])
 
-    def _put(self, mat, colour, g, up):
-        a, b = g[1, 1] - g[0, 0], g[0, 1] - g[1, 0]
-        n = np.cross(a, b)
-        want = np.array([0, 1.0, 0]) if up else np.array([np.sign(g[..., 0].mean()), 0, 0])
-        self.car.m.grid(mat, g, uv=self.car.sheet(colour, g.reshape(-1, 3)).reshape(g.shape[0], g.shape[1], 2), flip=n @ want < 0)
+    def _put(self, mat, colour, g, nrm):
+        """The marking shines as the panel under it: `nrm` are the hull's own normals."""
+        uv = self.car.sheet(colour, g.reshape(-1, 3)).reshape(g.shape[0], g.shape[1], 2)
+        self.car.m.grid(mat, g, unit(nrm), uv=uv)
 
     def bar(self, colour, x0, x1, r0, r1):
         rows = np.linspace(r0, r1, max(int((r1 - r0) / 2), 2))
@@ -79,10 +80,11 @@ class Layer(object):
     def _side(self, colour, y0, y1, za, zb):
         H = self.car.st["H"]
         for s in (1, -1):
-            g = np.array([[p + n * LIFT for p, n in (self.car.hull.side(s, y * H, z) for y in (y0, (y0 + y1) / 2, y1))] for z in (za, (za + zb) / 2, zb)])
+            q = np.array([[self.car.hull.side(s, y * H, z) for y in (y0, (y0 + y1) / 2, y1)] for z in (za, (za + zb) / 2, zb)])
+            g = q[:, :, 0] + q[:, :, 1] * LIFT
             c = g.mean((0, 1))
             d = self.car.door_at(c)
-            self._put("car_paint_door_%d" % d["index"] if d else "car_paint", colour, g, False)
+            self._put("car_paint_door_%d" % d["index"] if d else "car_paint", colour, g, q[:, :, 1])
 
     def belt(self, colour, y0, y1, r0, r1):
         """A line along the flank, broken where a door's edge is."""

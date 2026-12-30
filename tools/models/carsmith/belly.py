@@ -201,6 +201,7 @@ def ease(mesh, spec, span=.16):
     d = mask(spec["car"])
     if d is None:
         return
+    from core import smoothstep
     from hull import gauss
     h, w = d.shape
     rows = [np.where(r)[0] for r in d]
@@ -222,16 +223,26 @@ def ease(mesh, spec, span=.16):
         return np.concatenate(out)
 
     def calm(s):
-        """A factor along the outline without a jump, and nowhere larger than asked."""
-        low = np.min(np.lib.stride_tricks.sliding_window_view(np.pad(s, 1, mode="edge"), 3), 1)
-        return np.minimum(gauss(low, 1.2), s)
+        """A factor along the outline without a jump, and nowhere much larger than asked: over a pixel and a half to
+        either side (over a third of a pixel, as it was, the step folded bumpers and headlamps onto themselves)."""
+        low = np.min(np.lib.stride_tricks.sliding_window_view(np.pad(s, 5, mode="edge"), 11), 1)
+        return gauss(low, 3.0)
 
     def moved(fn):
+        lamps = {key: mesh.parts[key[0]][key[1]][0] for key in mesh.held() if key[1] < len(mesh.parts.get(key[0], ()))}
         for name, chunks in mesh.parts.items():
             if "car_tyre" in name or "car_rim" in name:
                 continue
             for i, (p, n, u) in enumerate(chunks):
                 chunks[i] = (fn(np.asarray(p, float).copy()), n, u)
+        for part in mesh.rigid:         # (a lamp goes whole, see core.Mesh.press_points)
+            own = [key for key in part if key in lamps]
+            if own:
+                q = np.concatenate([lamps[key] for key in own])
+                c = ((q.min(0) + q.max(0)) / 2)[None]
+                d = fn(c.copy()) - c
+                for name, k in own:
+                    mesh.parts[name][k] = (lamps[(name, k)] + d,) + tuple(mesh.parts[name][k][1:])
         for k, p in mesh.anchors.items():
             if k != "eye":
                 mesh.anchors[k] = fn(np.asarray(p, float).copy())
@@ -249,8 +260,10 @@ def ease(mesh, spec, span=.16):
         for have, lim in ((plus, far), (minus, near)):
             lim = np.interp(grid, centre[full], lim)
             s = np.where(have > ref + 1e-4, np.clip((lim - ref) / np.maximum(have - ref, 1e-6), SETBACK, 1.0), 1.0)
-            s[(grid < centre[full][0]) | (grid > centre[full][-1])] = 1.0       # (beside the picture: the sides' business)
-            fs.append((have, calm(s)))
+            inside = (grid >= centre[full][0]) & (grid <= centre[full][-1])
+            s = np.interp(grid, grid[inside], s[inside])        # (what stands beside the picture goes along with its edge)
+            wide = np.max(np.lib.stride_tricks.sliding_window_view(np.pad(have, 5, mode="edge"), 11), 1)
+            fs.append((gauss(wide, 3.0), calm(s)))
 
         def along(p):
             for sign, (have, s) in ((1.0, fs[0]), (-1.0, fs[1])):
@@ -271,6 +284,12 @@ def ease(mesh, spec, span=.16):
     room = np.where(centre[full] > getattr(mesh, "load_z", 9.0), 1.0, .3) / 64.0
     far = _soft(np.array([(c.max() + 1 - w / 2.0) / 64.0 for c in rows if len(c)]), room, steps=True)
     near = _soft(np.array([(w / 2.0 - c.min()) / 64.0 for c in rows if len(c)]), room, steps=True)
+    # The ends of the smooth line ran inside the picture (it has room there for the step of a round nose), up to three
+    # pixels: bumpers were pressed to that and folded. It is nowhere narrower there than the row drawn.
+    i = np.arange(full.sum())
+    end = np.minimum(i, i[::-1]) < 10
+    far = np.where(end, np.maximum(far, [(c.max() + 1 - w / 2.0) / 64.0 + LEAN for c in rows if len(c)]), far)
+    near = np.where(end, np.maximum(near, [(w / 2.0 - c.min()) / 64.0 + LEAN for c in rows if len(c)]), near)
     import footprint
     for _ in range(2):
         # The body, and what lies on it for a length - a moulding, a running board; a mirror or a handle would press
@@ -281,7 +300,12 @@ def ease(mesh, spec, span=.16):
             win = 4 * SUB + 1
             low = np.min(np.lib.stride_tricks.sliding_window_view(np.pad(on, win // 2, mode="edge"), win), 1)
             on = np.max(np.lib.stride_tricks.sliding_window_view(np.pad(low, win // 2, mode="edge"), win), 1)
-            fs.append((have + on, footprint.within(have + on, np.interp(grid, centre[full], lim), 2.5 * SUB)))
+            # (The face of a bumper lies along a row: pressed in by the width of its own row it sheared and folded. The
+            # ends have been set back column by column above; the sides are pressed in from three pixels behind them.)
+            lim = np.interp(grid, centre[full], lim)
+            face = smoothstep(1.5 / 64, 5.0 / 64, h / 128.0 - np.abs(grid)) if not hasattr(mesh, "load_z") else 1.0
+            lim = have + on - np.maximum(have + on - lim, 0) * face
+            fs.append((have + on, footprint.within(have + on, lim, 2.5 * SUB)))
 
         def across(p):
             for sign, (have, lim) in ((1.0, fs[0]), (-1.0, fs[1])):

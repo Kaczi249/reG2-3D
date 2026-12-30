@@ -20,6 +20,7 @@ CLASSES = (
     (("cabin_seat", "cabin_lining", "cabin_carpet", "cabin_roof", "cabin_panel", "cabin_rubber"), (4.0, 15.0, 26.0)),
     (("cabin",), (2.2, 10.0, 20.0)),
     (("paint", "glass", "canvas", "emblem", "lamp"), (1.0, 5.0, 14.0)),
+    (("car_chrome", "car_bumper"), (1.0, 6.0, 12.0)),       # (a polished bar shows every triangle left askew on it)
     (("",), (2.0, 9.0, 18.0)),
 )
 

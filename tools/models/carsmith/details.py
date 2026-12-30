@@ -159,6 +159,42 @@ def side_louvres(car):
             sweep(m, "car_trim", np.array([p + n * .0005 for p, n in q]), unit(np.array([n for p, n in q])), rrect(.0030, .0018, .0008, 1))
 
 
+def ports(car):
+    """Three ringed portholes high on the wing, ahead of the door."""
+    st, h, m = car.st, car.hull, car.m
+    front = min([d["z0"] for d in car.doors], default=car.axles[0][0] + .2)
+    b, r = front - .020, .0085
+    for s in (1, -1):
+        for k in range(3):
+            z = b - r - k * .025
+            y = float(h.F(z)) - .036
+            a, wr = car.axles[0]
+            if z < h.zn + .05 or np.hypot(z - a, y - wr) < car.arch_r + r + .004:
+                continue
+            p, n = _at(car, s, y, z)
+            lathe(m, "car_chrome", p, n, [(r * 1.25, -.002), (r * 1.20, .0030), (r * .92, .0036), (r * .80, .0012)], 12, crease=(1,))
+            lathe(m, "car_trim", p, n, [(r * .84, .0014), (.0003, .0014)], 12)
+
+
+def pipes(car):
+    """Exhausts led out of the wing and along the sill under a pierced shield."""
+    st, h, m = car.st, car.hull, car.m
+    a, b = car.axles[0][0] + car.arch_r + .016, car.axles[-1][0] - car.arch_r - .020
+    if len(car.axles) < 2 or b - a < .12:
+        return
+    y = st["sill"] * st["H"] + .004
+    z = np.linspace(a, b, 12)
+    for s in (1, -1):
+        x = np.array([min(float(h.Wlow(q)), float(car.o.width(q)) - .010) for q in z])
+        x = np.full(12, np.percentile(x, 40))
+        pts = np.stack([s * x, np.full(12, y), z], 1)
+        pts[0] += [-s * .016, .012, -.004]
+        sweep(m, "car_chrome", pts, UP, circle(.0085, 8))
+        lathe(m, "car_trim", pts[-1], (0, 0, 1), [(.0062, .0006), (.0003, .0006)], 8)
+        for q in np.linspace(a + .04, b - .03, 7):
+            sweep(m, "car_trim", [[s * (x[0] + .0078), y - .003, q - .005], [s * (x[0] + .0078), y + .004, q + .005]], (s, 0, 0), rrect(.0022, .0016, .0005, 1))
+
+
 def bonnet_louvres(car):
     """Rows of cooling slots along both edges of a truck's bonnet, and the latches that hold it."""
     st, h = car.st, car.hull
@@ -246,7 +282,7 @@ def rivets(car):
 
 
 KITS = {"visor": visor, "markers": marker_lamps, "cowl": cowl, "hinges": hinges, "cap": fuel_cap, "board": board, "spear": spear, "side_louvres": side_louvres,
-        "bonnet_louvres": bonnet_louvres, "rib": rib, "hooks": tow_hooks, "grab": grab_rails, "west": west_coast, "blocks": blocks, "rivets": rivets}
+        "bonnet_louvres": bonnet_louvres, "rib": rib, "hooks": tow_hooks, "grab": grab_rails, "west": west_coast, "blocks": blocks, "ports": ports, "pipes": pipes, "rivets": rivets}
 
 
 def add(car):

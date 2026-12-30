@@ -146,6 +146,8 @@ class Hull(object):
         s = np.clip((z - zr) / max(zt - zr, 1e-4), 0, 1)
         ws = hood * 0 + st["cowl_h"] * H + (st["head_h"] - st["cowl_h"]) * H * (t + st["ws_bulge"] * t * (1 - t))
         rs = st["boot_h"] * H + (st["rear_h"] - st["boot_h"]) * H * ((1 - s) + st["rs_bulge"] * s * (1 - s))
+        ease = self._ease(z, st["ease"] / dz)
+        hood, boot = ease(hood, a, zc), ease(boot, zt, b)
         C = np.where(z < zc, hood, np.where(z < zh, ws, np.where(z < zr, roof, np.where(z < zt, rs, boot))))
         # The three corners of the side elevation are rounded one by one, each with its own radius: the curve is
         # exchanged for its smoothed self round the corner and nowhere else. (One pass with a radius that varied
@@ -172,13 +174,14 @@ class Hull(object):
         belt = st["belt_h"] * H
         base = knots([(a, st["valley_f"]), (zwf, st["valley_f"]), (zc - 0.02, st["valley_c"]), (zc + st["bow"] + 0.02, st["belt_h"]),
                       (0.5 * (zc + zt), st["belt_h"]), (zt - 0.03, st["belt_r"]), (max(zwr + 0.03, zt + 0.03), st["valley_r"]), (b, st["valley_r"] + st["tail_h"] - st["boot_h"])], H)
-        B = np.minimum(base, E - 0.0015)
+        B = np.minimum(ease(base, a, b, .5), E - 0.0015)
+        B = ease(B, a, zc - .02)
         self.B, self.E = Curve(z, B), Curve(z, np.maximum(E, B + 0.0015))
         self.belt = belt
         # Fender crest.
         F = knots([(a, st["fend_nose"]), (zwf - 0.01, st["fend_f"]), (min(zc + 0.03, st["zwf"] + 0.34 * o.L), st["fend_m"]),
                    (0.5 * (zwf + zwr) + 0.05, st["fend_m"]), (zwr - 0.015, st["fend_r"]), (b, st["fend_tail"])], H)
-        self.F = Curve(z, F)
+        self.F = Curve(z, ease(F, a, b))
         W = o.width(z)
         ends = 0.075 * min(1.0, o.L)
         self.We0, self.We1 = float(o.width(self.z0 + ends)), float(o.width(self.z1 - ends))
@@ -219,6 +222,10 @@ class Hull(object):
                 q = np.array(st["cone_rows"])
                 G = np.where(z > q[0, 0], pchip(q[:, 0], q[:, 1], np.clip(z, q[0, 0], q[-1, 0])), G)
             G = gauss(G, .010 / dz)
+        elif plan is None:
+            G = ease(G, a, b, .5)
+        else:                   # (the traced foot of the cabin stays; the bonnet and the boot run into it)
+            G = ease(ease(G, a, g0, .5), g1, b, .5)
         cap = W - st["shoulder"]
         G = np.minimum(G, cap)
         if not st["cone"]:
@@ -300,6 +307,21 @@ class Hull(object):
                 w = .5 * w + .5 * np.interp(z + self.zf(w) * tf - self.zr_(w) * tr, z, c.v)
             c.v = gauss(w, .010 / (z[1] - z[0]))
 
+    @staticmethod
+    def _ease(z, sigma):
+        """-> ease(v, a, b, k): the curve v smoothed between a and b by k * `sigma` samples; both end points stay. The knots
+        of the drawing board are joined by cubics whose curvature jumps at every knot, and a bonnet shows each jump as a
+        crumple in its reflections."""
+        def ease(v, a, b, k=1.0):
+            i, j = np.searchsorted(z, a), np.searchsorted(z, b)
+            s = min(sigma * k, (j - i) / 9.0)
+            if s < 1:
+                return v
+            v = v.copy()
+            v[i:j] = gauss(v[i:j], s)
+            return v
+        return ease
+
     # -- the lattice ------------------------------------------------------
     def _section(self, z):
         """Half section at stations z -> (len(z), rows, 3) without the ends' shaping; rows run sill -> centre."""
@@ -362,6 +384,9 @@ class Hull(object):
         w = np.cos(s * np.pi / 2) * (0.35 * up) + (1 - s) * (1 - 0.35 * up)
         x5 = R * w
         y5 = E + (C - E) * (1 - w ** p)
+        # The pressed spine: the middle of the bonnet, and half as much of the boot, stands up in a soft ridge.
+        on = smoothstep(self.zc - .01, self.zc - .10, z) + (0 if st["box"] else .5 * smoothstep(self.zt + .01, self.zt + .08, z))
+        y5 = y5 + st["ridge"] * on[:, None] * np.exp(-(w / .24) ** 2)
         x = np.concatenate([np.broadcast_to(a, (len(z), a.shape[1])) for a in (x1, x2, x3, x4, x5)], 1)
         y = np.concatenate([np.broadcast_to(a, (len(z), a.shape[1])) for a in (y1, y2, y3, y4, y5)], 1)
         self.k_crest, self.k_base, self.k_edge = nf, nf + nd, nf + nd + nw
@@ -432,6 +457,8 @@ class Hull(object):
         Y = np.concatenate([[f[1] for f in front], y, [f[1] for f in rear]])
         Z = np.concatenate([[f[2] for f in front], zz, [f[2] for f in rear]])
         half = np.stack([X, Y, Z], -1)
+        if st["fair"]:
+            half[..., 1] = self._faired(half, z)
         left = half[:, :-1].copy()
         left[..., 0] *= -1
         full = np.concatenate([half, left[:, ::-1]], 1)
@@ -464,6 +491,54 @@ class Hull(object):
         self.surface = Surface(full, crease=(cu, cv), tags=tags)
         if self.surface.n[nu // 2, m - 1, 0, 0, 1] < 0:      # the lattice is left-handed: face the normals outwards
             self.surface.n = -self.surface.n
+
+    def _faired(self, half, z):
+        """The heights of the lattice with the roof straightened, as a panel beater does it.
+
+        The section curves are smooth one by one, but their knots, the crown that changes from bonnet to roof and the
+        bow of the screens fall on different stations: together they left shallow waves of three to six pixels, which
+        only show when the light runs over them. The roof is exchanged for the sheet that bends least while it stays
+        near the drawn one: waves shorter than about six times `st["fair"]` (cells) go, the arch of the panel stays.
+        The roof rail and the heads of both screens do not move. (Bonnet and boot are eased along the car, see _ease.)"""
+        st, nc = self.st, self.nc
+        Y = half[..., 1].copy()
+        at = lambda q: nc + int(np.argmin(np.abs(z - q)))
+        h, r = at(self.zh), at(self.zr)
+        if not st["canvas"] and r - h >= 5:
+            Y[h:r + 1, self.k_edge:] = self._sheet(half[h:r + 1, self.k_edge:], Y[h:r + 1, self.k_edge:], st["fair"])
+        return Y
+
+    @staticmethod
+    def _sheet(p, y, reach):
+        """Least bending of the lattice piece `p` (stations, rows up to the centre line, 3) near its heights `y`, its end
+        stations and its first row held. Across the centre line the sheet goes on as its own mirror image."""
+        a, b = y.shape
+        idx = np.arange(a * b).reshape(a, b)
+        dz = np.maximum(np.linalg.norm(np.diff(p, axis=0), axis=2), 1e-5)
+        ds = np.maximum(np.linalg.norm(np.diff(p, axis=1), axis=2), 1e-5)
+        A = np.zeros((a * b, a * b))
+
+        def bend(u, v, w, h1, h2, area):
+            """Adds area * (second difference)^2 of the points u, v, w."""
+            k = np.stack([2 / (h1 * (h1 + h2)), -2 / (h1 * h2), 2 / (h2 * (h1 + h2))])
+            q = np.stack([u, v, w])
+            for i in range(3):
+                for j in range(3):
+                    np.add.at(A, (q[i].ravel(), q[j].ravel()), (k[i] * k[j] * area).ravel())
+        wz = np.zeros((a, b)); wz[:-1] += dz / 2; wz[1:] += dz / 2
+        ws = np.zeros((a, b)); ws[:, :-1] += ds / 2; ws[:, 1:] += ds / 2
+        cell = wz * ws
+        bend(idx[:-2], idx[1:-1], idx[2:], dz[:-1], dz[1:], cell[1:-1])
+        bend(idx[:, :-2], idx[:, 1:-1], idx[:, 2:], ds[:, :-1], ds[:, 1:], cell[:, 1:-1])
+        bend(idx[:, -2], idx[:, -1], idx[:, -2], ds[:, -1], ds[:, -1], cell[:, -1])
+        A *= reach ** 4
+        A[np.arange(a * b), np.arange(a * b)] += cell.ravel()
+        held = np.zeros((a, b), bool)
+        held[0] = held[-1] = held[:, 0] = True
+        k, f = held.ravel(), ~held.ravel()
+        out = y.ravel().copy()
+        out[f] = np.linalg.solve(A[np.ix_(f, f)], (cell * y).ravel()[f] - A[np.ix_(f, k)] @ out[k])
+        return out.reshape(a, b)
 
     # -- queries ----------------------------------------------------------
     def top_y(self, x, z):

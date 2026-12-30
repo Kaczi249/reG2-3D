@@ -19,6 +19,11 @@ should not stand where the game lights them (lamps.json); 0 = where the family p
 cone = (row where the cabin starts to narrow towards the back, how full the curve is, half width of its tip), or None.
 cone_rows = ((row, half width), ...) of the cone's foot where one curve does not follow the sprite.
 driver = (his seat, the wheel: cells from the middle, the wheel's size) where the doors leave his arm no room, or None.
+fair = how strongly the roof is straightened, ease = the curves of bonnet, wings and boot (cells; hull._faired, _ease), 0 = as drawn.
+ridge = height of the soft spine pressed into the bonnet (half of it in the boot), cells.
+bars, mouth_size, bumper_size, tail_size = how much heavier than drawn: grille bars and frame, the opening of a grille
+on the face, the bumpers, round tail lamps. ram = what stands on a bumper: "box", "post" (tall, with a rail) or "bullet".
+rim = "cap", "moon" (a full disc), "turbine" (vanes round a pointed hub), "spoke", "wire", "steel", "truck". skirt = the rear wheels run behind spats.
 head_bow = share of the windscreen's bow that is gone at its upper edge (1 = the edge runs straight across).
 roof_from = row from which the roof has its own width, when it is `roof_wf` wide over the windscreen.
 side_windows = ((row, row), ...): the panes of a side from the front, instead of those the doors give.
@@ -44,6 +49,7 @@ BASE = dict(
     # plan
     roof_wf=None, roof_from=None, roof_wr=None, cab_wr=None, straight=(.95, .90, .97), boot_w=None, boot_wt=None, nose_curve=1.0, tail_curve=1.0, tail_from_sprite=True,
     tumble_exp=1.15, glass_lean=.95, wall_bulge=.002, hood_exp=2.6, roof_exp=3.2, bow_exp=2.0, foot_crease=.10, cowl_crease=True, roof_fill=0,
+    fair=.022, ease=.045,
     # ends
     nose_in=.024, nose_d=.034, nose_exp=.58, nose_c=.27, nose_tuck=.05, nose_lean=.05, end_reach=.16,
     tail_in=.024, tail_d=.034, tail_exp=.58, tail_c=.28, tail_tuck=.05, tail_lean=.05,
@@ -52,7 +58,9 @@ BASE = dict(
     glass_frame="car_chrome", split_front=0.0, split_rear=0.0, canopy=False, ws_margin=(.006, .007, .011), ws_band=(.025, .015), screen_r=.007, rs_margin=(.007, .008, .012), rs_side=.66, rs_foot=.12, rs_corner=.011, rs_wrap=False, rear_flat=.45, cone=None, cone_rows=None, rs_end=None, head_bow=.25, driver=None,
     side_sill=.015, rail=.018, pillar=.021, quarter=True, door_top=True, win_ease=.012, calm=1.2, canvas=0, side_open=None, seat_rows=None, rear_bumper=True,
     grille=None, lamps=("round", .015, .50, .74), tails=("round", .010, .47, .80), bumper=("car_chrome", .235, .032, .013), guards=2,
-    spear=None, strips=(), mirrors=True, plate=True, win_r=.006, gull=None, door_swing=None, fold=False, rail_line=None, panes=0, win_doors=9, quarter_min=.085, tail_glass=None, exhaust=1, wipers=True, interior=True, extras=(), kit=("hinges", "cap", "cowl"), lamp_size=1.22, grille_size=1.15,
+    spear=None, strips=(), mirrors=True, plate=True, win_r=.006, gull=None, door_swing=None, fold=False, rail_line=None, panes=0, win_doors=9, quarter_min=.085, tail_glass=None, exhaust=1, wipers=True, interior=True, extras=(), kit=("hinges", "cap", "cowl"), lamp_size=1.55, grille_size=1.28,
+    # the heavy hand of the official renders: see `ridge` ... `ram` above
+    ridge=.006, bars=1.40, mouth_size=1.25, bumper_size=1.28, tail_size=1.35, ram="bullet",
 )
 
 FAMILIES = {
@@ -63,20 +71,23 @@ FAMILIES = {
         waist=.35, shoulder_exp=.95, valley_round=.9, fender_sweep=.035, roof_crown=.13, roof_peak=.38, rear_h=.95, rear_round=.05,
         base_round=.02, rs_bulge=.20, nose_d=.045, nose_exp=.66, nose_c=.25, tail_d=.050, tail_exp=.74, tail_c=.25, wheel=.070, tyre=.042,
         roof_exp=2.9, lamps=("round", .021, .47, .72), tails=("pod", .010, .42, .82), bumper=("car_chrome", .22, .034, .013), hood_exp=2.6,
-        wall_bulge=.003, kit=("hinges", "cap", "cowl", "board", "rib", "side_louvres")),
+        wall_bulge=.003, kit=("hinges", "cap", "cowl", "board", "rib", "side_louvres"),
+        ridge=.009, ram="post"),
     # 1950s: full-width body, wings level with the bonnet.
     "fifties": dict(
         H=.315, nose_h=.57, cowl_h=.635, hood_crown=.05, valley_f=.54, valley_c=.60, valley_r=.56, fend_nose=.52, fend_f=.60, fend_m=.60,
-        fend_r=.60, fend_tail=.53, fend_round=.034, lamps=("round", .017, .47, .76), spear=.44, kit=("hinges", "cap", "cowl", "spear", "rib")),
+        fend_r=.60, fend_tail=.53, fend_round=.034, lamps=("round", .017, .47, .76), spear=.44, rim="turbine", ridge=.007,
+        kit=("hinges", "cap", "cowl", "spear", "rib", "ports")),
     "sport": dict(
         H=.268, nose_h=.50, cowl_h=.635, hood_arch=.66, hood_crown=.05, belt_h=.63, belt_r=.62, valley_f=.52, valley_c=.61, valley_r=.60,
         boot_h=.66, tail_h=.58, fend_nose=.46, fend_f=.66, fend_m=.62, fend_r=.685, fend_tail=.56, fend_round=.040, sill=.150,
         nose_d=.040, nose_exp=.68, nose_c=.27, tail_d=.028, tail_c=.32, wheel=.066, tyre=.046, rim="spoke", head_h=.965, roof_crown=.11,
-        lamps=("round", .015, .47, .74), glass_frame="car_trim", bumper=("car_chrome", .27, .024, .016), guards=2, kit=("cap", "cowl", "side_louvres")),
+        lamps=("round", .015, .47, .74), glass_frame="car_trim", bumper=("car_chrome", .27, .024, .016), guards=2, kit=("cap", "cowl", "side_louvres"),
+        ridge=.005, lamp_size=1.40, ram="box"),
     "bubble": dict(H=.335, nose_h=.52, cowl_h=.60, belt_h=.57, belt_r=.56, boot_h=.56, tail_h=.42, valley_f=.46, valley_c=.54, valley_r=.50,
                    fend_nose=.44, fend_f=.53, fend_m=.53, fend_r=.53, fend_tail=.40, fend_round=.045, nose_d=.050, nose_exp=.72, nose_c=.27, tail_c=.27, tail_d=.050,
                    tail_exp=.74, roof_crown=.13, hood_crown=.09, wheel=.060, tyre=.036, hood_arch=.7, boot_arch=.6, base_round=.015,
-                   side_sill=.028, rail=.027, ws_band=(.08, .05), rs_foot=.20),
+                   side_sill=.028, rail=.027, ws_band=(.08, .05), rs_foot=.20, rim="moon", ridge=.005),
     # Boxes on wheels: the cabin wall stands on the flank.
     "van": dict(H=.45, rows=(9, 2, 6, 12), nose_h=.56, cowl_h=.625, hood_arch=.6, head_h=.980, rear_h=.985, roof_peak=.5, straight=(.985, .985, 1.0), boot_h=.9, tail_h=.9,
                 belt_h=.610, belt_r=.610, valley_f=.52, valley_c=.575, valley_r=.610, fend_nose=.50, fend_f=.55, fend_m=.600, fend_r=.600,
@@ -84,7 +95,8 @@ FAMILIES = {
                 nose_d=.035, nose_exp=.6, nose_c=.15, tail_d=.022, tail_exp=.42, tail_c=.15, tail_tuck=.02, tail_lean=.01, tail_curve=.6, wheel=.076, tyre=.044,
                 rim="steel", flank_flat=.75, shoulder=.004, glass_frame="car_trim", bumper=("car_chrome", .135, .040, .020), guards=2,
                 lamps=("round", .020, .335, .70), tails=("bar", .010, .30, .86, .022), side_sill=.034, rail=.056, step=.024, spear=None, foot_crease=9, win_ease=.007,
-                ws_margin=(.010, .010, .015), ws_band=(.12, .07), screen_r=.006, win_r=.007, exhaust=1, kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "cap")),
+                ws_margin=(.010, .010, .015), ws_band=(.12, .07), screen_r=.006, win_r=.007, exhaust=1, kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "cap"),
+                ridge=.004, ram="box", mouth_size=1.35, lamp_size=1.45),
 }
 
 
@@ -101,27 +113,27 @@ MOUTH = lambda w, y0, y1, bars=5: ("mouth", w, y0, y1, bars)
 
 CARS = {
     0: car("fifties", (38, 45, 14), (95, 116, 0), 23, 17, (19, 23), split_front=.010, split_rear=.010, fins=.10, rs_vee=True,
-           grille=MOUTH(.105, .36, .47, 5), tails=("fin", .009, .53, .90),
+           grille=MOUTH(.105, .36, .47, 5), tail_size=1.1, tails=("fin", .009, .53, .90),
            # The sprite's tail: the cabin runs out to a point at the foot of two three-cornered panes, broad decks on
            # either side of it, and a lip turned up across the whole width ahead of the bumper.
            cone=(92, 1.0, 1.6), valley_r=.575, boot_h=.578, tail_h=.665, boot_crown=0, boot_arch=.45, tail_curve=.15, tail_in=.014),
     1: car("forties", (75, 81, 2), (110, 115.5, 6), 20.5, 19, (8, 18), split_front=.006, grille=TALL(.022, .046, .0, .25, 7, .0055), nose_h=.70,
-           hood_arch=.6, door_swing=65),
-    2: car("fifties", (42, 49, 5), (91, 107, 0), 23, 18, (14, 20), grille=MOUTH(.10, .36, .46), hood_crown=.07, H=.29),
+           hood_arch=.6, door_swing=65, rim="moon", skirt=True),
+    2: car("fifties", (42, 49, 5), (91, 107, 0), 23, 18, (14, 20), grille=MOUTH(.10, .36, .46), hood_crown=.07, H=.29, fins=.07),
     5: car("fifties", (54.5, 61.5, 7), (95, 106, 4), 22.5, 18.5, (13, 21), grille=TALL(.026, .034, .0, .07, 5), H=.285),
     # The Bug is a beetle: one arch from the windscreen's head to the rear bumper, a domed roof, a round nose that falls
     # away between two separate wings. The sprite's roof is an oval; its glass band reaches out to column 22.
-    8: car("bubble", (33.5, 42, 2), (84.5, 90, 5), 22.0, 18.5, (10, 17), split_front=.006, fend_round=.060, valley_f=.40, valley_r=.58, grille=None, lamps=("round", .017, .40, .70),
-           strips=((0, 8, 32, .006, .004),), valley_round=.9, nose_h=.40, cowl_h=.61, hood_arch=.80, hood_crown=.13, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10,
+    8: car("bubble", (33.5, 42, 2), (84.5, 90, 5), 22.0, 18.5, (10, 17), H=.310, split_front=.006, fend_round=.060, valley_f=.40, valley_r=.58, grille=None, lamps=("round", .017, .40, .70),
+           strips=((0, 8, 28.5, .006, .004),), valley_round=.9, nose_h=.40, cowl_h=.61, hood_arch=.80, hood_crown=.13, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10,
            roof_exp=3.0, tumble_exp=1.5, boot_h=.80, tail_h=.40, boot_arch=.55, boot_crown=.12, rs_bulge=.20, rear_round=.060, base_round=.075, roof_round=.034, rear_flat=.2,
            nose_d=.058, nose_exp=.80, fend_nose=.40, fend_tail=.36, straight=(.90, .80, .90), boot_w=15, boot_wt=11, rs_side=.5, quarter_min=.04, roof_fill=.030, ws_reach=3),
     10: car("forties", (26.5, 34, 10), (109.5, 115.5, 2), 25, 20, (14, 24), valley_f=.52, fend_f=.60, fend_nose=.50, nose_h=.60, grille=MOUTH(.09, .35, .50, 6),
             valley_r=.56, fend_r=.60, tail_curve=.12, tail_in=.012, boot_w=25, boot_wt=24, fend_tail=.46, tail_h=.48, quarter=False),
     12: car("forties", (40, 46, 5), (107.5, 112, -2), 23.5, 17, (12, 21), split_front=.008, split_rear=.006, rs_side=.45, nose_h=.66, grille=TALL(.052, .055, .004, .11, 9),
-            fend_f=.60, valley_f=.47, fend_nose=.50, extras=("lightbar", "aerial"), quarter=False, blisters=((.11, .015, -.29, -.23, .010),), bumper=("car_bumper", .21, .040, .024), guards=0, kit=("hinges", "cap", "cowl", "board", "rib", "blocks")),
+            fend_f=.60, valley_f=.47, fend_nose=.50, extras=("lightbar", "aerial"), quarter=False, domes=((6.6, 4.6, 16, 39, .013),), siren_pods=True, bumper=("car_chrome", .21, .040, .024), guards=0, kit=("hinges", "cap", "cowl", "board", "rib", "blocks")),
     13: car("sport", (36, 43.5, 2.5), (81, 87, 4), 22, 18, (14, 20), H=.285, grille=MOUTH(.085, .34, .46, 6), hoodscoop=(.05, 26, 33),
-            lamps=("round", .019, .54, .76), rim="wire", vents=((22, 30, 11),), glass_frame="car_chrome"),
-    14: car("fifties", (34.5, 46, 8), (93, 100, 0), 23.5, 16.5, (16, 22), grille=MOUTH(.11, .36, .45, 4), bumper=("car_chrome", .23, .024, .014)),
+            lamps=("round", .019, .54, .76), rim="wire", kit=("cap", "cowl", "pipes"), vents=((22, 30, 11),), glass_frame="car_chrome"),
+    14: car("fifties", (34.5, 46, 8), (93, 100, 0), 23.5, 16.5, (16, 22), grille=MOUTH(.11, .36, .45, 4), bumper=("car_chrome", .23, .024, .014), fins=.06),
     16: car("bubble", (27, 32, 4), (95.5, 101, 0), 24.5, 19, (16, 24), split_front=.006, H=.345, rear_h=.93, grille=MOUTH(.06, .36, .42, 3),
             lamps=("round", .017, .45, .60), fend_round=.05),
     18: car("forties", (36, 43, 6), (105, 112, 9), 23, 20, (9, 19), quarter=False, rear_round=.030, grille=TALL(.022, .046, .0, .15, 7, .0055), nose_h=.69),
@@ -134,8 +146,8 @@ CARS = {
     29: car("bubble", (17.5, 25, 3), (68, 74, 4), 20.5, 15.5, (12, 19), split_front=.007, quarter_min=.2, grille=None, bumper=("car_chrome", .26, .024, .014), wheel=.052,
             lamps=("round", .014, .46, .58)),
     31: car("forties", (61.5, 69, 8), (101, 108, 6), 17, 13, (9, 16), H=.285, fend_round=.040, nose_h=.645, grille=TALL(.026, .034, .0, .09, 5),
-            louvres=(40, 60), strips=((0, 14, 58, .004, .004),), ws_reach=3),
-    35: car("fifties", (49.5, 57.5, 4), (94, 105, 4), 22, 15.5, (16, 22), lamps=("square", .021, .47, .78), bumper=("car_chrome", .20, .040, .024), guards=0, kit=("cap", "cowl"), split_front=.012, split_rear=.012, H=.282, grille=("twin", .088, .31, .56, 7),
+            rim="moon", skirt=True, louvres=(40, 60), strips=((0, 14, 58, .004, .004),), ws_reach=3),
+    35: car("fifties", (49.5, 57.5, 4), (94, 105, 4), 22, 15.5, (16, 22), lamps=("square", .021, .47, .78), bumper=("car_chrome", .20, .040, .024), guards=0, kit=("cap", "cowl"), split_front=.012, split_rear=.012, H=.282, mouth_size=1.0, grille=("twin", .096, .30, .535, 7), nose_badge=.545,
             tail_h=.36, boot_arch=.6, tail_d=.06, tail_exp=.95, strips=((0, 6, 44, .010, .005),), gull=dict(x=.062, angle=60), fend_tail=.38, hood_crown=.08),
     36: car("bubble", (23, 31, 4), (80, 97, 0), 15, 12.2, (12, 15), canopy=True, spine=True, gull=dict(x=.022, angle=55, taper=True, whole=True), H=.265,
             cone=(72, 1.7, 1.6), boot_w=1.6, boot_wt=1.6, sill=.172, nose_h=.575, cowl_h=.655, belt_h=.625, belt_r=.62, boot_h=.625, tail_h=.45, boot_arch=.5,
@@ -144,17 +156,18 @@ CARS = {
             grille=TALL(.010, .012, .0, .05, 3), wheel=.054, split_front=.0, rs_vee=False, lamps=("round", .012, .52, .62), strips=((0, 6, 20, .004, .004),), ws_reach=3, driver=(.039, .030, .91)),
     37: car("sport", (40, 61, 9), (92, 111, 0), 22.4, 17, (16, 22), rear_louvre=True, tail_h=.60, H=.255, lamps=("oval", .013, .47, .74), nostrils=(14, 9),
             boot_h=.67, bumper=None),
-    # (the Bug's body on balloon tyres: the same arch from the windscreen to the tail)
-    38: car("bubble", (36.5, 42.5, 1), (88.5, 93, 5), 22.0, 18.0, (11, 17), balloon=True, H=.375, grille=None,
-            strips=((0, 12, 30, .010, .008),), wheel=.092, tyre=.075, belt_h=.63, cowl_h=.66, nose_h=.52, boot_h=.80, sill=.24, fend_f=.62, fend_r=.62,
-            fend_m=.56, valley_f=.52, valley_r=.58, belt_r=.63, hood_arch=.80, hood_crown=.12, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10, roof_exp=3.0,
+    # (the Bug's body on balloon tyres: the same arch from the windscreen to the tail; its roof is a saloon's height, no
+    # higher: at H .375 it stood over every other passenger car)
+    38: car("bubble", (36.5, 42.5, 1), (88.5, 93, 5), 22.0, 18.0, (11, 17), balloon=True, H=.322, ws_band=(.04, .02), grille=None,
+            strips=((0, 12, 30, .010, .008),), wheel=.092, tyre=.075, belt_h=.61, cowl_h=.635, nose_h=.52, boot_h=.80, sill=.235, fend_f=.62, fend_r=.62,
+            fend_m=.56, valley_f=.52, valley_r=.57, belt_r=.605, hood_arch=.80, hood_crown=.12, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10, roof_exp=3.0,
             tumble_exp=1.5, tail_h=.42, boot_arch=.55, boot_crown=.12, rs_bulge=.20, rear_round=.060, base_round=.075, roof_round=.034, rear_flat=.2,
             straight=(.90, .80, .90), boot_w=15, boot_wt=11, rs_side=.5, quarter_min=.04, roof_fill=.030, ws_reach=3),
     39: car("forties", (49.4, 54.5, 2), (90.5, 101.5, 3), 21, 18, (12, 20), H=.29, nose_h=.63, grille=TALL(.030, .032, .0, .07, 7), ws_reach=3),
     40: car("fifties", (36.5, 42, 3), (91, 97.6, 4), 21.7, 18, (13, 21), H=.285, grille=TALL(.024, .030, .0, .065, 5), split_front=.0),
-    42: car("forties", (49.8, 57.7, 5), (107, 112, 5), 21.8, 16.5, (11, 20), grille=TALL(.030, .040, .0, .09, 9), strips=((0, 10, 46, .004, .003),), nose_h=.66),
+    42: car("forties", (49.8, 57.7, 5), (107, 112, 5), 21.8, 16.5, (11, 20), grille=TALL(.030, .040, .0, .09, 9), strips=((0, 10, 46, .004, .003),), nose_h=.66, rim="moon", skirt=True),
     44: car("fifties", (47.5, 56, 7), (91.5, 98, 5), 22.5, 18, (12, 22), H=.28, grille=MOUTH(.05, .34, .47, 4), hood_crown=.075, valley_f=.50,
-            fend_f=.60),
+            fend_f=.60, fins=.08),
     45: car("sport", (36.7, 44, 8), (88, 93, 11), 21.7, 17, (13, 21), H=.275, tails=("twin", .009, .47, .74), grille=MOUTH(.07, .32, .42, 3),
             lamps=("twin", .012, .48, .72), glass_frame="car_chrome"),
     46: car("sport", (44, 56.5, 11), (83, 118, 0), 21, 15.5, (12, 21), split_rear=.050, rs_vee=True, rs_wrap=True, rs_end=97.5, cone=(82, 1.5, 1.6),
@@ -164,25 +177,25 @@ CARS = {
             boot_h=.60, tail_h=.54, boot_crown=0, tail_curve=.5),
     47: car("sport", (29, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, nostrils=(14, 9), mid_louvre=(91, 101, 16), wing=(118, 126), bumper=None,
             lamps=("oval", .014, .47, .76), tail_h=.64, cowl_h=.60, nose_curve=.0),
-    48: car("sport", (30, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, engine_front=(12, 30), engine_rear=(92, 118), wing=(119, 126), bumper=None,
+    48: car("sport", (30, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, kit=("cap", "cowl", "pipes"), engine_front=(12, 30), engine_rear=(92, 118), wing=(119, 126), bumper=None,
             lamps=("oval", .014, .47, .76), tail_h=.60, cowl_h=.60, nose_curve=.0),
-    49: car("sport", (36.7, 57, 8), (94.5, 100, 5), 23.3, 18, (15, 22), H=.265, grille=MOUTH(.06, .32, .44, 4), hoodscoop=(.05, 8, 14), rim="spoke"),
+    49: car("sport", (36.7, 57, 8), (94.5, 100, 5), 23.3, 18, (15, 22), H=.265, grille=MOUTH(.06, .32, .44, 4), hoodscoop=(.05, 8, 14), rim="spoke", kit=("cap", "cowl", "pipes")),
     50: car("forties", (41, 47.5, 7), (113, 117.5, 2), 22, 17.5, (11, 20), quarter=False, split_front=.006, grille=TALL(.050, .040, .0, .13, 5, .0060),
             strips=((0, 16, 40, .006, .004),), nose_h=.67),
     51: car("forties", (41.5, 47.5, 7), (113, 117.5, 2), 22, 17.5, (11, 20), quarter=False, split_front=.006, grille=TALL(.050, .040, .0, .13, 5, .0060),
-            strips=((0, 16, 40, .006, .004),), nose_h=.67, extras=("taxi",)),
-    53: car("sport", (46.5, 60.5, 12), (98, 113.5, 0), 22.5, 16.5, (14, 22), H=.258, grille=MOUTH(.075, .33, .44, 3), vents=((32, 42, 15),),
-            lamps=("oval", .017, .50, .72), tail_h=.50, boot_arch=.5),
+            strips=((0, 14, 40, .0125, .0105),), nose_h=.67, taxi_sign=(.068, .034, .044), extras=("taxi",)),
+    53: car("sport", (46.5, 60.5, 12), (98, 113.5, 0), 22.5, 16.5, (14, 22), H=.258, grille=MOUTH(.105, .30, .41, 2), vents=((32, 42, 15),), bumper_split=.050,
+            lamps=("oval", .023, .50, .72), tail_h=.50, boot_arch=.5),
     56: car("fifties", (29.5, 36, 8), (103, 108, 3), 25, 19, (15, 24), H=.325, grille=MOUTH(.10, .34, .47, 6), strips=((0, 10, 28, .005, .004),),
             kit=("hinges", "cap", "cowl"), extras=("taxi",), bumper=("car_bumper", .22, .032, .018), hood_crown=.08),
     57: car("sport", (45, 54, 4), (88.6, 93.5, 2), 24, 19, (15, 23), H=.268, nose_h=.54, grille=MOUTH(.09, .32, .43, 5), hoodscoop=(.045, 20, 27),
             lamps=("round", .015, .49, .78), tail_h=.62, boot_h=.65),
-    62: car("sport", (45.8, 58.3, 10), (92, 107, 0), 20.8, 17, (14, 20), H=.272, nose_h=.55, split_rear=.005, rs_side=.40, engine_front=(8, 34), grille=("twin", .07, .34, .47, 5),
+    62: car("sport", (45.8, 58.3, 10), (92, 107, 0), 20.8, 17, (14, 20), H=.272, nose_h=.55, split_rear=.005, rs_side=.40, kit=("cap", "cowl", "pipes"), engine_front=(8, 34), grille=("twin", .07, .34, .47, 5),
             tail_h=.60, lamps=("round", .013, .50, .82)),
-    70: car("forties", (50.2, 58.3, 10), (100.6, 106.5, 5), 20.4, 16.5, (7, 19), H=.292, nose_h=.70, grille=TALL(.034, .030, .0, .10, 9, .006),
-            strips=((0, 14, 48, .007, .004),), boot_h=.66, rear_h=.92, tail_h=.34, lamps=("stand", .021, 14, 18), ws_reach=3),
-    71: car("forties", (58.3, 70.8, 11), (109.5, 115.5, 11), 21.5, 15.5, (15, 19), H=.285, nose_h=.60, valley_f=.44, grille=MOUTH(.07, .30, .50, 7),
-            stripe=True, ws_reach=3),
+    70: car("forties", (50.2, 58.3, 10), (100.6, 106.5, 5), 20.4, 16.5, (7, 19), H=.292, nose_h=.70, grille=TALL(.042, .036, .0, .10, 9, .006), mascot_z=True, rim="moon",
+            strips=((0, 14, 48, .007, .004),), boot_h=.66, rear_h=.92, tail_h=.34, lamps=("stand", .024, 14, 18), ws_reach=3),
+    71: car("forties", (58.3, 70.8, 11), (109.5, 115.5, 7), 21.5, 15.5, (15, 19), H=.285, nose_h=.60, valley_f=.44, grille=MOUTH(.07, .30, .50, 7),
+            stripe=True, ws_reach=3, rim="moon", skirt=True),
     82: car("forties", (54.7, 60, 6), (92, 98.5, 4), 20.7, 16.5, (8, 20), split_front=.006, H=.282, nose_h=.60, grille=TALL(.016, .020, .0, .05, 5), valley_f=.50,
             fend_f=.60, fend_nose=.48, boot_h=.64, fend_r=.58, rim="wire", valley_r=.54, ws_reach=3),
     83: car("sport", (42.2, 56.5, 13), (93, 106.5, 0), 19.6, 14, (14, 19), H=.262, grille=MOUTH(.07, .32, .43, 3), lamps=("oval", .019, .53, .62),

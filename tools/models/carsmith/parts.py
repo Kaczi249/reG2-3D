@@ -70,6 +70,16 @@ def wheel(m, x, y, z, side, r, w, kind="cap", sides=24):
             for q in a:
                 d, t = np.array([0, np.sin(q), np.cos(q)]), np.array([0, np.cos(q), -np.sin(q)])
                 m.poly("car_trim", [c + d * r * (.435 + .055 * u) + t * r * .055 * v - ax * (dish * .94 - .0010) for u, v in ((-1, -.7), (-.6, -1), (.6, -1.1), (1, -.8), (1, .8), (.6, 1.1), (-.6, 1), (-1, .7))], ax)
+    elif kind == "moon":        # a full disc of spun metal: one step at the rim, then a flat dome
+        lathe(m, "car_rim", c, ax, [(rr, -w * .06), (rr * .93, -w * .03), (rr * .88, -w * .12)], sides, crease=(1,))
+        lathe(m, "car_chrome", c, ax, [(rr * .90, -w * .13), (rr * .80, -w * .02), (rr * .52, w * .05), (rr * .22, w * .075), (.0005, w * .08)], sides)
+    elif kind == "turbine":     # a cover with twelve vanes round a pointed hub
+        lathe(m, "car_rim", c, ax, [(rr, -w * .06), (rr * .92, -w * .02), (rr * .86, -dish), (rr * .34, -dish * .7)], sides, crease=(1, 2))
+        for k in range(12):
+            q = np.radians(30 * k)
+            d, t = np.array([0, np.sin(q), np.cos(q)]), np.array([0, np.cos(q), -np.sin(q)])
+            sweep(m, "car_chrome", [c + d * rr * .34 - ax * dish * .55, c + (d + t * .10) * rr * .84 - ax * dish * .75], ax, rrect(r * .034, w * .050, w * .01, 1), caps=False)
+        lathe(m, "car_chrome", c, ax, [(rr * .36, -dish), (rr * .33, w * .00), (rr * .18, w * .07), (.0005, w * .12)], 12, crease=(1,))
     elif kind == "spoke":
         lathe(m, "car_rim", c, ax, [(rr, -w * .06), (rr * .90, -w * .10), (rr * .86, -w * .4)], sides, crease=(1,))
         lathe(m, "car_trim", c, ax, [(rr * .88, -w * .42), (.0005, -w * .42)], 10)
@@ -100,13 +110,17 @@ def arch_liner(m, side, x_out, x_in, y, z, r, y0, n=14):
     m.poly("car_trim", B, (side, 0, 0))
 
 
-def lamp(m, p, axis, r, mat="car_lamp", sx=1.0, sy=1.0, depth=.45, bezel="car_chrome", sides=14, back=1.2, pod=None, shell="car_paint"):
-    """A round or oval lens in a rim, its body buried in the panel behind it."""
+def lamp(m, p, axis, r, mat="car_lamp", sx=1.0, sy=1.0, depth=.45, bezel="car_chrome", sides=14, back=1.2, pod=None, shell="car_paint", deep=False):
+    """A round or oval lens in a rim, its body buried in the panel behind it. `deep` = a heavy stepped barrel with the lens
+    sunk in it, as the game's official renders draw them."""
     if pod is not None or shell != "car_paint":         # a teardrop running back into the wing; painted: `pod` = its uv
         lathe(m, shell, p, axis, [(r * .25, -r * 4.2), (r * .72, -r * 2.8), (r * 1.08, -r * 1.3), (r * 1.20, -r * .3), (r * 1.18, r * .02)],
               sides, sx=sx, sy=sy, uv=pod)
         back = .3
-    if bezel:
+    if bezel and deep:
+        lathe(m, bezel, p, axis, [(r * 1.14, -r * back), (r * 1.26, -r * .30), (r * 1.27, r * .10), (r * 1.20, r * .30), (r * 1.09, r * .34), (r * 1.00, r * .20), (r * .96, -r * .02)],
+              sides, sx=sx, sy=sy, crease=(2,))
+    elif bezel:
         lathe(m, bezel, p, axis, [(r * 1.02, -r * back), (r * 1.16, -r * .12), (r * 1.18, r * .06), (r * 1.08, r * .16), (r * .97, r * .08)],
               sides, sx=sx, sy=sy)
     q = np.linspace(0, np.pi / 2, 5)
@@ -189,7 +203,7 @@ def strip(m, ride, x, z0, z1, w0, w1, mat="car_chrome", h=.004, n=14):
           scale=np.linspace(w0, w1, n))
 
 
-def bumper(m, hull, front, y, h, d, wrap=.030, mat="car_chrome", gap=.006, width=1.0, guards=0, guard_x=.0, dip=0.0, split=0.0, limit=None, ends=2):
+def bumper(m, hull, front, y, h, d, wrap=.030, mat="car_chrome", gap=.006, width=1.0, guards=0, guard_x=.0, dip=0.0, split=0.0, limit=None, ends=2, ram="box"):
     """A bar bent round the end of the body at height y, standing `gap` off it and wrapped round the corners."""
     We = (hull.We0 if front else hull.We1) * width
     xs = np.linspace(0, We, 13)
@@ -220,16 +234,19 @@ def bumper(m, hull, front, y, h, d, wrap=.030, mat="car_chrome", gap=.006, width
     if wrap > 0:
         hits = [hull.side(1, y, (hull.zn if front else hull.ztl) - sg * k)[0][0] for k in (.0, .02, .04)]
         x_side = min(max(hits) + gap * .5 + d * .5, hull.o.W / 2 - d * .5)
-        zc = line[-1]
-        t = np.linspace(0, 1, 7)[1:]
-        co = []
-        for a in t:
-            # quarter round corner, then straight back along the flank
-            b = min(a * 2, 1) * np.pi / 2
-            bx = (We * .97) + (x_side - We * .97) * np.sin(b)
-            bz = zc - sg * (1 - np.cos(b)) * d * 1.2 - sg * max(0, a * 2 - 1) * wrap
-            co.append((bx, ys[-1], bz))
-        half = np.concatenate([half[:-1], co])
+        # A round corner that starts where it has room, then straight back along the flank. (Bent from the end of the bar
+        # whatever its width, the path turned back on itself on the cars whose flank stands inside `We`, and the bar had
+        # a hole there.)
+        o = hull.o
+        far = np.linspace(0, .11, 56)       # as round as the picture's own corner
+        full = o.width(sg * (o.L / 2 - far)) > x_side - .012
+        r = float(np.clip(far[np.argmax(full)] if full.any() else 0, max(d * .75, .014), .100))
+        rz, r = r, min(r, .036)
+        keep = half[half[:, 0] < x_side - r - .004]
+        zc = np.interp(x_side - r, xs, line)
+        b = np.linspace(0, np.pi / 2, 5)
+        co = np.stack([x_side - r + r * np.sin(b), np.full(5, half[-1, 1]), zc - sg * rz * (1 - np.cos(b))], 1)
+        half = np.concatenate([keep, co, [co[-1] - [0, 0, sg * max(wrap - max(rz - r, 0), .004)]]])
     paths = []
     if split > 0:
         keep = half[half[:, 0] > split]
@@ -250,9 +267,20 @@ def bumper(m, hull, front, y, h, d, wrap=.030, mat="car_chrome", gap=.006, width
         for s in (1, -1):
             z = np.interp(guard_x, half[:, 0], half[:, 2])
             had = len(m.parts.get(mat, ()))
-            rounded_box(m, mat, (s * guard_x, y + h * .15, z + sg * d * .25), (h * .62, h * 1.95, d * 1.25), h * .16,
-                        uv=(.5, .5) if mat == "car_bumper" else None)
+            own = (.5, .5) if mat == "car_bumper" else None
+            if ram == "bullet":         # the pointed bosses of the fifties
+                R = h * .50
+                lathe(m, mat, (s * guard_x, y + h * .10, z), (0, 0, sg), [(R * .96, -d * .4), (R, d * .30), (R * .84, d * .62), (R * .50, d * .92), (.0004, d * 1.06)], 14, uv=own)
+            else:                       # "box": a block; "post": a tall ram
+                hi = {"box": 1.95, "post": 2.3}[ram]
+                rounded_box(m, mat, (s * guard_x, y + h * (.15 if ram == "box" else .40), z + sg * d * .25), (h * .62, h * hi, d * 1.25), h * .16, uv=own)
             m.shy += [(mat, k) for k in range(had, len(m.parts[mat]))]
+    if guards and ram == "post":        # the rail from post to post over the bar
+        z = np.interp(guard_x, half[:, 0], half[:, 2])
+        x = np.linspace(-guard_x, guard_x, 9)
+        had = len(m.parts.get(mat, ()))
+        sweep(m, mat, np.stack([x, np.full(9, y + h * 1.25), np.interp(np.abs(x), half[:, 0], half[:, 2]) + sg * d * .10], 1), UP, circle(h * .15, 6), uv=(mat == "car_bumper"), caps=False)
+        m.shy += [(mat, k) for k in range(had, len(m.parts[mat]))]
     return half
 
 

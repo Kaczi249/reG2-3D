@@ -76,6 +76,7 @@ class Mesh(object):
     """Triangles per material with their own normals and uvs; `uv=None` is "no sheet, use the material colour"."""
 
     def __init__(self):
+        self.rigid = []     # lists of (material, chunk): the parts the presses move whole (press_points)
         self.shy = []       # (material, chunk) of the pieces footprint.fit keeps a hair behind the sprite's ends
         self.parts = {}
         self.extras = {}
@@ -138,6 +139,31 @@ class Mesh(object):
     def bounds(self):
         a = np.concatenate([p[0] for v in self.parts.values() for p in v])
         return a.min(0), a.max(0)
+
+    def whole(self, before):
+        """The pieces added since `before` (a copy of the chunk counts) are one part that moves without bending."""
+        self.rigid.append([(name, k) for name, v in self.parts.items() for k in range(before.get(name, 0), len(v))])
+
+    def counts(self):
+        return {name: len(v) for name, v in self.parts.items()}
+
+    def held(self):
+        return {key for part in self.rigid for key in part}
+
+    def press_points(self, fn):
+        """map_points for the presses: a headlamp in the squeezed zone goes along with the place it stands on, whole. Bent
+        point by point its glass and rim were dented like tin."""
+        old = {}
+        for part in self.rigid:
+            own = [(name, k) for name, k in part if k < len(self.parts.get(name, ()))]
+            if own:
+                p = np.concatenate([self.parts[name][k][0] for name, k in own])
+                c = ((p.min(0) + p.max(0)) / 2)[None]
+                d = fn(c.copy()) - c
+                old.update({key: self.parts[key[0]][key[1]][0] + d for key in own})
+        self.map_points(fn)
+        for (name, k), p in old.items():
+            self.parts[name][k] = (p,) + tuple(self.parts[name][k][1:])
 
     def map_points(self, fn):
         """Moves the points and keeps the normals, on purpose: the presses (footprint.fit, belly.ease) shift a flank by

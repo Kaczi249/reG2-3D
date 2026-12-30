@@ -32,6 +32,42 @@ def blister(car, x0, half, z0, z1, height, open_front=True):
         sweep(car.m, "car_chrome", top[0], (0, 0, -1), circle(.0016, 5))
 
 
+def dome(car, x0, half, z0, z1, height):
+    """A long closed bulge pressed in the bonnet: level along the middle, run out at both ends."""
+    pts, nrm = grid_on(car, x0, half, z0, z1, 14, 10)
+    u, v = np.linspace(0, 1, 15)[:, None], np.linspace(-1, 1, 11)[None]
+    rise = height * (1 - np.abs(v) ** 3.2) * (1 - np.abs(2 * u - 1) ** 7)
+    top = pts + UP * (rise - .0005)[..., None]
+    car.m.grid("car_paint", top, uv=car.sheet("hood", top.reshape(-1, 3)).reshape(15, 11, 2), flip=_down(top))
+
+
+def nose_badge(car, share):
+    """A round badge between the two halves of a grille, at `share` of the height."""
+    hit = car.hull.front(0, share * car.st["H"])
+    if hit is None:
+        return
+    p, n = hit[0], unit(hit[1] + np.array([0, 0, -1.0]))
+    lathe(car.m, "car_chrome", p, n, [(.0165, -.004), (.0165, .0040), (.0135, .0062), (.0120, .0046)], 18, crease=(1, 2))
+    lathe(car.m, "car_trim", p, n, [(.0122, .0044), (.0004, .0048)], 18)
+    side = unit(np.cross(UP, n))
+    up = np.cross(n, side)
+    for a, b in (((-.0085, .0048), (-.0040, -.0048)), ((-.0040, -.0048), (.0, .0048)), ((.0, .0048), (.0040, -.0048)), ((.0040, -.0048), (.0085, .0048))):
+        sweep(car.m, "car_chrome", [p + n * .0056 + side * q[0] + up * q[1] for q in (a, b)], n, circle(.0012, 4))
+
+
+def mascot_z(car):
+    """The Zaibatsu's Z standing on the nose, over the pale star the sprite draws there."""
+    p, _ = car.hull.top_y(0, car.hull.zn + .030)
+    lathe(car.m, "car_chrome", p, UP, [(.0085, -.004), (.0080, .0035), (.0035, .0060), (.0030, .0120)], 12, crease=(1,))
+    c = p + UP * .026
+    for a, b in (((-.0135, .0125), (.0135, .0125)), ((-.0110, .0100), (.0110, -.0100)), ((-.0135, -.0125), (.0135, -.0125))):
+        d = np.array([b[0] - a[0], b[1] - a[1], 0.0])
+        l = np.linalg.norm(d)
+        d /= l
+        rounded_box(car.m, "car_chrome", c + np.array([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0]), (l, .0056, .0060), .0010,
+                    np.stack([d, np.cross([0, 0, 1.0], d), np.array([0, 0, 1.0])], 1))
+
+
 def _down(g):
     f = np.cross(g[1, 0] - g[0, 0], g[0, 1] - g[0, 0])
     return f[1] < 0 if abs(f[1]) > 1e-12 else np.cross(g[-1, 0] - g[0, 0], g[0, -1] - g[0, 0])[1] < 0
@@ -150,6 +186,17 @@ def lightbar(car, z=None, half=None, colours=("beacon_red", "beacon_blue")):
     if st["roof_light"]:        # the game's own patch says where the siren is and how wide
         z, half = st["roof_light"][0], min(st["roof_light"][1], st["roof_w"] * .95)
     p, n = h.top_y(0, z)
+    if st.get("siren_pods"):    # as the sprite draws it: four round pods about a dark box, blue left and red right
+        q, _ = h.top_y(half * .62, z)
+        y = max(p[1], q[1]) + .004
+        rounded_box(m, "car_trim", (0, y + .004, z), (half * .80, .020, .088), .004)
+        for s in (1, -1):
+            for dz in (-.027, .027):
+                c = np.array([s * half * .66, y - .010, z + dz])
+                rounded_box(m, "car_trim", (s * half * .42, y + .002, z + dz), (half * .40, .008, .012), .002)
+                lathe(m, "car_chrome", c, UP, [(.0225, -.006), (.0225, .010), (.0205, .012)], 16, crease=(1,))
+                lathe(m, "car_" + colours[0 if s < 0 else 1], c + UP * .012, UP, [(.0200, 0), (.0200, .010), (.0165, .0185), (.0085, .0230), (.0004, .0240)], 16)
+        return
     y = p[1] + .010
     rounded_box(m, "car_trim", (0, y - .002, z), (half * 2, .008, .036), .003)
     for s in (1, -1):
@@ -172,11 +219,12 @@ def taxi(car):
     z = st["roof_light"][0] if st["roof_light"] else st["zh"] + (st["zr"] - st["zh"]) * .16
     p, _ = h.top_y(0, z)
     y = p[1] + .006
+    W, D, T = st.get("taxi_sign") or (.056, .024, .037)     # half width, half depth, height
     for s in (1, -1):
-        q, _ = h.top_y(s * .034, z)
-        rounded_box(m, "car_trim", (s * .034, (q[1] + y) / 2, z), (.016, abs(y - q[1]) + .012, .040), .002)
+        q, _ = h.top_y(s * W * .61, z)
+        rounded_box(m, "car_trim", (s * W * .61, (q[1] + y) / 2, z), (.016, abs(y - q[1]) + .012, D * 1.67), .002)
     ring = lambda w, d, v: [(a * w, y + v, z + b * d) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    low, mid, top = ring(.056, .024, 0), ring(.056, .024, .009), ring(.042, .013, .037)
+    low, mid, top = ring(W, D, 0), ring(W, D, .009), ring(W * .75, D - .011, T)
     for a, b in ((low, mid), (mid, top)):
         for k in range(4):
             g = np.array([a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]])
@@ -185,10 +233,10 @@ def taxi(car):
     m.poly("car_trim", top, UP)
     m.poly("car_trim", low, -UP)
     for s in (1, -1):       # each pane lies on the sloped face
-        n = unit(np.array([0, .011, s * .028]))
-        f = lambda x, t: np.array([x, y + .009 + .028 * t, z + s * (.024 - .011 * t)])
-        g = np.array([f(-.044, .14), f(.044, .14), f(.036, .86), f(-.036, .86)])
-        rounded_box(m, "car_roofsign", g.mean(0), (.076, .020, .006), .0015, np.stack([np.array([1.0, 0, 0]), np.cross(n, [1.0, 0, 0]), n], 1))
+        n = unit(np.array([0, .011, s * (T - .009)]))
+        f = lambda x, t: np.array([x, y + .009 + (T - .009) * t, z + s * (D - .011 * t)])
+        g = np.array([f(-W, .14), f(W, .14), f(W, .86), f(-W, .86)])
+        rounded_box(m, "car_roofsign", g.mean(0), (W * 1.36, (T - .009) * .72, .006), .0015, np.stack([np.array([1.0, 0, 0]), np.cross(n, [1.0, 0, 0]), n], 1))
 
 
 def aerial(car, x=None, z=None, h_=.085):
@@ -371,6 +419,13 @@ def add(car):
     for x, w, a, b, up in st.get("blisters", ()):
         for s in (1, -1):
             blister(car, s * x, w, a, b, up)
+    for x, w, a, b, up in st.get("domes", ()):      # columns, half width, rows
+        for s in (1, -1):
+            dome(car, s * x * cx, w * cx, z(a), z(b), up)
+    if st.get("nose_badge"):
+        nose_badge(car, st["nose_badge"])
+    if st.get("mascot_z"):
+        mascot_z(car)
     for a, b, col in tuple(st.get("vents", ())) + ((st["mid_vents"],) if st.get("mid_vents") else ()):
         for s in (1, -1):
             slats(car, s * col * cx, .016, z(a), z(b), max(3, int((b - a) / 3)), .005)

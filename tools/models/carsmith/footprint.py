@@ -42,10 +42,13 @@ def finer(mesh, fn, tol=.0012, passes=5):
     shell is fine enough; what lies under it is not - an arch's liner, a door's frame are a few long triangles, their
     corners stayed where the sheet metal between them was pressed in, and they showed through it as dark slivers.
     `tol`: how far the middle of an edge may be left behind (cells)."""
+    whole = mesh.held()
     for name, chunks in mesh.parts.items():
         if "car_tyre" in name or "car_rim" in name or name.startswith(BODY):      # (a split in the shell is a crack)
             continue
         for ci, (p, n, u) in enumerate(chunks):
+            if (name, ci) in whole:
+                continue
             v = np.concatenate([np.asarray(p, float), np.asarray(n, float), np.asarray(u, float)], 1).reshape(-1, 3, 8)
             done = []
             for _ in range(passes):
@@ -143,7 +146,7 @@ def fit(car):
             f = f + (np.interp(p[:, 2], zs, broad) - f) * up
             p[:, 0] = np.clip(p[:, 0] * (1 + (f - 1) * t * t * (3 - 2 * t)), -hx, hx)
             return p
-        m.map_points(pull)
+        m.press_points(pull)
     # What is wider than the picture is pressed in onto its outline.
     front = zs <= getattr(car, "load_z", 9.0) - .02
     for _ in range(2):
@@ -156,7 +159,7 @@ def fit(car):
             p[:, 0] = np.sign(p[:, 0]) * press(np.abs(p[:, 0]), np.interp(p[:, 2], zs, have), np.interp(p[:, 2], zs, to))
             return p
         finer(m, squeeze)
-        m.map_points(squeeze)
+        m.press_points(squeeze)
     # Exactly as wide as the sprite: the widest station touches the box.
     w = max(np.abs(q[0][:, 0]).max() for v in m.parts.values() for q in v if len(q[0]))
     if w < hx - 1e-5:
