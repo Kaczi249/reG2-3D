@@ -148,6 +148,7 @@ before `vehicles.taller`, which makes everything above the wheels 1.15 times as 
 | `hull.py` | `Outline2D` (the silhouette), `Hull` (the body as one smooth grid: FLANK, DECK, WALL, TOP) |
 | `car.py` | cuts windows, doors, arches out of the hull; frames, gaps; hangs the parts on |
 | `interior.py` | everything behind the glass |
+| `turret.py` | the tank's room, seen only from its driver's eyes; built on the finished body, with the hole for it cut out |
 | `parts.py`, `extras.py` | lamps, bumpers, wheels, mirrors, grilles / light bars, beacons, taxi signs, wings, guns |
 | `footprint.py` | the rule above |
 | `lacquer.py`, `lacquer.json` | the paint: which colours a car has and where in its sprite each is read |
@@ -399,6 +400,15 @@ pass only, no reflections, and only within the reach of the clear glass. Nobody 
 **The steering wheel turns** (turn 1025, `frame3d.cpp` `CarSteering`): the angle comes from `CarPhysics::mPointingAngRad`, eased,
 up to 1.5 rad. `models.vert.glsl` turns the wheel's vertices (`uAttach` 2) after the dents. The driver's hands go to the rim by
 two-bone IK (`HoldWheel` in `models3d_draw.cpp`) and follow it for .62 of its angle.
+
+**The handbrake moves** (turn 1112). `interior.handbrake` builds the lever as `car_trim_cabin_brake` and `_brake_metal`: nothing else may use those
+materials. Its plate, cheeks and ratchet stand still and are ordinary cabin metal. The model says where it is: `cockpit.brake` = the pin and the middle
+of the grip as it lies let go, `cockpit.brake_turn` = its whole way in radians about the car's cross axis (.45; the tank .27).
+
+- Two seats: it lies between them, the grip .010 over the cushions. A wide cab: beside the driver's own seat, on a box as high as he sits.
+- A bench, and the tank: it stands on the floor in front of the seat (`upright`), leaning ahead so that a fist has room when it is pulled.
+- `BrakeMatrix` (`models3d_draw.cpp`) turns it by `Instance::mBrake`, 0..1. `CarBrakeLever` (`frame3d.cpp`) sets that from
+  `CarPhysics::mIsHandBrakeOn` for every car; in a headset the hand that holds it does (`PullLever`).
 
 To do: moving needles.
 

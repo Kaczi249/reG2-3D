@@ -263,6 +263,11 @@ def check(path, verbose=False):
         return None
     eye = np.array(cockpit["eye"], float)
     glass = np.char.startswith(names, "car_glass")
+    # The tank's room (turret.py) is drawn alone and only from inside: its windows are holes, and it may stand out of the body.
+    own = np.char.endswith(names, "_inside")
+    room_only = bool(own.any())
+    if room_only:
+        tris, names, glass = tris[own], np.char.replace(names[own], "_inside", ""), glass[own]
     solid = ~glass
     # --- the room around the eye
     dist = point_tri_distance(eye, tris[solid])
@@ -271,12 +276,12 @@ def check(path, verbose=False):
     # --- the windscreen: a fan ahead, and the line straight ahead from 30 down to 30 up
     fan = [direction(np.radians(y), np.radians(p)) for y in (-24, -12, 0, 12, 24) for p in (-9, -3, 3, 9)]
     _, hit = first_hits(eye, fan, tris)
-    through = float(np.mean([h >= 0 and glass[h] for h in hit]))
+    through = float(np.mean([glass[h] if h >= 0 else room_only for h in hit]))
     pitches = np.arange(-30, 31, 2)
     # The wheel's own rim crosses this line in most cars: it is left out, the line is about the windscreen's frame.
     frame = np.char.find(names, "cabin_wheel") < 0
     _, hit = first_hits(eye, [direction(0.0, np.radians(p)) for p in pitches], tris[frame])
-    open_at = [int(p) for p, h in zip(pitches, hit) if h >= 0 and glass[frame][h]]
+    open_at = [int(p) for p, h in zip(pitches, hit) if (glass[frame][h] if h >= 0 else room_only)]
     lo, hi = (min(open_at), max(open_at)) if open_at else (None, None)
     level_t, level_hit = first_hits(eye, [direction(0.0, 0.0)], tris[frame])
     level_what = names[frame][level_hit[0]] if level_hit[0] >= 0 else "nothing"
@@ -322,7 +327,7 @@ def check(path, verbose=False):
         flags.append("wheel %.4f from something" % room)
     if seen is not None and seen < 0.5:
         flags.append("wheel %.0f%% seen" % (seen * 100))
-    fit = leak(tris, names)
+    fit = None if room_only else leak(tris, names)
     if fit and max(fit[k] for k in ("top", "right", "left", "front")) > LEAK_MAX:
         flags.append("cabin outside the body: %s" % ", ".join("%s %d" % (k, v) for k, v in fit.items() if v > LEAK_MAX))
     if fit and fit["back"] > LEAK_BACK:

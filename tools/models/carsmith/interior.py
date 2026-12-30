@@ -1,4 +1,4 @@
-"""What is behind the glass: lining, seats, dashboard, steering wheel, gear lever, pedals, door panels.
+"""What is behind the glass: lining, seats, dashboard, steering wheel, gear lever, handbrake, pedals, door panels.
 
 Everything is placed from the car's own drawing (hull, doors, style row), in cells: 1 cell = 4.15 m, so a steering wheel
 of 37 cm has a radius of .044. Every material starts with `car_trim_cabin`: damage.py refines only lining and roof, the renderer
@@ -6,6 +6,7 @@ leaves them out when the car is too far away to look into (extras `enclosed`). T
 (`Mesh.tints`), picked per car in `look`.
 
 Parts that move are materials of their own: `_wheel` (the steering wheel and nothing else, about `extras.cockpit.wheel`),
+`_brake` (the handbrake's lever and nothing else, about the first point of `extras.cockpit.brake`),
 `_needle` (the gauges) and everything with `_door_<n>`, which goes with the door.
 """
 import numpy as np
@@ -18,10 +19,12 @@ LINING, ROOFING, CARPET = C + "_lining", C + "_roof", C + "_carpet"
 SEAT, SEAT2 = C + "_seat", C + "_seat2"
 DASH, PANEL, WHEEL, METAL = C + "_dash", C + "_panel", C + "_wheel", C + "_metal"
 DIAL, MARK, NEEDLE, RUBBER = C + "_dial", C + "_mark", C + "_needle", C + "_rubber"
+BRAKE = C + "_brake"
 
 EYE = .160                                      # cells from the cushion to the eyes of somebody sitting on it
 WHEEL_R = .044
 ARM = .092                                      # the wheel is no farther ahead of the seat's middle: his hands have to reach round it
+BRAKE_TURN = .45                                # how far the handbrake is pulled, radians
 THICK = .0105                                   # how far the lining stands inside the metal
 AXIS = unit(np.array([0, .50, .87]))            # of the steering column, towards the driver
 X, Y = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
@@ -45,7 +48,8 @@ CAR = {0: "blue", 2: "cream", 5: "black", 8: "red", 10: "tan", 12: "black", 13: 
        53: "red", 56: "black", 57: "black", 62: "tan", 69: "work", 70: "red", 71: "black", 82: "green", 83: "cream", 11: "green", 86: "tan",
        3: "army", 52: "black", 4: "grey", 17: "red"}
 WOOD = (10, 28, 32, 33, 42, 50, 70, 82)         # a wooden instrument board
-FIXED = {METAL: (.70, .71, .73), DIAL: (.80, .77, .66), MARK: (.030, .030, .032), NEEDLE: (.75, .060, .035), RUBBER: (.030, .030, .031), WHEEL: (.050, .046, .044)}
+FIXED = {METAL: (.70, .71, .73), DIAL: (.80, .77, .66), MARK: (.030, .030, .032), NEEDLE: (.75, .060, .035), RUBBER: (.030, .030, .031), WHEEL: (.050, .046, .044),
+         BRAKE: (.034, .032, .032), BRAKE + "_metal": (.70, .71, .73)}
 IVORY = ("blue", "cream", "red", "green")       # these sets have a light steering wheel in the fifties
 
 
@@ -233,20 +237,53 @@ def pedals(m, x, y, z):
 
 
 def gears(m, x, y, z, style):
-    """The lever on the tunnel in its leather boot, a round knob on it, and the handbrake beside it."""
+    """The lever on the tunnel in its leather boot, a round knob on it."""
     tall = .078 if style in ("van", "jeep") else .046
     lathe(m, METAL, (x, y, z), Y, [(.0165, 0), (.0165, .0016), (.0125, .0022)], 14)
     lathe(m, RUBBER, (x, y, z), Y, [(.0125, .001), (.0110, .005), (.0088, .0062), (.0082, .0095), (.0058, .0108), (.0050, .0140), (.0024, .0160)], 12)
     top = np.array([x - .004, y + tall, z + (.020 if tall > .06 else .008)])
     sweep(m, METAL, [(x, y + .012, z), (x - .001, y + tall * .55, z + .003), top], X, circle(.0018, 6))
     lathe(m, RUBBER, top, Y, [(.0002, -.0050), (.0040, -.0042), (.0062, 0), (.0050, .0040), (.0002, .0060)], 12)
-    # handbrake
-    b = np.array([x + .014, y + .003, z + .062])
-    rounded_box(m, RUBBER, b, (.010, .008, .024), .003)
-    e = b + np.array([0, .018, -.050])
-    sweep(m, METAL, [b, b * .35 + e * .65], X, circle(.0022, 6))
-    sweep(m, RUBBER, [b * .45 + e * .55, e], X, circle(.0036, 7), round_ends=2)
-    lathe(m, METAL, e, unit(e - b), [(.0016, 0), (.0016, .0035), (.0002, .0040)], 6)
+
+
+def handbrake(m, x, y, z, reach, rise, upright=False):
+    """The handbrake: a lever about a pin at (x, y, z), its grip's end `reach` ahead of the pin and `rise` over it. Lying between
+    two seats it has a leather sleeve, `upright` (in front of a bench, and in the tank) it stands in a slotted plate. The lever alone is
+    BRAKE; the plate, the ratchet and the boot stand still. Returns the pin and the middle of the grip, where a hand takes it."""
+    pin = np.array([x, y, z])
+    tip = pin + np.array([0, rise, -reach])
+    d = unit(tip - pin)
+    long_ = float(np.linalg.norm(tip - pin))
+    over = np.cross(d, X)                               # out of the lever, to the side it is pulled to
+    over = over if over @ (np.array([0, reach, rise])) > 0 else -over
+    grip = min(.034, long_ * .60)                       # 14 cm
+    at = lambda s, o=0.0: pin + d * s + over * o
+    # What stands still: two cheeks with the ratchet between them, the plate they are bolted to, a boot round the slot.
+    rounded_box(m, METAL, pin - Y * .0030, (.0200, .0022, .0300), .0009)
+    for s in (1, -1):
+        for e in (1, -1):
+            lathe(m, METAL, pin + np.array([s * .0076, -.0019, e * .0115]), Y, [(.0019, 0), (.0017, .0010), (.0002, .0013)], 6, crease=(1,))
+        cheek = [pin + X * s * .0046 + np.array([0, h, b]) for h, b in ((-.0025, .0085), (.0020, .0080), (.0062, .0040), (.0070, 0), (.0062, -.0040), (.0020, -.0080), (-.0025, -.0085))]
+        m.poly(METAL, cheek if s > 0 else cheek[::-1], X * s)
+        m.poly(METAL, cheek[::-1] if s > 0 else cheek, X * -s)
+        lathe(m, METAL, pin + X * s * .0046, X * s, [(.0026, 0), (.0024, .0012), (.0002, .0016)], 8, crease=(1,))
+    arc = np.linspace(-.9, .9, 10)
+    sweep(m, RUBBER, [pin + np.array([0, np.cos(q) * .0058, np.sin(q) * .0070]) for q in arc], X, rrect(.0030, .0010, .0004, 1))
+    # The lever: a pressed steel arm, the sleeve on it, the ring at its mouth and the button in its end.
+    neck = long_ - grip
+    sweep(m, BRAKE + "_metal", [at(-.0030), at(neck * .5, .0004), at(neck + .004)], X, rrect(.0024, .0030, .0010, 2), round_ends=1)
+    lathe(m, BRAKE + "_metal", at(neck - .0008), d, [(.0002, -.0006), (.0037, -.0004), (.0040, .0008), (.0037, .0020), (.0030, .0022)], 14)
+    if upright:
+        profile = [(.0028, 0), (.0033, .0030), (.0031, grip * .5), (.0034, grip - .0060), (.0044, grip - .0030), (.0040, grip - .0004), (.0022, grip)]
+    else:               # waisted, with a seam underneath and a swell before the button
+        profile = [(.0028, 0), (.0033, .0020), (.0031, grip * .32), (.0033, grip * .62), (.0037, grip - .0045), (.0034, grip - .0010), (.0022, grip)]
+    lathe(m, BRAKE, at(neck), d, profile, 16)
+    for k in range(4):  # rings for the fingers
+        s = neck + grip * (.24 + .15 * k)
+        a = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+        sweep(m, BRAKE, at(s) + .0031 * (np.cos(a)[:, None] * X + np.sin(a)[:, None] * over), d, circle(.0005, 4), closed=True)
+    lathe(m, BRAKE + "_metal", at(long_ - .0004), d, [(.0021, 0), (.0021, .0030), (.0016, .0038), (.0002, .0040)], 10, crease=(1,))
+    return pin, at(long_ - grip * .5)
 
 
 # ---------------------------------------------------------------- the whole room
@@ -541,6 +578,19 @@ def places(car, room):
     pedals(m, dx, fy, max(zd - .040, float(room.screen(abs(dx))) + .036))
     if not lever:
         gears(m, 0, fy + tunnel[1] - .001, min(zd + .050, z0 - .035), fam)
+    # The handbrake: between the seats, its grip just over the cushions; in a wide cab beside the driver's own seat, on a box as
+    # high as he sits. A bench leaves it no room: there it stands on the floor in front of it, leaning away from it.
+    base = fy + tunnel[1]
+    if first == "bench":
+        brake = handbrake(m, 0, base + .003, z0 - .071, .020, max(perch + .018 - base, .056), upright=True)
+    else:
+        reach = abs(dx)
+        beside = reach - min(.124, 2 * (room.half(z0) - reach) - .004, 2 * reach - .036) / 2 - .022
+        bx, bz = (np.sign(dx) * beside, z0 + .018) if beside > .012 else (0, z0 + .036)
+        low = max(base, perch - .026)
+        if bx or low - base > .004:
+            rounded_box(m, CARPET, (bx, (low + fy) / 2 - .001, bz - .014), (.030, low - fy - .002, .074), .004)
+        brake = handbrake(m, bx, low + .004, bz, .056, perch + .016 - low)
     overhead(car, room, dx, z0)
     for k, v in m.parts.items():
         for i in range(before.get(k, 0), len(v)):
@@ -554,8 +604,8 @@ def places(car, room):
     sx, sy, sz = seats[0]
     eye = (sx, min(max(sy + (EYE / 1.15 if st["box"] else EYE), look), float(h.C(sz)) - .030), sz + .012)
     seats = settle(car, seats, z0)
-    m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([wheel])}
-    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam) * small, 5)}
+    m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([wheel]), "brake": np.array(brake) * (-1, 1, 1)}
+    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam) * small, 5), "brake_turn": BRAKE_TURN}
 
 
 def wheel_place(car, c, z0):
