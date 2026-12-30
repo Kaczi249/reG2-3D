@@ -54,7 +54,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_vest_stripe", "ped_vest_pad", "ped_vest_badge", "ped_cig", "ped_ember", "ped_pupil",
              "ped_jacket", "ped_sleeve_jacket", "ped_sleeve_rolled", "ped_zip", "ped_collar", "ped_collar_crew",
              "ped_placket", "ped_button", "ped_watch", "ped_watch_face", "ped_mannequin",
-             "ped_mannequin_eye", "ped_mannequin_iris", "ped_mannequin_brow", "ped_mannequin_lip",
+             "ped_mannequin_brief",
              "ped_hoodie", "ped_sleeve_hoodie", "ped_sweater", "ped_sleeve_sweater",
              "ped_bomber", "ped_sleeve_bomber", "ped_coat", "ped_sleeve_coat",
              "ped_overshirt", "ped_sleeve_overshirt", "ped_bomber_zip", "ped_coat_trim",
@@ -177,11 +177,8 @@ MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_button": (0.30, 0.26, 0.18),
                  "ped_watch": (0.085, 0.072, 0.062),
                  "ped_watch_face": (0.38, 0.39, 0.42),
-                 "ped_mannequin": (0.80, 0.78, 0.74),
-                 "ped_mannequin_eye": (0.90, 0.89, 0.86),
-                 "ped_mannequin_iris": (0.26, 0.24, 0.22),
-                 "ped_mannequin_brow": (0.44, 0.39, 0.35),
-                 "ped_mannequin_lip": (0.69, 0.60, 0.56),
+                 "ped_mannequin": (0.66, 0.46, 0.34),
+                 "ped_mannequin_brief": (0.13, 0.14, 0.17),
                  # the pieces with a colour of their own on every look (PedSlot -1): the renderer takes these
                  "ped_suit": (0.055, 0.058, 0.070), "ped_sleeve_suit": (0.055, 0.058, 0.070),
                  "ped_longcoat": (0.050, 0.052, 0.060), "ped_sleeve_longcoat": (0.050, 0.052, 0.060),
@@ -294,9 +291,7 @@ MATERIAL_PBR = {
     "ped_helmet_visor": (0.15, 0.14), "ped_helmet_badge": (0.80, 0.30), "ped_vest_badge": (0.80, 0.30),
     "ped_longcoat": (0.0, 0.34), "ped_sleeve_longcoat": (0.0, 0.34), "ped_glasses_lens": (0.0, 0.08), "ped_glasses": (0.6, 0.30),
     "ped_watch": (0.0, 0.30), "ped_button": (0.55, 0.35),
-    "ped_mannequin": (0.0, 0.42),
-    "ped_mannequin_eye": (0.0, 0.14), "ped_mannequin_iris": (0.0, 0.14),
-    "ped_mannequin_brow": (0.0, 0.55), "ped_mannequin_lip": (0.0, 0.45),
+    "ped_mannequin": (0.0, 0.55),
 }
 
 bm = bmesh.new()
@@ -325,6 +320,7 @@ for name in MATERIALS:
 # (material, position, normal): the model's 43 059 vertices became ~28 500.)
 _vert_cache = {}
 strand_uv = {}   # BMVert -> (u, v): the locks carry their own uv, along the lock
+blood_of = {}    # BMVert -> 0..1: how red the skin is there (the face, the ears)
 shade_of = {}    # BMVert -> 0..1: shade laid on by hand (the roots of a lock, the ribs of a knit), times the baked one
 UV_DENSITY = 16.0  # tiles of the detail textures per metre
 
@@ -946,13 +942,71 @@ BODY_FACES = {f for f in bm.faces if f.material_index in (SHIRT, PANTS)}
 # (Turn 1066: 0.0158 / 0.0150 at the top were the jaw's own width once HEAD_SCALE drew the head in, so from the front
 # the jaw had no outline: the neck under it is now nine tenths of the lower jaw.)
 neck_girth = 1.0 + 0.35 * (girth - 1.0)
-_neck = ((torso[1] + 0.060, 0.0225), (torso[1] + 0.076, 0.0190), (neck[1] + 0.002, 0.0146), (neck[1] + 0.011, 0.0134))
+_neck = ((torso[1] + 0.050, 0.0265), (torso[1] + 0.060, 0.0222), (torso[1] + 0.074, 0.0178), (neck[1] + 0.000, 0.0148), (neck[1] + 0.011, 0.0138))
 _neck_rings = []
 for (_y0, _r0), (_y1, _r1) in zip(_neck, _neck[1:]):        # a ring every 2 mm, for the shade under the chin to fall across
     _n = max(1, int(round((_y1 - _y0) / 0.0022)))
     _neck_rings += [(Vector((0.0, _y0 + (_y1 - _y0) * _k / _n, 0.0)), (_r0 + (_r1 - _r0) * _k / _n) * neck_girth)
                     for _k in range(_n)]
-loft(_neck_rings + [(Vector((0.0, _neck[-1][0], 0.0)), _neck[-1][1] * neck_girth)], SKIN, neck_weights, sides=16, cap=False)
+_neck_rings += [(Vector((0.0, _neck[-1][0], 0.0)), _neck[-1][1] * neck_girth)]
+_neck_plain = ([float(q.y) for q, _r in _neck_rings], [float(r) for _q, r in _neck_rings])
+
+
+def neck_radius(a, y):
+    """The neck's surface: how far it stands off its axis at the angle `a` (0 the front, pi the nape) and height `y`.
+    On the plain tube of _neck lie the two cords that run from behind the ears to the pit of the throat, the hollows
+    beside them, the larynx and the windpipe under it, the two columns of the nape and the slope of the trapezius.
+    Everything that lies on the neck (masks, ink, the undressed body) reads it. Takes numbers or numpy arrays."""
+    y = np.asarray(y, float)
+    a = np.abs(np.mod(np.asarray(a, float) + math.pi, 2.0 * math.pi) - math.pi)
+
+    def hill(v, c, w):
+        return np.exp(-((v - c) / w) ** 2)
+
+    r = np.interp(y, *_neck_plain)
+    low, high = torso[1] + 0.066, neck[1] + 0.004
+    t = np.clip((y - low) / (high - low), 0.0, 1.0)
+    cord = 0.20 + 1.72 * t ** 0.80                           # where the cord is at this height
+    r = r - 0.0016 * np.cos(a) * (1.0 - t)                      # it leans forward off the shoulders
+    r = r + 0.00215 * hill(a, cord, 0.21) * (0.45 + 0.55 * np.sin(math.pi * np.clip(0.15 + 0.75 * t, 0.0, 1.0)))
+    r = r - 0.00150 * hill(a, cord - 0.46, 0.23) * t * (1.0 - 0.4 * t)              # beside the windpipe
+    r = r - 0.00150 * hill(a, cord + 0.55, 0.30) * (1.0 - t) ** 0.7 * np.clip(t * 6.0, 0.0, 1.0)     # over the collarbone
+    r = r + 0.00165 * hill(a, 0.0, 0.17) * hill(y, neck[1] - 0.0045, 0.0038)        # the larynx
+    r = r + 0.00045 * hill(a, 0.0, 0.26) * hill(y, neck[1] - 0.0120, 0.0080)
+    r = r - 0.00150 * hill(a, 0.0, 0.24) * hill(y, low + 0.0010, 0.0036)            # the pit of the throat
+    r = r + 0.00100 * hill(a, 2.72, 0.24) - 0.00110 * hill(a, math.pi, 0.17) * t    # the nape
+    return r + 0.0040 * hill(a, 2.00, 0.62) * np.clip(1.0 - t * 1.7, 0.0, 1.0) ** 2  # the trapezius
+
+
+def neck_shell(material, low, lift, top=None, sides=60):
+    """The neck's surface from the height `low` up, `lift` off it, as a tube of its own."""
+    ys = [y for y in _neck_plain[0] if y >= low and (top is None or y <= top)]
+    lines, made = [], []
+
+    def hill(v, c, w):
+        return math.exp(-((v - c) / w) ** 2)
+
+    for y in ys:
+        around = [2.0 * math.pi * k / sides for k in range(sides)]
+        lines.append([Vector((math.sin(a) * r, y, -math.cos(a) * r))
+                      for a, r in zip(around, (float(neck_radius(a, y)) + lift for a in around))])
+        made.append([vert(q, neck_weights(y)) for q in lines[-1]])
+        if lift == 0.0:                                      # the hollows lie in a shade finer than the baked one
+            t = max(0.0, min(1.0, (y - torso[1] - 0.066) / (neck[1] + 0.004 - torso[1] - 0.066)))
+            cord = 0.20 + 1.72 * t ** 0.80
+            for a, v in zip(around, made[-1]):
+                a = min(a, 2.0 * math.pi - a)
+                shade_of[v] = 1.0 - 0.15 * hill(a, cord - 0.44, 0.24) * t - 0.13 * hill(a, cord + 0.46, 0.28) * (1.0 - 0.6 * t) \
+                    - 0.12 * hill(a, 0.0, 0.20) * hill(y, torso[1] + 0.067, 0.0036)
+    for i in range(len(ys) - 1):
+        for k in range(sides):
+            j = (k + 1) % sides
+            centre = (lines[i][k] + lines[i + 1][j]) * 0.5
+            face([made[i][k], made[i][j], made[i + 1][j], made[i + 1][k]], material, Vector((centre.x, 0.0, centre.z)))
+    return made
+
+
+neck_shell(SKIN, _neck_plain[0][0], 0.0)
 
 # The head is a seventh of the body's height (0.0305 radius against the 0.422 rig): 0.0325 was a head and a half
 # too big next to the shoulders and made the figure read as a child in a coat.
@@ -1116,7 +1170,7 @@ FACE_TRAITS = [
     # the hero (8): the glare of GTA2's cover (turn 1072): heavy brows drawn down over narrow eyes, deep folds from a
     # broad nose to a wide mouth whose corners hang
     dict(bridge=1.22, nose_w=1.20, nose_len=1.00, tip=1.04, lips=0.76, cheek=1.6, hollow=1.0, chin=1.6, mouth=0.275,
-         lids=0.64, tilt=0.030, droop=1.15, fold=3.2, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.30)),
+         lids=0.66, tilt=0.030, droop=1.05, fold=2.5, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.30)),
     # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
     # a thin level mouth
     dict(bridge=1.18, nose_w=0.98, nose_len=1.05, tip=1.02, lips=0.74, cheek=1.0, hollow=1.35, chin=1.25, mouth=0.250,
@@ -1181,6 +1235,17 @@ def skin_shade(face_id, x, Y):
     return 1.0 - min(0.55, d)
 
 
+def skin_blood(face_id, x, Y):
+    """How much blood shows through the skin there (0..1): the cheeks, the tip and the wings of the nose, the lids and
+    the chin are redder than the forehead (models.frag.glsl reads it from the top fifth of the baked shade)."""
+    t, ax = FACE_TRAITS[face_id], abs(x)
+    b = 0.62 * bell(ax, 0.43, 0.17) * bell(Y, -0.17, 0.16)
+    b += 0.80 * bell(ax, 0.0, 0.13 * t["nose_w"]) * bell(Y, -0.25, 0.10)
+    b += 0.40 * bell(ax, EYE_X, 0.17) * bell(Y, 0.07, 0.035)
+    b += 0.35 * bell(ax, 0.0, 0.16) * bell(Y, -0.84, 0.10)
+    return min(1.0, b)
+
+
 def skin_point(face_id, a, Y):
     """The skin at ring angle `a` (0 = front) and height Y of a face, in skull radii."""
     hx, hz, zc = (v / s for v in skull_at(Y * s, FACE_TABLES[face_id]))
@@ -1217,10 +1282,22 @@ def skin_point(face_id, a, Y):
     Z -= 0.010 * t["fold"] * bell(ax, fold_x + 0.070, 0.050) * step(-0.60, -0.48, Y) * (1.0 - step(-0.30, -0.18, Y))
     # the middle of the face stands forward of the cheeks' sides: without it the face is a mask bent round a cylinder
     Z -= 0.022 * bell(Y, -0.20, 0.24) * bell(ax, 0.20, 0.22) * front
+    # the root of the nose lies back under the brow, the temples and the plane under the cheekbone fall away
+    Z += 0.030 * bell(Y, 0.150, 0.075) * bell(ax, 0.0, 0.115) * front
+    X -= sx * 0.026 * step(0.52, 0.70, ax) * bell(Y, 0.30, 0.15) * front
+    Z += 0.020 * bell(ax, 0.585, 0.10) * bell(Y, -0.30, 0.16) * front
+    # the crease over the lid, the bag and the hollow of the tear under the eye
+    crease = EYE_Y + t["lids"] * lid_open((ax - EYE_X) / EYE_HALF, True) + 0.036 + 0.010 * (ax - EYE_X) / EYE_HALF
+    Z += 0.014 * bell(Y, crease, 0.012) * (1.0 - step(0.80, 1.15, abs(ax - EYE_X) / EYE_HALF)) * front
+    Z -= 0.008 * bell(Y, 0.055, 0.020) * bell(ax, 0.31, 0.11) * front
+    Z += 0.012 * bell(Y + 0.35 * (ax - 0.22), 0.000, 0.020) * bell(ax, 0.23, 0.085) * front
+    # the edge of the jaw: the face turns under it along one line from the ear to the chin
+    jaw_y = -0.80 + 0.62 * step(0.20, 0.72, ax) ** 1.3
+    X += sx * 0.020 * bell(Y, jaw_y + 0.05, 0.075) * step(0.20, 0.42, ax) * t["chin"] ** 0.5
     # the muzzle, the chin and the crease between it and the lower lip
-    Z -= 0.040 * bell(Y, -0.53, 0.17) * bell(X, 0.0, 0.27)
-    Z -= 0.050 * bell(Y, -0.845, 0.11) * bell(X, 0.0, 0.20) * t["chin"]
-    Z += 0.022 * bell(Y, -0.695, 0.045) * bell(X, 0.0, 0.20)
+    Z -= 0.052 * bell(Y, -0.53, 0.17) * bell(X, 0.0, 0.27)
+    Z -= 0.058 * bell(Y, -0.845, 0.11) * bell(X, 0.0, 0.20) * t["chin"]
+    Z += 0.030 * bell(Y, -0.695, 0.045) * bell(X, 0.0, 0.20)
     # the nose
     n = EYE_Y + 0.04 + (Y - EYE_Y - 0.04) / t["nose_len"]
     if -0.42 < n < 0.30 and ax < 0.42:
@@ -1241,8 +1318,8 @@ def skin_point(face_id, a, Y):
         line = SEAM_Y - mouth_drop(t, ax)
         o = (Y - line) / max(0.12, open_)
         fade = 1.0 - step(0.75, 1.15, m)
-        Z -= 0.034 * bell(o, 0.034, 0.030) * fade * (0.7 + 0.3 * t["lips"])
-        Z -= 0.044 * bell(o, -0.045, 0.036) * fade * t["lips"]
+        Z -= 0.040 * bell(o, 0.030, 0.030) * fade * (0.7 + 0.3 * t["lips"])
+        Z -= 0.050 * bell(o, -0.045, 0.036) * fade * (0.35 + 0.65 * t["lips"])
         Z += 0.030 * bell(Y, line, 0.010) * (1.0 - step(0.9, 1.15, m))
         Z += 0.016 * bell(m, 1.05, 0.14) * bell(Y, line, 0.05)
     return X, Y, Z
@@ -1252,8 +1329,8 @@ def nose_ridge(n):
     """How far the ridge of the nose stands off the face at height n: the root between the eyes, the bridge, the tip
     and the step back to the upper lip."""
     # (a straighter bridge and a rounder tip than the first sculpt, whose nose was a ski jump in profile)
-    marks = ((-0.40, 0.0), (-0.372, 0.016), (-0.345, 0.090), (-0.315, 0.160), (-0.275, 0.196), (-0.235, 0.196),
-             (-0.16, 0.162), (-0.05, 0.122), (0.06, 0.082), (0.15, 0.050), (0.22, 0.030), (0.30, 0.0))
+    marks = ((-0.40, 0.0), (-0.372, 0.022), (-0.345, 0.108), (-0.315, 0.180), (-0.275, 0.216), (-0.235, 0.214),
+             (-0.16, 0.182), (-0.05, 0.137), (0.06, 0.084), (0.15, 0.040), (0.22, 0.014), (0.30, 0.0))
     for (n0, r0), (n1, r1) in zip(marks, marks[1:]):
         if n <= n1:
             return r0 + (r1 - r0) * max(0.0, (n - n0) / (n1 - n0))
@@ -1273,7 +1350,7 @@ def lid_open(e, upper):
     if abs(e) >= 1.0:
         return 0.0
     c = e + (0.12 if upper else -0.14) * (1.0 - e * e)     # the upper lid peaks inwards, the lower one outwards
-    return (0.046 if upper else 0.034) * max(0.0, 1.0 - abs(c) ** 2.2) ** 0.85     # (a relaxed eye: wider open it stares)
+    return (0.058 if upper else 0.037) * max(0.0, 1.0 - abs(c) ** 2.2) ** 0.85     # (a relaxed eye: wider open it stares)
 
 
 # The grid. Columns: X at the eye line for the front of the face, then ring angles round to the back of the head.
@@ -1376,6 +1453,7 @@ def grid_faces(points, vs, material_of, skip=None):
 
 
 SEAM_RINGS = []
+STITCHES = set()        # the threads' vertices: half sunk in the cloth, so the rays would find them buried and ink them black
 SHADE_FREE = set()      # faces that cast no baked shade: a relief finer than the grid of the cloth under it
 FACE_GRIDS = []      # per face (points, normals): the beards are laid on the same nodes
 
@@ -1395,6 +1473,7 @@ def build_face(face_id):
         for a, q, v in zip(FACE_COLUMNS, q_line, v_line):
             if abs(a) < 1.2:
                 shade_of[v] = skin_shade(face_id, q.x / s, (q.y - h0) / s)
+                blood_of[v] = skin_blood(face_id, q.x / s, (q.y - h0) / s)
     corner = {c for c, a in enumerate(FACE_COLUMNS) if abs(a) < _COLUMN_A[8] - 1e-6}      # columns inside the mouth
     first = {c for c, a in enumerate(FACE_COLUMNS) if abs(a) < _COLUMN_A[8] + 1e-6}
     eye_cells = {c for c, a in enumerate(FACE_COLUMNS)
@@ -1515,36 +1594,49 @@ for _fi in range(len(FACE_TABLES)):
 
 # The ears: a shell on rings about the ear's own centre, from the bowl at the canal over the inner fold and the
 # groove to the rolled rim, which dies away into the cheek at the front and into the lobe below.
-EAR_Y, EAR_Z = -0.035, 0.115
+EAR_Y, EAR_Z = -0.045, 0.120
 for sx in (1.0, -1.0):
-    sides = 22
-    radii = (0.22, 0.42, 0.58, 0.72, 0.86, 0.96, 1.00, 0.86)
+    sides = 28
+    radii = (0.16, 0.34, 0.48, 0.60, 0.70, 0.80, 0.89, 0.96, 1.00, 0.90)
     ears = []
     for q_r in radii:
         line = []
         for k in range(sides):
             th = 2.0 * math.pi * k / sides           # 0 up, a quarter turn is towards the back
             up, back = math.cos(th), math.sin(th)
-            rim = step(-0.55, 0.05, back + 0.55 * max(0.0, up)) * step(-0.95, -0.45, up + 0.3 * max(0.0, back))
-            if radii.index(q_r) == 7:
+            # the rolled rim runs from over the canal round the back and dies out above the lobe
+            rim = step(-0.80, -0.20, back + 0.80 * max(0.0, up)) * step(-0.80, -0.35, up + 0.25 * max(0.0, back))
+            lobe = step(0.45, 0.85, -up)
+            if q_r is radii[-1]:
                 h = -0.075
             else:
-                h = (0.004 * bell(q_r, 0.0, 0.4) + rim * (0.050 * bell(q_r, 0.62, 0.13) + 0.070 * bell(q_r, 0.95, 0.10))
-                     + 0.034 * (1.0 - rim) * step(0.3, 0.7, q_r) * (1.0 - 0.6 * step(0.8, 1.0, q_r)))
-            y = EAR_Y + up * q_r * (0.205 if up > 0.0 else 0.190) + 0.02 * back * q_r
-            z = EAR_Z + back * q_r * (0.125 if up > 0.0 else 0.125 - 0.040 * up * up) + 0.05 * (y - EAR_Y)
+                h = (-0.030 * (1.0 - step(0.15, 0.50, q_r)) * (1.0 - lobe)                                      # the bowl
+                     + rim * (0.050 * bell(q_r, 0.56, 0.10) * (1.0 - 0.35 * max(0.0, up)) - 0.012 * bell(q_r, 0.78, 0.08)
+                              + 0.058 * bell(q_r, 0.93, 0.075))
+                     + 0.046 * bell(back, -0.95, 0.42) * bell(q_r, 0.46, 0.20) * bell(up, -0.10, 0.42)           # the tragus
+                     + 0.034 * lobe * step(0.25, 0.70, q_r) * (1.0 - 0.6 * step(0.85, 1.0, q_r)))
+            tall = 0.225 if up > 0.0 else 0.215
+            wide = (0.128 if back > 0.0 else 0.112) * (1.0 + 0.10 * up - 0.28 * lobe)
+            y = EAR_Y + up * q_r * tall + 0.02 * back * q_r
+            z = EAR_Z + back * q_r * wide + 0.20 * (y - EAR_Y)                          # it leans back
             skull_x = skull_at(y * s)[0] / s * math.sqrt(max(0.05, 1.0 - (z / 0.95) ** 2))
-            line.append(Vector((sx * (skull_x + 0.012 + h + 0.006 + 0.14 * max(-0.06, z - EAR_Z + 0.06)) * s,
+            line.append(Vector((sx * (skull_x + 0.012 + h + 0.006 + 0.24 * max(-0.06, z - EAR_Z + 0.05)) * s,
                                 h0 + y * s, z * s)))
         ears.append(line)
     vs = [[vert(q, "Head") for q in line] for line in ears]
-    mid = vert(Vector((sum((q.x for q in ears[0]), 0.0) / sides, h0 + EAR_Y * s, EAR_Z * s)), "Head")
+    mid = vert(Vector((sum((q.x for q in ears[0]), 0.0) / sides - sx * 0.010 * s, h0 + EAR_Y * s, EAR_Z * s)), "Head")
+    shade_of[mid] = 0.50
+    for q_r, line in zip(radii, vs):
+        for k, v in enumerate(line):
+            up = math.cos(2.0 * math.pi * k / sides)
+            shade_of[v] = 1.0 - (0.42 * bell(q_r, 0.16, 0.22) + 0.24 * bell(q_r, 0.78, 0.07)) * (1.0 - step(0.45, 0.85, -up))
+            blood_of[v] = 0.55 * step(0.40, 0.95, q_r)
     for k in range(sides):
         j = (k + 1) % sides
         face([mid, vs[0][k], vs[0][j]], SKIN, Vector((sx, 0.0, 0.0)))
         for r in range(len(radii) - 1):
-            out_ = Vector((sx, 0.0, 0.0)) if r < 5 else (ears[r][k] - Vector((ears[r][k].x, h0 + EAR_Y * s, EAR_Z * s)))
-            if r == 6:
+            out_ = Vector((sx, 0.0, 0.0)) if r < 7 else (ears[r][k] - Vector((ears[r][k].x, h0 + EAR_Y * s, EAR_Z * s)))
+            if r == 8:
                 out_ = out_ - Vector((sx * 0.01, 0.0, 0.0))
             face([vs[r][k], vs[r][j], vs[r + 1][j], vs[r + 1][k]], SKIN, out_)
 
@@ -1874,7 +1966,8 @@ def comb(whorl, down=0.0, back=0.0, side=0.0):
 
 
 def smooth_cap(edge, material, k=1.022, k_top=1.050, out=0.0005, sides=40, rows=8, rip=0.0004, rip_n=9, **more):
-    hair_cap(edge, material, k=k, k_top=k_top, out=out, sides=sides, rows=rows, rip=rip, rip_n=rip_n, **more)
+    more.setdefault("dome", 0.0200)                  # a round crown: without it the last rows end in a point
+    hair_cap(edge, material, k=k, k_top=k_top, out=out, sides=sides, rows=max(rows, 13), rip=rip, rip_n=rip_n, **more)
 
 
 # 0 — a short cut with a side parting: the sides and the back lie down, the top is combed over from the parting
@@ -2194,7 +2287,7 @@ def build_beard(style, face_id):
             dl.append(d)
             # (stubble never dips under the skin: its edge cut the cheek in a ragged line from the ear to the mouth;
             # it ends where its shade has faded to the skin's instead)
-            pl.append(q + n * ((max(0.0016, d) if style == 4 else d) * s))
+            pl.append(q + n * ((max(0.0042, d) if style == 4 else d) * s))
         depth.append(dl)
         raised.append(pl)
     vs = {}
@@ -2389,15 +2482,15 @@ box((0.0, pelvis[1] + 0.017, -(_belt_z * girth + 0.0010)), (0.0128, 0.0108, 0.00
 # neck, where the popped shirt collar would stand — the tee has no collar to pop.
 body([(0.0318, torso[1] + 0.0764, 0.0262), (0.0304, torso[1] + 0.0792, 0.0254), (0.0278, torso[1] + 0.0812, 0.0240),
       (0.0252, torso[1] + 0.0814, 0.0226), (0.0232, torso[1] + 0.0796, 0.0210)], COLLAR_CREW, "Chest", sides=24, cap=False)
-# The mannequin layer (further down) takes its arms from the long sleeve's own arm loft — the fuller deltoid and
-# forearm (the bare arm is the 0.84 copy the sleeves are cut to leave room for), and leaves the ankle hems out.
 
 
 def seam(points, material, bone, radius=0.00038, shade=0.64):
     """A line of stitching: a thread lying on the cloth, half sunk in it and darker than it."""
     built = loft([(Vector(q), radius) for q in points], material, bone, sides=4, cap=False)
     for f_ in built:
-        shade_of.update((v, shade) for v in f_.verts)
+        shade_of.update((v, 0.45 + 0.55 * shade) for v in f_.verts)
+        STITCHES.update(f_.verts)
+        SHADE_FREE.add(f_)
     return built
 
 
@@ -2745,7 +2838,8 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
 def thread(line, material, radius=0.00034, shade=0.74):
     """seam() along the cloth's own vertices, with their weights."""
     for f_ in loft([(q, radius, 1.0, 1.0, w) for q, w in line], material, None, sides=4, cap=False):
-        shade_of.update((v, shade) for v in f_.verts)
+        shade_of.update((v, 0.45 + 0.55 * shade) for v in f_.verts)
+        STITCHES.update(f_.verts)
         SHADE_FREE.add(f_)
 
 
@@ -2781,7 +2875,7 @@ def sleeve_radii(upper, elbow, mid, wrist, cuff):
 # Where cloth creases. A sleeve: pulled from the armpit across the arm, broken in the bend of the elbow, and in short
 # slanting puckers where it stands on the cuff.
 def arm_drape(amount, cuff):
-    k, e, c = 0.0012 * amount, _el[1], cuff
+    k, e, c = 0.0015 * amount, _el[1], cuff
     return drape([
         (-1.6, _sh[1] - 0.026, 0.2, _sh[1] - 0.044, 0.0032, 1.1 * k), (-1.9, _sh[1] - 0.036, -3.4, _sh[1] - 0.052, 0.0032, k),
         (1.9, _sh[1] - 0.034, 0.7, _sh[1] - 0.052, 0.0034, 0.8 * k),
@@ -2796,7 +2890,7 @@ def arm_drape(amount, cuff):
 def torso_drape(amount, hem, gather=1.0):
     """The torso: drag lines from the armpits over the chest and the shoulder blades, a slanting fold in the flanks, and the
     puckers standing on the hem (`gather`: how much cloth is taken in there)."""
-    k, g, t = 0.0012 * amount, hem, torso[1]
+    k, g, t = 0.0016 * amount, hem, torso[1]
     lines = [
         (1.30, t + 0.049, 0.45, t + 0.030, 0.0036, 1.1 * k), (-1.30, t + 0.050, -0.52, t + 0.033, 0.0036, 1.1 * k),
         (1.42, t + 0.041, 0.80, t + 0.008, 0.0040, 1.1 * k), (-1.42, t + 0.040, -0.70, t + 0.012, 0.0040, 1.0 * k),
@@ -3008,7 +3102,6 @@ def _wrist_skin():
 
 _wrist_skin()
 
-ARM_RINGS = {}      # side -> (y, x, radius) of the arm from the shoulder down, for the mannequin's armpits
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     sh = p("UpperArm" + side)
     shb = p("Shoulder" + side)
@@ -3040,8 +3133,6 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                     {"Chest": 0.04, "UpperArm" + side: 0.96}))
         return out
 
-    ARM_RINGS[side] = [(c.y, c.x, r) for c, r, _w, _d, _b in deltoid(1.0)]
-
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The
     # model carries every sleeve variant at once and the renderer draws the one the body's outfit names, so an arm
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
@@ -3058,8 +3149,6 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     ]
     # (its top is inside the short sleeve: no look goes without one)
     cloth_tube([(Vector((sh[0], SHORT_CUFF_Y + 0.0120, 0.0)), 0.0118 * girth)] + bare, SKIN_ARM, arm_w, sides=16, depth=0.94, cap=(False, False))
-    cloth_tube(deltoid(0.93) + bare, MATERIALS.index("ped_mannequin"), arm_w, sides=14, depth=0.92,
-               cap=(True, False))
 
     # The bare arm from the shoulder down, for what has no sleeve at all (the hero's gilet); drawn instead of SKIN_ARM.
     cloth_tube(deltoid(0.98) + bare, MATERIALS.index("ped_gilet_skin"), arm_w, sides=18, depth=0.94, cap=(True, False))
@@ -3191,7 +3280,7 @@ def on_trousers(a, y, lift=0.0002):
     return around(TROUSER_CLOTH, a, y, lift)
 
 
-SEAM_FACES = []     # not on the mannequin
+SEAM_FACES = []
 SEAM_FACES += seam([on_trousers(0.17 * step(-0.030, -0.018, d), pelvis[1] + d) for d in (-0.030, -0.027, -0.023, -0.018, -0.006, 0.005)],
                    PANTS, trouser_weights_y)
 for _s in (1.0, -1.0):
@@ -3636,7 +3725,7 @@ _jacket_tree = over({JACKET})
 
 # the collar: turned down over the shoulders, its points on the chest either side of the V (the official render)
 turned_collar(JACKET, over({JACKET, SLEEVE_JACKET, SHIRT, COLLAR_CREW}), (0.0318 * girth, 0.0286 * girth), torso[1] + 0.0890, torso[1] + 0.0790,
-              0.60, 0.0125, (0.0272 * girth, torso[1] + 0.0475))
+              0.60, 0.0082, (0.0262 * girth, torso[1] + 0.0500), lift=0.0018)
 
 # the zip on the closed part of the front and its pull at the top
 welt([(0.0, _jk_hem + 0.0010), (0.0, torso[1] + 0.0110)], jacket_front, ZIP, wide=0.0046, high=0.0014)
@@ -3780,7 +3869,7 @@ COAT_SLACK = 0.0050
 _coat_y0 = pelvis[1] + 0.002
 _coat_y1 = pelvis[1] - 0.034
 _coat_hx0, _coat_hz0 = loose_section(_coat_y0, COAT_SLACK)
-_coat_hx1, _coat_hz1 = _coat_hx0 + 0.0030, _coat_hz0 + 0.0030
+_coat_hx1, _coat_hz1 = _coat_hx0 + 0.0048, _coat_hz0 + 0.0044
 
 
 def coat_bone(point):
@@ -3841,7 +3930,7 @@ for _i in range(5):
                   _belt_r[_k] * (1.0 if _i in (1, 2, 3) else 0.25) + Vector((0.0, (-0.03, 0.0, 0.0, 0.0, 0.03)[_i], 0.0)))
 box((0.0, waist, _belt_r[0].z - 0.0036), (0.0140 * girth, 0.0125, 0.0030), COAT_TRIM, torso_weights(waist))
 turned_collar(COAT, over({COAT, SLEEVE_COAT}), (0.0322 * girth, 0.0290 * girth), torso[1] + 0.0915, torso[1] + 0.0800,
-              0.40, 0.0150, (0.0262 * girth, torso[1] + 0.0480), lift=0.0030)
+              0.40, 0.0100, (0.0252 * girth, torso[1] + 0.0500), lift=0.0020)
 for _sx in (1.0, -1.0):                                     # the two chest pockets and their flaps
     front_patch(COAT, [(torso[1] + 0.014, _sx * 0.0262 * girth, 0.0096 * girth),
                        (torso[1] + 0.036, _sx * 0.0262 * girth, 0.0100 * girth)],
@@ -3867,7 +3956,7 @@ tailored_top(loose_cut(OVERSHIRT_SLACK), _os_hem, sleeve_radii(0.0146, 0.0145, 0
 overshirt_front = front_of({OVERSHIRT})
 _overshirt_tree = over({OVERSHIRT})
 turned_collar(OVERSHIRT, over({OVERSHIRT, SLEEVE_OVERSHIRT, SHIRT, COLLAR_CREW}), (0.0306 * girth, 0.0276 * girth), torso[1] + 0.0870,
-              torso[1] + 0.0780, 0.60, 0.0095, (0.0262 * girth, torso[1] + 0.0520), lift=0.0022)
+              torso[1] + 0.0780, 0.60, 0.0070, (0.0252 * girth, torso[1] + 0.0530), lift=0.0015)
 for _sx in (1.0, -1.0):                                     # the two flap chest pockets
     _px = _sx * 0.0270 * girth
     front_patch(OVERSHIRT, [
@@ -3946,8 +4035,8 @@ tailored_top(loose_cut(0.0040), _su_hem, sleeve_radii(0.0142, 0.0141, 0.0128, 0.
              gap=lambda y: max(_su_open(y), 0.0105 * step(_su_button - 0.010, _su_hem, y)))
 suit_front = front_of({SUIT})
 _suit_tree = over({SUIT})
-turned_collar(SUIT, over({SUIT, SLEEVE_SUIT, SHIRT}), (0.0312 * girth, 0.0280 * girth), torso[1] + 0.0862, torso[1] + 0.0770, 0.60, 0.0085,
-              (0.0232 * girth, torso[1] + 0.0330), lift=0.0022)
+turned_collar(SUIT, over({SUIT, SLEEVE_SUIT, SHIRT}), (0.0312 * girth, 0.0280 * girth), torso[1] + 0.0862, torso[1] + 0.0770, 0.60, 0.0056,
+              (0.0226 * girth, torso[1] + 0.0350), lift=0.0014)
 for _sx in (1.0, -1.0):                                     # the lapels under the collar, down to the button, and the pocket flaps
     _lap = [(_su_button + 0.004, 0.0020), (_su_button + 0.014, 0.0050), (torso[1] + 0.028, 0.0085), (torso[1] + 0.0400, 0.0100)]
     front_patch(SUIT, [(_y, _sx * (_su_open(_y) + _w * 0.5 + 0.0008), _w * 0.5) for _y, _w in _lap], 0.0, 0.0018, cols=4, front=suit_front)
@@ -4015,8 +4104,8 @@ tailored_top(longcoat_section, _lc_hem, sleeve_radii(0.0154, 0.0153, 0.0141, 0.0
              vent=lambda y: 0.0035 * step(_lc_slit, _lc_slit - 0.030, y))
 longcoat_front = front_of({LONGCOAT})
 _longcoat_tree = over({LONGCOAT})
-turned_collar(LONGCOAT, over({LONGCOAT, SLEEVE_LONGCOAT, SHIRT}), (0.0322 * girth, 0.0290 * girth), torso[1] + 0.0925, torso[1] + 0.0800, 0.56, 0.0150,
-              (0.0300 * girth, torso[1] + 0.0380), lift=0.0028)
+turned_collar(LONGCOAT, over({LONGCOAT, SLEEVE_LONGCOAT, SHIRT}), (0.0322 * girth, 0.0290 * girth), torso[1] + 0.0925, torso[1] + 0.0800, 0.56, 0.0096,
+              (0.0284 * girth, torso[1] + 0.0400), lift=0.0018)
 back_seam(_longcoat_tree, torso[1] + 0.0430, LONGCOAT)
 for _sx in (1.0, -1.0):                                     # the hand pockets, slanted, with their flaps
     welt([(_sx * 0.0290 * girth, pelvis[1] + 0.0020), (_sx * 0.0385 * girth, pelvis[1] + 0.0220)], longcoat_front, LONGCOAT, wide=0.0062, high=0.0018)
@@ -4135,8 +4224,7 @@ for _c in range(len(FACE_COLUMNS)):
     face([vert(Vector((0.0, h0 + 1.145 * s, 0.05 * s)), "Head"), _hood_vs[-1][_c], _hood_vs[-1][(_c + 1) % len(FACE_COLUMNS)]],
          MATERIALS.index("ped_balaclava"), Vector((0.0, 1.0, 0.0)))
 for _name, _low, _lift in (("ped_mask", torso[1] + 0.0815, 0.0012), ("ped_balaclava", torso[1] + 0.0700, 0.0014)):      # round the neck
-    loft([(Vector((0.0, _y, 0.0)), _r + _lift) for _y, _r in ((q.y, r) for q, r in _neck_rings) if _y >= _low]
-         + [(Vector((0.0, _neck[-1][0], 0.0)), _neck[-1][1] * neck_girth + _lift)], MATERIALS.index(_name), neck_weights, sides=18, cap=False)
+    neck_shell(MATERIALS.index(_name), _low, _lift)
 
 # --- the scientist's rig: the black meter on the chest with its yellow sign, the wide belt with the dial, the hose
 _lab_y = torso[1] + 0.0190
@@ -4511,7 +4599,6 @@ def irezumi(u, v, size):
 
 _tn, _tm = 132, 36
 _t_low, _t_high = torso[1] + 0.0780, _neck[-1][0]
-_t_radius = ramp([(q.y, r) for q, r in _neck_rings] + [(_neck[-1][0], _neck[-1][1] * neck_girth)])
 _t_edge = lambda a: _t_low + (_t_high - _t_low) * (0.55 * step(0.45, 1.5, abs(a)) + 0.20 + 0.20 * abs(math.sin(2.5 * a)) * step(0.4, 1.0, abs(a)))     # open at the throat
 _t_grid = {}
 
@@ -4520,7 +4607,7 @@ def neck_ink(k, r):
     k %= _tn
     if (k, r) not in _t_grid:
         a, y = -math.pi + 2.0 * math.pi * k / _tn, _t_low + (_t_high - _t_low) * r / _tm
-        rad = _t_radius(y) + 0.00030
+        rad = float(neck_radius(a, y)) + 0.00034
         _t_grid[(k, r)] = vert(Vector((math.sin(a) * rad, y, -math.cos(a) * rad)), neck_weights(y))
     return _t_grid[(k, r)]
 
@@ -4780,117 +4867,204 @@ for _strap_y in (_hip[1] - 0.086, _hip[1] - 0.030):
         (Vector((_hip[0], _strap_y - 0.0045, 0.0)), _strap_r),
     ], HOLSTER, leg_weights(".R"), sides=10, depth=0.94, cap=(False, False))
 
-# ---- the mannequin layer: the base character body (the NEKKID cheat's store dummy) -------------------------------
-# The naked-dummy look (port/3D/ped_looks.hpp, remap 26 -> kPedMannequin) is the base character body that the
-# clothes can be laid back over: the ped's own geometry copied into neutral plastic — the torso (ped_shirt), the
-# hips (the trouser shell only up to the shirt's hem ring), the legs (ped_pants, without the ankle hems), the arms
-# (the long sleeve's own arm loft — the fuller deltoid and forearm; the bare arm is the 0.84 copy the sleeves are
-# cut to leave room for), the neck, cranium, ears, hands and eyelids (ped_skin), the smooth face shape 0 with its
-# nose (ped_skin_f0) and the face's own detail — eyeballs, irises, pupils, brows, lashes, lips, nostrils and the
-# mouth seam in their own shades (ped_mannequin_eye/iris/brow/lip) — and bare feet built below (the low shoe and
-# the boot-sized sole slab read as footwear). The copies keep the source points and skin weights, so the mannequin
-# takes every pose the ped does, and PedWears draws it alone: kPedMannequin hides every other ped part.
+# ---- the undressed body (the NEKKID cheat's look) ----------------------------------------------------------------
+# The naked-dummy look (port/3D/ped_looks.hpp, remap 26 -> kPedMannequin) is a man in short trunks: the body in the
+# look's own skin colour, with the muscles a body has and nothing drawn on it, and the trunks in a dark cloth of their own.
+# The trunk, the neck, the arms and the legs are one surface cut in the tailor's shop (dummy_body); the bare feet are built
+# below. The head, the hair, the beard and the hands are the ped's own: PedWears draws them with it and hides the clothes.
 MANNEQUIN = MATERIALS.index("ped_mannequin")
-MANNEQUIN_EYE = MATERIALS.index("ped_mannequin_eye")
-MANNEQUIN_IRIS = MATERIALS.index("ped_mannequin_iris")
-MANNEQUIN_BROW = MATERIALS.index("ped_mannequin_brow")
-MANNEQUIN_LIP = MATERIALS.index("ped_mannequin_lip")
-MANNEQUIN_FACE0 = MATERIALS.index("ped_skin_f0")
-MANNEQUIN_COLOURS = {EYE: MANNEQUIN_EYE, IRIS: MANNEQUIN_IRIS, PUPIL: MANNEQUIN_IRIS, MATERIALS.index("ped_brow_f0"): MANNEQUIN_BROW,
-                     MATERIALS.index("ped_lip_f0"): MANNEQUIN_LIP, MATERIALS.index("ped_seam_f0"): MANNEQUIN_LIP}
-MANNEQUIN_PARTS = {SHIRT, PANTS, SKIN_LEG, SKIN, MANNEQUIN_FACE0, EYE, IRIS, PUPIL, MATERIALS.index("ped_brow_f0"),
-                   MATERIALS.index("ped_lip_f0"), MATERIALS.index("ped_seam_f0")}
-# The mannequin has no waistband: its hips are the trouser shell only up to the shirt's hem ring (pelvis + 0.012).
-# Above that row the shell's waistband rim (the belt band, 2.4 mm proud of the shirt) is left out of the copy and
-# the shirt's own hem ring is moved out onto the hip ring the shell ended at, so the body tapers from the hips to
-# the waist in one smooth surface — no belt, no rim, no rolled edge.
-MANNEQUIN_WAIST_Y = pelvis[1] + 0.012
-# Slimmer hips and legs than the clothes' shells: the trouser shell wraps the thighs with a 1.7 mm margin on a 0.94
-# depth, and the thigh tops carry it out to 0.051 half width against the 0.0475 chest. The mannequin scales its
-# lower body horizontally about the centre line — 1.0 at the waist ring, down to MANNEQUIN_SLIM a few millimetres
-# under it — so the hips sit inside the chest (0.042 half width against the 0.046 chest, 0.048 before).
-MANNEQUIN_SLIM = 0.86
-def _mannequin_slim(y):
-    t = (MANNEQUIN_WAIST_Y - y) / 0.006
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    t = t * t * (3.0 - 2.0 * t)
-    return 1.0 - (1.0 - MANNEQUIN_SLIM) * t
+MANNEQUIN_BRIEF = MATERIALS.index("ped_mannequin_brief")
 
 
-def _mannequin_leg(y):
-    """The leg's own extra pull-in at its top: the thigh loft's top ring is the widest point of the trouser shell and
-    its tube pokes a fraction of a millimetre through the hip shell at the side (the shell samples 14 angles, the leg
-    10); the bare leg is drawn 4.5 % slimmer over its top 25 mm so the hip stays a clean surface."""
-    if y <= THIGH_TOP_Y - 0.025:
-        return 1.0
-    t = min(1.0, (y - (THIGH_TOP_Y - 0.025)) / 0.025)
-    t = t * t * (3.0 - 2.0 * t)
-    return 1.0 - 0.045 * t
+def dummy_body():
+    def section(y):
+        """The waist runs into the hips and the hips into the legs without a belt line."""
+        k = step(pelvis[1] + 0.034, pelvis[1] - 0.004, y)
+        (ax, az), (bx, bz) = torso_section(max(y, waist)), hip_ellipse(min(y, pelvis[1] - 0.004))
+        return (ax + (bx * 0.955 - ax) * k) * girth, (az + (bz * 0.93 - az) * k) * girth
+
+    top_y = SHIRT_PROFILE[-1][0]
+    ty = torso[1]
+
+    def closing(y):
+        hx, hz = section(min(y, top_y))
+        k = max(0.0, y - top_y) * 1.5
+        return max(0.010, (hx - k) * (1.0 - 0.085 * bell(y, waist + 0.004, 0.020))), max(0.010, (hz - k) * (1.0 - 0.05 * bell(y, waist + 0.004, 0.020)))
+
+    # the throat: a hair over the neck's own skin where it leaves the shoulders, and under it again below the jaw
+    neck_top = _neck[-1][0] - 0.0020
+    def throat(q):
+        return (neck_radius(np.arctan2(q[:, 0], -q[:, 2]), np.clip(q[:, 1], _neck[1][0], neck_top + 0.010))
+                + 0.0010 - 0.0016 * tailor.smoothstep(_neck[1][0], neck_top, q[:, 1]))
+
+    trunk = tailor.Trunk(closing, CROTCH_Y - 0.03, top_y + 0.04, 2.08, smooth=0.0050)
+    arm = tailor.Limb((_sh[0], _sh[1]), _sh[0], _sh[1] - SHOULDER_DROP,
+                      [(y, k * girth) for y, k in ((_sh[1] - 0.0120, 0.0134), (_sh[1] - 0.0340, 0.0122), (_el[1] + 0.0140, 0.0102),
+                                                   (_el[1], 0.0098), (_el[1] - 0.0140, 0.0104), (_wr[1] + 0.0260, 0.0088), (_wr[1] + 0.0215, 0.0085), (_wr[1] + 0.0170, 0.0077), (_wr[1] + 0.0120, 0.0066))],
+                      ARM_SPREAD, smooth=0.0016)     # it ends inside the hand's own skin (WRIST_SKIN)
+    leg = tailor.Limb((THIGH_CX, THIGH_HIP_Y), THIGH_CX, THIGH_HIP_Y - 0.002, [(y, k * girth) for y, k, _z in BARE_LEG], LEG_SPREAD,
+                      smooth=0.0050)
+    shoulder = arm.turn(np.array([[_sh[0], _sh[1] - SHOULDER_DROP, 0.0]]), np.array([ARM_SPREAD]))[0]
+    r0 = float(arm.r(_sh[1] - SHOULDER_DROP))
+
+    def half(q):
+        body_ = np.maximum(trunk(q), CROTCH_Y + 0.004 - q[:, 1])
+        body_ = tailor.smooth_union(body_, leg(q), 0.0130)
+        a = tailor.smooth_union(arm(q), tailor.capsule(q, (0.034, _sh[1] - 0.0062, 0.0), shoulder, 0.0133, r0, 1.16), 0.008)
+        body_ = tailor.smooth_union(body_, a, 0.0130)
+        up = np.maximum(np.hypot(q[:, 0], q[:, 2]) - throat(q), ty + 0.045 - q[:, 1])
+        return tailor.smooth_union(body_, up, 0.0110) - 1.35 * muscles(q)
+
+    def muscles(q):
+        """How far the flesh stands out of the plain body (below zero: a hollow). The front is -z."""
+        x, y, z = q[:, 0], q[:, 1], q[:, 2]
+
+        def b(u, u0, su, v, v0, sv):
+            return np.exp(-((u - u0) / su) ** 2 - ((v - v0) / sv) ** 2)
+        out = np.zeros(len(q))
+        front, back = tailor.smoothstep(-0.004, -0.018, z), tailor.smoothstep(0.004, 0.018, z)
+        torso_ = tailor.smoothstep(0.060, 0.050, x)
+        for amp, x0, sx, y0, sy in (
+                (0.0030, 0.0220, 0.0150, ty + 0.0470, 0.0115),      # the chest
+                (-0.0011, 0.0230, 0.0130, ty + 0.0310, 0.0036),     # its lower edge
+                (-0.0012, 0.0, 0.0036, ty + 0.0440, 0.0170),        # the breastbone
+                (-0.0013, 0.0, 0.0050, ty + 0.0690, 0.0045),        # the hollow of the throat
+                (0.0009, 0.0090, 0.0065, waist + 0.0160, 0.0300),   # the belly's two straps
+                (-0.0008, 0.0, 0.0030, waist + 0.0180, 0.0260),     # and the line between them
+                (-0.0008, 0.0195, 0.0040, waist + 0.0120, 0.0240),  # and beside them
+                (0.0012, 0.0330, 0.0080, pelvis[1] + 0.0200, 0.0080)):   # over the hip bone
+            out += amp * front * torso_ * b(x, x0, sx, y, y0, sy)
+        line = np.clip((x - 0.006) / 0.032, 0.0, 1.0)               # the collarbone
+        out += 0.0011 * front * np.exp(-((y - (ty + 0.0640 + 0.0060 * line)) / 0.0026) ** 2) * tailor.smoothstep(0.004, 0.010, x) * tailor.smoothstep(0.046, 0.036, x)
+        for amp, x0, sx, y0, sy in (
+                (0.0017, 0.0230, 0.0110, ty + 0.0460, 0.0140),      # the shoulder blade
+                (-0.0009, 0.0220, 0.0120, ty + 0.0270, 0.0050),     # under it
+                (0.0015, 0.0370, 0.0090, ty + 0.0220, 0.0170),      # the broad muscle of the back
+                (-0.0019, 0.0, 0.0044, ty + 0.0080, 0.0420),        # the spine
+                (0.0011, 0.0105, 0.0060, waist + 0.0020, 0.0220),   # and the ropes beside it
+                (0.0030, 0.0190, 0.0130, pelvis[1] - 0.0180, 0.0140)):   # the seat
+            out += amp * back * torso_ * b(x, x0, sx, y, y0, sy)
+        # the limbs, in their own rest pose
+        for limb, spread, own, bulges in (
+                (arm, ARM_SPREAD, tailor.smoothstep(0.050, 0.064, x) * tailor.smoothstep(THIGH_HIP_Y - 0.010, THIGH_HIP_Y + 0.010, y + 0.9 * (x - 0.050)), (
+                    (0.0010, 0.9, 0.0, _sh[1] - 0.0240, 0.0130),    # amount, way out, way back, height, reach: the deltoid
+                    (0.0018, 0.0, -1.0, _sh[1] - 0.0380, 0.0110),   # the biceps
+                    (0.0015, 0.2, 1.0, _sh[1] - 0.0330, 0.0130),    # the triceps
+                    (0.0013, 0.8, -0.5, _el[1] - 0.0130, 0.0100),   # the forearm
+                    (0.0008, 0.0, 1.0, _el[1], 0.0040))),           # the elbow
+                (leg, LEG_SPREAD, tailor.smoothstep(THIGH_HIP_Y - 0.004, THIGH_HIP_Y - 0.026, y), (
+                    (0.0020, 0.35, -1.0, THIGH_KNEE_Y + 0.0480, 0.0220),    # the front of the thigh
+                    (0.0014, -0.9, -0.7, THIGH_KNEE_Y + 0.0150, 0.0080),    # its drop inside the knee
+                    (0.0010, 0.9, -0.6, THIGH_KNEE_Y + 0.0230, 0.0100),     # and outside
+                    (0.0013, 0.0, -1.0, THIGH_KNEE_Y + 0.0010, 0.0052),     # the knee cap
+                    (-0.0009, 0.0, 1.0, THIGH_KNEE_Y, 0.0080),              # the hollow behind it
+                    (0.0014, 0.0, 1.0, THIGH_KNEE_Y + 0.0380, 0.0180),      # the back of the thigh
+                    (0.0030, 0.25, 1.0, THIGH_KNEE_Y - 0.0270, 0.0145),     # the calf
+                    (-0.0010, 0.0, 1.0, _ankle_y + 0.0250, 0.0090)))):      # the tendon above the heel
+            r = limb.turn(q, np.full(len(q), -spread))
+            ax, az = r[:, 0] - limb.cx, r[:, 2]
+            far = np.maximum(np.hypot(ax, az), 1e-6)
+            for amp, wx, wz, y0, sy in bulges:
+                w = math.hypot(wx, wz)
+                way = np.clip((ax * wx + az * wz) / (far * w), 0.0, 1.0)
+                out += amp * own * way ** 2 * np.exp(-((r[:, 1] - y0) / sy) ** 2)
+        return out
+
+    s1 = np.array([0.0555, _sh[1] - 0.0210])
+    along = np.array([0.0600, _sh[1] + 0.006]) - s1
+    along /= np.linalg.norm(along)
+    beta = ARM_SPREAD * 0.5
+
+    def rest_of(pts, nrm):
+        sign = np.where(pts[:, 0] < 0.0, -1.0, 1.0)
+        flip = np.stack([sign, np.ones_like(sign), np.ones_like(sign)], 1)
+        q, n = pts * flip, nrm * flip
+        x, y = q[:, 0] - s1[0], q[:, 1] - s1[1]
+        out_ = np.minimum(x * along[1] - y * along[0], x * math.cos(beta) + y * math.sin(beta))
+        # wide enough that the armpit, some 28 mm from the pivot, does not fold over itself on the way down
+        on_arm = tailor.smoothstep(-0.0170, 0.0190, out_) * tailor.smoothstep(THIGH_HIP_Y, THIGH_HIP_Y + 0.020, q[:, 1] + 1.2 * np.maximum(x, 0.0))
+        on_leg = tailor.smoothstep(THIGH_HIP_Y + 0.012, THIGH_HIP_Y - 0.026, q[:, 1]) * tailor.smoothstep(0.0, 0.0100, q[:, 0]) * (on_arm <= 0.0)
+        rest_, rn = q.copy(), n.copy()
+        for limb, w, spread in ((arm, on_arm, ARM_SPREAD), (leg, on_leg, LEG_SPREAD)):
+            use = w > 0.0
+            c, s_ = np.cos(-spread * w[use]), np.sin(-spread * w[use])
+            rest_[use] = limb.turn(q[use], -spread * w[use])
+            rn[use] = np.stack([c * n[use, 0] - s_ * n[use, 1], s_ * n[use, 0] + c * n[use, 1], n[use, 2]], 1)
+        # what the turns still pinch, at the armpits and between the legs, is eased out among the neighbours of the cut
+        ease = np.where((q[:, 1] > s1[1] - 0.040) & (q[:, 0] > 0.012), 1.0 - tailor.smoothstep(0.016, 0.032, np.abs(out_)), 0.0)
+        ease = np.maximum(ease, 1.0 - tailor.smoothstep(0.012, 0.026, np.hypot(q[:, 0], q[:, 1] - CROTCH_Y - 0.008)))
+        near = np.nonzero(ease > 0.0)[0]
+        gap2 = ((pts[near][:, None, :] - pts[near][None, :, :]) ** 2).sum(-1)
+        pull = np.exp(-gap2 / (2.0 * 0.0038 ** 2)) * (gap2 < 0.0100 ** 2)
+        pull /= pull.sum(1, keepdims=True)
+        # a neighbour across the middle is on the other side of the body: averaged as it stands, not mirrored
+        r3, n3 = rest_ * flip, rn * flip
+        for _ in range(4):
+            r3[near] += (pull @ r3[near] - r3[near]) * ease[near, None]
+            n3[near] += (pull @ n3[near] - n3[near]) * ease[near, None]
+        # the turn leaves a corner where the shoulder's top runs into the hanging arm: rounded the same way
+        round_ = 1.0 - tailor.smoothstep(0.009, 0.024, np.hypot(np.abs(r3[:, 0]) - (_sh[0] + r0), r3[:, 1] - (_sh[1] - 0.0080)))
+        at = np.nonzero(round_ > 0.0)[0]
+        gap2 = ((pts[at][:, None, :] - pts[at][None, :, :]) ** 2).sum(-1)
+        pull = np.exp(-gap2 / (2.0 * 0.0045 ** 2)) * (gap2 < 0.0120 ** 2)
+        pull /= pull.sum(1, keepdims=True)
+        for _ in range(5):
+            r3[at] += (pull @ r3[at] - r3[at]) * round_[at, None]
+            n3[at] += (pull @ n3[at] - n3[at]) * round_[at, None]
+        rest_, rn = r3 * flip, n3 * flip
+        rn /= np.maximum(np.linalg.norm(rn, axis=1, keepdims=True), 1e-9)
+        rest_[:, 0] = np.maximum(rest_[:, 0], np.minimum(q[:, 0], 0.0006))
+        rest_, rn = rest_ * flip, rn * flip
+        throat_ = tailor.smoothstep(ty + 0.056, ty + 0.072, pts[:, 1]) * tailor.smoothstep(0.034, 0.022, np.abs(pts[:, 0]))
+        skins = []
+        for i in range(len(pts)):
+            side, other = (".L", ".R") if sign[i] > 0.0 else (".R", ".L")
+            y_, w = rest_[i, 1], float(on_arm[i])
+            t = max(step(THIGH_TOP_Y - 0.004, WAISTBAND_Y - 0.004, y_), min(1.0, w * 50.0))
+            own = 0.5 + 0.5 * step(0.0, 0.0060, q[i, 0])
+            clav = 0.42 * 4.0 * w * (1.0 - w)
+            skin = {}
+            for part, share_ in ((torso_weights(pts[i, 1]), t * (1.0 - w) * (1.0 - clav) * (1.0 - throat_[i])),
+                                 (neck_weights(pts[i, 1]), t * (1.0 - w) * (1.0 - clav) * throat_[i]),
+                                 (arm_weights(side)(y_), w * (1.0 - clav)),
+                                 (leg_weights(side)(y_), (1.0 - t) * own), (leg_weights(other)(y_), (1.0 - t) * (1.0 - own)),
+                                 ({"Shoulder" + side: 1.0}, clav)):
+                for name, val in part.items():
+                    skin[name] = skin.get(name, 0.0) + val * share_
+            skins.append(four({k: v for k, v in skin.items() if v > 1e-4}))
+        return rest_, rn, skins, np.zeros(len(pts))
+
+    reach = 0.105 + (_sh[1] - _wr[1]) * math.sin(ARM_SPREAD)
+    foot_y = _ankle_y + 0.0010
+    lo, hi = (-reach, foot_y - 0.016, -0.060), (reach, neck_top + 0.010, 0.060)
+    brim, hem = pelvis[1] + 0.0100, THIGH_HIP_Y - 0.0300          # the trunks
+
+    def end(limb, spread, y0, inside):
+        def g(q):
+            a = q.copy()
+            a[:, 0] = np.abs(a[:, 0])
+            return np.where(inside(a), limb.turn(a, np.full(len(a), -spread))[:, 1] - y0, 1.0)
+        return g
+
+    def in_trunks(q, margin):
+        """Above zero inside the trunks, `margin` short of their edges."""
+        a = q.copy()
+        a[:, 0] = np.abs(a[:, 0])
+        d = np.minimum(brim - margin - a[:, 1], leg.turn(a, np.full(len(a), -LEG_SPREAD))[:, 1] - hem - margin)
+        return np.where(a[:, 0] < 0.070, d, -1.0)
+
+    cloth = tailor.Cloth(tailor.mirrored(half), lo, hi, 0.0032)
+    cloth.trim(lambda q: np.where(np.abs(q[:, 0]) < 0.030, neck_top - q[:, 1], 1.0))
+    cloth.trim(end(arm, ARM_SPREAD, _wr[1] + 0.0165, lambda a: a[:, 0] > 0.0800))
+    cloth.trim(end(leg, LEG_SPREAD, foot_y, lambda a: a[:, 1] < THIGH_KNEE_Y))
+    cloth.trim(lambda q: -in_trunks(q, 0.0060))                   # nothing under them that a stride could bring out
+    lay_out(cloth, rest_of, {0: MANNEQUIN}, thick=0.0008, turn_in=0.0020)
+    brief = tailor.Cloth(tailor.mirrored(lambda q: half(q) - 0.0015), (-0.075, hem - 0.030, -0.060), (0.075, brim + 0.012, 0.060), 0.0034)
+    brief.trim(lambda q: in_trunks(q, 0.0))
+    lay_out(brief, rest_of, {0: MANNEQUIN_BRIEF}, thick=0.0010, turn_in=0.0030)
 
 
-def _mannequin_thigh(y):
-    """How much fuller the bare leg is drawn about its own axis at height y: it swells into the hip shell over the top
-    of the thigh, so the shell's lower edge does not stand off the leg like a pair of briefs."""
-    t = max(0.0, min(1.0, (y - (CROTCH_Y - 0.050)) / 0.050))
-    t = t * t * (3.0 - 2.0 * t)
-    bare = BARE_LEG[-1][1]
-    for (y0, r0, _z0), (y1, r1, _z1) in zip(BARE_LEG, BARE_LEG[1:]):
-        if y0 <= y <= y1:
-            bare = r0 + (r1 - r0) * (y - y0) / (y1 - y0)
-    return 1.0 + t * ((thigh_radius(y) * girth + TROUSER_MARGIN - 0.0003) / (bare * girth) - 1.0)
-
-
-_mannequin_copy = {}  # source BMVert -> the mannequin's own copy (seam_normals reads it for the head seam)
 bm.normal_update()
-for _f in [f_ for f_ in bm.faces if f_ not in SEAM_FACES]:
-    if _f in TROUSER_FACES:
-        if max(_v.co.z for _v in _f.verts) > MANNEQUIN_WAIST_Y + 1e-5:
-            continue  # the waistband rows
-        _kfun = _mannequin_slim
-    elif _f.material_index in (SHIRT, PANTS) and _f not in BODY_FACES:
-        continue            # the clothes: the mannequin has the plain body under them
-    elif _f.material_index in MANNEQUIN_PARTS:
-        _kfun = (lambda _y: _mannequin_slim(_y) * _mannequin_leg(_y)) if _f.material_index == SKIN_LEG else None
-    else:
-        continue
-    _vs = []
-    for _v in _f.verts:
-        _nv = _mannequin_copy.get(_v)
-        if _nv is None:
-            _nv = bm.verts.new(_v.co)
-            if _kfun is not None:
-                _k = _kfun(_v.co.z)
-                if _f.material_index == SKIN_LEG:
-                    _cx, _g = math.copysign(THIGH_CX, _v.co.x), _mannequin_thigh(_v.co.z)
-                    _nv.co.x = _cx + (_nv.co.x - _cx) * _g
-                    _nv.co.y *= _g
-                _nv.co.x *= _k
-                _nv.co.y *= _k  # Blender y is the negated front-back axis (z), scaled with x
-            vert_weights[_nv] = vert_weights[_v]
-            _mannequin_copy[_v] = _nv
-        _vs.append(_nv)
-    _nf = bm.faces.new(_vs)
-    _nf.material_index = MANNEQUIN_COLOURS.get(_f.material_index, MANNEQUIN)
-    _nf.smooth = _f.smooth
-    _nf.normal_update()
-    if _nf.normal.dot(_f.normal) < 0.0:
-        _nf.normal_flip()
-# The shirt hem ring (the shirt loft's first row) onto the hips ring — the trouser shell's last kept row at the same
-# height, point for point: a shirt hem vertex at parameter angle a lands on the shell's vertex at -a, because the
-# shell samples its ellipse in parameter space (trouser_section) and the shirt loft samples its own in angle space.
-# The hem takes the hips' weights too, so it bends with the legs exactly as the shell row it meets does.
-_hem_hx, _hem_hz = SHIRT_PROFILE[0][1] * girth, SHIRT_PROFILE[0][2] * girth
-for _v, _nv in _mannequin_copy.items():
-    if abs(_v.co.z - MANNEQUIN_WAIST_Y) >= 1e-5:
-        continue
-    _mz = -_v.co.y  # game z of the source point (Blender y is the negated front-back axis)
-    if math.hypot(_v.co.x / _hem_hx, _mz / _hem_hz) >= 1.05:
-        continue  # the hips ring of the trouser shell copy, already on the hip ring
-    _a = math.atan2(-_v.co.x / _hem_hx, -_mz / _hem_hz)
-    _target = trouser_section(-_a, MANNEQUIN_WAIST_Y, 1.0)
-    _nv.co = to_blender(_target)
-    vert_weights[_nv] = trouser_bone(_target)
-
 # The plain body has served: from here on ped_shirt and ped_pants are the tailored clothes alone.
 # So has the top of the bare leg, which no shorts leave uncovered and which came out at the hip in a long stride.
 bmesh.ops.delete(bm, geom=list(BODY_FACES) + [f for f in bm.faces if f.material_index == SKIN_LEG and f not in BODY_FACES and
@@ -4899,99 +5073,69 @@ BODY_FACES = set()
 _vert_cache = {k: v for k, v in _vert_cache.items() if v.is_valid}
 shade_of = {v: k for v, k in shade_of.items() if v.is_valid}
 
-# The mannequin's bare feet: a loft along the foot from the rounded heel to the toes with its underside on the
-# ground plane (the ground_lift below lifts the whole model onto y = 0), the instep high enough to swallow the
-# leg's open bottom ring, and five rounded tips across the front, the big toe inboard and longest.
+# Its bare feet: one more surface from the shin to the toes, cut in the foot's own place. The ankle stands a hair outside the
+# shin at the joint and under its skin 12 mm higher, so the two run into each other. The sole is flat on the ground plane
+# (the ground_lift below lifts the whole model onto y = 0).
 _MQ_GROUND = -float(spec.get("ground_lift", 0.0))
+
+
+def bare_foot(q):
+    """The left foot about the ankle's vertical: x outwards, y up, toes to -z."""
+    x, y, z = q[:, 0], q[:, 1] - _MQ_GROUND, q[:, 2]
+
+    def ball(cx, cy, cz, rx, ry, rz):
+        return (np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2) - 1.0) * min(rx, ry, rz)
+
+    def rod(a, b, ra, rb, flat=1.0):
+        a, b = np.array(a) * (1.0, 1.0 / flat, 1.0), np.array(b) * (1.0, 1.0 / flat, 1.0)
+        p_ = np.stack([x, y / flat, z], 1)
+        t = np.clip(((p_ - a) @ (b - a)) / ((b - a) @ (b - a)), 0.0, 1.0)
+        return np.linalg.norm(p_ - a - t[:, None] * (b - a), axis=1) - (ra + (rb - ra) * t)
+    up = _ankle_y - _MQ_GROUND
+    shin = 0.0107 * girth
+    ankle = np.maximum(np.hypot(x, z / 0.94) - (shin + 0.0006 - 0.0024 * tailor.smoothstep(up, up + 0.0120, y)), up * 0.55 - y)
+    d = tailor.smooth_union(ankle, ball(0.0, 0.0085, 0.0050, 0.0088, 0.0092, 0.0112), 0.0070)                     # the heel
+    d = tailor.smooth_union(d, rod((-0.0005, up * 0.72, -0.0040), (-0.0025, 0.0070, -0.0360), 0.0088, 0.0066), 0.0070)  # the instep
+    d = tailor.smooth_union(d, rod((-0.0030, 0.0085, 0.0030), (-0.0058, 0.0066, -0.0310), 0.0068, 0.0052), 0.0070)  # the arch's inner side
+    d = tailor.smooth_union(d, ball(0.0004, 0.0052, -0.0340, 0.0122, 0.0060, 0.0115), 0.0060)                     # the ball
+    d = tailor.smooth_union(d, rod((0.0052, 0.0050, 0.0020), (0.0078, 0.0044, -0.0330), 0.0050, 0.0044), 0.0050)  # the outer edge
+    for sx, cy in ((-1.0, up + 0.0030), (1.0, up + 0.0008)):                                                      # the ankle bones
+        d = tailor.smooth_union(d, ball(sx * 0.0088 * girth, cy, 0.0004, 0.0032, 0.0036, 0.0038), 0.0040)
+    toes = None
+    for x0, x1, z1, r in ((-0.0066, -0.0070, -0.0520, 0.0043), (-0.0014, -0.0012, -0.0528, 0.0033), (0.0026, 0.0032, -0.0508, 0.0031),
+                          (0.0060, 0.0070, -0.0478, 0.0029), (0.0088, 0.0102, -0.0440, 0.0027)):
+        toe = rod((x0, r + 0.0006, -0.0380), (x1, r, z1), r, r * 0.96)
+        toes = toe if toes is None else tailor.smooth_union(toes, toe, 0.0007)
+    return np.maximum(tailor.smooth_union(d, toes, 0.0030), -y)
+
+
 for side, sign in ((".L", 1.0), (".R", -1.0)):
-    _fx = p("Foot" + side)[0] * MANNEQUIN_SLIM
-    _foot, _toe = "Foot" + side, "Toe" + side
-    _stations = (
-        (0.0130, 0.0080, 0.0070, _foot),
-        (0.0100, 0.0155, 0.0098, _foot),
-        (0.0040, 0.0172, 0.0108, _foot),
-        (-0.0030, 0.0172, 0.0112, _foot),
-        (-0.0100, 0.0145, 0.0114, _foot),
-        (-0.0200, 0.0100, 0.0112, {_foot: 0.75, _toe: 0.25}),
-        (-0.0300, 0.0070, 0.0124, {_foot: 0.35, _toe: 0.65}),
-        (-0.0405, 0.0040, 0.0118, {_foot: 0.10, _toe: 0.90}),
-        (-0.0470, 0.0010, 0.0095, _toe),
-    )
-    # A horizontal loft's ring plane is (x, y): `radius` is the ring's half height, `width` scales x (the half
-    # width / that height) — the same reading the shoe's own loft gave (there sy scaled only the tilt).
-    loft([(Vector((_fx, 0.5 * (top + _MQ_GROUND), z)), 0.5 * (top - _MQ_GROUND), hw / (0.5 * (top - _MQ_GROUND)),
-           1.0, bone) for z, top, hw, bone in _stations], MANNEQUIN, _foot, sides=14, cap=True)
-    for _d, _r, _tz in ((-0.0070, 0.0046, -0.0488), (-0.0016, 0.0037, -0.0508), (0.0026, 0.0034, -0.0502),
-                        (0.0064, 0.0031, -0.0482), (0.0096, 0.0027, -0.0446)):
-        sphere((_fx + sign * _d, _MQ_GROUND + _r, _tz), _r, MANNEQUIN, _toe, rings=5, sides=10,
-               scale=(1.0, 1.0, 1.45))
+    def _foot_rest(pts, nrm, side=side):
+        skins = []
+        for x_, y_, z_ in pts:
+            skin = dict(leg_weights(side)(y_))
+            own = skin.pop("Foot" + side, 0.0)
+            toe = 0.95 * step(-0.0140, -0.0400, z_)
+            skin["Foot" + side], skin["Toe" + side] = own * (1.0 - toe), own * toe
+            skins.append(four({k: v for k, v in skin.items() if v > 1e-4}))
+        return pts + np.array([p("Foot" + side)[0], 0.0, 0.0]), nrm, skins, np.zeros(len(pts))
+
+    # the right one is cut from the mirrored field: a mirrored mesh would be inside out
+    _bare = tailor.Cloth(lambda q, sign=sign: bare_foot(q * np.array([sign, 1.0, 1.0])), (-0.022, _MQ_GROUND - 0.004, -0.064), (0.022, _ankle_y + 0.018, 0.064), 0.0021)
+    _bare.trim(lambda q: _ankle_y + 0.0120 - q[:, 1])
+    lay_out(_bare, _foot_rest, {0: MANNEQUIN}, thick=0.0006, turn_in=0.0010)
 
 
-def _mannequin_arm_ring(y, side, sign):
-    """(centre x, radius) of the mannequin arm's ring at height y: the long sleeve's arm loft — the deltoid arc
-    from the shoulder shelf down, then the straight arm — read between its rings (the armpit webbing below quotes
-    the arm it has to meet)."""
-    rings = ARM_RINGS[side]
-    rings = rings[max(range(len(rings)), key=lambda i: rings[i][0]):]
-    if y >= rings[0][0]:
-        return rings[0][1], rings[0][2]
-    for (y0, x0, r0), (y1, x1, r1) in zip(rings, rings[1:]):
-        if y >= y1:
-            t = (y - y0) / (y1 - y0)
-            return x0 + (x1 - x0) * t, r0 + (r1 - r0) * t
-    return rings[-1][1], rings[-1][2]
-
-
-# The armpit webbing: the sleeve's arm takes off from the shoulder shelf over the shirt (the deltoid is the sleeve's
-# own shell, built to clear it), so between the arm's inner side and the shirt's flank there is an open slit from
-# just under the shoulder (2.3 mm at the deltoid's thin part) down the chest. A body has skin there: a vertical
-# fillet filling the gap from the shoulder down to the armpit fold, a hair narrower than the gap so its sides sink
-# into the shirts and the arm, weighted from the torso to the arm across its width. Its stations stop where the
-# gap grows past 3 mm (the arm hangs free from there down).
-for side, sign in ((".L", 1.0), (".R", -1.0)):
-    _mq_sides = 10
-    _mq_rings = []
-    # the arm's top ring (the same drop the deltoid above uses), the rows 0.7 mm .. 33.7 mm under it
-    _mq_top = p("UpperArm" + side)[1] - 0.0010
-    for _y in tuple(_mq_top - _d for _d in (0.0007, 0.0042, 0.0087, 0.0137, 0.0187, 0.0237, 0.0287, 0.0337)):
-        _arm_x, _arm_r = _mannequin_arm_ring(_y, side, sign)
-        _tx, _tz = torso_section(_y)[0] * girth, torso_section(_y)[1] * girth
-        _ax, _az = abs(_arm_x), 0.92 * _arm_r
-        _rz = 0.006
-        _pts, _vs = [], []
-        for _i in range(_mq_sides):
-            _a = 2.0 * math.pi * _i / _mq_sides
-            _pz = math.sin(_a) * _rz
-            # the torso's and the arm's own surfaces at this height and depth: the fillet follows both, so its
-            # front and back edges sink into the two surfaces instead of standing proud of the torso's curved side.
-            _x_t = _tx * math.sqrt(max(0.0, 1.0 - (_pz / _tz) ** 2))
-            _x_a = _ax - _arm_r * math.sqrt(max(0.0, 1.0 - (_pz / _az) ** 2))
-            _gap = _x_a - _x_t
-            _xl = 0.5 * (_x_t + _x_a) + math.cos(_a) * (0.5 * _gap + 0.0015)
-            _pt = Vector((sign * _xl, _y, _pz))
-            _pts.append(_pt)
-            _u = 0.0 if _gap <= 1e-5 else (_xl - _x_t) / _gap
-            _u = 0.0 if _u < 0.0 else (1.0 if _u > 1.0 else _u)
-            _w = {}
-            for _name, _wt in torso_weights(_y).items():
-                _w[_name] = _w.get(_name, 0.0) + _wt * (1.0 - _u)
-            for _name, _wt in arm_weights(side)(_y).items():
-                _w[_name] = _w.get(_name, 0.0) + _wt * _u
-            _vs.append(vert(_pt, _w))
-        _mq_rings.append((_pts, _vs, Vector((sign * 0.5 * (_tx + _ax), _y, 0.0))))
-    for _i in range(len(_mq_rings) - 1):
-        for _k in range(_mq_sides):
-            _j = (_k + 1) % _mq_sides
-            _q = [_mq_rings[_i][1][_k], _mq_rings[_i][1][_j], _mq_rings[_i + 1][1][_j], _mq_rings[_i + 1][1][_k]]
-            _c = (_mq_rings[_i][0][_k] + _mq_rings[_i][0][_j] + _mq_rings[_i + 1][0][_j] +
-                  _mq_rings[_i + 1][0][_k]) * 0.25
-            face(_q, MANNEQUIN, _c - Vector((_c.x, _c.y, 0.0)))
-    for _end, _sign in ((0, 1.0), (len(_mq_rings) - 1, -1.0)):
-        _pts, _vs, _mid = _mq_rings[_end]
-        _cv = vert(_mid, vert_weights[_vs[0]])
-        for _k in range(_mq_sides):
-            _j = (_k + 1) % _mq_sides
-            face([_cv, _vs[_k], _vs[_j]], MANNEQUIN, Vector((0.0, _sign, 0.0)))
+_foot_verts = {v for f in bm.faces if f.material_index == MANNEQUIN for v in f.verts}
+dummy_body()
+# The foot was shaded alone and the shin beside the other one: at the ankle the foot takes the shin's shade, or a line shows.
+_shin = [v for v in {v for f in bm.faces if f.material_index == MANNEQUIN for v in f.verts} - _foot_verts
+         if v in cloth_shade and _ankle_y + 0.0060 < v.co.z < _ankle_y + 0.0220 and shade_of.get(v, 1.0) > 0.9]
+for _v in _foot_verts:
+    _k = step(_ankle_y - 0.0100, _ankle_y + 0.0060, _v.co.z)
+    if _k > 0.0 and _v in cloth_shade:
+        _near = sorted((((_u.co - _v.co).length_squared, cloth_shade[_u]) for _u in _shin), key=lambda e: e[0])[:6]
+        cloth_shade[_v] += (sum(e[1] for e in _near) / len(_near) - cloth_shade[_v]) * _k
 
 # ---- the head's size ---------------------------------------------------------------------------------------------
 # The head was built 64 mm high on a 404 mm body, a head to 6.3 where a grown man is one to 7.5, and its chin hung 12 mm
@@ -5001,11 +5145,13 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 # keeps its height, the chin rises 9 mm off the collar and the neck that was inside the jaw shows. A vertex follows by
 # its Head weight, so what hangs from the head onto the shoulders (long hair) stays on them.
 HEAD_SCALE = 0.86
+HEAD_SHAPE = (0.910, 0.965, 1.0)                     # a head is 155 mm wide, 195 deep and 230 high: it was a wide one
 _crown = Vector((0.0, 0.0, head[1] + 0.0337))        # Blender axes: up is z
 for _v in bm.verts:
     _w = vert_weights.get(_v, {}).get("Head", 0.0)
     if _w > 0.0:
-        _v.co = _crown + (_v.co - _crown) * (1.0 + (HEAD_SCALE - 1.0) * _w)
+        _d = _v.co - _crown
+        _v.co = _crown + Vector([_d[_i] * (1.0 + (HEAD_SCALE * HEAD_SHAPE[_i] - 1.0) * _w) for _i in range(3)])
 
 # ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
 # The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles
@@ -5084,6 +5230,105 @@ for _face in bm.faces:
     for _loop, _a in zip(_face.loops, _angles):
         _loop[uv_layer].uv = (_a / (2.0 * math.pi) * _turns, _loop.vert.co.z * UV_DENSITY)
 
+# ---- the figure: a man's proportions ------------------------------------------------------------------------------
+# The parts above are cut for a body whose shoulder joints stand 54 cm apart (on a man of 1.75 m; a real one's are under
+# 40), with a chest 33 cm deep and a shoulder line as flat as a shelf: a wedge with tubes hung beside it. Instead of
+# cutting forty garments again, the finished model is drawn in here by one smooth map of the space around it, so what
+# lies on something else still lies on it: the trunk goes in at the sides and in depth, the arms come in with it in their
+# own thickness, the legs stand closer, and the shoulders slope from the neck and end round. The rig goes through the
+# same map (figure_joint), so the skin still bends about its own joints. Heights stay, and so do the head and the neck.
+# The weapons are authored for the hand of the old rig: the renderer takes the difference out (BuildBones).
+ARM_IN = 0.0095                       # how far an arm comes in
+_FIG_EDGE = 0.0500                    # at the shoulder: inside it the trunk's cloth, outside it the arm's
+_fig_sh, _fig_hip = p("UpperArm.L"), p("Hip.L")
+_fig_knee = p("Calf.L")[1]
+_FIG_LEG = p("Thigh.L")[0]
+_FIG_ARM_BONES = ("UpperArm", "ForeArm", "Hand", "Index", "Middle", "Ring", "Little", "Pinky", "Thumb")
+
+
+def _fig_table(y, knots):
+    if y <= knots[0][0]:
+        return knots[0][1]
+    for (y0, v0), (y1, v1) in zip(knots, knots[1:]):
+        if y <= y1:
+            u = (y - y0) / (y1 - y0)
+            return v0 + (v1 - v0) * u * u * (3.0 - 2.0 * u)
+    return knots[-1][1]
+
+
+_FIG_WIDE = [(pelvis[1] - 0.010, 0.86), (waist, 0.90), (torso[1] + 0.024, 0.83), (torso[1] + 0.040, 1.0 - ARM_IN / _FIG_EDGE),
+             (torso[1] + 0.068, 1.0 - ARM_IN / _FIG_EDGE), (torso[1] + 0.084, 1.0)]
+_FIG_DEEP = [(_fig_knee, 1.0), (pelvis[1] - 0.030, 0.90), (waist, 0.88), (torso[1] + 0.030, 0.90), (torso[1] + 0.066, 0.92),
+             (torso[1] + 0.084, 1.0)]
+
+
+# How far the top of the shoulder comes down at |x|: measured off the flat shelf of the T-shirt (77 mm over the chest joint at
+# 32 mm out, still 73 at 64) against a line that falls from the neck to the arm and rounds over it.
+_FIG_SLOPE = [(0.026, 0.0), (0.036, 0.0006), (0.044, 0.0024), (0.052, 0.0042), (0.058, 0.0056), (0.064, 0.0072), (0.071, 0.0090), (0.082, 0.0098)]
+
+
+def _fig_slope(a):
+    a = min(max(a, _FIG_SLOPE[0][0]), _FIG_SLOPE[-1][0])
+    for (a0, d0), (a1, d1) in zip(_FIG_SLOPE, _FIG_SLOPE[1:]):
+        if a <= a1:
+            return d0 + (d1 - d0) * (a - a0) / (a1 - a0)
+    return _FIG_SLOPE[-1][1]
+
+
+def figure(x, y, z, arm):
+    """Where a point (game axes, before the ground lift) goes; `arm` is how much of its skin the arm's bones carry."""
+    a = abs(x)
+    wide = _fig_table(y, _FIG_WIDE)
+    if y > torso[1] + 0.068:              # the neck keeps its width, but the shoulder beside it still meets the arm
+        wide += (1.0 - ARM_IN / _FIG_EDGE - wide) * step(0.016, 0.050, a)
+    # the trunk and the thighs are drawn in; from the knee down the leg is moved whole, or the shin and the boot grow thin
+    trunk = a * wide
+    if y < pelvis[1]:
+        whole = a - _FIG_LEG * (1.0 - wide)
+        trunk += (whole - trunk) * step(_fig_hip[1] - 0.030, _fig_knee, y)
+    # near the shoulder the place alone decides, so every layer agrees; lower down, where a sleeve hangs beside the coat, its skin
+    near = step(_fig_sh[1] - 0.034, _fig_sh[1] - 0.016, y)
+    by_place = trunk if a < _FIG_EDGE else a - ARM_IN * (1.0 - step(torso[1] + 0.084, torso[1] + 0.110, y))
+    by_skin = trunk + (a - ARM_IN - trunk) * arm
+    out = by_skin + (by_place - by_skin) * near
+    beside = max(arm * (1.0 - near), near * step(0.044, 0.056, a))
+    deep = _fig_table(y, _FIG_DEEP)
+    deep += (1.0 - deep) * beside
+    # the slope of the shoulders and the round of the deltoid
+    high = step(_fig_sh[1] - 0.034, _fig_sh[1] + 0.006, y)
+    drop = _fig_slope(a) * high
+    out -= 0.0040 * step(0.056, 0.080, a) * step(_fig_sh[1] - 0.026, _fig_sh[1] + 0.008, y)
+    return math.copysign(out, x), y - drop, z * deep
+
+
+def figure_joint(name):
+    """The joint's own place in the drawn-in body: across only, the poses are solved for the old heights."""
+    q = p(name)
+    side = 1.0 if q.x > 0.0 else -1.0
+    if name.startswith(_FIG_ARM_BONES):
+        return Vector((q.x - side * ARM_IN, q.y, q.z))
+    if name.startswith("Shoulder"):
+        return Vector((q.x * (1.0 - ARM_IN / _FIG_EDGE), q.y, q.z))
+    if name.startswith(("Hip", "Thigh", "Calf", "Foot", "Toe")):
+        return Vector((q.x - side * _FIG_LEG * (1.0 - _FIG_WIDE[0][1]) * min(1.0, abs(q.x) / _FIG_LEG), q.y, q.z))
+    return q
+
+
+for _v in bm.verts:
+    _w = vert_weights.get(_v, {})
+    if _w.get("Head", 0.0) > 0.999:
+        continue
+    _arm = sum(k for name, k in _w.items() if name.startswith(_FIG_ARM_BONES))
+    _x, _y, _z = figure(_v.co.x, _v.co.z, -_v.co.y, _arm)
+    _v.co = Vector((_x, -_z, _y))
+# On the shoulders a coat lies a millimetre over the shirt, less than the sag of its own facets once they are bent into
+# the slope: it is lifted a little there, or the shirt's white shows through a dark suit in specks.
+_COATS = {SUIT, SLEEVE_SUIT, LONGCOAT, SLEEVE_LONGCOAT, JACKET, SLEEVE_JACKET, BOMBER, SLEEVE_BOMBER}
+bm.normal_update()
+_lifted = [(_v, _v.normal.copy()) for _v in {_v for _f in bm.faces if _f.material_index in _COATS for _v in _f.verts}]
+for _v, _n in _lifted:
+    _v.co += _n * (0.0014 * step(0.024, 0.032, abs(_v.co.x)) * step(torso[1] + 0.040, torso[1] + 0.052, _v.co.z))
+
 # ---- the ground: the soles stand on y = 0 ------------------------------------------------------------------------
 # The boot soles reached 19.6 mm below the rig's origin while the renderer stands a body with its origin on the
 # pavement (models.vert.glsl: the prone tilt turns a body about y = 0, and the lift there is the body's own
@@ -5124,39 +5369,74 @@ def seam_normals():
             n.normalize()
             for v in ring:
                 out[v.index] = tuple(n)
-    # The mannequin's head is the same cranium and face 0 copied into one material (the mannequin layer above): its
-    # seam ring gets the same shared normal, or the copies crease along it.
-    for k, b in enumerate(CRANIUM_SEAM):
-        ring = {c for c in (_mannequin_copy.get(b), _mannequin_copy.get(SEAM_RINGS[0][k])) if c is not None}
-        n = Vector((0.0, 0.0, 0.0))
-        for v in ring:
-            n += v.normal
-        if n.length > 1e-9:
-            n.normalize()
-            for v in ring:
-                out[v.index] = tuple(n)
-    # The mannequin's waist ring: the hips copy's last row and the shirt hem copy that was moved onto it coincide
-    # point for point (two rings, two vertex sets), so each point takes the mean normal of both, as above. The
-    # vertices are already lifted to the ground plane here (ground_lift, below the build above), hence the offset.
-    waist_groups = {}
-    for f in bm.faces:
-        if f.material_index != MANNEQUIN:
-            continue
-        for v in f.verts:
-            if abs(v.co.z - (MANNEQUIN_WAIST_Y + ground_lift)) < 1e-5:
-                waist_groups.setdefault((round(v.co.x, 5), round(v.co.y, 5)), []).append(v)
-    for group in waist_groups.values():
-        n = Vector((0.0, 0.0, 0.0))
-        for v in group:
-            n += v.normal
-        if n.length > 1e-9:
-            n.normalize()
-            for v in group:
-                out[v.index] = tuple(n)
+    # The bare foot narrows into the shin, so its skin looks up where the shin's looks down: over the ankle it takes the
+    # normals of the shin beside it.
+    at = _ankle_y + ground_lift
+    shin = [v for v in _shin if v.is_valid]
+    for v in _foot_verts:
+        k = step(at - 0.0060, at + 0.0060, v.co.z) if v.is_valid else 0.0
+        if k > 0.0 and v.normal.dot(Vector((v.co.x - p("Foot.L" if v.co.x > 0.0 else "Foot.R")[0], v.co.y, 0.0))) > 0.0:
+            n = Vector((0.0, 0.0, 0.0))
+            for u in sorted(shin, key=lambda u: (u.co - v.co).length_squared)[:4]:
+                n += u.normal
+            if n.length > 1e-9:
+                out[v.index] = tuple((v.normal * (1.0 - k) + n.normalized() * k).normalized())
     return out
 
 
 seam_vertex_normals = seam_normals()
+
+
+def shared_edge_normals():
+    """{(vertex index, material): normal} where two materials' surfaces run along one edge.
+
+    vert() welds equal points, so the bare arm and the arm under a short sleeve (18 and 16 sides over the same rings) share
+    the line down their front and back. Blender takes an edge with more than two faces for a sharp one and splits the normals
+    there, and a line stood along the whole forearm. The renderer draws the materials apart, so each gets the smooth normal of
+    its own faces. An edge that is open or crossed within one material keeps what Blender makes of it."""
+    out = {}
+    for v in {v for e in bm.edges if len(e.link_faces) > 2 for v in e.verts}:
+        if v.index in seam_vertex_normals:
+            continue
+        for material in {f.material_index for f in v.link_faces}:
+            own = [[f for f in e.link_faces if f.material_index == material] for e in v.link_edges]
+            if any(len(fs) > 2 for fs in own) or not any(len(fs) == 2 and len(e.link_faces) > 2 for fs, e in zip(own, v.link_edges)):
+                continue
+            loops = [lp for lp in v.link_loops if lp.face.material_index == material]
+            if not all(lp.face.smooth for lp in loops):
+                continue
+            n = Vector((0.0, 0.0, 0.0))
+            for lp in loops:
+                n += lp.face.normal * lp.calc_angle()
+            if n.length > 0.5 * sum(lp.calc_angle() for lp in loops):       # not the two sides of one sheet
+                out[(v.index, material)] = tuple(n.normalized())
+    return out
+
+
+def split_twins():
+    """[(copy, source, material)] where one material's surface runs from a vertex's copy onto the vertex itself.
+
+    face() copies the points only for the faces that are there already, so the skin of the later faces was cut in two before
+    the ears: each half had its own normals and its own baked shade. The two are one point of the surface."""
+    def wears(v, material):
+        return any(f.material_index == material for f in v.link_faces)
+    return [(copy, v, material) for (material, v), copy in _twins.items()
+            if copy.is_valid and v.is_valid and wears(copy, material) and wears(v, material)]
+
+
+shared_normals = shared_edge_normals()
+print("normals joined along shared edges: %d" % len(shared_normals))
+twin_pairs = split_twins()
+twin_normals = {}        # vertex -> the normal its shade is baked about
+for _copy, _source, _material in twin_pairs:
+    _loops = [_lp for _v in (_copy, _source) for _lp in _v.link_loops if _lp.face.material_index == _material]
+    _n = sum((_lp.face.normal * _lp.calc_angle() for _lp in _loops), Vector((0.0, 0.0, 0.0)))
+    if _n.length > 0.5 * sum(_lp.calc_angle() for _lp in _loops) and all(_lp.face.smooth for _lp in _loops):
+        _n = _n.normalized()
+        twin_normals[_copy] = _n
+        twin_normals.setdefault(_source, _n)
+        shared_normals[(_copy.index, _material)] = shared_normals[(_source.index, _material)] = tuple(_n)
+print("points joined with their copies: %d of %d, %s" % (len(twin_normals), len(twin_pairs), sorted({MATERIALS[m] for _, _, m in twin_pairs})))
 
 
 # ---- the baked shade ----------------------------------------------------------------------------------------------
@@ -5182,13 +5462,24 @@ def shade_group(name):
     return ("own", name)
 
 
+def on_arm(v):
+    """How far a vertex is out on an arm, 0..1. In the rest pose the arm hangs a finger's breadth from the flank and the thigh; it moves
+    away from both, and in a headset it is held up before the eyes: the shade they threw on it was a brown stripe down its inner side."""
+    w = sum(k for name, k in vert_weights[v].items()
+            if name.startswith(("UpperArm", "ForeArm", "Hand", "Index", "Middle", "Ring", "Little", "Thumb")))
+    return step(0.55, 0.95, w)
+
+
 def bake_shade():
+    skins = {i for i, name in enumerate(MATERIALS) if name.startswith("ped_skin") or name in ("ped_mannequin", "ped_gilet_skin")}
     bm.normal_update()
     bm.verts.ensure_lookup_table()
     coords = [v.co.copy() for v in bm.verts]
     by_group = {}
     sewn = {}
     home = {}
+    out_on = [on_arm(v) for v in bm.verts]
+    limbs = {}          # the arms alone, by material: what an arm is shaded by
     for f in bm.faces:
         if f in SHADE_FREE:
             continue
@@ -5198,11 +5489,14 @@ def bake_shade():
         if f not in TAILORED and not any(w in MATERIALS[f.material_index] for w in ("sleeve", "gilet_skin")):     # the arm hangs against the flank only at rest
             sewn.setdefault(g, []).append(tri)
         by_group.setdefault(("mat", f.material_index), []).append(tri)
+        if min(out_on[k] for k in tri) > 0.0:
+            limbs.setdefault(f.material_index, []).append(tri)
         for v in f.verts:
             home.setdefault(v.index, (g, f.material_index))
     base = BVHTree.FromPolygons(coords, [t for m in SHADE_BASE for t in by_group[("mat", m)]])
     head = BVHTree.FromPolygons(coords, [t for m in SHADE_HEAD for t in by_group[("mat", m)]])
     face0 = by_group[("mat", MATERIALS.index("ped_skin_f0"))]
+    jaw = BVHTree.FromPolygons(coords, by_group[("mat", SKIN)] + face0)      # no shirt: the undressed body wears none
     skull = BVHTree.FromPolygons(coords, [t for m in SHADE_HEAD for t in by_group[("mat", m)]] + face0)
     own = {}
     sewn = {g: BVHTree.FromPolygons(coords, tris) for g, tris in sewn.items() if g[0] == "wear"}
@@ -5212,15 +5506,16 @@ def bake_shade():
         r, a = math.sqrt(1.0 - z * z), i * 2.399963
         rays.append((r * math.cos(a), r * math.sin(a), z))
     shade = [1.0] * len(coords)
+    limb = {m: BVHTree.FromPolygons(coords, tris + (limbs[SKIN] if m != SKIN else [])) for m, tris in limbs.items()}
     for v in bm.verts:
-        if v.index not in home or v.normal.length < 0.5:
+        if v.index not in home or v.normal.length < 0.5 or v in STITCHES:
             continue
         g, material = home[v.index]
         name = MATERIALS[material]
         if g not in own:
             own[g] = BVHTree.FromPolygons(coords, by_group[g])
         if v in cloth_shade:             # shaded in the cut: only what is sewn or laid onto the cloth is missing
-            trees = (sewn[g],) if g in sewn else ()
+            trees = (sewn[g],) if g in sewn else ((jaw,) if material == MANNEQUIN and v.co.z > torso[1] + 0.050 else ())     # the jaw over the throat
         elif g[0] == "face":
             trees = (own[g], head)
         elif g == ("wear", "mannequin"):
@@ -5232,20 +5527,25 @@ def bake_shade():
             trees = (own[g], skull)
         else:
             trees = (own[g], base)
-        n = v.normal
+        n = twin_normals.get(v, v.normal)
         t1 = n.orthogonal().normalized()
         t2 = n.cross(t1)
         at = v.co + n * 0.0007
-        dark = 0.0
-        for x, y, z in rays:
-            d = t1 * x + t2 * y + n * z
-            near = SHADE_REACH
-            for tree in trees:
-                hit = tree.ray_cast(at, d, near)
-                if hit[0] is not None:
-                    near = hit[3]
-            dark += 1.0 - near / SHADE_REACH
-        shade[v.index] = (1.0 - dark / SHADE_RAYS) * cloth_shade.get(v, 1.0)
+
+        def seen(trees):
+            dark = 0.0
+            for x, y, z in rays:
+                d = t1 * x + t2 * y + n * z
+                near = SHADE_REACH
+                for tree in trees:
+                    hit = tree.ray_cast(at, d, near)
+                    if hit[0] is not None:
+                        near = hit[3]
+                dark += 1.0 - near / SHADE_REACH
+            return 1.0 - dark / SHADE_RAYS
+        far = out_on[v.index] if v not in cloth_shade and material in limb else 0.0
+        open_ = far * seen((limb[material],)) if far > 0.0 else 0.0
+        shade[v.index] = (open_ + ((1.0 - far) * seen(trees) if far < 1.0 else 0.0)) * cloth_shade.get(v, 1.0)
     soft = list(shade)                                  # one round of smoothing takes the rays' own noise out
     for v in bm.verts:
         near = [shade[o.index] for o in (e.other_vert(v) for e in v.link_edges) if o.normal.dot(v.normal) > 0.45]
@@ -5259,7 +5559,18 @@ def bake_shade():
             # skin scatters the light into its own shadows; behind the jaw the grid is too coarse for the ear's
             side = step(0.62, 0.74, abs(v.co.x) / s) if v.co.z > h0 - 0.02 else 0.0
             gain = 0.75 - 0.45 * side
-        out.append(max(0.25, min(1.0, max(k, 0.05) ** gain * shade_of.get(v, 1.0))))
+        dim = max(0.25, min(1.0, max(k, 0.05) ** gain * shade_of.get(v, 1.0)))
+        if material in skins:            # the top fifth of the range is the blood under the skin
+            dim *= 0.8 * (1.0 + 0.25 * blood_of.get(v, 0.0))
+        out.append(dim)
+    joined = {}
+    for copy, source, _material in twin_pairs:
+        if copy in twin_normals:
+            joined.setdefault(source.index, []).append(copy.index)
+    for source, copies in joined.items():
+        mean = (out[source] + sum(out[k] for k in copies)) / (1 + len(copies))
+        for k in [source] + copies:
+            out[k] = mean
     return out
 
 
@@ -5271,9 +5582,10 @@ weights_of = [vert_weights[v] for v in bm.verts]
 me = bpy.data.meshes.new("Ped")
 bm.to_mesh(me)
 bm.free()
-if seam_vertex_normals:
-    me.normals_split_custom_set([seam_vertex_normals.get(loop.vertex_index, (0.0, 0.0, 0.0))
-                                 for loop in me.loops])
+if seam_vertex_normals or shared_normals:
+    me.normals_split_custom_set([seam_vertex_normals.get(me.loops[k].vertex_index) or
+                                 shared_normals.get((me.loops[k].vertex_index, poly.material_index), (0.0, 0.0, 0.0))
+                                 for poly in me.polygons for k in poly.loop_indices])
 _shade_layer = me.color_attributes.new("Shade", 'FLOAT_COLOR', 'POINT')
 _shade_layer.data.foreach_set("color", [c for k in vertex_shade for c in (k, k, k, 1.0)])
 me.color_attributes.active_color = _shade_layer
@@ -5295,7 +5607,7 @@ bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 for name in bones:
     eb = arm_data.edit_bones.new(name)
-    eb.head = to_blender(p(name)) + Vector((0.0, 0.0, ground_lift))
+    eb.head = to_blender(figure_joint(name)) + Vector((0.0, 0.0, ground_lift))
     eb.tail = eb.head + Vector((0.0, 0.0, 0.05))
     eb.roll = 0.0
 for name in bones:

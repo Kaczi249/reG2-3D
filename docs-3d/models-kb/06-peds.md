@@ -12,10 +12,10 @@ Files:
 | `tools/specs/peds/ped_spec.json` | rest pose, bones, parents, builds, `ground_lift` (written by `peds.py --dump-spec`) |
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
-| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (302 000–310 000 triangles each, 192 materials, one look draws a part of them; 20 000–29 000 drawn per body) |
+| `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (338 000–348 000 triangles each, 207 materials, one look draws a part of them; 20 000–29 000 drawn per body) |
 | `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.cpp` | palette slots, outfit bits, `PedWears`, `PedSlot`, `JointPose`, `JointAnim`, `VaultAnim`, `ClipKeys`, … |
 | `tools/models/pedclips.py` → `port/3D/ped_clips.hpp` | the action clips solved from the sprite frames (see §2b) |
-| `assets/atlases/ped_*.rgba` | the tiling detail textures (`tools/atlas/detail_textures.py`: skin, cloth, hair, leather) |
+| `assets/atlases/ped_*.rgba` | the tiling detail textures (`tools/atlas/detail_textures.py`: skin, cloth, denim, knit, hair, leather) |
 
 ## 1. Rig and builds
 
@@ -96,33 +96,18 @@ everything else is keyed on the name:
 - **CHARACTER MODEL** (GAME > PLAYER, registry `port_outfit`, 0 CLASSIC, 1 NEW; until turn 1072 OUTFIT, VEST or JACKET):
   NEW has its own head (above) and the leather jacket on the same trousers: `kPedJacket | kPedRolledSleeves` for the gilet's two bits, and `DressHero` makes the T-shirt white.
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
-- **Mannequin layer** (`ped_mannequin`, turn 934; waist t935; silhouette and face t938): the NEKKID cheat's look
-  (remap 26, `kPedMannequin`) — the **base character body**, clothes to be laid over it separately. A copy of the
-  body geometry in neutral plastic — torso (`ped_shirt`), hips (`ped_pants`, the trouser shell only up to the shirt
-  hem, no waistband), legs (`ped_pants`, without the ankle hems), arms (the **long sleeve's own arm loft** — the
-  fuller deltoid and forearm; the bare `ped_skin_arm` is the 0.84 copy cut to fit under sleeves), neck, cranium,
-  ears, hands and eyelids (`ped_skin`), smooth face shape 0 with its nose (`ped_skin_f0`) — and its own face
-  detail: eyeballs `ped_mannequin_eye`, irises/pupils `ped_mannequin_iris`, brows/lashes `ped_mannequin_brow`,
-  lips/nostrils/mouth seam `ped_mannequin_lip`; plus built-in bare feet and armpit webbing below.
-  Built at the end of `build_ped.py` (before the UV pass) by copying the faces of those materials onto new verts
-  that keep the source points and weights (shared per source vert), with the cranium/face seam ring given the
-  same averaged normal in `seam_normals()`. `PedWears` draws it alone: `kPedMannequin` hides every other ped part
-  (the other ped_mannequin_* names match the same `has("ped_mannequin")` check; `PedSlot` keeps them at -1, so they
-  take the file's own shades). Turn 938 additions:
-  - **no waistband** (t935): the trouser shell is copied only up to the shirt's hem ring
-    (`MANNEQUIN_WAIST_Y = pelvis + 0.012`) — its waistband rows dropped — and the shirt's hem ring is moved onto that
-    last kept row, point for point (`trouser_section(-a, ...)`), with the hips' weights (`trouser_bone`) and a shared
-    averaged normal in `seam_normals()`;
-  - **slimmer hips**: the lower-body copies (shell rows + legs) are scaled horizontally about the centre line by
-    `_mannequin_slim(y)` (1.0 at the waist ring down to `MANNEQUIN_SLIM = 0.86` 6 mm below, so hips peak 0.042
-    half width against the 0.046 chest; before 0.048), and the legs get an extra 4.5 % pull-in over their top 25 mm
-    (`_mannequin_leg(y)`) — the thigh top otherwise pokes through the 14-gon hip shell as a sliver;
-  - **armpit webbing**: a vertical fillet (`_MQ_ARMPIT_ROWS`) filling the gap between the torso's flank and the arm's
-    inner side from the shoulder down to the armpit fold (8 rows, 10 sides, `torso_section` / `_mannequin_arm_ring`
-    quote both surfaces, weights blend torso→arm across the width, shared normals on the waist ring too);
-  - **bare feet**: a loft along each foot (heel → toe, 9 stations, 14 sides, underside on `-ground_lift`) with the
-    instep swallowing the leg's open bottom ring, plus five toe spheres (big toe inboard);
-  - **face detail** materials as above.
+- **The undressed body** (`ped_mannequin`, turn 1103; a shop dummy until then): the NEKKID cheat's look (remap 26, `kPedMannequin`), also
+  what a mission puts on the street. A man in short trunks, without anatomical detail.
+  - `dummy_body()` is one surface from the jaw to the ankles: a distance field of trunk, throat, arms and legs melted together, cut and
+    laid on the rest pose by the tailor's own tools (`tailor.Cloth`, `lay_out`). `muscles()` is what the flesh adds to it: chest,
+    collarbones, belly, shoulder blades, spine, and the bulges of the limbs in their own rest pose.
+  - The turn of the arms is spread over 36 mm, or the armpit folds over itself. What the turns still pinch (armpits, crotch) and the
+    corner at the top of the arm are eased out among the neighbours.
+  - The trunks (`ped_mannequin_brief`, no colour slot: the file's dark cloth) are cut from the same field 1.5 mm out. There is no body
+    under them, so nothing comes through in a stride.
+  - The head, the hair, the beard, the neck and the hands are the ped's own: `PedPartOf` does not hide them under `kPedMannequin`. The
+    throat and the wrists sink into that skin, so no edge shows. The skin colour is set in `DressHero`.
+  - The bare feet (`bare_foot()`) are a surface of their own: heel, instep, ankle bones and toes, run into the shin 12 mm above the joint.
 
 Key builders inside `build_ped.py`: `body`, `loft`, `hood`, `box`, `sphere`, `trouser_shell`, `thigh_radius`,
 `torso_section`, `CRANIUM`, `FACE_TRAITS`, `skin_point`, `grid_point`, `build_face`, `build_cranium`, `build_beard`,
@@ -158,8 +143,32 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
 - **What is sewn on** (pockets, zips, welts, buttons, seams) is laid on the cloth itself by rays: `front_of`, `around`, `over`.
 - **The cloth's shade is baked in the cut** (`cloth_shade`), where the arm does not cover the flank; `bake_shade` adds only
   what lies on the cloth. In the rest pose the arms left a black patch on the flanks.
-- The old shirt and trouser lofts are built for the mannequin alone (`BODY_FACES`) and deleted after it has copied them.
+- The old shirt and trouser lofts (`BODY_FACES`) are deleted at the end: no look draws them.
 - The parka (`ped_coat`) ends at the seat: the sprite shows the trousers under every coat.
+
+## 2c. The figure (turn 1102)
+
+The parts are cut for a body whose shoulder joints are 54 cm apart on a man of 1.75 m, with a flat shoulder line. `figure()`, at the end of
+`build_ped.py`, draws the finished model in with one smooth map of space: trunk narrower and less deep, arms in by `ARM_IN` = 9.5 mm at
+their own thickness, legs closer, shoulders sloping from the neck. All layers and the rig (`figure_joint`) go through the same map, so what
+lies on something still lies on it. Heights, the neck and the head stay.
+
+- **The map must be continuous where trunk and arm meet** (`_FIG_EDGE`). The trunk's scale returns to 1 towards the neck; over the shoulder
+  that made a 3 mm step in every sleeve seam. The return now depends on the distance from the middle as well.
+- **Weapons are authored for a hand at |x| = 0.062.** `WeaponIntoHand` (`models3d_draw.cpp`) and `weapon_shift` (`pedpose.py`) take the
+  difference to the model's own hand joint. If `ARM_IN` changes, solve the hold tables again (`pedholds.py`), in both files.
+- The coats are lifted 1.4 mm on the shoulders (`_COATS`), or a white shirt shows through a dark suit in specks.
+- Stitches are left out of the baked shade's rays (`STITCHES`): they drew black dashes on the cloth beside them.
+
+## 2d. The head and the neck (turn 1107)
+
+- **Neck**: one table (`_neck`, five rows) and one function, `neck_radius(a, y)`, which adds the two cords from behind the ear to the collar bone,
+  the larynx, the pit of the throat, the columns of the nape, and leans it all forward. `neck_shell` builds the skin, the mask's throat, the
+  tattoos and the undressed body's throat from it, so what lies on the neck fits it. Change the neck there and nowhere else.
+- **Head**: `HEAD_SHAPE` (0.910, 0.965, 1.0) narrows the finished head. `smooth_cap` ends in a dome (`dome`), not in a point.
+- **Blood**: in the vertex shade of the *skin* the lower four fifths are the shade and the top fifth is redness (`skin_blood`: cheeks, nose, ears,
+  knuckles). `models.frag.glsl` reads it where `uMatKind < -0.5`, which `Look::mPedSkin` sets: `ped_skin*`, `ped_mannequin` and `ped_gilet_skin`.
+  No other material carries it. The list in `models3d_draw.cpp` and `skins` in `bake_shade` must name the same materials, and the peds must be rebuilt with it.
 
 ## 3. Rules learned on the ped thread (t717–t885)
 
@@ -175,7 +184,7 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
 - **Loft ring frame**: `loft()` carries its ring frame from the previous station (`u·u_prev < 0 → u = −u`); the
   shoulder's quarter turn used to flip the frame and produce a bow-tie band (skin showing on a jacket shoulder,
   t747).
-- **`deltoid()`** (the mannequin's arm only) **is a quarter turn** of radius 0.018 about a centre 0.018 inboard/below the joint — an exact homothetic
+- **`deltoid()`** (the bare arm under the hero's gilet only) **is a quarter turn** of radius 0.018 about a centre 0.018 inboard/below the joint — an exact homothetic
   copy of the skin tube; a 30° corner folded the sleeve inside the skin (t743: visible shoulder skin 59/99 px → 0).
 - **Hair caps clear the skull**: the cranium's last rings shrink fast; `hair_cap` rows are eased
   (`ty = 1 − (1 − t)^1.25`, `kk` with its own `t^1.4`) so the cap's chords never cut inside the dome (t885: hair 1
@@ -204,6 +213,11 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
   `SHADE_BASE`): a garment that is not drawn must not leave a shadow (the first version put every beard's shadow
   on every face and the long trousers' on the bare calves). `shade_of` lays shade on by hand: the roots of a lock,
   a furrow of a fold, a stitched seam.
+- **An arm is shaded by the arm alone** (`on_arm`): in the rest pose it hangs beside the flank and the thigh, but it moves away from
+  them, and in a headset it is held up before the eyes. The shade of the trunk was a brown stripe down its inner side.
+- **No line along a smooth surface**: Blender splits the normals at an edge with more than two faces, and `vert()` welds the points of
+  different materials (the 16-sided and the 18-sided arm share two lines), so `shared_edge_normals` gives each material its own
+  smooth normal there. Where a surface runs from a vertex onto its copy (`_twins`), `split_twins` joins the normal and the shade.
 - **UV**: the torso, the head and the limbs are wrapped round their own axis with a whole number of tiles; a planar
   projection chosen per vertex smeared the tile wherever two neighbours chose a different axis.
 - **The hips run out in the legs**: the lowest rows of `trouser_shell` sink into the thighs at a shallow angle; a
@@ -311,10 +325,6 @@ number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `R
   triangles, 0 non-manifold; index-space boundary edges 9 375.
 - Hair cuts are all in every file; one cut is drawn per instance (`PedWears`); hair is the largest single part of
   the mesh (≈13 000 tris of the 50 129 before the hair pass).
-- The mannequin layer (counts of turn 938, before the bare leg and arm of its own: `ped_mannequin` 9 772 + `ped_mannequin_eye` 280 + `iris` 144 + `brow` 288 + `lip`
-  376 = **10 860 tris** visible): its feet stand on y = 0, min y 0.0, size 0.150 × 0.402 × 0.092; 0 degenerate, 12
-  inverted-winding (the plain ped's), 292 open edges. Hidden run `REG2_3D_TESTPED=26`: `149 models, 783 817
-  triangles, 0 failed`.
 - Coplanar-overlap sweep on five looks (hero h9, cop h0, mop h8, tail h5, long h1): 0 pairs (t885).
 - A hidden run at t885: `[models3d] 139 models, 765 962 triangles, 0 failed`.
 

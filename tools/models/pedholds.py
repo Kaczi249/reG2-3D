@@ -82,6 +82,7 @@ class Body:
             out[side] = max(0.0, float(np.percentile(self.depth(q), 98))) * 1000
         if weapon is not None:
             hand = mats[self.names.index("Hand.R")]
+            weapon = weapon + np.array([pp.weapon_shift(self.ped), 0.0, 0.0])
             q = (np.c_[weapon, np.ones(len(weapon))] @ (inv @ hand).T)[:, :3]
             out["gun"] = max(0.0, float(np.percentile(self.depth(q), 98))) * 1000
             axis = hand[:3, :3] @ np.array([0.0, -1.0, 0.0])
@@ -150,8 +151,8 @@ HOLDS = {
     "long_carry": {"turns": (0.0, 0.09, -0.05), "pitch": -28.0, "yaw": -30.0, "fist": (-0.040, 0.236, -0.070), "guns": (1, 2, 6), "lean": 0.0},
 }
 # The left palm on the gun, from the holds of the first-person view, which were set by eye there: (hold row right, left).
-GRIPS = {"pistol": ((-0.481, 0.368, 0.507, 1.040, -0.075, -0.357), (1.500, -0.302, 0.780, 0.950, 0.053, -0.171)),
-         "long": ((0.216, 0.733, 0.182, 2.661, -1.226, 0.812), (1.006, -1.271, 0.572, 0.295, 0.000, 0.000))}
+GRIPS = {"pistol": ((-0.368, 0.283, 0.481, 1.151, -0.134, -0.266), (1.326, -0.102, 0.771, 1.122, 0.023, -0.206)),
+         "long": ((-0.216, -0.474, 0.225, 2.675, -1.273, -0.542), (0.865, -1.062, 0.492, 0.766, -0.279, -0.055))}
 
 
 def chain(body, row, side, turn):
@@ -210,7 +211,7 @@ def solve(name):
     lean_up = lean_up - way * (lean_up @ way)
     lean_up /= np.linalg.norm(lean_up)
     fist = np.array([body.rest["Hand.R"][0, 3], body.rest["Hand.R"][1, 3] - 0.018, 0.0, 1.0])
-    guns = [np.c_[gun_points(g)[::5], np.ones(80)] for g in spec["guns"]]
+    guns = [np.c_[gun_points(g)[::5] + np.array([pp.weapon_shift(body.ped), 0.0, 0.0]), np.ones(80)] for g in spec["guns"]]
     skins = {s: [np.c_[v[::3], np.ones(len(v[::3]))] for _j, v in body.arms[s]] for s in "RL"}
     knots = {s: np.array([body.rest["ForeArm.%s" % s][:3, 3].tolist() + [1.0]]) for s in "RL"}
 

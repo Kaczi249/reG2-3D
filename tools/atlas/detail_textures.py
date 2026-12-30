@@ -97,7 +97,7 @@ def write_rgba(path, pixels, width, height):
 # per material slot (models3d_draw.cpp: PedDetail), sampled with the uv the ped model carries (build_ped.py). The
 # tiles store a multiplier around 1: what is drawn on the body is the palette colour times this texel.
 PED_TILE = 256
-PED_TILES = ("skin", "cloth", "hair", "leather")
+PED_TILES = ("skin", "cloth", "hair", "leather", "denim", "knit")
 
 
 def ped_texture_path(out, name):
@@ -154,7 +154,22 @@ def ped_pixel(kind, u, v, size):
         fibre = hash01(iu, v // 8, 23) if warp_up else hash01(u // 8, iv, 24)
         dye = vnoise(u, v, 32, 22)
         fold = vnoise(u, v, 64, 25)
-        value = 0.800 + 0.110 * top + 0.030 * fibre + 0.025 * dye + 0.035 * fold
+        value = 0.765 + 0.120 * top + 0.035 * fibre + 0.030 * dye + 0.070 * fold
+    elif kind == "denim":
+        # Twill: the blue warp over three white threads and under one, a step further on every row, so the surface runs in
+        # fine diagonals with the weft showing as pale flecks; the warp's slubs run down the leg, and the dye has worn off
+        # in soft patches.
+        rib = math.sin(math.pi * (((u + v) % 4) + 0.5) / 4.0)
+        weft = 0.075 if (u + v) % 4 == 3 and hash01(u, v, 51) > 0.35 else 0.0
+        slub = vnoise(u * 16, v, 64, 52)
+        worn = 0.6 * vnoise(u, v, 64, 53) + 0.4 * vnoise(u, v, 16, 54)
+        value = 0.690 + 0.100 * rib + weft + 0.075 * slub + 0.115 * worn
+    elif kind == "knit":
+        # Jersey: columns of small V stitches, eight texels wide and eight high, dark between the columns.
+        half = abs((u % 8) + 0.5 - 4.0) / 4.0
+        row = ((v + int(half * 5.0)) % 8 + 0.5) / 8.0
+        stitch = math.sin(math.pi * row) * (1.0 - 0.75 * half ** 4)
+        value = 0.735 + 0.170 * stitch + 0.025 * hash01(u, v, 61) + 0.060 * vnoise(u, v, 64, 62)
     elif kind == "hair":
         # Strands along v: noise stretched thirty times as long as it is wide, at two widths. No period and no wave —
         # a regular streak with a slow swing is what a plank of wood looks like.

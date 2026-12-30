@@ -74,6 +74,8 @@ build.log
 !/assets/atlases/details.rgba
 !/assets/atlases/ped_skin.rgba
 !/assets/atlases/ped_cloth.rgba
+!/assets/atlases/ped_denim.rgba
+!/assets/atlases/ped_knit.rgba
 !/assets/atlases/ped_hair.rgba
 !/assets/atlases/ped_leather.rgba
 !/assets/atlases/car_paint.rgba

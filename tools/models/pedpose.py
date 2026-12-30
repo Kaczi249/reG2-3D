@@ -58,7 +58,7 @@ HELMET = 1 << 7
 JACKET = 1 << 8
 ROLLED_SLEEVES = 1 << 9
 WATCH = 1 << 10
-MANNEQUIN = 1 << 11    # the store dummy (the NEKKID cheat's look): hides every other ped part
+MANNEQUIN = 1 << 11    # the undressed body in trunks (the NEKKID cheat's look): hides the clothes
 VEST_BADGE = 1 << 12   # the SWAT chest star (the sketch-SWAT2 star on the vest)
 PADS = 1 << 13         # the hi-vis vest's shoulder pads
 HOODIE = 1 << 14       # the hooded sweatshirt: shell, hood down the back, kangaroo pocket, ribbed hem and cuffs
@@ -90,7 +90,8 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     """PedWears / the variant filter in models3d_draw.cpp: whether this material is drawn for the instance."""
     if "ped_mannequin" in name:
         return bool(outfit & MANNEQUIN)
-    if outfit & MANNEQUIN:
+    if outfit & MANNEQUIN and not (name in ("ped_skin", "ped_eye", "ped_iris", "ped_pupil") or
+                                   name.startswith(("ped_hair_", "ped_beard_", "ped_brow", "ped_lip", "ped_skin_f", "ped_seam_f", "ped_cig", "ped_ember"))):
         return False
     if (outfit & (HELMET | BALACLAVA)) and name.startswith("ped_hair_"):
         return False
@@ -253,13 +254,13 @@ def smoothstep01(e0, e1, v):
 # `attack` flag.
 # Synced with models3d_draw.cpp kTwoHandCarry / kTwoHandAim. Turn 1068 solved every hold again with pedholds.py: the old
 # ones had the elbows and the left upper arm up to 34 mm inside the chest.
-TWO_HAND_CARRY = ((-0.861, -0.049, 0.486, 1.821, -1.096, -0.119), (1.700, -0.082, 1.011, 0.736, 0.213, -0.263))
-TWO_HAND_AIM = ((-1.070, 0.099, 0.435, 1.577, -0.431, -1.000), (1.700, -0.349, 1.089, 0.655, -0.087, -0.217))
+TWO_HAND_CARRY = ((-0.656, -0.078, 0.373, 1.910, -1.084, 0.082), (1.490, 0.173, 1.011, 0.865, 0.219, -0.256))
+TWO_HAND_AIM = ((-0.933, -0.008, 0.376, 1.699, -0.443, -0.906), (1.394, -0.024, 1.097, 0.826, -0.110, -0.237))
 # The rocket launcher's own aim: its tube lies over the shoulder.
-TUBE_AIM = ((-0.868, -0.152, 0.291, 2.094, -0.595, -0.977), (1.700, -0.606, 0.996, 0.740, -0.042, -0.349))
+TUBE_AIM = ((-0.478, 0.009, 0.042, 2.172, -0.569, -0.477), (1.408, -0.321, 1.010, 0.949, -0.103, -0.398))
 # The pistol in both hands before the chest: the right hand keeps the barrel's line, the left closes over it.
-PISTOL_CARRY = ((-1.205, 0.023, 0.524, 1.402, -1.100, -0.922), (1.700, -0.013, 0.837, 1.392, 0.160, -0.198))
-PISTOL_AIM = ((-1.198, 0.042, 0.911, 1.390, -0.829, -1.000), (1.492, -0.022, 1.031, 1.424, -0.049, -0.134))
+PISTOL_CARRY = ((-1.070, -0.107, 0.470, 1.521, -1.089, -0.850), (1.570, 0.191, 0.845, 1.518, 0.171, -0.176))
+PISTOL_AIM = ((-0.987, -0.133, 0.854, 1.509, -0.819, -0.925), (1.257, 0.236, 1.007, 1.551, -0.039, -0.149))
 # Turn 803: the two-handed gun at rest (the player's, not aiming) — lowered to the right thigh, the left arm free
 # (TWO_HAND_REST's left row is unused: the left arm takes the free arm's pose). models3d_draw.cpp kTwoHandRest.
 TWO_HAND_REST = ((-0.150, -0.100, 0.120, 0.320, 0.000, 0.050), (0.000, 0.000, 0.000, 0.160, 0.000, 0.000))
@@ -275,7 +276,7 @@ WEAPON_MOTION = ((0.45, 0.75, 0.030, 0.30), (0.34, 0.36, 0.026, 0.44), (0.16, 0.
 # the lips — {twist, roll, lean, elbow, wrist, wrist_yaw}, the same layout as the two-hand hold — solved so the tip
 # of the cigarette in the hand sits on the mouth (the white paper + ember are part of the ped model, weighted to
 # Hand.R; tools/models/blender/build_ped.py).
-SMOKE_POSE = (-1.130, 0.182, 0.865, 2.364, -0.213, -0.066)
+SMOKE_POSE = (-0.952, 0.046, 0.814, 2.490, -0.239, -0.077)
 # The cigarette's tip in the right hand's rest frame: the hand joint's own rest position less the offset the
 # builder puts the tube at (build_ped.py: wr[0] + 0.0052, wr[1] - 0.0410, -0.0052).
 CIGARETTE_TIP_OFFSET = (0.0052, -0.0410, -0.0052)
@@ -532,7 +533,9 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     still = 1.0 - 2.2 * amp - run
     still = 0.0 if still < 0.0 else (1.0 if still > 1.0 else still)
     breathe = math.sin(idle * 1.35)
-    sway = math.sin(idle * 0.85)
+    # models3d_draw.cpp IdleShift: the weight rests on one leg for some seconds and goes over to the other.
+    sway = math.tanh(1.9 * (math.sin(idle * 0.52) + 0.35 * math.sin(idle * 0.31 + 1.3))) if idle else 0.0
+    drift = 1.0 - 0.75 * gun_aim
     look = math.sin(idle * 0.31 + 0.7)
     if "Hip" in name:
         splay = -0.030 * amp - 0.025 * run + 0.100 * stance
@@ -677,28 +680,28 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             yaw -= 0.10 * p_ext
         # The hip drops on the side of the leg that is off the ground (it is mid-swing at phase 0 for the left leg),
         # and the whole body drifts over the foot that is carrying it.
-        m = twist_roll_lean(yaw, hip_roll + 0.014 * still * sway,
+        m = twist_roll_lean(yaw + 0.030 * still * sway * drift, hip_roll + 0.034 * still * sway * drift,
                             -0.10 * run + 0.015 * rc + wave_nod[0])
         m[1, 3] += pelvis_height(phase, amp, run, stance)
-        m[0, 3] += hip_shift + 0.0016 * still * sway
+        m[0, 3] += hip_shift - 0.0058 * still * sway * drift
         return m
     if "Spine3" in name:
         yaw = -0.04 * amp * stride + wave_yaw[3]
         if punch >= 0.0:
             yaw += (0.06 * p_wind - 0.05 * (1.0 - p_wind)) if throwable > 0.5 else -0.05 * p_ext
-        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + wave_roll[3] + 0.006 * still * sway,
+        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + wave_roll[3] - 0.013 * still * sway * drift,
                                -(0.02 * amp + 0.04 * run) + wave_nod[3] + 0.004 * still * breathe)
     if "Spine2" in name:
         yaw = -0.04 * amp * stride + wave_yaw[2]
         if punch >= 0.0:
             yaw += (0.05 * p_wind - 0.04 * (1.0 - p_wind)) if throwable > 0.5 else -0.05 * p_ext
-        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + wave_roll[2] + 0.008 * still * sway,
+        return twist_roll_lean(yaw, 0.04 * amp * math.cos(phase) + wave_roll[2] - 0.013 * still * sway * drift,
                                -(0.02 * amp + 0.03 * run) + wave_nod[2] + 0.02 * rc + 0.005 * still * breathe)
     if "Spine" in name:
         yaw = -0.05 * amp * stride + wave_yaw[1]
         if punch >= 0.0:
             yaw += (0.12 * p_wind - 0.10 * (1.0 - p_wind)) if throwable > 0.5 else -0.10 * p_ext
-        return twist_roll_lean(yaw, 0.07 * amp * math.cos(phase) + wave_roll[1] + 0.008 * still * sway,
+        return twist_roll_lean(yaw, 0.07 * amp * math.cos(phase) + wave_roll[1] - 0.012 * still * sway * drift,
                                -0.03 * run + wave_nod[1] + 0.02 * rc + 0.006 * still * breathe)
     if "Chest" in name:
         yaw = -0.10 * amp * stride * (1.0 - 0.6 * armed) + wave_yaw[4]
@@ -717,7 +720,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         # three spine joints have put on it at this stride (hips 0.10 - spines 0.13 = -0.03, and the chest's own
         # -0.10 * (1 - 0.6) = -0.04), so the gun riding on it keeps its line instead of sweeping ±5° with every step.
         yaw += gun_aim * 0.07 * amp * stride
-        roll = -0.12 * amp * math.cos(phase) + wave_roll[4] + 0.006 * still * sway + gun_aim * 0.025 * amp * math.cos(phase)
+        roll = -0.12 * amp * math.cos(phase) + wave_roll[4] - 0.014 * still * sway * drift + gun_aim * 0.025 * amp * math.cos(phase)
         return twist_roll_lean(yaw, roll, lean - 0.014 * still * breathe)
     if "Neck2" in name:
         yaw = 0.025 * amp * stride + wave_yaw[5]
@@ -843,6 +846,18 @@ def depth(ped, node):
     return d
 
 
+# The weapons are authored for a fist at this |x|; build_ped.py's figure() draws the arms in, and what is between the two
+# is taken out where a weapon is hung in the hand (models3d_draw.cpp kWeaponHandX).
+WEAPON_HAND_X = 0.062
+
+
+def weapon_shift(ped, name="Hand.R"):
+    """How far along x a weapon has to move to lie in the hand of this body's rest pose."""
+    hand = next(j for j, node in enumerate(ped["skinjoints"]) if ped["names"][node] == name)
+    x = -float(ped["ibm"][hand][3][0])
+    return x - math.copysign(WEAPON_HAND_X, x)
+
+
 def read_weapon(path):
     """A weapon .glb (no rig: tools/models/blender/build_weapon.py) as model-space triangles in the ped's rest pose."""
     gltf, binary = ms.read_glb(path)
@@ -905,6 +920,7 @@ def pose_triangles(ped, anim_of, weapon=None, paired=False):
             if name == "Hand.L":
                 src = wtris * np.array([-1.0, 1.0, 1.0])
                 nsrc = wnormals * np.array([-1.0, 1.0, 1.0])
+            src = src + np.array([weapon_shift(ped, name), 0.0, 0.0])
             v = np.concatenate([src.reshape(-1, 3), np.ones((src.size // 3, 1))], axis=1)
             o = (v @ m.T)[:, :3].reshape(src.shape)
             n = (nsrc.reshape(-1, 3) @ m[:3, :3].T).reshape(nsrc.shape)

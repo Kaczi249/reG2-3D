@@ -147,7 +147,7 @@ by the car's sprite index.
 | file | size | source | used by |
 | --- | --- | --- | --- |
 | `details.rgba` | 128 × 64 | `tools/atlas/detail_textures.py` | `car_bumper` (whole sheet: u across the bar, v underside→top) |
-| `ped_skin.rgba`, `ped_cloth.rgba`, `ped_hair.rgba`, `ped_leather.rgba` | 256 × 256 | `detail_textures.py` | ped tiling detail (`uCloth`; one tile = 1/UV_DENSITY of the model's metres, 6.25 cm; `UV_DENSITY = 16`) |
+| `ped_skin.rgba`, `ped_cloth.rgba`, `ped_denim.rgba`, `ped_knit.rgba`, `ped_hair.rgba`, `ped_leather.rgba` | 256 × 256 | `detail_textures.py` | ped tiling detail (`uCloth`; one tile = 1/UV_DENSITY of the model's metres, 6.25 cm; `UV_DENSITY = 16`) |
 | `car_paint.rgba`, `car_tyre.rgba`, `car_trim.rgba` | tiles | `detail_textures.py` (t599) | car tiling detail (`uMatKind` 5/1/4) |
 | `veg.rgba` | 2 × 2 tiles | `tools/atlas/veg_atlas.py` | vegetation leaf cards (tiles 0/1 broadleaf, 2 conifer spray, 3 palm frond) — alpha test `texel.a < 0.4` |
 
