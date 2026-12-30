@@ -4003,6 +4003,21 @@ and bars like the usual HUD's, simpler; the camera that went into the roof on ra
 **The flicker's main cause** was a lamp under a bridge that shone through the deck. In a night drive over one the brightness that goes and comes back between frames fell from 2.05 to 1.03 (Vulkan) and from 2.23 to 1.25 (OpenGL),
 the rest being the street that goes by. By day, standing, walking and turning the head, no flicker was found on either renderer.
 
+## Turn 1125 — a smashed lamp is dark on the model too; the headlights' beams and halos in the top-down view
+
+- **Date:** 2026-12-31
+- **Area:** renderer, cars
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `port/3D/shader/models.frag.glsl`
+- **Verified:** hidden games on OpenGL and Vulkan at night with `REG2_3D_TESTDAMAGEAREA`: no damage, one front corner, one front and one rear corner, both front corners, each from above, at the nose and from behind;
+  `check_shaders.py` sound (OpenGL, the phones' profile, Vulkan, path tracing). Not looked at: motorcycles, the phone itself.
+
+**Asked for by the owner:** a broken lamp that throws no beam must not shine on the model either; the top-down view gets the cars' light effects of the 3D view.
+**The lamps.** The model lit both lenses of a pair as soon as one was lit, and one smashed corner darkened both. `LampsOut` now tells the two apart by the game's bits (6 and 23 lit, 2 and 3 smashed in front; 5, 22, 1 and 0 at the
+back): the first of each pair is the lamp at the model's +x, checked against the lit pixels of every car sprite that has them. `uLampBroken` carries them to the shader as four bits, and `AddLampGlows` skips the lamp that is out.
+A single lamp in the middle is out only when both its bits are.
+**From above.** `RealHeadlamps` holds in the top-down view as well, so the two lamps make one beam of up to 8 cells that stops at walls and casts shadows. No lamp looks into an eye straight above, so there the halo has a steady strength.
+Classic lighting keeps the original's glows.
+
 ## Turn 1126 — render performance and quality audit: measured baselines and an ordered plan
 
 - **Date:** 2026-12-31
