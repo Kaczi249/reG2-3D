@@ -3851,3 +3851,23 @@ cells behind on average at 60 fps, 0.10 at 20, up to 0.31.
 **Fix.** The effect quad remembers whose gun it belongs to (`SetLastEffectMuzzle`) and `DrawEffects` puts it at the muzzle as posed in
 this frame. The barrel's smoke and the flamethrower's stream, which take the muzzle earlier, move it along with the body
 (`pBodyNow`).
+
+## Turn 1118 — Integrated GPUs: HIGH at most, a cheaper night, quality that comes down sooner (GitHub #66)
+
+- **Date:** 2026-12-30
+- **Area:** renderer
+- **Files:** `port/3D/gpu_name.hpp` (new), `port/3D/device_tier.cpp`, `port/3D/device_tier.hpp`, `port/3D/frame3d.cpp`,
+  `port/3D/pass3d.cpp`, `port/3D/models3d_lod.inl`, `port/3D/models3d_draw.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden runs on an integrated Radeon 610M at 1080p, clear sky, and a first start on an RX 9070 XT (still FULL on
+  VULKAN). 27 GPU names through `PortGpuName::Integrated`. **Not verified:** Intel (the reporter has an Iris Xe), Windows, Android;
+  the relief given back after 20 calm seconds was not seen in a run.
+
+**Problem.** MODERN LIGHTING was slow on a GPU inside the processor: a stored ULTRA or FULL stayed there, and the frame-time controller
+only shrank the picture.
+**Fix.** AUTO gives such a GPU HIGH at most, a stored higher tier included. HIGH has fewer dynamic lights, sky and fog steps and near
+shadow updates. Two slow seconds bring the relief (`UpdateRelief`) on any tier; 15 slow seconds instead of 30 make the next desktop
+start a tier lower.
+**Measured (610M).** Stored ULTRA, controller on, two runs each: night 29 and 32 fps before (VULKAN, scale at its floor), 38 and 52 after
+(OPENGL, which AUTO picks up to HIGH); day 47 before, 57 and 84 after. The new HIGH values alone at scale 0.75, three alternating pairs at
+night: OPENGL 40.6 to 43.6 fps on average, VULKAN 31.3 both. Most of the gain is the tier and the renderer that comes with it.
+**Known limit.** A RENDERER already saved as VULKAN stays: on the 610M it costs about a quarter of the frames of OPENGL at HIGH.

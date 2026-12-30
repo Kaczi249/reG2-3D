@@ -35,10 +35,17 @@ int Setting();
 void SetSetting(int value);
 
 // One second of play, from the frame-time controller (frame3d.cpp's UpdateAdaptiveRenderScale): the window's average
-// frame, where the controller's levers stand and their limits. Slow frames with both levers at their floor lower the
+// frame, where the controller's levers stand and their limits. Slow frames with a lever at its floor lower the
 // next start's tier, fast ones with both at the top raise it.
 void NoteWindow(float avgMs, float hiMs, float loMs, float scale, float minScale, float maxScale, float reach,
                 float minReach);
+// The relief: what a device on a tier gives up in the middle of play, before its picture shrinks. Two slow seconds in a row
+// take two thirds of the lights, the clear windows of the cars but the nearest and half of the near shadow map's updates;
+// twenty calm ones at the size it started with give them back, once a run. One call a second, from the frame-time controller.
+void UpdateRelief(float avgMs, float hiMs, float loMs, bool fullPicture);
+bool Relief();
+// How many of a budget of lights are lit now, in whole groups.
+int ReliefLights(int budget, int group);
 // Turn 1096: a phone of the LOW tier with MODERN LIGHTING off takes the cut-down shaders (REG2_LOW). Asked once a start.
 bool SimpleShaders();
 // The full shaders did not build on this driver (frame3d.cpp's retry with the low profile): no tier above MEDIUM here.

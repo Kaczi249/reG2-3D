@@ -13037,6 +13037,8 @@ static void UpdateAdaptiveRenderScale()
     // Nor may it be lowered for frames the limit itself holds at 33 ms (turn 1089: desktops have tiers too).
     sQuality.mHiMs = PortFrameLoop::FrameLimit() == 30 && sHiMs < 38.0 ? 38.0f : static_cast<float>(sHiMs);
     sQuality.mLoMs = held && sLoMs < 34.5 ? 34.5f : static_cast<float>(sLoMs);
+    PortDeviceTier::UpdateRelief(static_cast<float>(avg), sQuality.mHiMs, sQuality.mLoMs,
+                                 sQuality.mScale >= PortPass3D::BaseRenderScale() - 0.01f && sQuality.mReach >= 0.99f);
     if (sQuality.Step(static_cast<float>(avg)))
     {
         PortPass3D::SetRenderScale(sQuality.mScale);
@@ -15142,6 +15144,7 @@ void PresentTpp()
         }
         return hz < 0 ? 0 : (hz > 1000 ? 1000 : hz);
     }();
+    const int nearHz = PortDeviceTier::Relief() ? (sNearHz + 1) / 2 : sNearHz;
     static Uint64 sNearDrawNs;
     const Uint64 nearNowNs = SDL_GetTicksNS();
     // Turn 1083: the map follows every step of the light it is read with (StepFarLight has just made this frame's).
@@ -15150,8 +15153,8 @@ void PresentTpp()
                                 farBox.mZ != sNearBox.mZ ||
                                 nearSun.mX != sNearSun.mX || nearSun.mY != sNearSun.mY || nearSun.mZ != sNearSun.mZ ||
                                 farWorld != sNearWorld || PortPass3D::ModelCaptureArmed();
-    const bool nearRateWait = sNearHz > 0 && !vkOnly && !sNoNearCache && sNearDrawNs != 0 &&
-                              nearNowNs - sNearDrawNs < 1000000000ULL / static_cast<Uint64>(sNearHz);
+    const bool nearRateWait = nearHz > 0 && !vkOnly && !sNoNearCache && sNearDrawNs != 0 &&
+                              nearNowNs - sNearDrawNs < 1000000000ULL / static_cast<Uint64>(nearHz);
     const bool nearStale = sNoNearCache || nearFrameStale || (nearCasters != sNearCasters && !nearRateWait);
     if (nearOn && nearStale && PortPass3D::BeginShadowNear(farBox))
     {

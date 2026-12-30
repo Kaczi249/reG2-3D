@@ -1,6 +1,7 @@
 #include "device_tier.hpp"
 
 #include "device_bench.hpp"
+#include "gpu_name.hpp"
 #include "registry.hpp"
 
 #include <SDL3/SDL.h>
@@ -63,14 +64,14 @@ const Knob kKnobs[] = {
     {"REG2_3D_NEARSHADOWSIZE", {"512", "512", "1024", "2048"}},
     {"REG2_3D_LAMPSHADOWSIZE", {"256", "256", "512", "512"}},
     // How often a second the near map is drawn again for what moves in it: a second walk over every car and body.
-    {"REG2_3D_NEARSHADOWHZ", {"20", "30", "60", "160"}},
+    {"REG2_3D_NEARSHADOWHZ", {"20", "30", "30", "160"}},
     {"REG2_3D_SHADOWSNAP", {"16", "16", "8", "4"}},
-    {"REG2_3D_DYNLIGHTS", {"16", "32", "64", "128"}},
+    {"REG2_3D_DYNLIGHTS", {"16", "32", "48", "128"}},
     {"REG2_3D_LAMPSLOTS", {"2", "2", "4", "8"}},
     {"REG2_3D_PCF", {"1", "1", "1", "2"}},
-    {"REG2_3D_SKYSTEPS", {"8", "8", "12", "16"}},
-    {"REG2_3D_SKYOCT", {"3", "3", "4", "5"}},
-    {"REG2_3D_FOGSTEPS", {"1", "1", "2", "4"}},
+    {"REG2_3D_SKYSTEPS", {"8", "8", "8", "16"}},
+    {"REG2_3D_SKYOCT", {"3", "3", "3", "5"}},
+    {"REG2_3D_FOGSTEPS", {"1", "1", "1", "4"}},
     {"REG2_3D_CLOUDSHADOW", {"1", "1", "1", "1"}},
     {"REG2_3D_BUMP", {"0", "0", "1", "1"}},
     {"REG2_3D_WATERREFLECT", {"0", "0", "0", "1"}},
@@ -110,6 +111,7 @@ const char* const kNames[kTierCount] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
 int sTier = -1;
 bool sAutomatic;
 bool sFull; // measured: fast enough for no tier
+int sLimit = kFull; // the most AUTO gives this GPU
 bool sStarted;
 
 int ClampTier(int tier)
@@ -256,7 +258,21 @@ void Start(const GLFuncs& gl)
     sAutomatic = true;
     const char* pGpu = reinterpret_cast<const char*>(gl.glGetString(GL_RENDERER));
     const int id = DeviceId(pGpu ? pGpu : "?");
-    const int stored = gRegistry.Get_Screen_Setting(kAutoKey, 0);
+    int stored = gRegistry.Get_Screen_Setting(kAutoKey, 0);
+#if !defined(__ANDROID__)
+    // Turn 1118: ULTRA adds the light gather, the half-float picture and the mirror in the water at the full size: half the frames of
+    // HIGH on an integrated Radeon 610M. A GPU in the processor gets it only from the player's own hand.
+    if (pGpu && PortGpuName::Integrated(pGpu))
+    {
+        sLimit = kHigh;
+        if (stored > kHigh + 1)
+        {
+            fprintf(stderr, "[tier] an integrated GPU: HIGH, not the stored %s\n", stored == kFull + 1 ? "FULL" : kNames[kUltra]);
+            stored = kHigh + 1;
+            gRegistry.Set_Screen_Setting(kAutoKey, stored);
+        }
+    }
+#endif
     const bool storedHere = !measure && gRegistry.Get_Screen_Setting(kIdKey, 0) == id;
     if (storedHere && stored == kFull + 1 && stored < kSettingCount)
     {
@@ -301,7 +317,12 @@ void Start(const GLFuncs& gl)
         fprintf(stderr, "[tier] LOW (the measurement did not run on \"%s\")\n", bench.mGpu);
         return;
     }
-    const int found = Classify(bench, width, height, SDL_GetSystemRAM());
+    int found = Classify(bench, width, height, SDL_GetSystemRAM());
+    if (found > sLimit)
+    {
+        found = sLimit;
+        fprintf(stderr, "[tier] an integrated GPU: no higher than %s\n", kNames[found]);
+    }
     gRegistry.Set_Screen_Setting(kAutoKey, found + 1);
     gRegistry.Set_Screen_Setting(kIdKey, id);
     gRegistry.Set_Screen_Setting(kCeilingKey, 0);
@@ -331,6 +352,17 @@ const struct Hook
 int sSlow;
 int sFast;
 bool sVerdict; // one change a run
+#if defined(__ANDROID__)
+const int kSlowSeconds = 30;
+#else
+const int kSlowSeconds = 15;
+#endif
+
+// The relief (UpdateRelief): what a slow second takes at once.
+bool sRelief;
+bool sReliefKept; // it was given back once and the frames were slow again: it stays for this run
+int sReliefSlow;
+int sReliefCalm;
 
 void StoreAuto(int tier, int ceiling, const char* pWhy, float avgMs)
 {
@@ -343,6 +375,48 @@ void StoreAuto(int tier, int ceiling, const char* pWhy, float avgMs)
     fprintf(stderr, "[tier] the next start is %s, not %s: %s (frame %.1f ms)\n", kNames[tier], kNames[sTier], pWhy, avgMs);
 }
 } // namespace
+
+bool Relief()
+{
+    return sRelief;
+}
+
+int ReliefLights(int budget, int group)
+{
+    if (!sRelief)
+    {
+        return budget;
+    }
+    const int third = budget / 3 / group * group;
+    return third < group ? group : third;
+}
+
+void UpdateRelief(float avgMs, float hiMs, float loMs, bool fullPicture)
+{
+    if (sTier < 0)
+    {
+        return;
+    }
+    if (!sRelief)
+    {
+        sReliefSlow = avgMs > hiMs ? sReliefSlow + 1 : 0;
+        if (sReliefSlow >= 2)
+        {
+            sRelief = true;
+            sReliefCalm = 0;
+            fprintf(stderr, "[tier] slow frames (%.1f ms): fewer lights, clear windows and near shadow updates\n", avgMs);
+        }
+        return;
+    }
+    sReliefCalm = fullPicture && avgMs < loMs ? sReliefCalm + 1 : 0;
+    if (sReliefCalm >= 20 && !sReliefKept)
+    {
+        sRelief = false;
+        sReliefKept = true;
+        sReliefSlow = 0;
+        fprintf(stderr, "[tier] calm frames (%.1f ms): every light is back\n", avgMs);
+    }
+}
 
 bool SimpleShaders()
 {
@@ -398,15 +472,16 @@ void NoteWindow(float avgMs, float hiMs, float loMs, float scale, float minScale
     {
         return;
     }
-    const bool atFloor = scale <= minScale + 0.01f && reach <= minReach + 0.01f;
-    const bool atTop = scale >= maxScale - 0.01f && reach >= 0.99f;
+    // One lever at its floor is enough: the controller puts back the one that did not help.
+    const bool atFloor = scale <= minScale + 0.01f || reach <= minReach + 0.01f;
+    const bool atTop = scale >= maxScale - 0.01f && reach >= 0.99f && !sRelief;
     // Slow: well over the mark that already made the controller give everything it has.
     if (atFloor && avgMs > hiMs * 1.15f)
     {
         sSlow++;
         sFast = 0;
     }
-    else if (sSlow > 0)
+    else if (sSlow > 0 && avgMs <= hiMs)
     {
         sSlow--;
     }
@@ -419,12 +494,12 @@ void NoteWindow(float avgMs, float hiMs, float loMs, float scale, float minScale
     {
         sFast = sFast > 10 ? sFast - 10 : 0;
     }
-    if (sSlow >= 30 && sTier > kLow)
+    if (sSlow >= kSlowSeconds && sTier > kLow)
     {
         StoreAuto(sTier - 1, sTier - 1, "slow with the smallest picture and the shortest reach", avgMs);
         return;
     }
-    if (sFast >= 120 && sTier < kUltra)
+    if (sFast >= 120 && sTier < kUltra && sTier < sLimit)
     {
         const int ceiling = gRegistry.Get_Screen_Setting(kCeilingKey, 0);
         if (ceiling >= 1 && sTier + 1 > ceiling - 1)

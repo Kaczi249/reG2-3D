@@ -4459,7 +4459,8 @@ void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre
     }
     // Only as many as the shader's block holds on this driver: the rest would be uploaded into nothing.
     const int budget = DynLightCount();
-    for (int i = 0; i < n && sDynamicCount < budget; i++)
+    const int lit = PortDeviceTier::ReliefLights(budget, kDynLightGroup);
+    for (int i = 0; i < n && sDynamicCount < lit; i++)
     {
         sDynamicLights[sDynamicCount++] = pLights[order[i]];
     }

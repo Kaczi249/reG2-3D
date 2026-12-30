@@ -72,7 +72,8 @@ static float LodReach()
 static float GlassReach()
 {
     const char* pReach = getenv("REG2_3D_CLEARGLASS");
-    return pReach && *pReach ? static_cast<float>(atof(pReach)) : 15.0f;
+    const float reach = pReach && *pReach ? static_cast<float>(atof(pReach)) : 15.0f;
+    return PortDeviceTier::Relief() ? fminf(reach, 2.0f) : reach;
 }
 
 // The copy a body is drawn with, -1 for the model itself: the same in the picture and in every shadow map. Not a car

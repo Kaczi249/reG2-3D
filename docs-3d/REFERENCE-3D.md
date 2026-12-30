@@ -2578,18 +2578,25 @@ that it takes a tier; ULTRA asks for 24 times the reference there (12 on a phone
 A first start that lands on HIGH or lower also picks OPENGL, which is faster than VULKAN on a small GPU; a RENDERER that is
 already saved stays. The GRAPHICS page has the QUALITY row on both; FULL is its last value on a desktop.
 
+A GPU inside the processor, told by its name (`PortGpuName::Integrated`, `port/3D/gpu_name.hpp`), gets HIGH at most from AUTO (turn
+1118), a stored ULTRA or FULL included; the QUALITY row still gives it either by hand.
+
+**The relief** (turn 1118, `PortDeviceTier::UpdateRelief`): on any tier, two slow seconds in a row take two thirds of the lights, the
+clear windows of cars more than 2 cells away and half of the near shadow map's updates, at once and without a restart. Twenty calm seconds
+give them back, once a run. The log says `[tier] slow frames` and `[tier] calm frames`.
+
 | switch | desktop | LOW | MEDIUM | HIGH | ULTRA |
 |---|---|---|---|---|---|
 | 3D target scale: start (limits) | 1 | 0.4 (0.25-0.5) | 0.6 (0.4-0.75) | 0.75 (0.5-1) | 1 (0.6-1) |
 | `REG2_3D_SHADOWSIZE` (far sun map) | 8192 | 1024 | 1024 | 2048 | 4096 |
 | `REG2_3D_NEARSHADOWSIZE` | 4096 | 512 | 512 | 1024 | 2048 |
-| `REG2_3D_NEARSHADOWHZ` | 160 | 20 | 30 | 60 | 160 |
+| `REG2_3D_NEARSHADOWHZ` | 160 | 20 | 30 | 30 | 160 |
 | `REG2_3D_LAMPSHADOWSIZE` | 1024 | 256 | 256 | 512 | 512 |
 | `REG2_3D_LAMPSLOTS` | 16 | 2 | 2 | 4 | 8 |
-| `REG2_3D_DYNLIGHTS` | 256 | 16 | 32 | 64 | 128 |
+| `REG2_3D_DYNLIGHTS` | 256 | 16 | 32 | 48 | 128 |
 | `REG2_3D_PCF` | 2 | 1 | 1 | 1 | 2 |
-| `REG2_3D_SKYSTEPS` / `REG2_3D_SKYOCT` | 16 / 5 | 8 / 3 | 8 / 3 | 12 / 4 | 16 / 5 |
-| `REG2_3D_FOGSTEPS` | 4 | 1 | 1 | 2 | 4 |
+| `REG2_3D_SKYSTEPS` / `REG2_3D_SKYOCT` | 16 / 5 | 8 / 3 | 8 / 3 | 8 / 3 | 16 / 5 |
+| `REG2_3D_FOGSTEPS` | 4 | 1 | 1 | 1 | 4 |
 | `REG2_3D_BUMP` | on | off | off | on | on |
 | `REG2_3D_CLOUDSHADOW` | on | on | on | on | on |
 | `REG2_3D_GATHERLITE` (Vulkan) | off | on | on | on | on |

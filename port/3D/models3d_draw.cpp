@@ -4,6 +4,7 @@
 #include "ped_physics.hpp"
 
 #include "cull3d.hpp"
+#include "device_tier.hpp"
 #include "world3d.hpp"
 
 #include "reg2_shaders_text.hpp"
