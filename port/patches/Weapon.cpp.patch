@@ -1,8 +1,3 @@
-AIMED SHOTS (port/src/twin_stick.cpp, ShotSpeed): a shot takes on all of the shooter's own movement, so one fired while
-walking sideways drifts off the aim (upstream issue #278). With the option on, the player's own shots keep only the part
-of it along the shot; off, and for everybody else, ShotSpeed gives the speed back unchanged.
-THROWS IN THE HEADSET (port/vr/vr_play.cpp, ThrowFrom and ThrowAs): what the player's hand throws starts at the hand and flies the
-way and as fast as it was swung; everybody else's throws, and his without a headset, are the original's.
 --- a/Source/Weapon.cpp
 +++ b/Source/Weapon.cpp
 @@ -38,6 +38,7 @@
@@ -26,7 +21,51 @@ way and as fast as it was swung; everybody else's throws, and his without a head
  #if defined(GTA2_PORT)
          // reG2-3D (turn 775, turn 806): in the 3D view's TPP camera the player's own shot climbs to its target — the
          // locked body's feet, or the camera's pitch when nothing is locked (port/src/shot3d.cpp). The bullet keeps the
-@@ -682,7 +688,29 @@
+@@ -484,6 +490,43 @@
+     Fix16_Point vector_esp1; // not used, but required to match
+     Fix16_Point vector_esp2; // not used, but required to match
+ 
++#if defined(GTA2_PORT)
++    // reG2-3D (PLAN-VR): in the headset each hand has its own trigger, its own aim and its own time between two shots
++    if (PortVRPlay::TwoGuns(mpPed))
++    {
++        if (mReloadTimer > 0)
++        {
++            mReloadTimer--;
++        }
++        for (s32 hand = 0; hand < 2; hand++)
++        {
++            if (!HasAmmo() || !PortVRPlay::GunFires(hand))
++            {
++                continue;
++            }
++            vector = mpPed->GetVelocityVector();
++            ped_rotation = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
++            vector2.FromPolar_41E210(kFP16Quarter_706CF4, ped_rotation);
++            SetShotFired(true);
++            Object* pBullet = Weapon::spawn_bullet(objects::pistol_bullet_265,
++                                                   mpPed->get_cam_x() + vector2.x,
++                                                   mpPed->get_cam_y() + vector2.y,
++                                                   mpPed->get_cam_z(),
++                                                   ped_rotation,
++                                                   vector);
++            mpPed->AddThreateningPedToList();
++            gParticle_8->GunMuzzelFlash(mpPed->mGameObject->mSpritePtr);
++            gCrimeReportQueue->ReportCrimeForPed(crime_stats_type::weapon_fired_2, mpPed);
++            mReloadTimer = 10;
++            Weapon::ApplyFastReload();
++            if (PortVRPlay::GunFired(mReloadTimer) && pBullet)
++            {
++                decrement_ammo();
++            }
++        }
++        return;
++    }
++#endif
+     if (mReloadTimer == 0)
+     {
+         vector = mpPed->GetVelocityVector();
+@@ -682,7 +725,29 @@
                          }
                          gObject_5C->SetPendingDamageOwner(mpPed->get_ped_ref_idx());
  
@@ -56,7 +95,7 @@ way and as fast as it was swung; everybody else's throws, and his without a head
                                                                                 mpPed->get_cam_x(),
                                                                                 mpPed->get_cam_y(),
                                                                                 mpPed->get_cam_z() + kFP16Half_706DA8,
-@@ -707,6 +735,9 @@
+@@ -707,6 +772,9 @@
                                      pProjectile->mObj3c->mSpeed += kThrowSpeedBonus;
                                  }
                              }

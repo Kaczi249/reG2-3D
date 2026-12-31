@@ -55,6 +55,20 @@ float SceneReliefShadow(vec3 toLight)
   return 1.0 - 0.80 * gReliefNear * smoothstep(0.0, 0.16, over);
 }
 // A magnified texel's own shape: Catmull-Rom in five bilinear reads, held inside what the texture has around the point.
+// Turn 1151: the grain's own value noise, in the tile's plane: X the noise (0..1), YZ how it rises along U and V. The four
+// corners' hashes are taken together, and the slope comes with the value; five reads of the noise in space cost a fifth of
+// the frame on a weak card.
+vec3 GrainNoise(vec2 p)
+{
+  vec2 i = floor(p), f = p - i;
+  vec4 a = fract(vec4(i.x, i.x + 1.0, i.x, i.x + 1.0) * 0.1031);
+  vec4 b = fract(vec4(i.yy, i.yy + 1.0) * 0.1030);
+  vec4 d = a * (2.0 * b + a) + 33.33 * (2.0 * a + b);
+  vec4 h = fract((a + b + 2.0 * d) * (a + d));
+  vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float x = h.y - h.x, y = h.z - h.x, xy = h.x - h.y - h.z + h.w;
+  return vec3(h.x + u.x * x + u.y * y + u.x * u.y * xy, du.x * (x + u.y * xy), du.y * (y + u.x * xy));
+}
 vec3 TileArtNear(vec2 uv)
 {
   vec2 at = uv * 80.0, centre = floor(at - 0.5) + 0.5, f = at - centre;
@@ -184,8 +198,7 @@ void main()
         T /= tlen;
         B /= blen;
         vec2 tileUv = TileTextureUv(vUv);
-        vec4 relief = textureGrad(uTileNrm, tileUv, duvx * 0.8, duvy * 0.8);
-        vec3 nt = ReliefNormal(relief);
+        vec4 relief = vec4(0.5, 0.5, 1.0, 0.5);
         float fade = 1.0 - smoothstep(1.5, 5.0, texels);
         // Turn 1006: the eye's ray walks down through the relief and stops where it meets it, so a stone hides the joint
         // behind it and a window lies back in its wall. Height 0.5 is the tile's plane; the walk stays inside the border
@@ -247,7 +260,6 @@ void main()
           gStep = vec4(1.0, there, height, rise / run);
           gFacetLean = 0.25;
           relief = vec4(128.0 / 255.0, 128.0 / 255.0, 1.0, 0.5);
-          nt = vec3(0.0, 0.0, 1.0);
         }
 #endif
         gReliefNear = gStep.x <= 0.0 && uParallax > 0.0 && uAlphaTest < 0.5 ? 1.0 - smoothstep(0.55, 1.4, texels) : 0.0;
@@ -273,22 +285,27 @@ void main()
           gReliefHeight = ReliefAt(artUv);
           vec2 gx = duvx * 0.8, gy = duvy * 0.8;
           relief = textureGrad(uTileNrm, artUv, gx, gy);
-          nt = ReliefNormal(relief);
           art = textureGrad(uTile, artUv, gx, gy).rgb;
         }
+        else if (gStep.x <= 0.0)
+        {
+          relief = textureGrad(uTileNrm, tileUv, duvx * 0.8, duvy * 0.8);
+        }
+        vec3 nt = gStep.x > 0.0 ? vec3(0.0, 0.0, 1.0) : ReliefNormal(relief);
         // Close up, where a texel covers many pixels: a sharper filter, and the grain of the material the texel is too
         // coarse for. It fades with distance and leaves glass alone.
         float close = 1.0 - smoothstep(0.18, 0.60, texels);
         if (close > 0.01 && uBumpView > -0.5 && uAlphaTest < 0.5)
         {
           art = mix(art, TileArtNear(artUv), close);
-          vec3 at = (T * (artUv.x - tileUv.x) + B * (artUv.y - tileUv.y)) * 1.25 + vWorld;
-          float grain = SceneFogNoise(at * 150.0) * 0.6 + SceneFogNoise(at * 390.0) * 0.4 - 0.5;
+          // In cells along the tile, each tile further along the noise than the last.
+          vec3 cell = floor(vWorld - geoN * 0.5);
+          vec2 at = artUv * 1.25 + mod(cell.xy + cell.z * vec2(7.0, 13.0), 64.0);
+          float grain = GrainNoise(at * 150.0).x * 0.6 + GrainNoise(at * 390.0).x * 0.4 - 0.5;
           grain *= relief.b; // glass has no grain
           art *= 1.0 + grain * 0.26 * close;
           // Turn 1007: and the grain is rough: a light from the side catches it.
-          float here = SceneFogNoise(at * 90.0);
-          vec2 tilt = vec2(SceneFogNoise((at + T * 0.006) * 90.0), SceneFogNoise((at + B * 0.006) * 90.0)) - here;
+          vec2 tilt = GrainNoise(at * 90.0).yz * 0.50;
           nt.xy -= tilt * (0.42 * close * relief.b);
         }
         // Turn 1009: what is flat in a wall is mostly window: smooth, with the sky in it where it is seen aslant.

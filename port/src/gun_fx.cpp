@@ -21,6 +21,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code - the gun's barrel end for the muzzle smoke
 #include "../3D/models3d_draw.hpp"
 #include "../vr/xr_session.hpp" // reG2-3D (PLAN-VR)
+#include "../vr/vr_play.hpp"
 #include "Player.hpp"
 // reG2-3D (turn 632): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
@@ -256,7 +257,17 @@ void EmitPuffs(Gun& g, f64 now, f32 dt)
         return;
     }
     Muzzle m[2];
-    const s32 n = Muzzles(g.mpSprite, m);
+    s32 n = Muzzles(g.mpSprite, m);
+    // reG2-3D (PLAN-VR): both guns of the pair he has in his hands smoke
+    float left[3];
+    if (n == 1 && PortVRPlay::TwoGuns(g.mpSprite->AsCharB4()->get_ped()) && PortModels3DDraw::PedMuzzle(g.mpSprite, left, true))
+    {
+        m[1] = m[0];
+        m[1].mX = left[0];
+        m[1].mY = left[1];
+        m[1].mHeight = fmaxf(left[2] - g.mpSprite->mZpos.ToFloat(), 0.05f);
+        n = 2;
+    }
     if (!g.mSmoked)
     {
         for (s32 i = 0; i < n; i++)
@@ -494,7 +505,9 @@ void Shot(const Sprite* pShooter)
     }
     // reG2-3D: upstream asks for the shooter's layer here; ours is read from the map where it is used, below.
     // A network client simulates some ticks again: a shot it already saw comes back with the same tick.
-    const s32 tick = gpRng ? gpRng->get_cur_rng() : 0;
+    // reG2-3D (PLAN-VR): the two guns of a pair may fire in the same tick, each its own shot
+    const bool left = PortVRPlay::FiringHand() == 0;
+    const s32 tick = (gpRng ? gpRng->get_cur_rng() : 0) ^ (left ? 0x40000000 : 0);
     for (s32 i = 0; i < kMaxSeen; i++)
     {
         if (sSeen[i].mpSprite == pShooter && sSeen[i].mId == pShooter->mInstanceId && sSeen[i].mTick == tick)
@@ -578,12 +591,13 @@ void Shot(const Sprite* pShooter)
         c.mSize = 1.0f;
         float end[3], way[3];
         if (PortVR::Running() && gGame_0x40 && gGame_0x40->mLocalPlayer && gGame_0x40->mLocalPlayer->mPlayerPed &&
-            gGame_0x40->mLocalPlayer->mPlayerPed->GetSprite() == pShooter && PortModels3DDraw::PedMuzzleRay(pShooter, end, way))
+            gGame_0x40->mLocalPlayer->mPlayerPed->GetSprite() == pShooter && PortModels3DDraw::PedMuzzleRay(pShooter, end, way, nullptr, left))
         {
             // reG2-3D (PLAN-VR): out of the gun he holds before his own eyes, to its right and as small as it is: they flew past
             // the face, each as long as a hand.
             const f32 flat = fmaxf(sqrtf(way[0] * way[0] + way[1] * way[1]), 0.1f), slow = 0.5f * speed;
-            const f32 rightX = -way[1] / flat, rightY = way[0] / flat;
+            const f32 side = left ? -1.0f : 1.0f; // the left gun is the right one's mirror image
+            const f32 rightX = -way[1] / flat * side, rightY = way[0] / flat * side;
             c.mX = end[0] - way[0] * 0.035f + rightX * 0.004f;
             c.mY = end[1] - way[1] * 0.035f + rightY * 0.004f;
             c.mZ = fmaxf(end[2] - way[2] * 0.035f - ground, 0.02f);

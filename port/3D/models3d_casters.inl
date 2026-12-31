@@ -112,7 +112,8 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
     const float viewDist = sqrtf(ex * ex + ey * ey + ez * ez);
     const bool farLists = PedLodReach() > 0.0f && viewDist > PedLodReach();
     const float lodReach = LodReach();
-    const int lodLevel = LodLevel(gpu, instance, lodReach, viewDist);
+    const int viewLevel = LodLevel(gpu, instance, lodReach, viewDist);
+    const int lodLevel = ShadowLodLevel(gpu, viewLevel, lamp);
     const std::vector<GpuMesh>& meshes = LodMeshes(gpu, lodLevel);
     const bool shut = instance.mDoors[0] <= 0.0f && instance.mDoors[1] <= 0.0f && instance.mDoors[2] <= 0.0f &&
                       instance.mDoors[3] <= 0.0f;
@@ -185,7 +186,7 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
     }
     const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
     r[1][3] = r[2][2] = r[3][1] = r[3][2] = r[7][3] = r[8][0] = r[9][0] = r[11][3] = 0.0f;
-    const int weaponLevel = weaponGpu.mLods.empty() ? -1 : lodLevel;
+    const int weaponLevel = weaponGpu.mLods.empty() ? -1 : viewLevel;
     const std::vector<GpuMesh>& weaponMeshes = LodMeshes(weaponGpu, weaponLevel);
     memset(r[4], 0, sizeof(r[4]));
     memset(r[6], 0, sizeof(r[6]));

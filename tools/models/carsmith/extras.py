@@ -183,7 +183,7 @@ def engine(car, r0, r1, deck=None):
     z0, z1 = st["z"](r0), st["z"](r1)
     zc, L = (z0 + z1) / 2, abs(z1 - z0)
     w = min(L * .40, .075)
-    slats_h, _ = grid_on(car, 0, w * 1.25, z0, z1, 5, 4, .0016)
+    slats_h, _ = grid_on(car, 0, w * 1.25, z0, z1, 16, 14, .0022)      # (as fine as the bonnet, or its swell comes through)
     m.grid("car_trim", slats_h, np.broadcast_to(UP, slats_h.shape))
     outline_on(car, 0, w * 1.25, z0, z1, r=.0026)
     y = float(max(h.C(min(max(z0, h.zn), h.ztl)), h.C(min(z1, h.ztl))))

@@ -634,7 +634,7 @@ class Car(object):
             mat, y, bh, bd = b
             bh, bd = bh * st["bumper_size"], bd * st["bumper_size"]
             room = lambda gap: float(np.clip(gap - st["wheel"] * st["arch"] - .055, .003, .030))
-            P.bumper(m, h, True, y * H, bh, bd, wrap=room(st["zwf"] + o.L / 2), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0))
+            self.front_bar = P.bumper(m, h, True, y * H, bh, bd, wrap=room(st["zwf"] + o.L / 2), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0))
             if st["rear_bumper"]:
                 P.bumper(m, h, False, y * H, bh, bd, wrap=room(o.L / 2 - st["zwr"]), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We1 * .42, ram=st["ram"])
         for x, r0, r1, w0, w1 in st["strips"]:
@@ -752,10 +752,17 @@ class Car(object):
         if r and st["lamps"][0] not in ("stand", "up"):     # the lamps come first, the opening ends beside their rims
             w = max(w * .8, min(w * (1 + (k - 1) * .5), x0 - r * (3.9 if st["lamps"][0] == "twin" else 1.4) - .004))
         t = st["bars"]
+        for _ in range(12):         # its upper edge stays on the face: over the lip of the nose it came out in teeth
+            up = [h.front(q * w, cy + hh + .0045 * t) for q in (0, .5, .85)]
+            if all(q is not None and unit(q[1])[1] < .50 for q in up):
+                break
+            cy, hh = cy - .0015, hh - .0015
         slots = [(0, w)] if g[0] == "mouth" else [(w * .56, w * .44), (-w * .56, w * .44)]
         for cx, hw in slots:
             rc = hh * .38
-            ol = rrect(hw, hh, rc, 3)
+            ol = np.asarray(rrect(hw, hh, rc, 3))
+            # (a long edge follows the round of the nose: as one straight piece the frame sank into its middle)
+            ol = np.concatenate([p + (q - p) * np.arange(n)[:, None] / n for p, q in zip(ol, np.roll(ol, -1, 0)) for n in [max(1, int(np.ceil(np.hypot(*(q - p)) / .014)))]])
             rim, nn = [], []
             for x, y in ol:
                 hit = h.front(cx + x, cy + y)

@@ -389,7 +389,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
 // already resolved per light index by UploadLight, so there is no loop over the slot table here.
 #if !defined(REG2_LOW)
-      if (shadowTexelOn > 0.5)
+      // Turn 1151: a face turned from the lamp, or at the end of its reach, has nothing for the shadow to take away.
+      if (shadowTexelOn > 0.5 && max(lamp.r, max(lamp.g, lamp.b)) > 0.003)
       {
         int shadowSlot = uDynShadowSlot[i];
         if (shadowSlot >= 0)
@@ -428,7 +429,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
           float image = max(dot(gCoatDir, toLamp * inversesqrt(len2)), 0.0);
           gCoatLamps += sqrt(max(lamp, vec3(0.0))) * (pow(image, 700.0) * 1.30 + pow(image, 48.0) * 0.10);
         }
-        if (len2 > 1e-4)
+        if (len2 > 1e-4 && max(lamp.r, max(lamp.g, lamp.b)) > 0.003)
         {
           // A lantern is half a cell wide to a surface close by: its image is as much wider.
           float near = clamp(alpha + 0.05 / sqrt(len2 + 0.05), 0.0, 1.0);

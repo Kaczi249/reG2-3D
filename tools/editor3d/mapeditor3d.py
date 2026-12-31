@@ -1201,12 +1201,13 @@ def hidden_faces(m):
     a cell without painted ground below only where a street, a track or a path without a tile leads in and no collider
     stops people. What it then borders on without a face is a wall of a house or a tunnel, a ceiling, or the ground
     under a bridge. Upwards it does not spread: a room gets its ceiling at the next storey."""
-    lid, slope, slab, corner, diag, art, bare, way, walled = (np.zeros((9, 256, 256), bool) for _ in range(9))
+    lid, slope, slab, corner, art, bare, way, walled = (np.zeros((9, 256, 256), bool) for _ in range(8))
     wall, stop = ([np.zeros_like(lid) for _ in range(4)] for _ in range(2))  # per side: hides the view, stops people
     # A ramp block is solid from its storey bottom up to its slope, but the map paints only the slope: the side where
     # the slope reaches the storey ceiling (its high end) is a wall the eye cannot pass with no tile of its own.
     edge = [np.zeros_like(lid) for _ in range(4)]  # per side: ramp edge at the ceiling height, art or not
     painted_wall = [np.zeros_like(lid) for _ in range(4)]
+    half = np.full(lid.shape, -1)  # which half of its cell a diagonal block fills
     for i in range(m.count):
         at = m.bl[i], m.by[i], m.bx[i]
         bits = slope_bits(m.slope[i])
@@ -1233,7 +1234,7 @@ def hidden_faces(m):
         lid[at] = opaque and shape == "flat"
         slope[at] = shape == "ramp"
         slab[at] = opaque and shape == "ramp"
-        diag[at] = shape == "diag"
+        half[at] = (bits - 0xB4 >> 2) % 4 if shape == "diag" else -1
         corner[at] = opaque and shape == "diag" and not any(
             m.word(i, side) & BIT_FLAT and m.word(i, side) & TILE_MASK for side in range(4))
         ground = m.block_at(m.bx[i], m.by[i], m.bl[i] - 1)
@@ -1271,7 +1272,9 @@ def hidden_faces(m):
     ramp_side = [edge[side] & seen & beside[side](seen) & ~tiled[side] for side in range(4)]
     faces = [closed & beside[side](seen) & ~wall[side] | ramp_side[side] for side in range(4)]
     faces.append(bare & shifted(roof, dz=1) & (slope & seen | ~slope & shifted(seen & ~slab, dz=1)))
-    faces.append(shifted(seen & (lid | shifted(roof & ~seen | slab, dz=1) | shifted(corner, dz=1) & ~diag), dz=-1))
+    # A diagonal block hangs over open air unless the one below fills the same half of the cell (a tower's corner).
+    hanging = shifted(corner, dz=1) & (shifted(half, dz=1) != half)
+    faces.append(shifted(seen & (lid | shifted(roof & ~seen | slab, dz=1) | hanging), dz=-1))
     # The outermost ring is the map's invisible barrier: filled, it stands in the sea as a wall.
     return [(int(x), int(y), int(level), side) for side, cells in enumerate(faces)
             for level, y, x in np.argwhere(cells[:8]) if 0 < x < 255 and 0 < y < 255]

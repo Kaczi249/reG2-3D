@@ -727,6 +727,40 @@ static float DeckOver(float x, float y, float z)
     return 1e6f;
 }
 
+// What stands over a lamp: the roof of the house it is in (RoofOver, -1 none) and the deck above it (DeckOver). Both go by the
+// lamp's cell alone.
+struct LampCover
+{
+    float mRoof;
+    float mDeck;
+};
+
+// Turn 1151: remembered for half a second, a cell at a time: the map hardly ever changes, and a night street asked for some
+// hundred lamps every frame.
+static LampCover CoverOver(float x, float y, float z)
+{
+    struct Kept
+    {
+        unsigned int mCell;
+        unsigned int mAge;
+        LampCover mCover;
+    };
+    static Kept sKept[4096];
+    const unsigned int cx = static_cast<unsigned int>(static_cast<int>(floorf(x))) & 0x3ffu;
+    const unsigned int cy = static_cast<unsigned int>(static_cast<int>(floorf(y))) & 0x3ffu;
+    const unsigned int cz = static_cast<unsigned int>(static_cast<int>(floorf(z))) & 0xffu;
+    const unsigned int cell = (cx | (cy << 10) | (cz << 20)) + 1u;
+    const unsigned int hash = cell * 2654435761u;
+    // Each cell at a time of its own, so that no frame asks for them all.
+    const unsigned int age = static_cast<unsigned int>((SDL_GetTicks() + (hash & 511u)) >> 9) + 1u;
+    Kept& kept = sKept[hash >> 20];
+    if (kept.mCell != cell || kept.mAge != age)
+    {
+        kept = {cell, age, {PortWorld3D::RoofOver(x, y, z), DeckOver(x, y, z)}};
+    }
+    return kept.mCover;
+}
+
 // The street a lamp stands on: under a bridge the one below it, not the bridge.
 static float LampStreetZ(float x, float y, float z, float* pDeck)
 {
@@ -6487,15 +6521,25 @@ bool FlashAtLeft(const void* pFlash, const void* pShooter, int picture)
             pGuns = &guns;
         }
     }
-    if (!pGuns)
+    // PLAN-VR: the player's own pair in the headset, where each hand fires its gun (PortVRPlay::TwoGuns).
+    const Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : nullptr;
+    const bool own = !pGuns && PortVR::Running() && pPlayer && pPlayer->mPlayerPed && pPlayer->mPlayerPed->GetSprite() == pShooter;
+    if (!pGuns && !own)
     {
         return false;
     }
     GunHand& flash = KeptState(sFlashHands, pFlash);
     if (!flash.mLastFrame || sFrameCounter - flash.mLastFrame > 2 || picture < flash.mPicture)
     {
-        pGuns->mLeft = !pGuns->mLeft;
-        flash.mLeft = pGuns->mLeft;
+        if (own)
+        {
+            flash.mLeft = PortVRPlay::TakeFlash() == 0;
+        }
+        else
+        {
+            pGuns->mLeft = !pGuns->mLeft;
+            flash.mLeft = pGuns->mLeft;
+        }
     }
     flash.mLastFrame = sFrameCounter;
     flash.mPicture = picture;
@@ -8109,6 +8153,33 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
     sAimPedCount = 0;
 }
 
+// PLAN-VR: the point the left pistol of the pair is on, resolved as the right one's (ResolveAimedPed) and kept beside it.
+// The shots ask for the one of the hand that fires (PortVRPlay::FiringHand), its dot of light by sAimDotLeft.
+struct LeftAim
+{
+    float mAt[3], mHitZ, mYaw;
+    bool mValid;
+};
+static LeftAim sLeftAim;
+static bool sAimDotLeft;
+
+static bool AimsLeft()
+{
+    return sAimDotLeft || PortVRPlay::FiringHand() == 0;
+}
+
+// Before the right hand's, which leaves its own results and forgets the bodies of the frame.
+static void ResolveLeftAim(const PortPass3D::Camera& gun, const Ped* pViewPed)
+{
+    const int bodies = sAimPedCount;
+    Ped* const pLocked = sAimLockPed;
+    ResolveAimedPed(gun, pViewPed);
+    sAimPedCount = bodies;
+    sAimLockPed = pLocked;
+    sLeftAim = {{sAimPointX, sAimPointY, sAimPointZ}, sAimPointHitZ, sAimPointValid ? sAimPointYaw : atan2f(gun.mFwd.mX, gun.mFwd.mY),
+                sAimPointValid};
+}
+
 // reG2-3D (turn 775): the aim assist's exports (frame3d.hpp).
 bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScreenY)
 {
@@ -8127,7 +8198,7 @@ bool TppAimTarget(float* pX, float* pY, float* pZ, float* pScreenX, float* pScre
 // reG2-3D (turn 775): the locked body, for twin_stick.cpp's VerticalAssist.
 void* TppAimTargetPed()
 {
-    return sAimLocked ? static_cast<void*>(sAimLockPed) : nullptr;
+    return sAimLocked && !AimsLeft() ? static_cast<void*>(sAimLockPed) : nullptr;
 }
 
 // reG2-3D (turn 999): the point under the crosshair for the 3D shots' free aim (ResolveAimedPed above): false with no
@@ -8148,6 +8219,12 @@ bool TppAimPoint(float* pX, float* pY, float* pZ)
 // on it), else the point under the crosshair. `pHitZ` the level the game's bullet has to be on there.
 bool TppShotAim(float out[3], float* pHitZ)
 {
+    if (AimsLeft())
+    {
+        memcpy(out, sLeftAim.mAt, sizeof(sLeftAim.mAt));
+        *pHitZ = sLeftAim.mHitZ;
+        return sLeftAim.mValid;
+    }
     if (sAimLocked && sAimLockPed)
     {
         const Sprite* pSprite = sAimLockPed->mGameObject ? sAimLockPed->GetSprite() : nullptr;
@@ -8186,7 +8263,8 @@ bool CarGunAims()
 
 float TppAimYaw()
 {
-    if (sAimLocked && sFocusValid)
+    const bool left = AimsLeft();
+    if (sAimLocked && sFocusValid && !left)
     {
         const float dx = sAimLockX - sFocus[0];
         const float dy = sAimLockY - sFocus[1];
@@ -8195,7 +8273,7 @@ float TppAimYaw()
             return atan2f(dx, dy);
         }
     }
-    if (sAimPointValid)
+    if (left ? sLeftAim.mValid : sAimPointValid)
     {
         // Head for the point under the crosshair from where the shooter stands now: the point is from the last
         // frame's camera, and a step's movement would otherwise put the shot a little beside it.
@@ -8204,16 +8282,16 @@ float TppAimYaw()
         const Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
         if (pSprite)
         {
-            const float dx = sAimPointX - ToF(pSprite->mXy.x);
-            const float dy = sAimPointY - ToF(pSprite->mXy.y);
+            const float dx = (left ? sLeftAim.mAt[0] : sAimPointX) - ToF(pSprite->mXy.x);
+            const float dy = (left ? sLeftAim.mAt[1] : sAimPointY) - ToF(pSprite->mXy.y);
             if (dx * dx + dy * dy > 1e-4f)
             {
                 return atan2f(dx, dy);
             }
         }
-        return sAimPointYaw;
+        return left ? sLeftAim.mYaw : sAimPointYaw;
     }
-    return CameraYaw();
+    return left ? sLeftAim.mYaw : CameraYaw();
 }
 
 // Whether the crosshair's ray runs `reach` cells from the eye without meeting the level's walls, roofs or ground.
@@ -9188,7 +9266,8 @@ bool ShotFromBarrel(const Sprite* pSprite, f32 at[3], f32 dir[3])
         memcpy(pShot->mFrom, from, sizeof(from));
         static bool sLeftNext;
         sLeftNext = !sLeftNext;
-        pShot->mLeft = sLeftNext;
+        const int hand = PortShot3D::Hand(pSprite); // PLAN-VR: a hand's own shot
+        pShot->mLeft = hand < 0 ? sLeftNext : hand == 0;
         pShot->mState = ShooterOnFoot(pObject) ? 0 : 2;
         // PLAN-VR: a vehicle's gun has its own height too: from the driver's seat the shots came out of the windscreen.
         const f32 height = VehicleGunHeight(pObject);
@@ -12641,7 +12720,8 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 for (int i = 0; i < mapLights; i++)
                 {
                     PortFrameLight& l = frameLights[i];
-                    const float roof = PortWorld3D::RoofOver(l.mX, l.mY, l.mZ);
+                    const LampCover cover = CoverOver(l.mX, l.mY, l.mZ);
+                    const float roof = cover.mRoof;
                     if (roof >= 0.0f && roof - l.mZ < 1.0f)
                     {
                         l.mZ = roof + 0.25f;
@@ -12654,7 +12734,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     {
                         // Turn 1124: a lamp under a bridge lights nothing over it. Its light came through the deck, and into
                         // the cabin of a car driving across it.
-                        l.mCeiling = fminf(l.mCeiling, fmaxf(DeckOver(l.mX, l.mY, l.mZ) - 0.4f, l.mZ));
+                        l.mCeiling = fminf(l.mCeiling, fmaxf(cover.mDeck - 0.4f, l.mZ));
                     }
                 }
             }
@@ -12757,7 +12837,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     value *= l.mBeam > 1.5f ? 2.0f : 6.0f;
                 }
                 value *= 1.0f + l.mPriority;  // reG2-3D: NEON SIGNS ask for x3 so they survive the cut
-                for (int k = 0; k < sPrevCount; k++)
+                for (int k = 0; value > 0.0f && k < sPrevCount; k++) // the dark ones (most: culled above) gain nothing
                 {
                     const float px = l.mX - sPrevX[k];
                     const float py = l.mY - sPrevY[k];
@@ -15386,7 +15466,8 @@ void PresentTpp()
         }
         sHeadInWall = !outside && CameraBlocked(camera.mEye, 0.012f, 0.012f);
     }
-    PortPass3D::Camera aimCamera = camera;
+    PortPass3D::Camera aimCamera = camera, leftCamera = camera;
+    bool leftAims = false;
     if (headset && outside)
     {
         if (sVrView == PortVRPlay::kViewAbove)
@@ -15396,7 +15477,7 @@ void PresentTpp()
     }
     else if (headset && inHeadset && !sAway)
     {
-        PortVRPlay::PlaceHands(vrScene, &aimCamera);
+        leftAims = PortVRPlay::PlaceHands(vrScene, &aimCamera, &leftCamera);
     }
     if (sTopDownGamePose)
     {
@@ -15441,6 +15522,11 @@ void PresentTpp()
     // (before this function) notes the cars and bodies, AddCraneArt / AddStaticObjectModels note the props, and the
     // ray has to choose among all of them at once (ResolveAimedSprite).
     // PLAN-VR: in the headset it is the gun's own barrel that aims
+    sLeftAim.mValid = false;
+    if (leftAims)
+    {
+        ResolveLeftAim(leftCamera, pPed);
+    }
     ResolveAimedPed(headset && inHeadset ? aimCamera : camera, pPed); // reG2-3D (turn 775): the aim assist's lock for the next step's aim and the reticle
     if (headset && inHeadset && sVrView == PortVRPlay::kViewAbove)
     {
@@ -15449,6 +15535,12 @@ void PresentTpp()
     else if (headset && inHeadset)
     {
         EmitAimDot(aimCamera);
+        if (leftAims)
+        {
+            sAimDotLeft = true;
+            EmitAimDot(leftCamera);
+            sAimDotLeft = false;
+        }
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps around the view and the pass's fog from the weather
     PortWeather::Add3D(&camera.mEye.mX, &camera.mFwd.mX, &focus.mX, camera.mTanHalfFov, camera.mAspect);

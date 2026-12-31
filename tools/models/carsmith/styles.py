@@ -124,7 +124,7 @@ CARS = {
            # either side of it, and a lip turned up across the whole width ahead of the bumper.
            cone=(92, 1.0, 1.6), valley_r=.575, boot_h=.578, tail_h=.665, boot_crown=0, boot_arch=.45, tail_curve=.15, tail_in=.014),
     1: car("forties", (75, 81, 2), (110, 115.5, 6), 20.5, 19, (8, 18), split_front=.006, grille=TALL(.022, .046, .0, .25, 7, .0055), nose_h=.70,
-           hood_arch=.6, door_swing=65, rim="moon", skirt=True),
+           hood_arch=.6, door_swing=65, rim="moon", skirt=True, look=dict(grille=.95)),
     2: car("fifties", (42, 49, 5), (91, 107, 0), 23, 18, (14, 20), grille=MOUTH(.10, .36, .46), hood_crown=.07, H=.29, fins=.07),
     5: car("fifties", (54.5, 61.5, 7), (95, 106, 4), 22.5, 18.5, (13, 21), grille=TALL(.026, .034, .0, .07, 5), H=.285),
     # The Bug is a beetle: one arch from the windscreen's head to the rear bumper, a domed roof, a round nose that falls
@@ -143,7 +143,7 @@ CARS = {
     16: car("bubble", (27, 32, 4), (95.5, 101, 0), 24.5, 19, (16, 24), split_front=.006, H=.345, rear_h=.93, grille=MOUTH(.06, .36, .42, 3),
             lamps=("round", .017, .45, .60), fend_round=.05),
     18: car("forties", (36, 43, 6), (105, 112, 9), 23, 20, (9, 19), quarter=False, rear_round=.030, grille=TALL(.022, .046, .0, .15, 7, .0055), nose_h=.69),
-    19: car("sport", (34, 50, 15), (82, 92, 2), 21, 15.5, (15, 21), tail_h=.52, boot_h=.70, H=.262, grille=MOUTH(.08, .35, .46, 3),
+    19: car("sport", (34, 50, 15), (82, 92, 2), 21, 15.5, (15, 21), look=dict(cowl=.025), tail_h=.52, boot_h=.70, H=.262, grille=MOUTH(.08, .35, .46, 3),
             lamps=("oval", .018, .52, .68), mid_vents=(96, 118, 12), bumper=None, nose_d=.07),
     22: car("jeep", (42.5, 47.5, 0), (69.5, 72.5, 0), 22.5, 21, (15, 20), gun=True, canvas=2, tail_curve=.1, rear_h=.915, side_open=(49.6, 61.5), side_windows=((49.6, 61.5),), seat_rows=(59,),
             bed=(74, 86, 19), extras=("bed", "spare")),
@@ -154,7 +154,7 @@ CARS = {
     31: car("forties", (61.5, 69, 8), (101, 108, 6), 17, 13, (9, 16), H=.285, fend_round=.040, nose_h=.645, grille=TALL(.026, .034, .0, .09, 5),
             rim="moon", skirt=True, louvres=(40, 60), strips=((0, 14, 58, .004, .004),), ws_reach=3),
     35: car("fifties", (49.5, 57.5, 4), (94, 105, 4), 22, 15.5, (16, 22), lamps=("square", .021, .47, .78), bumper=("car_chrome", .20, .040, .024), guards=0, kit=("cap", "cowl"), split_front=.012, split_rear=.012, H=.282, mouth_size=1.0, grille=("twin", .096, .30, .535, 7), nose_badge=.545,
-            tail_h=.36, boot_arch=.6, tail_d=.06, tail_exp=.95, strips=((0, 6, 44, .010, .005),), gull=dict(x=.062, angle=60), fend_tail=.38, hood_crown=.08),
+            tail_h=.36, boot_arch=.6, tail_d=.06, tail_exp=.95, strips=((0, 6, 20, .010, .005),), gull=dict(x=.062, angle=60), fend_tail=.38, hood_crown=.08),
     36: car("bubble", (23, 33.5, 4), (80, 97, 0), 15, 12.2, (12, 15), canopy=True, spine=True, gull=dict(x=.022, angle=55, taper=True, whole=True), H=.265,
             cone=(72, 1.7, 1.6), boot_w=1.6, boot_wt=1.6, sill=.172, nose_h=.575, cowl_h=.655, belt_h=.625, belt_r=.62, boot_h=.625, tail_h=.45, boot_arch=.5,
             fend_nose=.49, fend_f=.585, fend_m=.585, fend_r=.585, fend_tail=.445, valley_f=.555, valley_c=.61, valley_r=.60, valley_round=.4, rs_bulge=.30,
@@ -164,7 +164,7 @@ CARS = {
             boot_h=.67, bumper=None),
     # (the Bug's body on balloon tyres: the same arch from the windscreen to the tail; its roof is a saloon's height, no
     # higher: at H .375 it stood over every other passenger car)
-    38: car("bubble", (36.5, 42.5, 1), (88.5, 93, 5), 22.0, 18.0, (11, 17), balloon=True, H=.322, ws_band=(.04, .02), grille=None,
+    38: car("bubble", (36.5, 42.5, 1), (88.5, 93, 5), 22.0, 18.0, (11, 17), look=dict(cowl=.010, nose=.045), balloon=True, H=.322, ws_band=(.04, .02), grille=None,
             strips=((0, 12, 30, .010, .008),), wheel=.092, tyre=.075, belt_h=.61, cowl_h=.635, nose_h=.52, boot_h=.80, sill=.235, fend_f=.62, fend_r=.62,
             fend_m=.56, valley_f=.52, valley_r=.57, belt_r=.605, hood_arch=.80, hood_crown=.12, hood_exp=2.0, head_h=.95, roof_peak=.42, rear_h=.90, roof_crown=.10, roof_exp=3.0,
             tumble_exp=1.5, tail_h=.42, boot_arch=.55, boot_crown=.12, rs_bulge=.20, rear_round=.060, base_round=.075, roof_round=.034, rear_flat=.2,
@@ -182,9 +182,9 @@ CARS = {
             # (a boat tail: the roof runs on between the two panes and out to a point above the bumper)
             boot_h=.60, tail_h=.54, boot_crown=0, tail_curve=.5),
     47: car("sport", (29, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, nostrils=(14, 9), mid_louvre=(91, 101, 16), wing=(118, 126), bumper=None,
-            lamps=("oval", .014, .47, .76), tail_h=.64, cowl_h=.60, nose_curve=.0),
-    48: car("sport", (30, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, kit=("cap", "cowl", "pipes"), engine_front=(12, 30), engine_rear=(92, 118), wing=(119, 126), bumper=None,
-            lamps=("oval", .014, .47, .76), tail_h=.60, cowl_h=.60, nose_curve=.0),
+            lamps=("oval", .014, .47, .76), tail_h=.64, cowl_h=.60, nose_curve=1.0, nose_d=.030),
+    48: car("sport", (30, 45, 22), (82, 89, -1), 22.5, 19.5, (16, 22), H=.250, kit=("cap", "cowl", "pipes"), engine_front=(12, 30), look=dict(crown=0, swell=0), engine_rear=(92, 118), wing=(119, 126), bumper=None,
+            lamps=("oval", .014, .47, .76), tail_h=.60, cowl_h=.60, nose_curve=1.0, nose_d=.030),
     49: car("sport", (36.7, 57, 8), (94.5, 100, 5), 23.3, 18, (15, 22), H=.265, grille=MOUTH(.06, .32, .44, 4), hoodscoop=(.05, 8, 14), rim="spoke", kit=("cap", "cowl", "pipes")),
     50: car("forties", (41, 47.5, 7), (113, 117.5, 2), 22, 17.5, (11, 20), quarter=False, split_front=.006, grille=TALL(.050, .040, .0, .13, 5, .0060),
             strips=((0, 16, 40, .006, .004),), nose_h=.67),
@@ -196,18 +196,18 @@ CARS = {
             kit=("hinges", "cap", "cowl"), extras=("taxi",), bumper=("car_bumper", .22, .032, .018), hood_crown=.08),
     57: car("sport", (45, 54, 4), (88.6, 93.5, 2), 24, 19, (15, 23), H=.268, nose_h=.54, grille=MOUTH(.09, .32, .43, 5), hoodscoop=(.045, 20, 27),
             lamps=("round", .015, .49, .78), tail_h=.62, boot_h=.65),
-    62: car("sport", (45.8, 58.3, 10), (92, 107, 0), 20.8, 17, (14, 20), H=.272, nose_h=.55, split_rear=.005, rs_side=.40, kit=("cap", "cowl", "pipes"), engine_front=(8, 34), grille=("twin", .07, .34, .47, 5),
+    62: car("sport", (45.8, 58.3, 10), (92, 107, 0), 20.8, 17, (14, 20), H=.272, nose_h=.55, split_rear=.005, rs_side=.40, kit=("cap", "cowl", "pipes"), engine_front=(8, 34), look=dict(crown=0, swell=0), grille=("twin", .07, .34, .47, 5),
             tail_h=.60, lamps=("round", .013, .50, .82)),
     70: car("forties", (50.2, 58.3, 10), (100.6, 106.5, 5), 20.4, 16.5, (7, 19), H=.292, nose_h=.70, grille=TALL(.042, .036, .0, .10, 9, .006), mascot_z=True, rim="moon",
             strips=((0, 14, 48, .007, .004),), boot_h=.66, rear_h=.92, tail_h=.34, lamps=("stand", .024, 14, 18), ws_reach=3),
-    71: car("forties", (58.3, 70.8, 11), (109.5, 115.5, 7), 21.5, 15.5, (15, 19), H=.285, nose_h=.60, valley_f=.44, grille=MOUTH(.07, .30, .50, 7),
+    71: car("forties", (58.3, 70.8, 11), (109.5, 115.5, 7), 21.5, 15.5, (15, 19), look=dict(cowl=.020), H=.285, nose_h=.60, valley_f=.44, grille=MOUTH(.07, .30, .50, 7),
             stripe=True, ws_reach=3, rim="moon", skirt=True),
     82: car("forties", (54.7, 60, 6), (92, 98.5, 4), 20.7, 16.5, (8, 20), split_front=.006, H=.282, nose_h=.60, grille=TALL(.016, .020, .0, .05, 5), valley_f=.50,
             fend_f=.60, fend_nose=.48, boot_h=.64, fend_r=.58, rim="wire", valley_r=.54, ws_reach=3),
     83: car("sport", (42.2, 56.5, 13), (93, 106.5, 0), 19.6, 14, (14, 19), H=.262, grille=MOUTH(.07, .32, .43, 3), lamps=("oval", .019, .53, .62),
             tail_h=.54, door_swing=60),
     # saloons stretched
-    28: car("forties", (21, 28.5, 1.5), (135, 139.5, 2), 21.5, 16.5, (13, 20), split_front=.007, valley_f=.52, fend_f=.58, fend_nose=.47, nose_h=.58,
+    28: car("forties", (21, 28.5, 1.5), (135, 139.5, 2), 21.5, 16.5, (13, 20), look=dict(cowl=.015, nose=.045), split_front=.007, valley_f=.52, fend_f=.58, fend_nose=.47, nose_h=.58,
             grille=MOUTH(.05, .34, .46, 5), valley_r=.52, step=.028),
     32: car("fifties", (65.5, 72, 8), (187, 193, 5), 22, 18.5, (12, 20), H=.335, grille=MOUTH(.045, .34, .56, 5), strips=((0, 18, 62, .004, .003),), step=.028,
             hood_crown=.075, nose_h=.62),
@@ -256,6 +256,67 @@ FAMILIES["jeep"] = dict(FAMILIES["fifties"], H=.36, nose_h=.60, cowl_h=.64, hood
                         rear_flat=0, step=.012, rows=(9, 5, 7, 10), rear_bumper=False, tail_in=.034, rs_margin=(.034, .030, .040), rs_foot=.06, rs_corner=.009, plate=False, spear=None, kit=("hinges", "cap", "cowl", "bonnet_louvres", "hooks"))
 
 
+# Turn 1153: the proportions of the official renders (Cop Car, Wellard, Z-Type, Benson, GT-A1). There the bonnet is a high,
+# full swell between fat wings, the glass a slot over it, and the lamps and the grille grow with the nose. Added to what the
+# drawing board above says, in shares of H; `swell` = how much sooner the bonnet reaches its height, `crown` = rounder across.
+# A row may give its own `look=dict(...)`, laid over its family's; wrecks and rail stock stay as they are.
+LOOK = {
+    "forties": dict(nose=.055, cowl=.055, wing=.040, wing_nose=.030, valley=.025, belt=.020, swell=.12, crown=.025, lamp=1.12, grille=1.16),
+    "fifties": dict(nose=.085, cowl=.060, wing=.050, wing_nose=.060, valley=.030, belt=.020, swell=.12, crown=.035, lamp=1.12, grille=1.10),
+    "sport": dict(nose=.080, cowl=.055, wing=.020, wing_nose=.055, valley=.025, belt=.015, swell=.12, crown=.035, lamp=1.15, grille=1.10),
+    "bubble": dict(nose=.065, cowl=.050, wing=.035, wing_nose=.045, valley=.025, belt=.010, swell=.05, crown=.020, lamp=1.10, grille=1.0),
+    "jeep": dict(nose=.030, cowl=.030, wing=.020, wing_nose=.020, valley=.015, belt=.0, swell=.05, crown=.010, lamp=1.10, grille=1.0),
+    "van": dict(nose=.035, cowl=.020, wing=.010, wing_nose=.020, valley=.010, belt=.0, swell=.05, crown=.010, lamp=1.08, grille=1.0),
+}
+
+
+def raise_bonnet(st):
+    look = dict(LOOK[st["family"]], **(st.get("look") or {}))
+    if st.get("wreck"):
+        return
+    up = look["nose"]
+    st["nose_h"] += up
+    st["cowl_h"] += look["cowl"]
+    st["hood_arch"] = min(st["hood_arch"] + look["swell"], .90)
+    st["hood_crown"] += look["crown"]
+    for key, by in (("fend_f", "wing"), ("fend_nose", "wing_nose"), ("valley_f", "valley"), ("valley_c", "valley"), ("belt_h", "belt"), ("belt_r", "belt")):
+        st[key] += look[by]
+    st["fend_m"] += .5 * look["wing"]
+    g = st["grille"]
+    if g and g[0] != "tall":            # (a tall one is measured along the nose and climbs with it)
+        st["grille"] = (g[0], g[1], g[2] + .25 * up, g[3] + .85 * up) + tuple(g[4:])
+    if st["lamps"][0] not in ("stand", "up"):
+        st["lamps"] = st["lamps"][:2] + (st["lamps"][2] + .8 * look["wing_nose"],) + tuple(st["lamps"][3:])
+    if st["lamps_in"]:
+        c, r, y = st["lamps_in"]
+        st["lamps_in"] = (c, r, y + .8 * look["wing_nose"])
+    if st.get("nose_badge"):
+        st["nose_badge"] += .85 * up
+    st["lamp_size"] *= look["lamp"]
+    st["grille_size"] *= look["grille"]
+    if st["family"] in ("van", "jeep"):
+        return
+    # What the renders press into a bonnet and bolt under a door, for the cars whose picture shows nothing of its own there.
+    ws, hood = st["ws"][0] - st.get("ws_reach", 0), st["hood"][1]
+    own = any(st.get(k) for k in ("domes", "hoodscoop", "engine_front", "nostrils", "vents", "louvres", "stripe", "canopy"))
+    own = own or any(not q[0] and q[2] > ws * .5 for q in st["strips"])        # (a bright strip down the middle)
+    if not own and ws > 24:
+        if st["family"] == "fifties":           # the Benson's one broad intake
+            st["hoodscoop"] = (.030, ws * .50, ws * .74)
+        elif st["family"] == "sport":           # the GT-A1's and the Michelli's pair of slots
+            st["vents"] = ((ws * .56, ws * .76, hood * .66),)
+        elif st["family"] == "forties" and st["grille"] and st["grille"][0] == "mouth":     # the Cop Car's twin bulges
+            st["domes"] = ((hood * .42, hood * .24, ws * .40, ws * .86, .011),)
+    kit = tuple(st["kit"])
+    if "board" not in kit:
+        kit += ("rocker",)
+    if st["ram"] == "post" and st["bumper"] and st["guards"]:
+        kit += ("fogs",)
+    st["kit"] = kit
+    if st["family"] == "sport" and "rim" not in st["_own"]:
+        st["rim"] = "turbine"
+
+
 def trucks_rows():
     from trucks import ROWS
     return ROWS
@@ -269,6 +330,8 @@ def resolve(spec):
     st = dict(BASE)
     st.update(FAMILIES[row["family"]])
     st.update(row)
+    st["_own"] = row
+    raise_bonnet(st)
     if st["family"] != "van":     # (the boxes grow in vehicles.taller: their loads are drawn in cells)
         st["H"], st["wheel"], st["tyre"] = st["H"] * GROW, st["wheel"] * GROW_WHEEL, st["tyre"] * GROW_WHEEL
     L, W = spec["size_px"][1] / 64.0, spec["size_px"][0] / 64.0

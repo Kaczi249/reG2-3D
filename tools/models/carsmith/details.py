@@ -111,10 +111,41 @@ def board(car):
         x = np.array([min(float(h.Wlow(q)) + .004, float(car.o.width(q)) - .002) for q in z])
         x = np.minimum(x, np.percentile(x, 60))
         pts = np.stack([s * (x - .016), np.full(12, y), z], 1)
-        sweep(m, "car_trim", pts, UP, rrect(.0155, .0055, .0015, 1))
-        sweep(m, "car_chrome", pts + [s * .0158, .0015, 0], UP, rrect(.0016, .0040, .0008, 1))
-        for k in (-.004, .006):
-            sweep(m, "car_trim", pts + [s * k, .0062, 0], UP, rrect(.0018, .0016, .0004, 1))
+        # (turn 1153: a beam of bright metal with a dark tread, as under the doors of the official Cop Car)
+        sweep(m, "car_chrome", pts - [0, .0030, 0], UP, rrect(.0160, .0085, .0022, 1))
+        for k in (-.006, .001, .008):
+            sweep(m, "car_trim", pts + [s * k, .0060, 0], UP, rrect(.0020, .0014, .0004, 1))
+
+
+def rocker(car):
+    """A bright beam along the sill from arch to arch, flush with the flank: the lower edge of a body without a step."""
+    st, h, m = car.st, car.hull, car.m
+    if len(car.axles) < 2:
+        return
+    a, b = car.axles[0][0] + car.arch_r + .016, car.axles[1][0] - car.arch_r - .016
+    if b - a < .12:
+        return
+    y = st["sill"] * st["H"] - .0005
+    z = np.linspace(a, b, 12)
+    for s in (1, -1):
+        x = np.array([min(float(h.Wlow(q)) - st["tuck"] * .5, float(car.o.width(q)) - .003) for q in z])
+        pts = np.stack([s * (x - .007), np.full(12, y - .002), z], 1)
+        sweep(m, "car_chrome", pts, UP, rrect(.0070, .0062, .0020, 1))
+
+
+def fogs(car):
+    """A pair of lamp pods hung on the bumper outside its rams (the official Taxi Xpress); dark glass, they do not burn."""
+    st, h, m = car.st, car.hull, car.m
+    line = getattr(car, "front_bar", None)
+    if line is None:
+        return
+    x = h.We0 * .60
+    z = float(np.interp(x, line[:, 0], line[:, 2])) - st["bumper"][3] * st["bumper_size"] * .5
+    y = st["bumper"][1] * st["H"] - .002
+    for s in (1, -1):
+        had = m.counts()
+        P.bar_lamp(m, np.array([s * x, y, max(z, -car.o.L / 2 + .007)]), np.array([0, 0, -1.0]), .0125, .0085, "car_trim", bezel="car_chrome", r=.6, depth=.005)
+        m.whole(had)
 
 
 def spear(car):
@@ -282,7 +313,7 @@ def rivets(car):
 
 
 KITS = {"visor": visor, "markers": marker_lamps, "cowl": cowl, "hinges": hinges, "cap": fuel_cap, "board": board, "spear": spear, "side_louvres": side_louvres,
-        "bonnet_louvres": bonnet_louvres, "rib": rib, "hooks": tow_hooks, "grab": grab_rails, "west": west_coast, "blocks": blocks, "ports": ports, "pipes": pipes, "rivets": rivets}
+        "bonnet_louvres": bonnet_louvres, "rib": rib, "hooks": tow_hooks, "grab": grab_rails, "west": west_coast, "blocks": blocks, "ports": ports, "pipes": pipes, "rivets": rivets, "rocker": rocker, "fogs": fogs}
 
 
 def add(car):

@@ -54,7 +54,29 @@ A still view by day in a hidden window, 2560×1440 on the RX 9070 XT; GPU millis
 - Flicker of a still view (four pictures, 99.9th percentile of the largest difference): 25–26/255 with it, 21–22 without; what is left is the drifting clouds.
 - Movers are named as boxes with their last place instead of a velocity picture: no second target, nothing for the vertex shaders to do, the same on both renderers.
 
-Not done: temporal reuse of the gather, the 610M's Vulkan shadows (5.4 ms against 1.4 in the audit; 2.4 against 0.3 in this turn's scene), PATH TRACING at half size,
+## Done in turn 1151: triangles of people, lamps, grain, driver waits
+
+Hidden window of 2560×1440, `bil`, weather clear, camera behind the player; medians, milliseconds. "street" is (44.5, 102), "bridge" (120.5, 140.5) with people
+on the pavement. Before is `aefc0c5f5`. People and cars differ from run to run, so the model pass at the bridge is only a guide.
+
+| GPU, renderer | scene | what | before | after |
+|---|---|---|---|---|
+| Radeon 610M, OpenGL, HIGH, scale 0.75 | street 12 / 22 | GPU, all passes | 22.1 / 29.5 | 18.5 / 23.5 |
+| | street 12 / 22 | world | 18.0 / 22.5 | 15.3 / 19.0 |
+| | street 22 | near + lamp shadows | 3.4 | 1.25 |
+| Radeon 610M, Vulkan, HIGH, scale 0.75 | street 12 / 22 | frame period | 30.3 / 34.0 | 25.3 / 29.9 |
+| RX 9070 XT, OpenGL, FULL | street 22 | frame period | 5.6 | 3.4 |
+| | street 22 | lamp shadows, CPU | 1.8 | 0.55 |
+| RX 9070 XT, Vulkan, FULL | street 12 / 22 | frame period | 3.6 / 5.2 | 3.5 / 4.7 |
+| | street 22 | world, GPU | 0.95 | 0.74 |
+
+- Triangles at the bridge at night: people took about 2.9 million a frame in the shadow maps, now about 0.75 million.
+- Picture: in a scene of people slowed to a near standstill, old and new switches differ by 0.08/255 on Vulkan by night and 0.92/255 on OpenGL by day; two shots with the same
+  switches differ by 0.07–0.09 and 0.83–0.98. The close-up grain has another pattern of the same strength.
+- The 610M's "Vulkan shadows" of the audit are mostly not shadows: with every shadow map off the stage still takes 2.3 ms. It holds the clouds of the sky (`vk3d_clouds.inl`), which
+  Vulkan draws ahead of the world, behind the houses too; OpenGL draws them after it and skips what is covered.
+
+Not done: temporal reuse of the gather, the 610M's Vulkan clouds after the world (about 2 ms in a street), PATH TRACING at half size,
 vertex packing, texture compression, the quality upgrades (softer shadows by distance, another tone curve).
 
 ## How it was measured

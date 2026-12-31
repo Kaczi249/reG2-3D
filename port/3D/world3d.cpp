@@ -5086,8 +5086,10 @@ void Draw(const GLFuncs& gl)
                 }
             }
             drawn++;
+            // Turn 1151: only a cut-out reads its picture here, so the solid tiles need none bound and run on in one draw
+            // (the first is bound whatever it is: the unit must not hold the map being drawn).
             const GLuint texture = sBatchGl[i];
-            if (texture != boundTexture)
+            if (texture != boundTexture && (sBatchAlpha[i] || boundTexture == static_cast<GLuint>(~0u)))
             {
                 run.Flush();
                 gl.glBindTexture(GL_TEXTURE_2D, texture);

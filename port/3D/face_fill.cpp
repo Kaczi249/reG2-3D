@@ -75,7 +75,6 @@ enum Flag : uint32_t
     kFlagSlope = 1u << 1,    // a ramp block
     kFlagSlab = 1u << 2,     // a ramp with an opaque surface
     kFlagCorner = 1u << 3,   // the solid half of a diagonal block with an opaque lid
-    kFlagDiagonal = 1u << 4,
     kFlagArt = 1u << 5,      // painted from above
     kFlagBare = 1u << 6,     // a road, pavement or field with no tile
     kFlagWay = 1u << 7,      // carries arrows: a street or a track
@@ -236,7 +235,6 @@ class Filler
                         flags |= opaque && shape == Shape::kFlat ? kFlagLid : 0u;
                         flags |= shape == Shape::kRamp ? kFlagSlope : 0u;
                         flags |= opaque && shape == Shape::kRamp ? kFlagSlab : 0u;
-                        flags |= diagonal ? kFlagDiagonal : 0u;
                         flags |= opaque && diagonal && !tornLid ? kFlagCorner : 0u;
                         flags |= shape == Shape::kFlat && walled && !(pGround && (pGround->mSlope & 3) != 0) ? kFlagWalled
                                                                                                           : 0u;
@@ -371,6 +369,16 @@ class Filler
         }
     }
 
+    // Whether a diagonal block stands on one that is solid in the same half of the cell: a tower's corner goes on through the
+    // storeys and shows no underside. On another half it hangs over the open one (bil: the pipes on the towers at 46,114).
+    bool SameHalf(int x, int y, int level) const
+    {
+        const Block* pBlock = At(x, y, level);
+        const Block* pBelow = At(x, y, level - 1);
+        return pBlock && pBelow && ShapeOf(pBelow->mSlope) == Shape::kDiagonal &&
+               (((pBlock->mSlope & 0xFC) - (pBelow->mSlope & 0xFC)) >> 2) % 4 == 0;
+    }
+
     // What the view borders on without a face is a wall of a house or a tunnel, a ceiling, or the ground under a bridge.
     // The outermost ring is the map's invisible barrier: filled, it would stand in the sea as a wall.
     void Collect()
@@ -403,7 +411,7 @@ class Filler
                         mFlags[Index(x, y, level)] |= kFlagFilled;
                     }
                     if (is(below, kFlagSeen) && (is(below, kFlagLid) || (is(flags, kFlagRoof) && !is(flags, kFlagSeen)) ||
-                                                 is(flags, kFlagSlab) || (is(flags, kFlagCorner) && !is(below, kFlagDiagonal))))
+                                                 is(flags, kFlagSlab) || (is(flags, kFlagCorner) && !SameHalf(x, y, level))))
                     {
                         Add(x, y, level, kUnder, Kind::kCeiling, CeilingTile(x, y, level));
                     }

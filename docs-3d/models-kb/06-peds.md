@@ -254,6 +254,11 @@ Test switches: `REG2_3D_WOMEN=<percent>`, `REG2_3D_PHYSIQUE=<0..4>` for the whol
   forehead. Below `fall` it leaves the scalp and hangs, closed on the inside by `tuck` rows. Loose blades on a cap, as before, read as scales.
   The close cuts (5, 9) are still a thin cap under small locks (`hair_strand`): `edge`/`over` stop a lock at the hairline,
   `under` is the first segment with an underside (a lock lying on the head needs none).
+- **The rolled sleeve is the one long sleeve with the bare arm drawn inside it** (t1150). The arm is the body's own, laid in after the sleeve was
+  cut round a tube, so the sleeve is fitted to it at the end: `_eased`, `_off_the_arm`, `_roll_over`, in that order. A crease narrower
+  than `CLOTH_GRID` is teeth in the outline, not a fold.
+- **What is sewn on follows its cloth**: any step that moves vertices one by one tears a thread off its seam. `THREADS` puts the threads of the
+  armholes back at the end.
 - **Collars** are one function, `turned_collar`: a stand, a fold and a leaf dropped by rays onto the garment under it
   (`over(materials)`), so it follows the shoulder. Pass everything the leaf can lie on, the T-shirt in the open throat too.
 - **Ribbing** is `rib_band` (hems, cuffs, crew necks), stitching is `seam` / `ring_seam` / `hem_line` / `back_seam`, and the edge of a

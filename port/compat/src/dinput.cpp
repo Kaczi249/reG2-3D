@@ -530,6 +530,10 @@ void port_OnInputEvent(const SDL_Event& e)
     {
         return;
     }
+    if (port_MouseRests(e)) // reG2-3D (turn 1148)
+    {
+        return;
+    }
     port_PadEvent(e);
     port_MouseEvent(e);
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST)

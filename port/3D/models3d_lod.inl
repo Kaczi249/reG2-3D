@@ -5,12 +5,14 @@
 // one or two cells is gone. A cabin behind glass is left out, and a shut door joins the mesh of the body it is a piece of, so
 // a car takes about half the draws as well.
 //
-// REG2_3D_LOD=<cells>: where the first level starts; the next ones start at twice and four times that. "auto", or
-// nothing set: from where a grid cell is about a pixel of the picture (18 cells at 1080 lines). 0 = off.
+// REG2_3D_LOD=<cells>: where the second level starts; the first starts at half of that, the next ones at twice and four
+// times. "auto", or nothing set: from where a grid cell is about a pixel of the picture (18 cells at 1080 lines). 0 = off.
+// Turn 1151: the first level is new, and a body, whose grid is half as wide, changes at half these distances: before, a
+// pedestrian twenty steps off was still drawn with 40 000 triangles on sixty lines of the picture.
 //
 // Threads work the copies out while the level loads (7 to 11 ms for a car, 75 for the bodies' models), so the far cars of
 // the first frame need no fine mesh at all; until a model's are there, it is drawn as it is. A copy's mesh has a number of its own (LodCode), by which Vulkan asks for it.
-const float kLodCell[kLodLevels] = {0.02f, 0.04f, 0.08f}; // the grid's cells, of a map cell
+const float kLodCell[kLodLevels] = {0.01f, 0.02f, 0.04f, 0.08f}; // the grid's cells, of a map cell
 
 const int kLodCode = 1024;                                // no model has as many meshes
 
@@ -50,7 +52,7 @@ struct LodStop
 };
 static LodStop sLodStop;
 
-// Where the first level starts, 0 = never. Read per pass, so the test API's `env` can flip it.
+// Where the second level of a car or a prop starts, 0 = never. Read per pass, so the test API's `env` can flip it.
 static float LodReach()
 {
     const char* pReach = getenv("REG2_3D_LOD");
@@ -65,7 +67,7 @@ static float LodReach()
     }
     // A cell of the map is this many pixels high at a distance of one cell.
     const float pixels = static_cast<float>(PortPass3D::FrameHeight()) * PortPass3D::RenderScale() / (2.0f * camera.mTanHalfFov);
-    return pixels * kLodCell[0] / 1.1f;
+    return pixels * kLodCell[1] / 1.1f;
 }
 
 // How far off a car's windows can still be looked through (REG2_3D_CLEARGLASS, 0 = never).
@@ -80,13 +82,29 @@ static float GlassReach()
 // with a door open, whose doors are a part of its body there, and not one whose cabin can be seen.
 static int LodLevel(const GpuModel& gpu, const Instance& instance, float reach, float dist)
 {
-    if (gpu.mLods.empty() || reach <= 0.0f || dist < reach || instance.mEyeInside || instance.mDoors[0] > 0.0f ||
+    const float half = reach * (gpu.mLodBody ? 0.25f : 0.5f);
+    if (gpu.mLods.empty() || reach <= 0.0f || dist < half || instance.mEyeInside || instance.mDoors[0] > 0.0f ||
         instance.mDoors[1] > 0.0f || instance.mDoors[2] > 0.0f || instance.mDoors[3] > 0.0f ||
         (gpu.mHasCabin && dist < GlassReach()))
     {
         return -1;
     }
-    return dist < reach * 2.0f ? 0 : (dist < reach * 4.0f ? 1 : 2);
+    return dist < half * 2.0f ? 0 : (dist < half * 4.0f ? 1 : (dist < half * 8.0f ? 2 : 3));
+}
+
+// Turn 1151: the copy that stands for a pedestrian in a shadow map, however near he is: three of four triangles of a street
+// full of people went into the maps, whose texels are wider than what those triangles draw. The first copy lies within
+// 0.004 cells of the fine body and the second within 0.008, under the depth the sun's (0.011) and the lamps' (0.020)
+// look-ups allow for (core.glsl), so nobody shades himself. What he holds keeps the copy of the picture.
+// REG2_3D_SHADOWLOD=0: the picture's copy in every map.
+static int ShadowLodLevel(const GpuModel& gpu, int level, bool lamp)
+{
+    const char* pSwitch = getenv("REG2_3D_SHADOWLOD");
+    if (gpu.mLods.empty() || !gpu.mLodBody || (pSwitch && *pSwitch == '0'))
+    {
+        return level;
+    }
+    return std::max(level, lamp ? 1 : 0);
 }
 
 static const std::vector<GpuMesh>& LodMeshes(const GpuModel& gpu, int level)
@@ -94,11 +112,11 @@ static const std::vector<GpuMesh>& LodMeshes(const GpuModel& gpu, int level)
     return level < 0 || gpu.mLods.empty() ? gpu.mMeshes : gpu.mLods[static_cast<size_t>(level)].mMeshes;
 }
 
-// Of a coarse copy, a patch of a body under a dozen triangles from the second level on (not hair or skin), and the lesser parts of a prop
+// Of a coarse copy, a patch of a body under a dozen triangles from twice the reach on (not hair or skin), and the lesser parts of a prop
 // from eight times the reach: a pixel or two each, and a draw call each.
 static bool LodDrops(const GpuModel& gpu, int kind, int level, const GpuMesh& range, float reach, float dist)
 {
-    return level >= 1 && ((kind == 1 && range.mIndexCount < 36 && range.mPed.mHair < 0 && range.mPed.mSlot != 2) ||
+    return level >= 2 && ((kind == 1 && level >= 3 && range.mIndexCount < 36 && range.mPed.mHair < 0 && range.mPed.mSlot != 2) ||
                           (kind == 2 && dist > reach * 8.0f &&
                            range.mIndexCount < gpu.mLods[static_cast<size_t>(level)].mMaxIndexCount / 3));
 }
@@ -264,7 +282,7 @@ static float CoverLift(const std::string& name)
     return 0.25f;
 }
 
-// The three copies of one model, on the worker's thread: it reads the model's file data alone.
+// The copies of one model, on the worker's thread: it reads the model's file data alone.
 static void MakeLods(const PortModels3D::Model& model, LodSource* pOut)
 {
     const std::vector<PortModels3D::Mesh>& meshes = model.mMeshes;
@@ -389,8 +407,12 @@ static void LodWorkerMain()
 static void StartLods()
 {
     static bool sAsked;
+    if (sAsked) // Turn 1151: before the environment is read: this is asked for every model of every pass
+    {
+        return;
+    }
     const char* pReach = getenv("REG2_3D_LOD");
-    if (sAsked || PortVR::Wanted() || (pReach && *pReach && strcmp(pReach, "auto") != 0 && atof(pReach) <= 0.0))
+    if (PortVR::Wanted() || (pReach && *pReach && strcmp(pReach, "auto") != 0 && atof(pReach) <= 0.0))
     {
         return;
     }
@@ -441,6 +463,8 @@ static void TakeLods(GpuModel& gpu, int model)
     {
         return;
     }
+    const PortModels3D::Model* pModel = PortModels3D::Get(model);
+    gpu.mLodBody = pModel && pModel->mKind == 1;
     gpu.mLods.resize(static_cast<size_t>(kLodLevels));
     for (int level = 0; level < kLodLevels; level++)
     {
@@ -455,6 +479,20 @@ static void TakeLods(GpuModel& gpu, int model)
             range.mVao = 0;
             lod.mMaxIndexCount = std::max(lod.mMaxIndexCount, range.mIndexCount);
             lod.mMeshes.push_back(range);
+        }
+        if (sStatsOn && pModel)
+        {
+            int triangles = 0, fine = 0;
+            for (const GpuMesh& range : lod.mMeshes)
+            {
+                triangles += range.mIndexCount / 3;
+            }
+            for (const GpuMesh& range : gpu.mMeshes)
+            {
+                fine += range.mIndexCount / 3;
+            }
+            fprintf(stderr, "[models3d] kind %d number %d: copy %d has %d of %d triangles\n", pModel->mKind, pModel->mNumber, level,
+                    triangles, fine);
         }
     }
 }

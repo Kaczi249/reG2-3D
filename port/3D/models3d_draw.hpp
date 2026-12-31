@@ -127,6 +127,8 @@ struct OwnHand
     float mSupport = 0.0f;  // the left hand on the gun in the right one: how far it takes the gun's own hold, 0..1
     int mHolds = -1;        // a model in the hand beside the weapon (FindWeapon: a magazine)
     bool mGun = false;      // the weapon is in this hand (the left one's: the second of a pair)
+    bool mKicks = false;    // this hand's gun has a kick of its own, mKick, not the body's mRecoil (a pair that fires in turn)
+    float mKick = 0.0f;
     float mRim = 0.0f;      // how far the hand is closed round the rim of the steering wheel (or a handle), 0..1
     float mRimThick = 0.0028f; // half the thickness of that rim or handle, in cells
 };
@@ -475,7 +477,7 @@ bool PedMuzzle(const void* pSource, float out[3], bool left = false, const float
 int PedMuzzleAge(const void* pSource);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
 // along the gun rather than down the body's facing.
-bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow = nullptr);
+bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow = nullptr, bool left = false);
 // The outside handle of a car's door (the game's door, 0..3) as far as it is open (0..1), in the car model's own axes; false
 // for a car without such a door on a hinge or a rail.
 bool DoorHandle(int model, int door, float open, float out[3]);

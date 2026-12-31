@@ -5187,6 +5187,42 @@ void LampSlotTable(std::vector<unsigned char>* pOut)
     }
 }
 
+// UploadLight's share for the passes that draw a picture: the sun, the sky, the weather and the clouds.
+static void UploadLitValues(const GLFuncs& gl, const LightUniforms& uniforms, const FrameValues& v)
+{
+    const Sun& sun = v.mSun;
+    gl.glUniform3f(uniforms.mSunDir, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ);
+    // The clouds in the world's own shading: the same clock and cover the sky draws with, so a roof's shadow is
+    // the shadow of the cloud that is in the sky above it.
+    gl.glUniform1f(uniforms.mCloudTime, sSkyTimeValue);
+    gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
+    if (uniforms.mCloudMap >= 0)
+    {
+        BindUnit(gl, 15, sCloudMapTex);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glUniform1i(uniforms.mCloudMap, 15);
+        gl.glUniform4f(uniforms.mCloudMapAt, sCloudMapAt[0], sCloudMapAt[1], 1.0f / kCloudMapCells,
+                       sCloudMapReady ? 1.0f : 0.0f);
+    }
+    gl.glUniform1f(uniforms.mWet, sWet);
+    gl.glUniform1f(uniforms.mRain, sCurrent.mRain);
+    gl.glUniform1f(uniforms.mHdr, sColourHdr && !sReflectionClipOn ? 1.0f : 0.0f);
+    gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
+    gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
+    gl.glUniform3f(uniforms.mAmbientSky, sun.mAmbientSky.mX, sun.mAmbientSky.mY, sun.mAmbientSky.mZ);
+    gl.glUniform3f(uniforms.mAmbientGround, sun.mAmbientGround.mX, sun.mAmbientGround.mY, sun.mAmbientGround.mZ);
+    gl.glUniform1f(uniforms.mAmbientHemi, sun.mAmbientHemi);
+    gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
+    gl.glUniform1f(uniforms.mVkLook, v.mVkLook);
+    gl.glUniform1f(uniforms.mNight, sNight);
+    gl.glUniform1f(uniforms.mShadowSoft, v.mShadowSoft);
+    gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);
+    gl.glUniform1f(uniforms.mModern, v.mModern);
+    gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
+    gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity * sFogScale);
+    gl.glUniform1f(uniforms.mFogFar, WorldFarCut());
+}
+
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
 {
     FrameValues v;
@@ -5218,39 +5254,15 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mTanHalf, camera.mTanHalfFov);
     gl.glUniform1f(uniforms.mAspect, camera.mAspect);
     gl.glUniform2f(uniforms.mNearFar, v.mNearFar[0], v.mNearFar[1]);
-    gl.glUniform3f(uniforms.mSunDir, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ);
-    // The clouds in the world's own shading: the same clock and cover the sky draws with, so a roof's shadow is
-    // the shadow of the cloud that is in the sky above it.
-    gl.glUniform1f(uniforms.mCloudTime, sSkyTimeValue);
-    gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
-    if (uniforms.mCloudMap >= 0)
+    // Turn 1151: a depth pass reads the light's box or the lamp's below, and nothing of the light itself.
+    const bool lit = !ShadowPass() && !LampShadowPass();
+    if (lit)
     {
-        BindUnit(gl, 15, sCloudMapTex);
-        gl.glActiveTexture(GL_TEXTURE0);
-        gl.glUniform1i(uniforms.mCloudMap, 15);
-        gl.glUniform4f(uniforms.mCloudMapAt, sCloudMapAt[0], sCloudMapAt[1], 1.0f / kCloudMapCells,
-                       sCloudMapReady ? 1.0f : 0.0f);
+        UploadLitValues(gl, uniforms, v);
     }
-    gl.glUniform1f(uniforms.mWet, sWet);
-    gl.glUniform1f(uniforms.mRain, sCurrent.mRain);
-    gl.glUniform1f(uniforms.mHdr, sColourHdr && !sReflectionClipOn ? 1.0f : 0.0f);
-    gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
-    gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
-    gl.glUniform3f(uniforms.mAmbientSky, sun.mAmbientSky.mX, sun.mAmbientSky.mY, sun.mAmbientSky.mZ);
-    gl.glUniform3f(uniforms.mAmbientGround, sun.mAmbientGround.mX, sun.mAmbientGround.mY, sun.mAmbientGround.mZ);
-    gl.glUniform1f(uniforms.mAmbientHemi, sun.mAmbientHemi);
-    gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
-    gl.glUniform1f(uniforms.mVkLook, v.mVkLook);
-    gl.glUniform1f(uniforms.mNight, sNight);
-    gl.glUniform1f(uniforms.mShadowSoft, v.mShadowSoft);
-    gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);
-    gl.glUniform1f(uniforms.mModern, v.mModern);
-    gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
-    gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity * sFogScale);
-    gl.glUniform1f(uniforms.mFogFar, WorldFarCut());
     // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: refilling the
     // light blocks into the program sixteen times a frame (one per lamp slot) was a large part of that pass's cost.
-    if (!ShadowPass() && !LampShadowPass() && uniforms.mDynBlock >= 0)
+    if (lit && uniforms.mDynBlock >= 0)
     {
         UploadDynLights(gl);
     }

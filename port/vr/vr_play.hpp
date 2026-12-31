@@ -86,7 +86,8 @@ void SetCabin(const Cabin& cabin);
 // to be made again.
 bool HeadOut(const Scene& scene, float radius);
 // After PortVR::HeadCamera: the hands, the wheel, the body. `pAim`, the frame's camera, is moved to where the gun points.
-void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim);
+// True with a pistol in each hand that fires on its own: `pLeft` is then where the left one points.
+bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera* pLeft);
 // Where the head looks against the player's own space (radians to the left), for the way the left stick walks and,
 // in a vehicle, the way its roof gun turns; 0 without.
 float WalkYaw();
@@ -106,6 +107,16 @@ bool Drive(float* pForward, float* pBackward, float* pSteer);
 void Rumble(float low, float high, int ms);
 // A step's input word: the magazine lets the gun fire or not, a blow strikes, a hand at a holster draws.
 unsigned int InputWord(unsigned int inputs);
+// The pair of pistols, a trigger to each hand (Weapon::dual_pistol, port/patches/Weapon.cpp.patch): this ped's guns fire on
+// their own in this step; whether that hand's (0 the left one) does, which also begins its shot; and its end, with the
+// steps till the next one. GunFired is true when the shot takes a round: one of the game's is a shot of each gun.
+bool TwoGuns(const Ped* pPed);
+bool GunFires(int hand);
+bool GunFired(int wait);
+// The hand whose shot is being made just now, -1 for none or a shot of the usual kind.
+int FiringHand();
+// The hand of the oldest shot whose flash has not been drawn yet, -1 for none.
+int TakeFlash();
 // What his hand throws (port/patches/Weapon.cpp.patch): the place it leaves the hand, false when the game is to place it
 // itself; and, once it is made, how it flies.
 bool ThrowFrom(const Ped* pPed, float at[3]);
@@ -161,7 +172,12 @@ bool Skips();
 inline float BeginFrame(const Scene&) { return 0.0f; }
 inline void SetCabin(const Cabin&) {}
 inline bool HeadOut(const Scene&, float) { return false; }
-inline void PlaceHands(const Scene&, PortPass3D::Camera*) {}
+inline bool PlaceHands(const Scene&, PortPass3D::Camera*, PortPass3D::Camera*) { return false; }
+inline bool TwoGuns(const Ped*) { return false; }
+inline bool GunFires(int) { return false; }
+inline bool GunFired(int) { return false; }
+inline int FiringHand() { return -1; }
+inline int TakeFlash() { return -1; }
 inline float WalkYaw() { return 0.0f; }
 inline bool AimStick(float*) { return false; }
 inline bool Playing() { return false; }

@@ -4366,3 +4366,82 @@ top-down view; INFINITE AMMO also gives the cut weapons, the letters K L M N O.
 
 **Asked for by the owner:** the hands on the flamethrower and the shotgun are still broken; work with the bones alone instead of twisting the model, make new ones if they are wrong; they must be and work as a human's.
 **Now.** See "Arms on a gun, by their bones (turn 1147)" in `REFERENCE-3D.md`.
+
+## Turn 1148 — One tap skips the intro and nothing else; the pointer rests while the keys run a menu
+
+- **Date:** 2026-12-31
+- **Area:** input, menus, touch
+- **Files:** `port/src/touch_controls.cpp`, `port/src/menu.cpp`, `port/compat/src/mouse.cpp`, `dinput.cpp`, `test_input.cpp`, `port_platform.hpp`
+- **Verified:** hidden desktop games with `REG2_TOUCH_DESKTOP`, before and after the change: a tap on the intro where OPTIONS and QUIT come up, two quick taps, a tap in the menu afterwards; the arrow keys, a nudge of 2 px and a real
+  move of the mouse. **Not looked at:** a phone, the credits, the pause menu, whether the cursor's picture itself hides (the runs have no window).
+
+**Asked for by the owner:** on Android a tap that skips the intro sometimes opens the options or leaves the game; with the arrow keys in a menu the cursor should hide and leave the menu alone until the mouse is moved.
+**Found.** The finger was two things at once: A for the intro as it landed, and the menus' pointer, whose click comes as it lifts, by then on the menu that had come up.
+**Now.** See "The intro's tap and the resting pointer (turn 1148)" in `REFERENCE-3D.md`.
+
+## Turn 1149 — VR: a trigger, an aim and a shot of its own for each of the two pistols
+
+- **Date:** 2026-12-31
+- **Area:** VR, weapons
+- **Files:** `port/vr/vr_play.cpp`, `port/vr/vr_play.hpp`, `port/vr/vr_people.cpp`, `port/patches/Weapon.cpp.patch`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`, `port/src/shot3d.cpp`, `port/src/gun_fx.cpp`
+- **Verified:** hidden runs with the fake headset: left trigger alone 5 left shots and 0 right, right alone 0 and 5, both 5 and 5; hands 60 degrees apart, each shot leaves on its own hand's side. Release: `check_shaders` all sound, `assets.pak` 0 damaged, APK signed by CN=reG2. Not tried in a real headset.
+
+**Problem.** Both pistols fired together, from the right trigger, at the point of the right hand; the left hand's gun was only a picture.
+**Fix.** `Weapon::dual_pistol` asks `PortVRPlay` which hand fires, and makes that hand's shot alone. Aim, light dot, kick, flash, casing, tracer and buzz belong to that hand; a gun held at somebody counts from either hand.
+**Left.** The two guns share one magazine: 12 rounds of the game, 24 shots. See REFERENCE-3D.md, "The two pistols in the headset".
+
+## Turn 1150 — The hero's jacket: no skin through the rolled sleeve, a clean collar and whole seams
+
+- **Date:** 2026-12-31
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_158.glb`
+- **Verified:** cloth over the bare arm at least 0.78 mm everywhere below the shoulder (the shipped model: the arm 0.77 mm outside the cloth, on the left at the elbow); pictures of both character models in the game, and pedpose strips of walk, run2, gun1 and gun2, show no skin through the cloth
+
+**Problem.** On the NEW character model a speck of skin showed above the cuff of the left sleeve, the sleeve's outline had teeth at the elbow,
+two black thorns stood beside the crew neck, and the shoulder seams were broken lines.
+**Fix.** All in the builder, after the clothes are fitted to the body: `_eased` smooths what the cloth's grid cannot carry, `_off_the_arm` keeps
+the rolled sleeve `SLEEVE_ROOM` over the body's own arm, `_roll_over` takes the turned-up roll and its stitching along. `turned_collar(tuck=)`
+moves the foot of the jacket collar's stand under the front's edge. `thread` remembers the cloth vertex of every stitch (`THREADS`), and the
+stitches are put back on it at the end. Only `ped_158.glb` was built again: no other look has the rolled sleeve. The seams of the other
+three files get the `THREADS` fix with their next build.
+
+## Turn 1151 — A faster frame with the same picture: people in the shadow maps, lamps, close-up grain, driver waits
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/models3d_lod.inl`, `port/3D/models3d_casters.inl`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `port/3D/world3d.cpp`, `port/3D/pass3d.cpp`, `port/3D/device_bench.cpp`, `port/3D/shader/core.glsl`, `port/3D/shader/lighting.glsl`, `port/3D/shader/world_frag_main.glsl`
+- **Verified:** `ctest` 12 of 12; `check_shaders` all sound (OpenGL, the phones' profile, Vulkan, path tracing); pictures of old and new switches differ no more than two shots of the same
+
+**Problem.** A street full of people sent 4 to 7 million triangles a frame, three quarters of them into the shadow maps. In OpenGL the game thread waited for the driver in every pass.
+**Fix.** The people's coarse copies start at half the distance, with one more, finer copy for every model; the shadow maps take a coarse copy however near the
+body is; the nearest model is drawn first. Lamps look up their shadow only where their light reaches, the shadow taps share their arithmetic, the grain has a noise of its own.
+Depth passes send no colour values and bind no colour textures. What covers a lamp is remembered for half a second. The start-up GPU test speaks for the card also while another program uses it.
+**Measured.** See "Done in turn 1151" in [RENDER-PERF.md](RENDER-PERF.md).
+
+## Turn 1152 — The open undersides of the pipes on the towers
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/face_fill.cpp`, `port/tests/test_face_fill.cpp`, `tools/editor3d/mapeditor3d.py`
+- **Verified:** `test_face_fill`; game and editor find the same 4377 faces on bil; over all 17 maps only additions: bil and bil-multi 12 each, ste 1; before and after pictures from (45.21, 111.67)
+
+**Problem.** Reported by the owner at (45, 111) on bil: looking up between the towers, the elbow of the pipe had no underside and one saw into it, up to the back of its lid.
+**Cause.** The fill rule gave a diagonal block no underside whenever another diagonal block stood below it, as in a tower whose corner goes on through the storeys. Here the two are solid in different halves of the cell, so the upper one hangs over open air.
+**Fix.** Only a diagonal block that is solid in the same half hides the underside (`Filler::SameHalf`, `hanging` in the editor's rule).
+
+## Turn 1153 — Cars: higher bonnets and the look of the official renders
+
+- **Date:** 2026-12-31
+- **Area:** vehicles
+- **Files:** `tools/models/carsmith/styles.py`, `details.py`, `car.py`, `parts.py`, `extras.py`, `assets/models/cars/*.glb`
+- **Verified:** all 83 cars built; `carcheck` and `cabincheck` 0 flagged; `pixelcheck` 1217 pixels missing (0.56 %), 1376 extra (0.64 %), before it 1210 and 1338; 3,304,750 triangles.
+  Hidden game from the release: cars 5, 10, 12, 28, 38, 47, 53, 71 from outside, 19, 38, 47, 71 from the driver's seat. `check_shaders` all sound, `assets.pak` 0 damaged, APK signed by CN=reG2. Not tried on a phone or in a headset.
+
+**Asked for by the owner:** raise the bonnets a little and give the cars a somewhat more futuristic look, closer to the official renders.
+**Now.** `LOOK` in `styles.py` lifts nose, cowl, wings and belt of every family and swells the bonnet; lamps and grilles are larger. Bonnets that were
+bare got what the renders press into them: an intake (Benson), slots (GT-A1, Michelli), twin bulges (Cop Car). A chrome beam runs along the sill, dark
+lamp pods stand on the forties' bumpers, and sport cars without a rim of their own have turbine wheels. Wrecks are as they were; footprints and sprites are untouched.
+See "Glass and hardware" in [14-carsmith.md](models-kb/14-carsmith.md).
+**Mended on the way.** Mouth grilles whose frame sank into the nose (cars 10, 53, 57), paint showing through the Wellard's grille and through engine
+bays, and the crumpled nose of the Meteors (47, 48).
+**Left.** The driver sees a little less of the road over the higher bonnet; small notches remain beside the Meteors' lamps.

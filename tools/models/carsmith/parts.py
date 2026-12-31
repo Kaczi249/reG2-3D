@@ -167,8 +167,10 @@ def hood_patch(m, ride, half_at, s0, s1, mat="car_trim", lift=.0012, nu=10, nv=8
 
 def grille(m, ride, half_at, s0, s1, bars=9, across=False, frame_r=.0066, bar_r=.0027, spine=0, frame_mat="car_chrome", bar_mat="car_chrome", bow=.0):
     """Dark opening, chrome surround and bars. `across` = horizontal bars; `spine` = radius of a centre rib."""
-    nu, nv = 10, 8
-    P, N = hood_patch(m, ride, half_at, s0, s1, nu=nu, nv=nv)
+    # (one that climbs over the edge of the nose needs more rows and more air there, or the paint comes through it in patches)
+    long_ = s1 - s0 > .12
+    nu, nv = (26, 12) if long_ else (10, 8)
+    P, N = hood_patch(m, ride, half_at, s0, s1, nu=nu, nv=nv, lift=.0026 if long_ else .0012)
     if bow:         # the opening stands proud towards the middle, like a prow
         pass
     rim = np.concatenate([P[0, :], P[1:, -1], P[-1, -2::-1], P[-2:0:-1, 0]])

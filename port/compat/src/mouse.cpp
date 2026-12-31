@@ -17,6 +17,38 @@ float sWheel;
 bool sCursorShown = true;
 } // namespace
 
+// reG2-3D (turn 1148): while the keys or a pad run a menu the cursor is hidden and a nudged table must not bring it back,
+// nor the row under it. The mouse wakes once it has gone kWakeTravel from where its first motion found it; a rest of
+// kWakeRestMs starts that over, and so does a key. A finger's motion counts at once, a click and the wheel too.
+bool port_MouseRests(const SDL_Event& e)
+{
+    const float kWakeTravel = 6.0f;
+    const Uint64 kWakeRestMs = 500;
+    static bool sAnchored;
+    static float sAnchorX;
+    static float sAnchorY;
+    static Uint64 sLastAt;
+    if (e.type != SDL_EVENT_MOUSE_MOTION)
+    {
+        sAnchored = sAnchored && e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        return false;
+    }
+    if (e.motion.which == SDL_TOUCH_MOUSEID || port_MouseMode() || !port_MenuUsesMouse())
+    {
+        sAnchored = false;
+        return false;
+    }
+    const Uint64 now = SDL_GetTicks();
+    if (!sAnchored || now - sLastAt > kWakeRestMs)
+    {
+        sAnchored = true;
+        sAnchorX = e.motion.x;
+        sAnchorY = e.motion.y;
+    }
+    sLastAt = now;
+    return hypotf(e.motion.x - sAnchorX, e.motion.y - sAnchorY) < kWakeTravel;
+}
+
 void port_MouseEvent(const SDL_Event& e)
 {
     switch (e.type)

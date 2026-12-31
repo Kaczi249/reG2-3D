@@ -2973,12 +2973,27 @@ def tailored_top(section, hem, sleeve, neck, material, sleeves, folds, arm_folds
     return field
 
 
+THREADS = []            # (vertex of a thread, the cloth's vertex it was sewn at, the way from that to it)
+
+
 def thread(line, material, radius=0.00034, shade=0.74):
     """seam() along the cloth's own vertices, with their weights."""
-    for f_ in loft([(q, radius, 1.0, 1.0, w) for q, w in line], material, None, sides=4, cap=False):
+    at = KDTree(len(bm.verts))
+    bm.verts.ensure_lookup_table()
+    bm.verts.index_update()
+    cloth = {v for f_ in bm.faces if f_.material_index == material for v in f_.verts}
+    for v in cloth:
+        at.insert(v.co, v.index)
+    at.balance()
+    sewn = [(to_blender(q), bm.verts[at.find(to_blender(q))[1]]) for q, _w in line]
+    faces_ = loft([(q, radius, 1.0, 1.0, w) for q, w in line], material, None, sides=4, cap=False)
+    for f_ in faces_:
         shade_of.update((v, 0.45 + 0.55 * shade) for v in f_.verts)
         STITCHES.update(f_.verts)
         SHADE_FREE.add(f_)
+    for v in {v for f_ in faces_ for v in f_.verts} - cloth:
+        q, on = min(sewn, key=lambda s_: (s_[0] - v.co).length_squared)
+        THREADS.append((v, on, v.co - q))
 
 
 def around(tree, a, y, lift=0.0, centre=(0.0, 0.0), sign=1.0, reach=0.12):
@@ -3780,11 +3795,12 @@ def back_patch(material, rows, slack, lift, bone=None, cols=10, section=None, tr
             face(quad, material, Vector((c.x, 0.0, c.z)))
 
 
-def turned_collar(material, shell, stand, fold_back, fold_front, throat, leaf, tip, lift=0.0026, cols=34):
+def turned_collar(material, shell, stand, fold_back, fold_front, throat, leaf, tip, lift=0.0026, cols=34, tuck=0.0):
     """A shirt's or a jacket's collar: a stand round the neck, folded over along its top edge, whose leaf lies down on the
     shoulders and ends in a point on either side of the open throat. `stand` is its (half width, half depth), `throat`
     the angle it opens at, `fold_back` / `fold_front` the heights of the fold, `leaf` how far the leaf reaches out, `tip`
-    the (x, y) of the point. The leaf is dropped onto the garment (`shell`, over()), so it follows its slope."""
+    the (x, y) of the point. The leaf is dropped onto the garment (`shell`, over()), so it follows its slope. `tuck` moves the
+    foot of the stand aside at the throat, under the front's own edge: straight down it came out of the T-shirt as a thorn."""
     hx, hz = stand
 
     def drop(q, a, front, extra):
@@ -3806,7 +3822,7 @@ def turned_collar(material, shell, stand, fold_back, fold_front, throat, leaf, t
         top = fold_front + (fold_back - fold_front) * step(throat, 2.0, side)
         dx, dz = -math.sin(a), -math.cos(a)
         foot = torso[1] + 0.0722
-        line = [Vector((dx * hx, foot, dz * hz)), Vector((dx * (hx - 0.0006), top - 0.0012, dz * (hz - 0.0006))),
+        line = [Vector((dx * hx + math.copysign(tuck * f * f, dx), foot, dz * hz)), Vector((dx * (hx - 0.0006), top - 0.0012, dz * (hz - 0.0006))),
                 Vector((dx * (hx + 0.0008), top, dz * (hz + 0.0008))),
                 Vector((dx * (hx + 0.0026), top - 0.0010, dz * (hz + 0.0026)))]
         out_ = Vector((dx * (hx + leaf), torso[1] + 0.070, dz * (hz + leaf * 0.92)))
@@ -3879,7 +3895,7 @@ _jacket_tree = over({JACKET})
 
 # the collar: turned down over the shoulders, its points on the chest either side of the V (the official render)
 turned_collar(JACKET, over({JACKET, SLEEVE_JACKET, SHIRT, COLLAR_CREW}), (0.0318 * girth, 0.0286 * girth), torso[1] + 0.0890, torso[1] + 0.0790,
-              0.60, 0.0082, (0.0262 * girth, torso[1] + 0.0500), lift=0.0018)
+              0.60, 0.0082, (0.0262 * girth, torso[1] + 0.0500), lift=0.0018, tuck=0.0045)
 
 # the zip on the closed part of the front and its pull at the top
 welt([(0.0, _jk_hem + 0.0010), (0.0, torso[1] + 0.0110)], jacket_front, ZIP, wide=0.0046, high=0.0014)
@@ -5519,6 +5535,98 @@ for _v in _worn:
         step(SHORT_CUFF_Y + 0.0060, SHORT_CUFF_Y + 0.0260, _q.y)       # (the short sleeve's hem keeps clear of the bare arm)
     if _k > 0.0 and _w.get("Head", 0.0) == 0.0:
         _v.co = _v.co.lerp(to_blender(_the_skin.drawn_in(_q, 1, 0.0018, 0.45)), _k)
+
+# ---- the rolled sleeve off the arm --------------------------------------------------------------------------------
+# It is the one long sleeve with the bare arm drawn inside it (models3d_draw.cpp), and the arm there is the body's own by now,
+# not the tube the sleeve was cut round: below the elbow it came through the furrows as a speck of skin, and stood in the
+# sleeve's outline. The cloth is eased out to SLEEVE_ROOM over the arm: seen from the bone, a soft maximum, so a furrow gets a
+# level floor and no edge.
+SLEEVE_ROOM = 0.0018      # the sag of the cloth's facets, what pedslim.py may move it by, and a little air
+
+
+def _off_the_arm(cloth, arm):
+    tree = over({arm})
+    faces_ = [f for f in bm.faces if f.material_index == cloth]
+    bm.normal_update()
+    for v in {v for f in faces_ for v in f.verts}:
+        q = from_blender(v.co)
+        if not SHORT_CUFF_Y + 0.0040 > q.y > ROLL_Y - 0.0060:
+            continue
+        axis = Vector((math.copysign(_el[0], q.x), q.y, 0.0))
+        d = q - axis
+        far = d.length
+        if far < 1e-6:
+            continue
+        d /= far
+        hit = tree.ray_cast(axis + d * 0.030, -d, 0.030)
+        if hit[0] is None:
+            continue
+        skin_at = (Vector(hit[0]) - axis).dot(d)
+        if far < skin_at - 0.0040 or from_blender(v.normal).dot(d) < 0.2:      # the ends of the roll, turned in to the arm
+            continue
+        k, least = 0.0004, skin_at + SLEEVE_ROOM
+        t = max(-30.0, min(30.0, (far - least) / k))
+        v.co = to_blender(axis + d * (least + k * math.log1p(math.exp(t))))
+    bm.normal_update()
+
+
+def _eased(cloth, rounds=5):
+    """The creases of the elbow are as narrow as the cloth's own grid (CLOTH_GRID), so there they were teeth in the outline and
+    not folds. What the grid cannot carry is taken out; the cloth's edges stay."""
+    faces_ = [f for f in bm.faces if f.material_index == cloth and f in TAILORED]
+    near = {}
+    for f in faces_:
+        for a, b_ in zip(f.verts, list(f.verts)[1:] + [f.verts[0]]):
+            near.setdefault(a, set()).add(b_)
+            near.setdefault(b_, set()).add(a)
+    ends = {v for f in faces_ for e in f.edges if len(e.link_faces) != 2 or any(g not in TAILORED or g.material_index != cloth for g in e.link_faces)
+            for v in e.verts}
+    amount = {v: 0.6 * (1.0 - step(_el[1] + 0.030, _el[1] + 0.045, from_blender(v.co).y)) for v in near if v not in ends}
+    for _ in range(rounds):
+        to = {v: v.co.lerp(sum((u.co for u in near[v]), Vector()) / len(near[v]), k) for v, k in amount.items() if k > 0.0}
+        for v, q in to.items():
+            v.co = q
+
+
+def _roll_over(cloth):
+    """The roll and its stitching go out with the sleeve they are turned up from, or its corner stands out of the roll's edge."""
+    def tree(faces_):
+        index, points = {}, []
+        for f in faces_:
+            for v in f.verts:
+                if v not in index:
+                    index[v] = len(points)
+                    points.append(tuple(from_blender(v.co)))
+        return BVHTree.FromPolygons(points, [[index[v] for v in f.verts] for f in faces_])
+    of_it = [f for f in bm.faces if f.material_index == cloth]
+    sleeve, roll = tree([f for f in of_it if f in TAILORED]), tree([f for f in of_it if f not in TAILORED])
+    moves = {}
+    for v in {v for f in of_it if f not in TAILORED for v in f.verts}:
+        q = from_blender(v.co)
+        d = Vector((q.x - math.copysign(_el[0], q.x), 0.0, q.z))
+        if d.length < 1e-4:                                 # the middle of the roll's ends
+            continue
+        d.normalize()
+        most = 0.0
+        for k in range(6):
+            axis = Vector((math.copysign(_el[0], q.x), ROLL_Y + 0.0015 + 0.0010 * k, 0.0))
+            under, over_ = (t.ray_cast(axis + d * 0.030, -d, 0.030) for t in (sleeve, roll))
+            if under[0] is not None and over_[0] is not None:
+                most = max(most, over_[3] - under[3] + 0.0018)
+        moves[v] = d * most
+    for v, d in moves.items():
+        v.co += to_blender(d)
+
+
+_eased(SLEEVE_ROLLED)
+_off_the_arm(SLEEVE_ROLLED, SKIN_ARM)
+_roll_over(SLEEVE_ROLLED)
+
+# The threads were sewn along the cloth's own vertices, and have been through all of the above by themselves: lifted off the
+# coat round their own middle and drawn in to the shoulder, they sank into the cloth here and there. Back to their stitches.
+for _v, _on, _d in THREADS:
+    if _v.is_valid and _on.is_valid:
+        _v.co = _on.co + _d
 
 # ---- the woman ---------------------------------------------------------------------------------------------------
 # Everything above is a man's. Hers is the same wardrobe carried over by the way his skin goes to hers (bodymesh.Carry): the

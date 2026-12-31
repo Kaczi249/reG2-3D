@@ -186,6 +186,7 @@ bool port_LookFurther();
 // The mouse for the menus (mouse.cpp): the position in the game's frame and the clicks and wheel
 // notches since the last call, true if it moved; what the frame leaves is dropped at its end.
 void port_MouseEvent(const SDL_Event& e);
+bool port_MouseRests(const SDL_Event& e); // reG2-3D (turn 1148): a menu run by the keys or a pad: this motion is no use of the mouse
 bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel);
 void port_MouseEndFrame();
 void port_SetGameCursor(); // cursor.cpp

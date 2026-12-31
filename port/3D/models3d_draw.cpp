@@ -137,7 +137,7 @@ struct GpuMesh
     Look mLook;
 };
 
-const int kLodLevels = 3;
+const int kLodLevels = 4;
 // One coarse copy of a model (models3d_lod.inl).
 struct ModelLod
 {
@@ -162,6 +162,7 @@ struct GpuModel
     bool mShut;      // its cabin is behind glass (extras `enclosed`), not under the open sky
     bool mHasCabin;  // a car with an interior to look into (GpuMesh::Look::mCabin)
     std::vector<ModelLod> mLods; // coarse copies, nearest first; empty until the worker has made them
+    bool mLodBody = false;       // a pedestrian: its copies are half as coarse and start at half the distance
 };
 
 struct Vertex
@@ -466,6 +467,10 @@ struct UniformValue
     unsigned int mDraw = 0; // the Draw() that set it: another one may find the program changed behind its back
 };
 std::vector<UniformValue> sUniformValues;
+// Turn 1151: a depth pass writes no colour: what only the lit picture reads is neither kept nor sent there (the numbers in
+// sColourOnly), nor are the textures past unit 0 bound. A night frame has up to sixteen of those passes.
+bool sDepthState;
+std::vector<unsigned char> sColourOnly;
 // The first number in sUniformValues that is no location of the GL program: see KeepForVulkan.
 GLint sFirstKeptOnly = 0x7fffffff;
 unsigned int sUniformDraw = 1;
@@ -476,6 +481,13 @@ unsigned int sStatUniforms;
 unsigned int sStatDraws;
 unsigned int sStatTriangles;  // of the body and car meshes, every pass of the frame
 unsigned int sStatInstances;
+const bool sStatsOn = getenv("REG2_3D_STATS") != nullptr;
+struct StatModel
+{
+    unsigned int mSeen = 0, mShadow = 0;
+    float mNear = 1e9f;
+};
+std::map<int, StatModel> sStatModels; // REG2_3D_STATS: triangles by the model since the last line of the log
 unsigned int sStatLodSkipped;
 // Turn 884: the car-sheet rebuilds of the frame: how long they took and how many there were (a rebuild is a Lanczos
 // resample on the CPU, a texel upload and a mipmap pass — 1-7 ms at 2x/4x, tens of ms at 8x/16x). The budget keeps
@@ -506,7 +518,7 @@ float sBoneState[PortVkModels::kMaxBones * 16];
 template <int Count>
 bool KeepUniform(GLint loc, const float* pValues)
 {
-    if (loc < 0)
+    if (loc < 0 || (sDepthState && static_cast<size_t>(loc) < sColourOnly.size() && sColourOnly[static_cast<size_t>(loc)]))
     {
         return false;
     }
@@ -522,6 +534,22 @@ bool KeepUniform(GLint loc, const float* pValues)
     memcpy(kept.mValues, pValues, sizeof(float) * Count);
     kept.mDraw = sUniformDraw;
     return loc < sFirstKeptOnly;
+}
+
+void MarkColourOnly()
+{
+    const GLint all[] = {uColour, uGlow, uGlowColour, uPlanPaint, uDamage, uGlass, uGrime, uMatKind, uCloth, uLampBroken,
+                         uSpecStrength, uShininess, uSelfLit, uBumper, uMetal, uSkylineA, uSkylineB, uSkyOpen, uSeed,
+                         uPlanTex, uRimOn, uRimBand, uPlanRect, uPlanTexel, uPaint};
+    sColourOnly.clear();
+    for (const GLint loc : all)
+    {
+        if (loc >= 0)
+        {
+            sColourOnly.resize(std::max(sColourOnly.size(), static_cast<size_t>(loc) + 1));
+            sColourOnly[static_cast<size_t>(loc)] = 1;
+        }
+    }
 }
 
 #if defined(REG2_VK3D)
@@ -655,39 +683,62 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
 // Turn 335: the other half of the capture's driver round trips — the active unit and the five texture bindings the
 // capture read with glGetIntegerv after switching units (6 queries + 6 switches a draw, ~2 ms a frame). This file's
 // own texture binds are routed through these two, so the capture copies the tracked state instead.
-#if defined(REG2_VK3D)
 namespace
 {
 GLint sModelActiveUnit = 0;
 unsigned int sModelTexBinding[16] = {};
+// Turn 1151: what the driver really has, so that the same detail tile is not bound again for every mesh. The unit is switched
+// when something is bound on it, and is 0 whenever sModelActiveUnit is: code that binds for itself finds it so.
+GLint sGlUnit = -1;
+GLuint sGlBound[16];
+
+void ForgetGlTextures()
+{
+    sGlUnit = -1;
+    std::fill(std::begin(sGlBound), std::end(sGlBound), static_cast<GLuint>(~0u));
+}
+
+void SwitchGlUnit(const GLFuncs& gl, GLint unit)
+{
+    if (sGlUnit != unit)
+    {
+        gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+        sGlUnit = unit;
+    }
+}
 } // namespace
-#endif
 
 void ModelActiveTexture(const GLFuncs& gl, GLint unit)
 {
     // Turn 727: in Vulkan-only mode the model/sprite walk is a capture walk (sModelSkipGl): the unit is tracked for
     // the capture but the GL call itself feeds nothing the Vulkan shot reads.
-    if (!sModelSkipGl)
+    if (!sModelSkipGl && unit == 0)
     {
-        gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+        SwitchGlUnit(gl, 0);
     }
-#if defined(REG2_VK3D)
     sModelActiveUnit = unit;
-#endif
 }
 
 void ModelBindTexture(const GLFuncs& gl, GLuint texture)
 {
-    if (!sModelSkipGl)
+    const GLint unit = sModelActiveUnit;
+    if (!sModelSkipGl && unit == 0)
     {
         gl.glBindTexture(GL_TEXTURE_2D, texture);
     }
-#if defined(REG2_VK3D)
-    if (sModelActiveUnit >= 0 && sModelActiveUnit < 16)
+    else if (!sModelSkipGl && !sDepthState && (unit >= 16 || sGlBound[unit] != texture))
     {
-        sModelTexBinding[sModelActiveUnit] = texture;
+        SwitchGlUnit(gl, unit);
+        gl.glBindTexture(GL_TEXTURE_2D, texture);
+        if (unit < 16)
+        {
+            sGlBound[unit] = texture;
+        }
     }
-#endif
+    if (unit >= 0 && unit < 16)
+    {
+        sModelTexBinding[unit] = texture;
+    }
 }
 
 // Turn 791: the texture uploads (UploadSpriteTextures, SpriteTextureCrisp, UploadCarSheet, EnsureEffectTextures) are
@@ -702,13 +753,14 @@ void ModelBindTexture(const GLFuncs& gl, GLuint texture)
 // records it, so the Vulkan walk sees the same state as before.
 void UploadBindTexture(const GLFuncs& gl, GLuint texture)
 {
+    // An upload may reuse the number of a texture that was deleted while it was bound somewhere.
+    ForgetGlTextures();
+    SwitchGlUnit(gl, sModelActiveUnit);
     gl.glBindTexture(GL_TEXTURE_2D, texture);
-#if defined(REG2_VK3D)
     if (sModelActiveUnit >= 0 && sModelActiveUnit < 16)
     {
         sModelTexBinding[sModelActiveUnit] = texture;
     }
-#endif
 }
 
 // How far a glass pane is pushed into the body in the depth passes (cells): well over the 2 mm a pane is laid
@@ -1967,6 +2019,7 @@ struct MuzzleSlot
     float mD[3];
     int mSeq;
     float mLeft[3]; // the left hand's gun, of a body that holds the paired pistols
+    float mLeftD[3];
     bool mPaired;
     float mBody[2]; // where the body stood
     bool mEye;      // the first-person body, which stands off its sprite
@@ -2024,30 +2077,22 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], const
     // The barrel points down the hanging arm in every weapon model's own frame (build_weapon.py: the muzzle is the
     // model's furthest vertex along -Y, the grip at the fist), so the barrel's direction is that axis through the
     // hand's matrix — the same transform as the muzzle point, without the translation.
-    const float dx = -handMatrix[4];
-    const float dy = -handMatrix[5];
-    const float dz = -handMatrix[6];
-    float dsx = dx;
-    float dsy = -dz;
-    float dsz = dy;
-    if (instance.mEyeTilt != 0.0f)
+    const auto along = [&](const float* m, float out[3])
     {
-        float dir[3] = {dsx, dsy, dsz};
-        EyeTiltPoint(instance, dir, true);
-        dsx = dir[0];
-        dsy = dir[1];
-        dsz = dir[2];
-    }
-    float dirX = dsx * c + dsy * s;
-    float dirY = -dsx * s + dsy * c;
-    float dirZ = dsz;
-    const float dirLen = sqrtf(dirX * dirX + dirY * dirY + dirZ * dirZ);
-    if (dirLen > 1e-6f)
-    {
-        dirX /= dirLen;
-        dirY /= dirLen;
-        dirZ /= dirLen;
-    }
+        float dir[3] = {-m[4], m[6], -m[5]};
+        if (instance.mEyeTilt != 0.0f)
+        {
+            EyeTiltPoint(instance, dir, true);
+        }
+        out[0] = dir[0] * c + dir[1] * s;
+        out[1] = -dir[0] * s + dir[1] * c;
+        out[2] = dir[2];
+        const float len = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+        for (int i = 0; i < 3 && len > 1e-6f; i++)
+        {
+            out[i] /= len;
+        }
+    };
     MuzzleSlot* pSlot = nullptr;
     for (int i = 0; i < 64; i++)
     {
@@ -2068,10 +2113,9 @@ void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], const
     if (leftMatrix)
     {
         place(leftMatrix, pSlot->mLeft);
+        along(leftMatrix, pSlot->mLeftD);
     }
-    pSlot->mD[0] = dirX;
-    pSlot->mD[1] = dirY;
-    pSlot->mD[2] = dirZ;
+    along(handMatrix, pSlot->mD);
     pSlot->mBody[0] = instance.mX;
     pSlot->mBody[1] = instance.mY;
     pSlot->mEye = instance.mFirstPerson;
@@ -2126,7 +2170,7 @@ int PedMuzzleAge(const void* pSource)
     return -1;
 }
 
-bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow)
+bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow, bool left)
 {
     if (!pSource)
     {
@@ -2136,10 +2180,11 @@ bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const f
     {
         if (sMuzzles[i].mKey == pSource && sMuzzleSeq - sMuzzles[i].mSeq <= 3)
         {
+            left = left && sMuzzles[i].mPaired;
             for (int a = 0; a < 3; a++)
             {
-                outPos[a] = sMuzzles[i].mP[a];
-                outDir[a] = sMuzzles[i].mD[a];
+                outPos[a] = left ? sMuzzles[i].mLeft[a] : sMuzzles[i].mP[a];
+                outDir[a] = left ? sMuzzles[i].mLeftD[a] : sMuzzles[i].mD[a];
             }
             MuzzleFollow(sMuzzles[i], pBodyNow, outPos);
             return true;
@@ -3878,6 +3923,7 @@ static unsigned int PoseKey(const Instance& instance)
                 mixf(hand.mThumb[c]);
             }
             mixf(hand.mSupport);
+            mixf(hand.mKick, 256.0f);
             mixf(hand.mRim);
             mixf(hand.mRimThick, 10000.0f);
             mix(static_cast<unsigned int>(hand.mHolds) * 2u + (hand.mGun ? 1u : 0u));
@@ -4352,6 +4398,7 @@ bool Ensure(const GLFuncs& gl)
     uAttachMatrix = PortShader::Uniform(gl, sProgram, "uAttachMatrix");
     uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
     uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
+    MarkColourOnly();
 #if defined(REG2_VK3D)
     KeepForVulkan();
 #endif
@@ -12072,16 +12119,17 @@ static void OwnHandsOf(const Instance& instance, const PortModels3D::Model* pMod
         {
             out[side].mFore = FitOf(pModel, kFitFore, instance.mWeaponModel);
         }
-        if (side == 1 && instance.mRecoil != 0.0f && instance.mWeapon > 0.5f)
+        const float recoil = hand.mKicks ? hand.mKick : (side == 1 ? instance.mRecoil : 0.0f);
+        if (recoil != 0.0f && instance.mWeapon > 0.5f)
         {
             // The shot kicks the gun up and back in the fist.
-            const float kick = 0.17f * instance.mRecoil, c = cosf(kick), s = sinf(kick);
+            const float kick = 0.17f * recoil, c = cosf(kick), s = sinf(kick);
             for (int i = 0; i < 3; i++)
             {
                 const float along = out[side].mFingers[i], up = out[side].mThumb[i];
                 out[side].mFingers[i] = along * c + up * s;
                 out[side].mThumb[i] = up * c - along * s;
-                out[side].mAt[i] -= along * 0.009f * instance.mRecoil;
+                out[side].mAt[i] -= along * 0.009f * recoil;
             }
         }
     }
@@ -14226,6 +14274,7 @@ void Draw(const GLFuncs& gl)
     const bool skipGlNow = PortPass3D::VulkanOnly() && !(pSkipGlEnv && *pSkipGlEnv && atoi(pSkipGlEnv) == 0);
     const SkipGlScope skipGl(skipGlNow);
     sUniformDraw++;
+    ForgetGlTextures();
     static const bool sModelDbg = getenv("REG2_3D_MODELDBG") != nullptr;
     const bool dbg = sModelDbg;
     if (dbg)
@@ -14233,13 +14282,9 @@ void Draw(const GLFuncs& gl)
         fprintf(stderr, "[modeldbg] start: err %d, program %u ok %d\n", (int)gl.glGetError(), sProgram.mId,
                 sProgram.mOk ? 1 : 0);
     }
-    if (sReady)
+    // The capture's own record of them; the program gets them with the rest of the pass's state below.
+    if (sReady && sModelSkipGl)
     {
-        if (!sModelSkipGl)
-        {
-            gl.glUseProgram(sProgram.mId);
-            PortPass3D::UploadLight(gl, sLight);
-        }
         ModelUniform1f(gl, uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
         ModelUniform1f(gl, uReflectionClipZ, PortPass3D::ReflectionClipZ());
     }
@@ -14609,6 +14654,8 @@ void Draw(const GLFuncs& gl)
     {
         gl.glBindSampler(0, 0);
     }
+    // From here to the end of the bodies.
+    sDepthState = (shadowPass || lampPass) && !sModelSkipGl;
     if (dbg)
     {
         fprintf(stderr, "[modeldbg] after use/upload: err %d\n", (int)gl.glGetError());
@@ -14623,10 +14670,20 @@ void Draw(const GLFuncs& gl)
     }
     // The viewport height feeds the on-the-fly car texture scale (CarTextureScale): how many screen pixels a cell
     // spans at the car's distance is what decides how much texel density its sprite needs.
-    GLint viewport[4] = {0, 0, 0, 0};
-    gl.glGetIntegerv(GL_VIEWPORT, viewport);
-    const int viewportH = viewport[3] > 0 ? viewport[3] : 0;
+    // Turn 1151: the main view only (planTiers below), and from the pass itself: asking the driver made this thread wait
+    // for everything queued before it, in every depth pass too, which was a sixth of a night frame in OpenGL.
     const bool colorPass = !shadowPass && !lampPass;
+    int viewportH = 0;
+    if (colorPass && !sModelSkipGl)
+    {
+        PortPass3D::ScreenSize(nullptr, &viewportH);
+    }
+    else if (colorPass)
+    {
+        GLint viewport[4] = {0, 0, 0, 0};
+        gl.glGetIntegerv(GL_VIEWPORT, viewport);
+        viewportH = std::max(viewport[3], 0);
+    }
     // Turn 871: the view cull's occlusion grid, built for this view if the world draw has not made it yet (in the
     // Vulkan-only frame the GL world pass does not run).
     if (colorPass)
@@ -14754,6 +14811,23 @@ void Draw(const GLFuncs& gl)
     // leaves only its depth, so that its near side then hides its far side (the collar showed through the head).
     std::vector<size_t> order(sReady ? sInstances.size() : 0);
     std::iota(order.begin(), order.end(), size_t{0});
+    // Turn 1151: the nearest first in the picture, so that what stands behind it is not lit for nothing; the fading ones after
+    // them, the farthest first.
+    std::vector<size_t> fading;
+    const char* pNearFirst = getenv("REG2_3D_NEARFIRST");
+    if (colorPass && !order.empty() && !(pNearFirst && *pNearFirst == '0'))
+    {
+        static std::vector<float> sAway;
+        sAway.resize(sInstances.size());
+        for (size_t i = 0; i < sInstances.size(); i++)
+        {
+            const float dx = sInstances[i].mX - viewCam.mEye.mX, dy = sInstances[i].mY - viewCam.mEye.mY;
+            const float dz = sInstances[i].mZ - viewCam.mEye.mZ;
+            sAway[i] = dx * dx + dy * dy + dz * dz;
+        }
+        std::sort(order.begin(), order.end(),
+                  [](size_t a, size_t b) { return sAway[a] < sAway[b] || (sAway[a] == sAway[b] && a < b); });
+    }
     // See-through windows: near the eye a car with an interior is drawn without its panes, and the panes follow when every
     // solid thing stands, the farthest car first. Beyond `glassReach` cells (REG2_3D_CLEARGLASS, 0 = never) the glass is
     // the old dark one and the interior is left out; it clears over the last third of the way.
@@ -14770,12 +14844,19 @@ void Draw(const GLFuncs& gl)
         struct PaneQueue
         {
             std::vector<size_t>& mOrder;
+            std::vector<size_t>& mFading;
             std::vector<std::pair<float, size_t>>& mPanes;
             size_t& mFrom;
             size_t mAt;
             const bool& mAgain;
             ~PaneQueue()
             {
+                if (mAt + 1 == mOrder.size() && !mAgain && !mFading.empty())
+                {
+                    mOrder.insert(mOrder.end(), mFading.rbegin(), mFading.rend());
+                    mFading.clear();
+                    return;
+                }
                 if (mAt + 1 == mOrder.size() && !mAgain && !mPanes.empty())
                 {
                     std::sort(mPanes.begin(), mPanes.end(), std::greater<std::pair<float, size_t>>());
@@ -14787,7 +14868,7 @@ void Draw(const GLFuncs& gl)
                     mPanes.clear();
                 }
             }
-        } paneQueue = {order, panes, panesFrom, n, depthOnly};
+        } paneQueue = {order, fading, panes, panesFrom, n, depthOnly};
         const bool paneTurn = n >= panesFrom;
 
         if (!shadowPass && !lampPass)
@@ -14930,7 +15011,7 @@ void Draw(const GLFuncs& gl)
         }
         if (colorPass && fade < 1.0f && n < sInstances.size())
         {
-            order.push_back(order[n]);
+            fading.push_back(order[n]);
             continue;
         }
         if (colorPass)
@@ -15232,7 +15313,8 @@ void Draw(const GLFuncs& gl)
         static const float sPedLod = PedLodReach();
         const bool farLists = sPedLod > 0.0f && viewDist > sPedLod;
         // The coarse copy it is drawn with from afar (models3d_lod.inl).
-        const int lodLevel = LodLevel(gpu, instance, lodReach, viewDist);
+        const int viewLevel = LodLevel(gpu, instance, lodReach, viewDist);
+        const int lodLevel = shadowPass || lampPass ? ShadowLodLevel(gpu, viewLevel, lampPass) : viewLevel;
         const std::vector<GpuMesh>& meshes = LodMeshes(gpu, lodLevel);
         const int meshLodMin = (lodLevel < 0 ? gpu.mMaxIndexCount : gpu.mLods[static_cast<size_t>(lodLevel)].mMaxIndexCount) >> 3;
         // Turn 1087: a car's small parts (trim, lamps, handles) are most of its draw calls and throw no shadow of their
@@ -15824,6 +15906,13 @@ void Draw(const GLFuncs& gl)
             const int drawCount = farList ? range.mFarCount : range.mIndexCount;
             const int drawFirst = farList ? range.mIndexCount : 0;
             sStatTriangles += static_cast<unsigned int>(drawCount / 3);
+            if (sStatsOn && pModel)
+            {
+                // By the model (kind * 1000 + number), in the picture and in the shadow maps, with its nearest distance.
+                StatModel& stat = sStatModels[pModel->mKind * 1000 + pModel->mNumber];
+                (colorPass ? stat.mSeen : stat.mShadow) += static_cast<unsigned int>(drawCount / 3);
+                stat.mNear = std::min(stat.mNear, viewDist);
+            }
 #if defined(REG2_VK3D)
             if (PortVkModels::Capturing())
             {
@@ -15937,7 +16026,7 @@ void Draw(const GLFuncs& gl)
                         ModelUniform1f(gl, uDoorSlide, 0.0f);
                         ModelUniform1f(gl, uTurretAngle, 0.0f);
                         ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
-                        const int weaponLevel = weaponGpu.mLods.empty() ? -1 : lodLevel;
+                        const int weaponLevel = weaponGpu.mLods.empty() ? -1 : viewLevel;
                         const std::vector<GpuMesh>& weaponMeshes = LodMeshes(weaponGpu, weaponLevel);
                         for (size_t m = 0; m < weaponMeshes.size(); m++)
                         {
@@ -16031,6 +16120,7 @@ void Draw(const GLFuncs& gl)
         }
     }
     SetDepthSliver(false);
+    sDepthState = false;
 #if defined(REG2_VK3D)
     if (oneWalk)
     {
@@ -16156,6 +16246,18 @@ void Draw(const GLFuncs& gl)
                         static_cast<double>(sLodTotal) / sFrames,
                         static_cast<double>(sSheetsTotal) / sFrames, sSheetMsTotal / sFrames,
                         static_cast<double>(sTriangleTotal) / sFrames);
+                std::vector<std::pair<int, StatModel>> heavy(sStatModels.begin(), sStatModels.end());
+                std::sort(heavy.begin(), heavy.end(), [](const auto& a, const auto& b) {
+                    return a.second.mSeen + a.second.mShadow > b.second.mSeen + b.second.mShadow;
+                });
+                for (size_t h = 0; h < heavy.size() && h < 8; h++)
+                {
+                    const StatModel& stat = heavy[h].second;
+                    fprintf(stderr, "[render3d] model stats: kind %d number %d: %u triangles seen, %u in shadow maps, nearest %.1f\n",
+                            heavy[h].first / 1000, heavy[h].first % 1000, stat.mSeen / static_cast<unsigned int>(sFrames),
+                            stat.mShadow / static_cast<unsigned int>(sFrames), stat.mNear);
+                }
+                sStatModels.clear();
                 sFrames = 0;
                 sTriangleTotal = 0;
                 sUniformTotal = sDrawTotal = sInstanceTotal = sLodTotal = sSheetsTotal = 0;

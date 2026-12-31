@@ -137,6 +137,15 @@ int main()
     const std::optional<Fill> pWall = Find(ComputeFaceFills(house, CutOut), 100, 97, 1, kBottom);
     CHECK(pWall && pWall->mWord == kBrick && pWall->mKind == Kind::kWall);
 
+    // The corner of a tower under a roof's corner: the same half of the cell goes on, another one hangs over the open half.
+    for (const int slope : {0xB4, 0xB8, 0xBC, 0xC0})
+    {
+        std::vector<Block> tower = Country();
+        Put(tower, 100, 100, 1, 0, 0xB4);
+        Put(tower, 100, 100, 2, kDeck, slope);
+        CHECK(Find(ComputeFaceFills(tower, CutOut), 100, 100, 2, kUnder).has_value() == (slope != 0xB4));
+    }
+
     // Tiles from 992 on are sprites: a deck of one gets the map's common lid instead.
     std::vector<Block> sprite = bridge;
     for (Block& block : sprite)

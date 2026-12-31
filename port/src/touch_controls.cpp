@@ -28,7 +28,6 @@ int port_TwinStick();
 bool port_InVehicle();
 bool port_FrontendTyping();
 bool port_ChatTyping();
-bool port_MovieShowing(); // reG2-3D (turn 1013)
 int port_NetRoundPad();
 #if defined(GTA2_NET_PLAY)
 bool NetMenu_Typing(); // port/net/menu.cpp
@@ -319,6 +318,10 @@ bool sVisible;
 bool sKeyboard; // the system's on-screen keyboard asked for
 Uint64 sTapAUntil; // a tap on the intro: A held until then, and until sTapAFrame
 unsigned sTapAFrame;
+// reG2-3D (turn 1148): the intro or the credits are on, and until when the menu after them takes no finger.
+bool sSkipping;
+Uint64 sSkipGuardUntil;
+const Uint64 kSkipGuardMs = 400;
 SDL_Joystick* sPad;
 SDL_Haptic* sHaptic;
 bool sHapticTried;
@@ -880,6 +883,13 @@ void SetUsed(bool touch)
     }
 }
 
+// reG2-3D (turn 1148): the intro and the credits, which a tap anywhere skips.
+bool OnSkipPage()
+{
+    return !port_GameRunning() && gFrontend &&
+        (gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO || gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS);
+}
+
 void StartFinger(const SDL_TouchFingerEvent& t)
 {
     Finger* pFree = NULL;
@@ -893,6 +903,19 @@ void StartFinger(const SDL_TouchFingerEvent& t)
     }
     Finger& f = *pFree;
     f.mId = t.fingerID;
+    // reG2-3D (turn 1148): a tap skips the intro and the credits (GitHub #64) as A does, and is nothing else: as the
+    // menus' pointer too it clicked, on lifting, the row of the menu that had come up under it. A second tap, made
+    // before the menu was seen, is no choice in it either.
+    if (!PortModMenu::IsOpen() && (sSkipping || SDL_GetTicks() < sSkipGuardUntil))
+    {
+        f.mKind = kBlocked;
+        if (sSkipping)
+        {
+            sTapAUntil = SDL_GetTicks() + kMinPressMs;
+            sTapAFrame = port_FrameCount() + kMinPressFrames;
+        }
+        return;
+    }
     const Layout& l = sLayout;
     const f32 x = (t.x * l.mWindowW - l.mWindowX) / l.mWindowScale, y = (t.y * l.mWindowH - l.mWindowY) / l.mWindowScale;
     if (sVisible)
@@ -995,14 +1018,6 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         if (sMenuGesture == kMenuHeld)
         {
             Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, t.x, t.y);
-        }
-        // A tap skips the intro as A does: a click does not. reG2-3D (turn 1013): and a movie, now that MENU STYLE
-        // NEW has no OK button to skip it with.
-        if (!port_GameRunning() && (port_MovieShowing() || (gFrontend && (gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO ||
-                                                                               gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS)))) // the credits too (GitHub #64)
-        {
-            sTapAUntil = SDL_GetTicks() + kMinPressMs;
-            sTapAFrame = port_FrameCount() + kMinPressFrames;
         }
     }
     else
@@ -1671,6 +1686,13 @@ void Update()
             SDL_StopTextInput(pWindow);
         }
     }
+    // reG2-3D (turn 1148): counted from the menu's first look at the input, however long the change of page took
+    const bool skipping = OnSkipPage();
+    if (sSkipping && !skipping)
+    {
+        sSkipGuardUntil = SDL_GetTicks() + kSkipGuardMs;
+    }
+    sSkipping = skipping;
     const s32 setting = PortSettings::TouchControls();
     const bool visible = setting == 1 || (setting == 0 && sUsedTouch);
     const Mode mode = CurrentMode();
@@ -1765,9 +1787,9 @@ void Update()
         axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] = 32767;
     }
     // The game gets its virtual pad only once a finger touched the screen: a new pad's first reports are input too.
-    if ((sVisible && sTouched) || sPad)
+    if (((sVisible || tapA) && sTouched) || sPad)
     {
-        SendPad(sVisible ? buttons : 0, axes);
+        SendPad(sVisible ? buttons : (tapA ? kA : 0), axes); // reG2-3D (turn 1148): the intro's tap without the controls too
     }
 }
 

@@ -10,7 +10,9 @@
 //                                                   window position, "mouse.left" and "mouse.right"
 //                                                   click, "mouse.wheelup" and "mouse.wheeldown" turn
 //                                                   the wheel one notch; "focus.lost" and "focus.gained"
-//                                                   for the window's keyboard focus, as with Alt+Tab
+//                                                   for the window's keyboard focus, as with Alt+Tab;
+//                                                   "finger.<x>x<y>" a finger on the screen there, both
+//                                                   from 0 to 1, for as many frames as a key is held
 //   GTA2_EXIT_AT=<frame>                            quit at that frame
 //   GTA2_TEST_PAD=<vendor>:<product>                the virtual gamepads' USB ids in hex, for a make's
 //                                                   type and button labels ("54c:ce6" a DualSense)
@@ -160,6 +162,23 @@ void Load()
             Events().push_back(KeyEvent{frame, SDL_SCANCODE_UNKNOWN, mod, true, -1, -1, 0, type, 0, 0});
             continue;
         }
+        if (key.compare(0, 7, "finger.") == 0) // reG2-3D (turn 1148)
+        {
+            KeyEvent e = {frame, SDL_SCANCODE_UNKNOWN, mod, true, -1, -1, 0, SDL_EVENT_FINGER_DOWN, 0, 0};
+            if (sscanf(key.c_str() + 7, "%fx%f", &e.mX, &e.mY) == 2)
+            {
+                Events().push_back(e);
+                e.mFrame = frame + held;
+                e.mDown = false;
+                e.mMouseEvent = SDL_EVENT_FINGER_UP;
+                Events().push_back(e);
+            }
+            else
+            {
+                SDL_Log("GTA2_INPUT: unknown finger input %s", key.c_str());
+            }
+            continue;
+        }
         if (key.compare(0, 6, "mouse.") == 0)
         {
             const std::string name = key.substr(6);
@@ -267,6 +286,14 @@ void InjectMouse(const KeyEvent& event)
             e.motion.yrel = event.mY - sMouseY;
             sMouseX = event.mX;
             sMouseY = event.mY;
+            break;
+        case SDL_EVENT_FINGER_DOWN: // reG2-3D (turn 1148)
+        case SDL_EVENT_FINGER_UP:
+            e.tfinger.windowID = window;
+            e.tfinger.touchID = 1;
+            e.tfinger.fingerID = 1;
+            e.tfinger.x = event.mX;
+            e.tfinger.y = event.mY;
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             e.wheel.windowID = window;

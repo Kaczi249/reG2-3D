@@ -678,48 +678,39 @@ float ShadowIgn()
 // (Vulkan, GLSL ES 3.10, the extension of 3.30).
 #if REG2_PCF_RADIUS >= 2 && (__VERSION__ >= 400 || (defined(GL_ES) && __VERSION__ >= 310) || defined(GL_ARB_texture_gather))
 #define REG2_SMOOTH_TAPS 1
-float ShadowTap(sampler2D map, vec2 uv, float z, float soft, float texel)
+// Turn 1137: with the receiver's plane asked at each of the four texels' own middles, not at the spot between them: the bias
+// has no texel's worth of slope to cover any more.
+// Turn 1151: counted in texels of the map, so that what a whole shadow has in common is worked out once. `p0` is the spot,
+// `slope` the depth the plane gains over a texel across and up, `corner` what that makes at each of the four from the lowest
+// (ShadowCorners), `at` the spot the tap reads.
+vec4 ShadowCorners(vec2 slope) { return vec4(slope.y, slope.x + slope.y, slope.x, 0.0); }
+float ShadowTapPlane(sampler2D map, vec2 p0, vec2 at, float z, float perSoft, float texel, vec2 slope, vec4 corner)
 {
-  vec2 p = uv / texel - 0.5;
-  vec2 f = fract(p);
+  vec2 i = floor(at), f = at - i;
   // Asked for at the corner the four share, so that the driver's own rounding cannot pick others than `f` weighs.
-  vec4 d = clamp(0.5 + (textureGather(map, (floor(p) + 1.0) * texel) - z) / soft, 0.0, 1.0);
-  return mix(mix(d.w, d.z, f.x), mix(d.x, d.y, f.x), f.y);
-}
-// Turn 1137: the same with the receiver's plane asked at each of the four texels' own middles (`k`, the depth it gains
-// over the map's width), not at the spot between them: the bias has no texel's worth of slope to cover any more.
-vec4 ShadowPlane4(vec2 p, vec2 texel, float z, vec2 k)
-{
-  vec2 a = (floor(p) - p) * texel, b = a + texel;
-  return z + vec4(a.x * k.x + b.y * k.y, b.x * k.x + b.y * k.y, b.x * k.x + a.y * k.y, a.x * k.x + a.y * k.y);
-}
-float ShadowTapPlane(sampler2D map, vec2 uv, float z, float soft, float texel, vec2 k)
-{
-  vec2 p = uv / texel - 0.5;
-  vec2 f = fract(p);
-  vec4 d = clamp(0.5 + (textureGather(map, (floor(p) + 1.0) * texel) - ShadowPlane4(p, vec2(texel), z, k)) / soft, 0.0, 1.0);
-  return mix(mix(d.w, d.z, f.x), mix(d.x, d.y, f.x), f.y);
+  vec4 d = clamp(0.5 + (textureGather(map, (i + 1.0) * texel) - (z + dot(i - p0, slope)) - corner) * perSoft, 0.0, 1.0);
+  vec2 side = mix(d.wx, d.zy, f.x);
+  return mix(side.x, side.y, f.y);
 }
 #endif
 // Turn 1137: how far what stands in the light is from what it shades, so that a shadow is sharp at its caster's foot and
 // opens with the distance, by the width of its light. Seven reads of four texels within `reach` texels of the spot: x is the
-// mean gap to those in the way, in the map's own depth, y the share of them (0 none: lit, 1 all: in the shade). `k` is the
-// receiver's plane, as in the taps; `size` the share of the texture the map takes (a lamp's tile, 1 for the sun's).
+// mean gap to those in the way, in the map's own depth, y the share of them (0 none: lit, 1 all: in the shade). The spot and
+// the receiver's plane are given as in the taps.
 #ifdef REG2_SMOOTH_TAPS
 #define REG2_SHADOW_GAP 1
-vec2 ShadowGap(sampler2D map, vec2 uv, vec2 size, float z, vec2 k, float reach, float texel, float margin)
+vec2 ShadowGap(sampler2D map, vec2 p0, float z, vec2 slope, vec4 corner, float reach, float texel, float margin)
 {
   vec2 rim[7] = vec2[7](vec2(0.0), vec2(1.0, 0.0), vec2(0.5, 0.866), vec2(-0.5, 0.866), vec2(-1.0, 0.0), vec2(-0.5, -0.866),
                         vec2(0.5, -0.866));
-  float gap = 0.0, count = 0.0;
-  for (int i = 0; i < 7; i++)
+  float gap = 0.0, count = 0.0, perMargin = 1.0 / margin;
+  for (int n = 0; n < 7; n++)
   {
-    vec2 off = rim[i] * ((reach + 2.0) * texel); // past the last tap, whose edge stood out in blocks where this missed it
-    float at = z + dot(off, k);
-    vec2 p = (uv + off * size) / (texel * size) - 0.5;
-    vec4 nearer = ShadowPlane4(p, vec2(texel), at, k) - textureGather(map, (floor(p) + 1.0) * (texel * size));
-    vec4 in4 = clamp(nearer / margin, 0.0, 1.0);
-    gap += dot(max(nearer, vec4(0.0)), in4);
+    // Two texels past the last tap, whose edge stood out in blocks where this missed it.
+    vec2 i = floor(p0 + rim[n] * (reach + 2.0));
+    vec4 nearer = (z + dot(i - p0, slope)) + corner - textureGather(map, (i + 1.0) * texel);
+    vec4 in4 = clamp(nearer * perMargin, 0.0, 1.0);
+    gap += dot(nearer, in4);
     count += dot(in4, vec4(1.0));
   }
   return vec2(gap / max(count, 1e-4), count / 28.0);
@@ -765,6 +756,10 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 // too through uVkLook (REG2_3D_GLVK); the top-down view's map lookup folds uVkLook to 0 and keeps its own disk.
     float daySoft = 1.0 + uVkLook * (1.0 - uNight) + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
     float radius = max(uShadowSoft, 1.0) * max(daySoft, 1.0) * (1.0 + 1.4 * widen) * 1.6;
+#ifdef REG2_SMOOTH_TAPS
+    vec2 p0 = uv / texel - 0.5, slope = vec2(kx, ky) * texel;
+    vec4 corner = ShadowCorners(slope);
+#endif
 #ifdef REG2_SHADOW_GAP
     // Turn 1137: one width for a whole hour made a puddle of a pedestrian's shadow, as soft at his boots as a roof's edge.
     if (REG2_PCF_TAPS == 12)
@@ -772,7 +767,7 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
       float cell = 1.0 / (2.0 * extent * texel); // texels to a cell
       float spread = SkyLightSpread();
       float reach = clamp(spread * 6.0 * cell, 3.0, 6.5);
-      vec2 gap = ShadowGap(map, uv, vec2(1.0), z - bias, vec2(kx, ky), reach, texel, 0.004 / range);
+      vec2 gap = ShadowGap(map, p0, z - bias, slope, corner, reach, texel, 0.004 / range);
       if (gap.y <= 0.0) { return 1.0; }
       if (gap.y > 0.999) { return 0.0; }
       radius = clamp(gap.x * range * spread * cell, 1.15, reach) * (1.0 + 0.8 * widen);
@@ -787,6 +782,7 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 #endif
     float ca = cos(ang), sa = sin(ang);
     float soft = (2.0 * extent * texel) * radius / range;
+    float perSoft = 1.0 / max(soft, 1e-5);
     float lit = 0.0;
     // Turn 1089: from the rim inwards. Where the outer half of the disk agrees, all lit or all shaded, the inner half
     // has nothing to add: that is nearly every pixel, and only the penumbra pays for the whole disk.
@@ -797,13 +793,14 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
         return lit < 0.001 ? 0.0 : 1.0;
       }
       vec2 v = VogelTap(i);
-      vec2 offset = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * texel);
-      float at = z + offset.x * kx + offset.y * ky - bias;
+      vec2 turned = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * radius;
 #ifdef REG2_SMOOTH_TAPS
-      lit += ShadowTapPlane(map, uv + offset, at, max(soft, 1e-5), texel, vec2(kx, ky));
+      lit += ShadowTapPlane(map, p0, p0 + turned, z - bias, perSoft, texel, slope, corner);
 #else
+      vec2 offset = turned * texel;
+      float at = z + offset.x * kx + offset.y * ky - bias;
       float depth = textureLod(map, uv + offset, 0.0).r;
-      lit += clamp(0.5 + (depth - at) / max(soft, 1e-5), 0.0, 1.0);
+      lit += clamp(0.5 + (depth - at) * perSoft, 0.0, 1.0);
 #endif
     }
     return lit / float(REG2_PCF_TAPS);
@@ -1157,6 +1154,12 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 // the receiver's depth, so the penumbra matches the tap spread.
     float pool = clamp(length(uv * 2.0 - 1.0), 0.0, 1.0);
     float radius = (0.75 + 0.9 * pool) * (1.0 + 0.25 * uNight);
+    float unmixed = -1.0; // the whole answer, where the search for casters has it already
+#ifdef REG2_SMOOTH_TAPS
+    float atlasTexel = uLampShadowTexel / tileCount.x;
+    vec2 p0 = atlasUv / atlasTexel - 0.5, slope = vec2(kx, ky) * uLampShadowTexel;
+    vec4 corner = ShadowCorners(slope);
+#endif
 #ifdef REG2_SHADOW_GAP
     // Turn 1137: the lamp's own width (uLampTanA.y, cells) seen past the edge of what stands in its light: a street lamp's
     // globe opens a shadow fast, a headlamp hardly.
@@ -1164,8 +1167,9 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
     {
       float cell = 1.0 / (2.0 * tanHalf * v.z * uLampShadowTexel);
       float reach = clamp(uLampTanA[slot].y * 2.0 * cell, 2.5, 6.5);
-      vec2 gap = ShadowGap(uLampShadowMap, atlasUv, vec2(1.0) / tileCount, z - bias, vec2(kx, ky), reach, uLampShadowTexel,
-                           0.004 / range);
+      vec2 gap = ShadowGap(uLampShadowMap, p0, z - bias, slope, corner, reach, atlasTexel, 0.004 / range);
+      // Turn 1151: as the sun's: nothing in the way, or nothing else, needs no taps.
+      unmixed = gap.y <= 0.0 ? 1.0 : gap.y > 0.999 ? 0.0 : -1.0;
       float away = gap.x * range;
       radius = clamp(uLampTanA[slot].y * away / max(v.z - away, 0.05) * cell, 0.9, reach);
       // What crosses a tile's rim is another lamp's map: the taps stay inside.
@@ -1175,15 +1179,16 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
     // Turn 1124: the smooth taps here too. The noise stood still on the glass while the street moved under it, and every
     // lamp's shadow crawled with each turn of the head.
 #ifdef REG2_SMOOTH_TAPS
-    float ang = 0.0;
+    const float ca = 1.0, sa = 0.0;
 #else
     float ang = ShadowIgn() * 6.2831853;
-#endif
     float ca = cos(ang), sa = sin(ang);
+#endif
     float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius * slant / range;
+    float perSoft = 1.0 / max(soft, 1e-5);
     // From the rim inwards, as the sun's (ShadowTaps).
     float asked = float(REG2_PCF_TAPS);
-    for (int i = REG2_PCF_TAPS - 1; i >= 0; i--)
+    for (int i = unmixed < 0.0 ? REG2_PCF_TAPS - 1 : -1; i >= 0; i--)
     {
       if (i == REG2_PCF_TAPS / 2 - 1 && (lit < 0.001 || lit > float(REG2_PCF_TAPS - REG2_PCF_TAPS / 2) - 0.001))
       {
@@ -1191,16 +1196,16 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
         break;
       }
       vec2 v = VogelTap(i);
-      vec2 off = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * (radius * uLampShadowTexel);
-      float at = z + off.x * kx + off.y * ky - bias;
+      vec2 turned = vec2(v.x * ca - v.y * sa, v.x * sa + v.y * ca) * radius;
 #ifdef REG2_SMOOTH_TAPS
-      lit += ShadowTapPlane(uLampShadowMap, atlasUv + off / tileCount, at, max(soft, 1e-5), uLampShadowTexel / tileCount.x,
-                            vec2(kx, ky) * tileCount);
+      lit += ShadowTapPlane(uLampShadowMap, p0, p0 + turned, z - bias, perSoft, atlasTexel, slope, corner);
 #else
-      lit += clamp(0.5 + (textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r - at) / max(soft, 1e-5), 0.0, 1.0);
+      vec2 off = turned * uLampShadowTexel;
+      float at = z + off.x * kx + off.y * ky - bias;
+      lit += clamp(0.5 + (textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r - at) * perSoft, 0.0, 1.0);
 #endif
     }
-    lit /= asked;
+    lit = unmixed < 0.0 ? lit / asked : unmixed;
   }
   else
   {

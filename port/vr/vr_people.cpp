@@ -194,9 +194,10 @@ void Look(const Scene& scene, const Frame& frame)
     }
     if (scene.mBodyOnRay)
     {
-        if (frame.mGun)
+        for (int hand = 0; hand < 2; hand++)
         {
-            if (Person* pPerson = Meet(scene.mBodyOnRay(frame.mGunAt, frame.mGunWay, kGunReach, 0.065f)))
+            Person* pPerson = frame.mGun[hand] ? Meet(scene.mBodyOnRay(frame.mGunAt[hand], frame.mGunWay[hand], kGunReach, 0.065f)) : nullptr;
+            if (pPerson)
             {
                 pPerson->mAimedNow = true;
             }

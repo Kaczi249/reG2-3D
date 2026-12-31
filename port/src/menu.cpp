@@ -3074,6 +3074,9 @@ void Close()
 
 Result HandleInput(Input input)
 {
+    // reG2-3D (turn 1148): the keys take over from the pointer: the tab it lit goes dark
+    sPauseTabHover = -1;
+    sTabHover = -1;
     // reG2-3D (turn 1011): MENU STYLE NEW's tab row and categories take the input first (menu_modern.inl); a page's
     // own rows are handled below as in the classic menu.
     if (Modern())

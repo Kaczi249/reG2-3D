@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -135,6 +136,17 @@ void Finish(const GLFuncs& gl)
 }
 } // namespace
 
+namespace
+{
+// The time a test took, without what another program's work on the GPU added to it: where the quickest batch is more than
+// three times quicker than the average one, the rest were waiting in line, and the quickest speaks for them all. (Turn
+// 1151: an RX 9070 XT came out LOW because something else was drawing while the game started.)
+double Undisturbed(double seconds, int batches, double quickest)
+{
+    return batches > 1 && quickest * 3.0 * batches < seconds ? quickest * batches : seconds;
+}
+} // namespace
+
 Result Run(const GLFuncs& gl)
 {
     Result result = {};
@@ -203,6 +215,7 @@ Result Run(const GLFuncs& gl)
             const Uint64 start = SDL_GetTicksNS();
             Uint64 now = start;
             int batches = 0;
+            double quickest = 1e9;
             while (batches < kFillMaxBatches && now - start < kFillNs)
             {
                 for (int i = 0; i < kFillQuads; i++)
@@ -213,12 +226,15 @@ Result Run(const GLFuncs& gl)
                 }
                 Finish(gl);
                 batches++;
+                const Uint64 last = now;
                 now = SDL_GetTicksNS();
+                quickest = std::min(quickest, static_cast<double>(now - last) * 1e-9);
             }
             const double seconds = static_cast<double>(now - start) * 1e-9;
+            const double own = Undisturbed(seconds, batches, quickest);
             result.mFillMs = static_cast<float>(seconds * 1000.0);
-            result.mFill = seconds > 0.0
-                ? static_cast<float>(static_cast<double>(batches) * kFillQuads * kSize * kSize / seconds * 1e-6)
+            result.mFill = own > 0.0
+                ? static_cast<float>(static_cast<double>(batches) * kFillQuads * kSize * kSize / own * 1e-6)
                 : 0.0f;
         }
 
@@ -233,6 +249,7 @@ Result Run(const GLFuncs& gl)
             const Uint64 start = SDL_GetTicksNS();
             Uint64 now = start;
             int batches = 0;
+            double quickest = 1e9;
             while (batches < kDrawsMaxBatches && now - start < kDrawsNs)
             {
                 for (int i = 0; i < kDrawCalls; i++)
@@ -245,11 +262,14 @@ Result Run(const GLFuncs& gl)
                 }
                 Finish(gl);
                 batches++;
+                const Uint64 last = now;
                 now = SDL_GetTicksNS();
+                quickest = std::min(quickest, static_cast<double>(now - last) * 1e-9);
             }
             const double seconds = static_cast<double>(now - start) * 1e-9;
             result.mDrawsMs = static_cast<float>(seconds * 1000.0);
-            result.mDraws = seconds > 0.0 ? static_cast<float>(static_cast<double>(batches) * kDrawCalls / seconds * 1e-3) : 0.0f;
+            const double own = Undisturbed(seconds, batches, quickest);
+            result.mDraws = own > 0.0 ? static_cast<float>(static_cast<double>(batches) * kDrawCalls / own * 1e-3) : 0.0f;
         }
         result.mOk = result.mFill > 0.0f && result.mDraws > 0.0f;
     }

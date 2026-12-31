@@ -12,6 +12,7 @@
 #include "twin_stick.hpp"
 #include "../3D/frame3d.hpp"
 #include "../3D/models3d_draw.hpp"
+#include "../vr/vr_play.hpp"
 #include "../3D/pass3d.hpp"
 #include <math.h>
 #include <stdlib.h>
@@ -58,6 +59,7 @@ struct Shot
     // reG2-3D (turn 831): the aim assist's locked body the shot follows (BULLET MAGNET), none for a plain shot
     Ped* mpTarget;
     Sprite* mpTargetSprite; // identity of that body's sprite
+    s32 mHand; // PLAN-VR: see Hand
 };
 
 Shot sShots[kMaxShots];
@@ -263,6 +265,7 @@ bool Register(Ped* pShooter, Object* pBullet)
     s.mReach = reach;
     s.mbDown = down;
     s.mAge = 0;
+    s.mHand = PortVRPlay::FiringHand();
     s.mpTarget = magnet ? pTarget : nullptr;
     s.mpTargetSprite = magnet ? const_cast<Sprite*>(pTargetSprite) : nullptr;
     if (getenv("REG2_3D_SHOTDBG"))
@@ -401,6 +404,18 @@ bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown)
     return false;
 }
 
+s32 Hand(const Sprite* pSprite)
+{
+    for (s32 i = 0; i < sNumShots; i++)
+    {
+        if (sShots[i].mpSprite == pSprite && Alive(sShots[i]))
+        {
+            return sShots[i].mHand;
+        }
+    }
+    return -1;
+}
+
 bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, Fix16* pPicture)
 {
     if (!PortSettings::Shot3D() || !PortFrame3D::TppActive() || !pShooter || pShooter != PortTwinStick::OnFootPlayer())
@@ -484,6 +499,11 @@ bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown)
     (void)pReach;
     (void)pDown;
     return false;
+}
+s32 Hand(const Sprite* pSprite)
+{
+    (void)pSprite;
+    return -1;
 }
 bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, Fix16* pPicture)
 {

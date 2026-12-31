@@ -25,8 +25,8 @@ struct Frame
 {
     Hand mHand[2];
     float mEye[3] = {}, mLook[3] = {}; // the head and where it looks
-    bool mGun = false;                 // a gun that shoots is in the right hand
-    float mGunAt[3] = {}, mGunWay[3] = {};
+    bool mGun[2] = {};                 // a gun that shoots is in this hand
+    float mGunAt[2][3] = {}, mGunWay[2][3] = {};
 };
 void Look(const PortVRPlay::Scene& scene, const Frame& frame);
 // A hand strikes now, at this speed (cells a second).

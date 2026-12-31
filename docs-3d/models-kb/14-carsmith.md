@@ -1,7 +1,7 @@
 # carsmith — the car builder
 
 `tools/models/carsmith/` draws all 83 vehicles from their sprite measurements (`tools/specs/cars/car_spec_NNN.json`)
-in plain Python + numpy, without Blender: about a second a car, some six seconds for the fleet. It replaced
+in plain Python + numpy, without Blender: some three to four minutes for the whole fleet on 16 cores (`--only` builds a few). It replaced
 `tools/models/blender/build_car.py`, which is gone (git history has it).
 
 ```
@@ -445,6 +445,14 @@ glass behind thick pillars and heavy, plain metal. In `styles.py`:
   soft spine pressed into the bonnet), `fins`, `skirt` (spats), the wheel covers `moon` and `turbine`, the kits `ports`
   (three ringed portholes) and `pipes` (side exhausts). A lamp has a deep stepped barrel (`parts.lamp(deep=True)`), and a round
   one stands on the nose of its wing instead of half inside it.
+- `LOOK` (turn 1153): how much higher and fuller than its own row a family's front stands, in shares of the height H, after the
+  renders: `nose`, `cowl`, `wing`, `wing_nose`, `valley`, `belt`, `swell`, `crown`, and the factors `lamp` and `grille`.
+  `raise_bonnet` adds it in `resolve()` and takes the mouth, the twin grilles, the lamps and the badge up with the sheet metal.
+  A car says otherwise with `look=dict(...)` in its row (`look=dict(cowl=.020)` keeps the driver's view open). A car whose
+  picture shows nothing on its bonnet gets what the renders press into it: an intake (fifties, Benson), slots (sport,
+  GT-A1 and Michelli), twin bulges (forties with a mouth grille, Cop Car). Vans and jeeps get the height only, wrecks nothing.
+- Two more kits of the same turn: `rocker` (a chrome beam along the sill, where there is no `board`) and `fogs` (dark lamp pods
+  on the bumper, Taxi Xpress).
 - A forties or fifties bumper deeper than about .015 pushes the plan overlap of some cars under carcheck's .90. Make
   it taller, not deeper.
 - What lies on a panel needs .002 cell of air: slim.py may move either surface by .00045.

@@ -160,7 +160,26 @@ bool sShownOk[2];
 Vec sInside[2];          // and where they are in the cabin, in the model's own measure
 bool sInsideOk[2], sInsideTouch[2];
 Solid sTouch[2];
-bool sBarred;            // the gun's muzzle is in a wall
+bool sBarred[2];         // the gun's muzzle is in a wall
+// The pair of pistols, each hand's gun on its own: its own trigger, its own time between two shots, its own way.
+struct PairGun
+{
+    bool mStale = false; // the trigger is held since before it meant anything
+    bool mTap = false;   // pulled since the last step, though it may be let go of by now
+    int mDue = 0;        // the steps a shot still waits for the game to ask for it
+    int mWait = 0;       // the steps till it may fire again
+    float mKick = 0.0f, mKickSpeed = 0.0f; // the spring of its recoil
+};
+PairGun sPair[2];
+bool sPairStep;          // this step's shots are the hands' own
+bool sPairOdd;           // one round of the game's is a shot of each gun: every second shot takes it
+int sFiring = -1;        // the hand whose shot is being made
+struct
+{
+    int mHand = 0;
+    Uint64 mAt = 0;
+} sFlashes[4];           // the shots whose flash has not been drawn yet, the oldest first
+int sFlashCount;
 bool sNearHolster[2], sNearThing[2];
 bool sGrab[2];           // a hand closed on something in the street, for the next step
 float sGrabAt[2][3];
@@ -240,6 +259,14 @@ int WeaponInHand(Player* p)
 {
     const int weapon = p && p->mPlayerPed && !p->mPlayerPed->get_car() ? p->mCurrWeaponIdx : -1;
     return weapon >= 0 && weapon < Magazine::kTypes && p->mWeapons[weapon] && p->mWeapons[weapon]->HasAmmo() ? weapon : -1;
+}
+
+// A pistol in each hand, and each hand fires its own. In a network game only key presses reach the others, and with one
+// controller there is one trigger: there the pair fires together, as the game has it.
+bool Pair()
+{
+    return sView == kViewEyes && !sInCar && !IsNetworkGame() && sRig.mHand[0].mOn && sRig.mHand[1].mOn &&
+           WeaponInHand(Local()) == weapon_type::dual_pistol;
 }
 
 // The guns that count every round (Weapon::DecreaseAmmo); the others are counted in tens.
@@ -689,7 +716,11 @@ void Poll(float dt)
         sGripNew[hand] = grip && !sGrip[hand];
         sGripOff[hand] = !grip && sGrip[hand];
         sGrip[hand] = grip;
-        sTrigger[hand] = c.mInput.mTrigger > (sTrigger[hand] ? 0.40f : 0.60f);
+        const bool trigger = sTrigger[hand];
+        sTrigger[hand] = c.mInput.mTrigger > (trigger ? 0.40f : 0.60f);
+        PairGun& gun = sPair[hand];
+        gun.mStale = sTrigger[hand] && (gun.mStale || !Playing() || PieOpen() || !Pair());
+        gun.mTap = gun.mTap || (sTrigger[hand] && !trigger && !gun.mStale);
     }
     // The menu button: a tap is the pause, held it puts the view straight.
     const bool menu = sRig.mHand[0].mMenu || sRig.mHand[1].mMenu;
@@ -1407,7 +1438,7 @@ float Outside(const Scene& scene)
     sPendingTurn = 0.0f;
     sRoomPush = {};
     sHaveWas = false;
-    sBarred = false;
+    sBarred[0] = sBarred[1] = false;
     for (int hand = 0; hand < 2; hand++)
     {
         SetWrist(hand, Pose(), 0.0f, 0.0f);
@@ -1838,7 +1869,7 @@ void ForThings()
 }
 
 // The people in the street: whom the hands strike, push and greet, whom the gun is held at (vr_people.cpp).
-void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int weapon, const Vec& aim)
+void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int weapon, const Vec aim[2])
 {
     const bool may = !scene.mInCar && !scene.mBoarding && !scene.mDown && !InMenu() && !PieOpen() && !IsNetworkGame() && !PortSaves::Replaying();
     PortVRPeople::Frame frame;
@@ -1869,9 +1900,13 @@ void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int we
     sStrikes[0] = sStrikes[1] = sWaves[0] = sWaves[1] = false;
     Copy(frame.mEye, PlaceInLevel(sRig.mHead.mAt));
     Copy(frame.mLook, WayInLevel(Turn(sRig.mHead.mTurn, {0.0f, 0.0f, -1.0f})));
-    frame.mGun = may && weapon >= 0 && !IsBlow(weapon) && !IsThrown(weapon) && body.mHand[1].mOn && !sBarred;
-    Copy(frame.mGunWay, WayInLevel(aim));
-    memcpy(frame.mGunAt, body.mHand[1].mAt, sizeof(frame.mGunAt));
+    for (int hand = 0; hand < 2; hand++)
+    {
+        const PortModels3DDraw::OwnHand& own = body.mHand[hand];
+        frame.mGun[hand] = may && weapon >= 0 && !IsBlow(weapon) && !IsThrown(weapon) && own.mOn && !sBarred[hand] && (hand == 1 || own.mGun);
+        Copy(frame.mGunWay[hand], WayInLevel(aim[hand]));
+        memcpy(frame.mGunAt[hand], own.mAt, sizeof(frame.mGunAt[hand]));
+    }
     Scene seen = scene;
     if (!may)
     {
@@ -1880,6 +1915,19 @@ void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int we
         seen.mBodies = nullptr;
     }
     PortVRPeople::Look(seen, frame);
+}
+
+// A shot of one gun of the pair kicks that gun alone: the spring of the body's own recoil (frame3d.cpp, mKick).
+float KickOf(PairGun* pGun, float dt)
+{
+    const float kPull = 6.2831853f * 4.6f;
+    for (float left = fminf(dt, 0.1f); left > 0.0f; left -= 0.005f)
+    {
+        const float step = fminf(left, 0.005f);
+        pGun->mKickSpeed -= (kPull * kPull * pGun->mKick + 2.0f * 0.55f * kPull * pGun->mKickSpeed) * step;
+        pGun->mKick += pGun->mKickSpeed * step;
+    }
+    return pGun->mKick;
 }
 
 // The gun in its holster, on the back or at the hip.
@@ -1905,19 +1953,20 @@ void HangGun(PortModels3DDraw::OwnBody* pBody)
 }
 } // namespace
 
-void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
+bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera* pLeft)
 {
     if (!Running() || !EyesReady() || !ReadHands(&sRig))
     {
-        return;
+        return false;
     }
     const int weapon = WeaponInHand(Local());
     const bool armed = !scene.mInCar && !IsBlow(weapon);
     const bool baton = !scene.mInCar && weapon == weapon_type::electro_batton;
     PortModels3DDraw::OwnBody body;
-    Vec aim = {0.0f, 0.0f, -1.0f};
+    Vec aim[2] = {{0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, -1.0f}};
     Vec moved[2]; // how far what is solid keeps the hands from where the player's own are
-    static bool sPushed;
+    static bool sPushed[2];
+    const bool pair = !scene.mInCar && Pair();
     Vec along[2];
     for (int hand = 0; hand < 2; hand++)
     {
@@ -1943,8 +1992,8 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
             {
                 bool steadied = false;
                 fingers = Steadied(scene, fingers, weapon, &steadied);
-                aim = fingers;
             }
+            aim[hand] = fingers;
         }
         Vec at = Stopped(scene, hand, fingers);
         if (hand == 0)
@@ -1975,20 +2024,19 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
             const PortPass3D::Vec3 way = WayInLevel(fingers);
             const float k = fminf(back, 0.28f) * kCellsPerMetre;
             at = Sub(at, {way.mX * k, way.mY * k, way.mZ * k});
-            if (hand == 1)
+            if (back > 0.0f && !sPushed[hand])
             {
-                if (back > 0.0f && !sPushed)
-                {
-                    Buzz(1, 0.35f, 0.03f);
-                }
-                sPushed = back > 0.0f;
-                sBarred = back > 0.28f;
+                Buzz(hand, 0.35f, 0.03f);
             }
+            sPushed[hand] = back > 0.0f;
+            sBarred[hand] = back > 0.28f;
         }
-        else if (hand == 1)
+        else
         {
-            sPushed = sBarred = false;
+            sPushed[hand] = sBarred[hand] = false;
         }
+        own.mKicks = pair;
+        own.mKick = pair ? KickOf(&sPair[hand], scene.mDt) : 0.0f;
         moved[hand] = Sub(at, InLevel(c.mGrip.mAt));
         own.mAt[0] = at.x;
         own.mAt[1] = at.y;
@@ -2002,8 +2050,8 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
     if (sTwoEase > 0.01f && body.mHand[0].mOn)
     {
         // The left hand lies under the barrel, wherever along it the player holds it.
-        const float along = Dot(Sub(sRig.mHand[0].mGrip.mAt, sRig.mHand[1].mGrip.mAt), aim);
-        const Vec under = Add(sRig.mHand[1].mGrip.mAt, Add(Scale(aim, along), Scale(Turn(sRig.mHand[1].mAim.mTurn, {0, 1, 0}), 0.02f)));
+        const float along = Dot(Sub(sRig.mHand[0].mGrip.mAt, sRig.mHand[1].mGrip.mAt), aim[1]);
+        const Vec under = Add(sRig.mHand[1].mGrip.mAt, Add(Scale(aim[1], along), Scale(Turn(sRig.mHand[1].mAim.mTurn, {0, 1, 0}), 0.02f)));
         float to[3];
         Copy(to, PlaceInLevel(under));
         for (int i = 0; i < 3; i++)
@@ -2074,20 +2122,29 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
     ForPeople(scene, body, weapon, aim);
     PlaceWrists(scene, along);
     PortModels3DDraw::SetOwnBody(body);
+    const auto along3d = [&](int hand, const Vec& way, PortPass3D::Camera* pOut) {
+        const Quat turn = Facing(way, {0.0f, 1.0f, 0.0f});
+        pOut->mEye = PlaceInLevel(Add(sRig.mHand[hand].mGrip.mAt, Scale(Turn(sRig.mHand[hand].mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.05f)));
+        pOut->mEye.mX += moved[hand].x;
+        pOut->mEye.mY += moved[hand].y;
+        pOut->mEye.mZ += moved[hand].z;
+        pOut->mRight = WayInLevel(Turn(turn, {1.0f, 0.0f, 0.0f}));
+        pOut->mUp = WayInLevel(Turn(turn, {0.0f, 1.0f, 0.0f}));
+        pOut->mFwd = WayInLevel(way);
+    };
     if (armed && body.mHand[1].mOn && pAim)
     {
         // What the gun points at, not what the eyes look at. A bottle or a grenade goes the way the hand threw it: see
         // ThrowAs, and in a network game the game's own throw is aimed that way here.
-        const Vec way = IsThrown(weapon) && !HandThrows(weapon) && sThrowAge < 0.30f ? sThrow : aim;
-        const Quat turn = Facing(way, {0.0f, 1.0f, 0.0f});
-        pAim->mEye = PlaceInLevel(Add(sRig.mHand[1].mGrip.mAt, Scale(Turn(sRig.mHand[1].mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.05f)));
-        pAim->mEye.mX += moved[1].x;
-        pAim->mEye.mY += moved[1].y;
-        pAim->mEye.mZ += moved[1].z;
-        pAim->mRight = WayInLevel(Turn(turn, {1.0f, 0.0f, 0.0f}));
-        pAim->mUp = WayInLevel(Turn(turn, {0.0f, 1.0f, 0.0f}));
-        pAim->mFwd = WayInLevel(way);
+        const Vec way = IsThrown(weapon) && !HandThrows(weapon) && sThrowAge < 0.30f ? sThrow : aim[1];
+        along3d(1, way, pAim);
     }
+    if (!pair || !body.mHand[0].mOn || !pLeft)
+    {
+        return false;
+    }
+    along3d(0, aim[0], pLeft);
+    return true;
 }
 
 float WalkYaw()
@@ -2338,7 +2395,7 @@ bool Held(int control)
         case kWheel:
             return right.mStickClick;
         case kAim:
-            return sTrigger[0];
+            return sTrigger[0] && !Pair(); // there it fires the left gun
         default:
             return false;
     }
@@ -2592,8 +2649,116 @@ bool OnlyKnocksDown(const Ped* pPed)
     return Running() && p && pPed == p->mPlayerPed && !IsNetworkGame() && !PortSaves::Replaying();
 }
 
+bool TwoGuns(const Ped* pPed)
+{
+    const Player* p = Local();
+    return sPairStep && p && pPed == p->mPlayerPed;
+}
+
+bool GunFires(int hand)
+{
+    PairGun& gun = sPair[hand];
+    if (!sPairStep || gun.mDue <= 0 || gun.mWait > 0)
+    {
+        return false;
+    }
+    gun.mDue = 0;
+    sFiring = hand;
+    return true;
+}
+
+bool GunFired(int wait)
+{
+    PairGun& gun = sPair[sFiring];
+    gun.mWait = wait + 1;
+    gun.mKickSpeed = 1.87f * 6.2831853f * 4.6f;
+    Buzz(sFiring, 0.7f, 0.05f);
+    if (sDbg)
+    {
+        fprintf(stderr, "[vr] the %s pistol fires\n", sFiring ? "right" : "left");
+    }
+    if (sFlashCount == 4)
+    {
+        memmove(&sFlashes[0], &sFlashes[1], sizeof(sFlashes[0]) * 3);
+        sFlashCount--;
+    }
+    sFlashes[sFlashCount].mHand = sFiring;
+    sFlashes[sFlashCount++].mAt = SDL_GetTicks();
+    sFiring = -1;
+    sPairOdd = !sPairOdd;
+    return !sPairOdd;
+}
+
+int FiringHand()
+{
+    return sFiring;
+}
+
+int TakeFlash()
+{
+    // One that was never drawn is not the next shot's.
+    while (sFlashCount > 0)
+    {
+        const auto flash = sFlashes[0];
+        memmove(&sFlashes[0], &sFlashes[1], sizeof(sFlashes[0]) * 3);
+        sFlashCount--;
+        if (SDL_GetTicks() - flash.mAt < 200)
+        {
+            return flash.mHand;
+        }
+    }
+    return -1;
+}
+
+namespace
+{
+// The triggers of the pair, for this step: the attack is asked of the game while a gun has a shot to fire, and which gun
+// it is the game asks back (port/patches/Weapon.cpp.patch).
+unsigned int PairStep(const Player* p, unsigned int inputs, bool may, ReloadMode mode)
+{
+    // An attack from elsewhere (the keyboard) is the right gun's.
+    const bool other = (inputs & input_bit::Attack) && !sTrigger[1];
+    const bool ready = p->mWeapons[weapon_type::dual_pistol]->mReloadTimer == 0;
+    inputs &= ~static_cast<unsigned int>(input_bit::Attack);
+    bool click = false;
+    for (int hand = 0; hand < 2; hand++)
+    {
+        PairGun& gun = sPair[hand];
+        const bool pulled = (sTrigger[hand] && !gun.mStale && !PieOpen()) || gun.mTap || (hand == 1 && other);
+        const bool begun = gun.mTap;
+        gun.mTap = false;
+        // The game's own timer runs from the last shot of either: at its end both may fire (the INSTANT RELOAD cheat ends
+        // it at once).
+        gun.mWait = ready || gun.mWait <= 0 ? 0 : gun.mWait - 1;
+        const bool full = hand == 0 && (sMagazine.InHand() || sPulling);
+        if (!may || full || sBarred[hand] || !sMagazine.CanFire(mode))
+        {
+            gun.mDue = 0;
+            if (begun && may && !full)
+            {
+                Buzz(hand, 0.25f, 0.02f);
+                click = click || !sMagazine.CanFire(mode);
+            }
+            continue;
+        }
+        gun.mDue = pulled ? 3 : gun.mDue - (gun.mDue > 0 && gun.mWait == 0 ? 1 : 0);
+        if (gun.mDue > 0)
+        {
+            inputs |= input_bit::Attack;
+        }
+    }
+    if (click && sMagazine.EjectEmpty(mode))
+    {
+        LetFall(InGun(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
+    }
+    return inputs;
+}
+} // namespace
+
 unsigned int InputWord(unsigned int inputs)
 {
+    sPairStep = false;
+    sFiring = -1;
     Player* p = Local();
     Fly();
     if (p && OnlyKnocksDown(p->mPlayerPed))
@@ -2701,8 +2866,11 @@ unsigned int InputWord(unsigned int inputs)
     sMagazine.Update(weapon, rounds, mode, kStep);
     if (weapon == sBeforeWeapon && weapon >= 0 && sMagazine.Rounds() < before)
     {
-        Buzz(1, IsLong(weapon) ? 0.85f : 0.7f, 0.05f);
-        if (sTwoHands || weapon == weapon_type::dual_pistol)
+        if (!Pair())
+        {
+            Buzz(1, IsLong(weapon) ? 0.85f : 0.7f, 0.05f);
+        }
+        if (sTwoHands || (weapon == weapon_type::dual_pistol && !Pair()))
         {
             Buzz(0, 0.5f, 0.05f);
         }
@@ -2716,8 +2884,16 @@ unsigned int InputWord(unsigned int inputs)
             inputs |= input_bit::Attack;
         }
     }
+    if (Pair())
+    {
+        sPairStep = true;
+        sAttackWas = false;
+        return PairStep(p, inputs, may, mode);
+    }
+    sPair[0].mDue = sPair[1].mDue = 0;
+    sPair[0].mTap = sPair[1].mTap = false;
     const bool attack = (inputs & input_bit::Attack) != 0;
-    if (attack && ((sBarred && weapon >= 0) || !sMagazine.CanFire(mode)))
+    if (attack && ((sBarred[1] && weapon >= 0) || !sMagazine.CanFire(mode)))
     {
         inputs &= ~input_bit::Attack;
         if (!sAttackWas)
