@@ -928,8 +928,10 @@ void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect
 
 #include "vk3d_rays.inl"
 #include "vk3d_gather.inl"
+#include "vk3d_taa.inl"
 #include "vk3d_clouds.inl"
 bool sTraceAvailable; // turn 1011: PATH TRACING: the device can do it (ray queries, vertex stages that write)
+bool sTaaRefused;     // the temporal anti-aliasing could not be built
 bool sTraceFailed;    // and it could not after all: the frames go on without
 
 // One sampled RGBA8 texture of the world pass, with its staging buffer (freed after the upload was submitted).
@@ -3047,6 +3049,7 @@ struct WorldObjects
     bool mTraced = false; // turn 1011: PATH TRACING: this shot's light comes from traced rays
     TracePass* mpTrace = nullptr;
     GatherPass mGather; // turn 1004: the light gather ahead of the post pass
+    TaaPass mTaa;
     CloudPass mClouds;  // turn 1089: the clouds of the sky and their shadow, ahead of the colour pass
     VkPipeline mWorldDepth = VK_NULL_HANDLE; // turn 1089: the opaque world's depth alone, ahead of its colour
     VkPipeline mWorldLit = VK_NULL_HANDLE;   // and its colour against that depth
@@ -3080,6 +3083,7 @@ struct WorldObjects
         }
         sVk.vkDeviceWaitIdle(sDevice);
         mGather.Destroy();
+        mTaa.Destroy();
         mClouds.Destroy();
         for (VkPipeline pipeline : {mWorldDepth, mWorldLit, mShadowSunSolid, mShadowLampSolid})
         {
@@ -4396,6 +4400,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
 bool WorldShotBody(const WorldParams& params, int width, int height, const char* pPngPath,
                    std::vector<unsigned char>* pPixels, WorldObjects& o, bool reuse)
 {
+    // The finished picture's size: the target's, or the frame's where the temporal pass brings it there.
+    const bool scaled = params.mWithTaa && params.mWithPost && params.mOutWidth > 0 && params.mOutHeight > 0;
+    const int outWidth = scaled ? params.mOutWidth : width;
+    const int outHeight = scaled ? params.mOutHeight : height;
     const auto shotStart = std::chrono::steady_clock::now();
     // Under REG2_3D_VULKANFRAMEDBG each step of the build logs its running total, so the next cache is picked from
     // numbers.
@@ -5191,7 +5199,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     {
         if (!reuse)
         {
-            if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R8G8B8A8_UNORM,
+            if (!CreateImage(static_cast<unsigned int>(outWidth), static_cast<unsigned int>(outHeight), VK_FORMAT_R8G8B8A8_UNORM,
                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                  (params.mEye > 0 ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0u), // BlurPicture
                              VK_IMAGE_ASPECT_COLOR_BIT, &o.mPostColour, &o.mPostMemory, &o.mPostView))
@@ -5245,8 +5253,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             postFramebufferInfo.renderPass = o.mPostRenderPass;
             postFramebufferInfo.attachmentCount = 1;
             postFramebufferInfo.pAttachments = &o.mPostView;
-            postFramebufferInfo.width = static_cast<unsigned int>(width);
-            postFramebufferInfo.height = static_cast<unsigned int>(height);
+            postFramebufferInfo.width = static_cast<unsigned int>(outWidth);
+            postFramebufferInfo.height = static_cast<unsigned int>(outHeight);
             postFramebufferInfo.layers = 1;
             if (sVk.vkCreateFramebuffer(sDevice, &postFramebufferInfo, nullptr, &o.mPostFramebuffer) != VK_SUCCESS)
             {
@@ -5397,6 +5405,23 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("post params upload failed");
                 return false;
             }
+        }
+        // The post pass reads the anti-aliased picture, which is a different one of the two every shot.
+        if (params.mWithTaa)
+        {
+            const bool taa = o.mTaa.Ensure(width, height, outWidth, outHeight);
+            sTaaRefused = sTaaRefused || !taa;
+            o.mTaa.Turn();
+            const VkDescriptorImageInfo picture = {
+                o.mPostColourSampler, taa ? o.mTaa.mView[o.mTaa.mNow] : o.mColourView,
+                taa ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet write = {};
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = o.mPostSet;
+            write.descriptorCount = 1;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            write.pImageInfo = &picture;
+            sVk.vkUpdateDescriptorSets(sDevice, 1, &write, 0, nullptr);
         }
         // Without a gather the post shader does not read the two (uGatherOn is 0), but they have to name something.
         const bool gather = params.mWithGather && o.mGather.Ensure(width, height, o.mClouds.mReadLayout);
@@ -6875,7 +6900,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
 
-    const unsigned int readbackBytes = static_cast<unsigned int>(width) * static_cast<unsigned int>(height) * 4u;
+    const unsigned int readbackBytes = static_cast<unsigned int>(outWidth) * static_cast<unsigned int>(outHeight) * 4u;
     if ((!o.mReadback || o.mReadbackCapacity < readbackBytes) &&
         !CreateReadback(readbackBytes, &o.mReadback, &o.mReadbackMemory))
     {
@@ -8060,25 +8085,32 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             if (traced) { rows[0][0] = rows[0][1] = 0.0f; }
             o.mGather.Record(o.mCommands, rows, rays, o.mClouds.mReadSet);
         }
+        // The gather is in the picture before its history: the post pass finds uGatherOn 0 then (pass3d.cpp).
+        if (params.mWithTaa && o.mTaa.Ready() &&
+            !o.mTaa.Record(o.mCommands, o.mColourView, o.mSceneDepthView, params.mTaa,
+                           params.mTaaJoin && params.mWithGather && o.mGather.Ready() ? &o.mGather : nullptr, o.mPostParamsBuffer))
+        {
+            return false;
+        }
         gpuStamp(6);
         VkClearValue postClear = {};
         VkRenderPassBeginInfo postBegin = {};
         postBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         postBegin.renderPass = o.mPostRenderPass;
         postBegin.framebuffer = o.mPostFramebuffer;
-        postBegin.renderArea.extent.width = static_cast<unsigned int>(width);
-        postBegin.renderArea.extent.height = static_cast<unsigned int>(height);
+        postBegin.renderArea.extent.width = static_cast<unsigned int>(outWidth);
+        postBegin.renderArea.extent.height = static_cast<unsigned int>(outHeight);
         postBegin.clearValueCount = 1;
         postBegin.pClearValues = &postClear;
         sVk.vkCmdBeginRenderPass(o.mCommands, &postBegin, VK_SUBPASS_CONTENTS_INLINE);
         VkViewport postViewport = {};
-        postViewport.width = static_cast<float>(width);
-        postViewport.height = static_cast<float>(height);
+        postViewport.width = static_cast<float>(outWidth);
+        postViewport.height = static_cast<float>(outHeight);
         postViewport.maxDepth = 1.0f;
         sVk.vkCmdSetViewport(o.mCommands, 0, 1, &postViewport);
         VkRect2D postScissor = {};
-        postScissor.extent.width = static_cast<unsigned int>(width);
-        postScissor.extent.height = static_cast<unsigned int>(height);
+        postScissor.extent.width = static_cast<unsigned int>(outWidth);
+        postScissor.extent.height = static_cast<unsigned int>(outHeight);
         sVk.vkCmdSetScissor(o.mCommands, 0, 1, &postScissor);
         sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mPostPipeline);
         sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mPostLayout, 0, 1, &o.mPostSet,
@@ -8097,7 +8129,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // the readback stays for the PNG shots (vkworld/vkmodels/vkpost) and when the export is unavailable.
     sSharedFrameWritten = false;
     const bool wantShared = params.mSharedFrame && !params.mReflectionMode && !wantPng &&
-                            EnsureSharedFrame(width, height);
+                            EnsureSharedFrame(outWidth, outHeight);
     const bool wantReadback = (wantPng || pPixels != nullptr) && !wantShared;
     const bool wantEye = params.mEyeImage != 0 && !params.mReflectionMode;
     if (wantReadback || wantShared || !params.mReflectionMode)
@@ -8120,8 +8152,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         VkBufferImageCopy region = {};
         region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         region.imageSubresource.layerCount = 1;
-        region.imageExtent.width = static_cast<unsigned int>(width);
-        region.imageExtent.height = static_cast<unsigned int>(height);
+        region.imageExtent.width = static_cast<unsigned int>(outWidth);
+        region.imageExtent.height = static_cast<unsigned int>(outHeight);
         region.imageExtent.depth = 1;
         if (wantReadback)
         {
@@ -8167,8 +8199,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             imageCopy.srcSubresource.layerCount = 1;
             imageCopy.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
             imageCopy.dstSubresource.layerCount = 1;
-            imageCopy.extent.width = static_cast<unsigned int>(width);
-            imageCopy.extent.height = static_cast<unsigned int>(height);
+            imageCopy.extent.width = static_cast<unsigned int>(outWidth);
+            imageCopy.extent.height = static_cast<unsigned int>(outHeight);
             imageCopy.extent.depth = 1;
             sVk.vkCmdCopyImage(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sSharedFrame.mImage,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageCopy);
@@ -8292,7 +8324,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // The vertex shader negates the clip Y (REG2_CLIP_FIX), so the readback is the GL picture row for row.
         if (wantPng)
         {
-            ok = PortPass3D::SavePng(pPngPath, *pDst, width, height, false);
+            ok = PortPass3D::SavePng(pPngPath, *pDst, outWidth, outHeight, false);
         }
         // Turn 727: REG2_3D_VKFRAMEDUMP=<prefix> keeps the per-frame picture the composite receives (frame 30 and
         // every 400th after it, as <prefix>.NNNNN.png) — the only way to see a Vulkan frame of an ordinary frame
@@ -8309,7 +8341,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 {
                     char name[1200];
                     snprintf(name, sizeof(name), "%s.%05d.png", pDumpPath, n);
-                    PortPass3D::SavePng(name, *pDst, width, height, false);
+                    PortPass3D::SavePng(name, *pDst, outWidth, outHeight, false);
                 }
             }
         }
@@ -8393,7 +8425,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const bool traced = params.mPathTracing && params.mWithPost && params.mHdr && params.mWithModels && !params.mReflectionMode &&
                         !params.mShadowOnly && PathTracingAvailable();
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "e%d rt%d %dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+    snprintf(keyText, sizeof(keyText), "o%dx%d e%d rt%d %dx%d p%d h%d r%d w%d m%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
+             params.mWithTaa ? params.mOutWidth : 0, params.mWithTaa ? params.mOutHeight : 0,
              params.mEye, traced ? 1 : 0, width, height, params.mWithPost ? 1 : 0, params.mHdr ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
              params.mWithModels ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0, nearSize, lampAtlasUsed ? 1 : 0,
              lampSize, static_cast<unsigned int>(params.mDynLights.size()),
@@ -8426,6 +8459,11 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     pEntry->mBuilt = true;
     return true;
+}
+
+bool TaaRefused()
+{
+    return sTaaRefused;
 }
 
 // Turn 914: waits for a deferred shot (WorldParams::mDeferWait) and frees its upload staging — the caller does this

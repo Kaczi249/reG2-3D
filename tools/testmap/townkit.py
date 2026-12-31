@@ -7,6 +7,9 @@ Every bordered surface (kerbs, paving, lawns, roof parapets) is drawn from `ART`
 and in which corners a border only turns. `Surface` finds the tile, rotation and mirroring for a cell's neighbours.
 The signal gantries and the street lamps are the blocks the original maps build them from. All tile numbers are bil.sty's.
 
+The ground may stand on storeys: `level` tells how many a cell is raised and `slope` which way and how a ramp climbs from
+there to the next one. The walls that hold the higher ground and the railings on it come by themselves.
+
 The same input and seed give the same bytes: random numbers come only from `Town.rng`, and nothing depends on the order
 of a set.
 """
@@ -29,7 +32,12 @@ WATER_TILE = 608
 QUAY_TILE = 502
 RAIL_TILE = 850
 RAMP_WALL_TILE = 240
+# The first slope code of a ramp by the side it rises to: eight cells for a storey, or two for a steep one.
+RISE = {UP: 9, DOWN: 17, LEFT: 25, RIGHT: 33}
+STEEP = {UP: 1, DOWN: 3, LEFT: 5, RIGHT: 7}
+TOP_LEVEL = gmpfile.LEVELS - 1
 
+ASPHALT, PLAIN_ASPHALT = 757, 737  # the first has wheel tracks from west to east
 LANES_V = {2: (DOWN, UP), 4: (DOWN, DOWN, UP, UP), 7: (DOWN, DOWN, DOWN, 0, UP, UP, UP)}
 LANES_H = {2: (LEFT, RIGHT), 4: (LEFT, LEFT, RIGHT, RIGHT)}
 
@@ -219,18 +227,62 @@ class Town:
         self.source = source  # bil.gmp: the trees and the tile animations are taken from it
         self.kind = [["water"] * SIZE for _ in range(SIZE)]  # [x][y]
         self.arrows = {}
+        self.asphalt = {}  # (x, y) -> the lid of an inner lane, its wheel tracks along the street
         self.words = {}  # (x, y) -> a ground lid that is not its Surface's (road markings)
         self.height = {}  # (x, y) -> the level of the roof
         self.building = {}  # (x, y) -> building number
         self.buildings = []  # (style name or box tiles)
         self.extra = {}  # (x, y, z) -> block, objects over the ground
         self.spans = set()  # cells that stand over water
+        self.level = {}  # (x, y) -> storeys the ground is raised by, where it is; of a ramp, those of its foot
+        self.slope = {}  # (x, y) -> (the side the ramp rises to, its slope code)
         self.no_lamps = set()
         self.cars, self.pickups, self.junctions, self.zones, self.lamps = [], [], [], [], []
         self.tables = {name: Surface(art) for name, art in ART.items()}
 
+    # How dense the street furniture stands; the level generator has it thinner.
+    lamp_pitch = 7  # cells along a street from one lamp to the next, on alternate sides
+    lamp_gap = 0  # the least distance between any two lamps or neon signs, of whatever street
+    lamp_signals = 3  # how far lamps keep from a crossing with signals
+    gantry_signs = True  # direction signs and lifeless signal boxes on the gantries, beside the game's own signal
+
+    def too_near(self, x, y):
+        """Whether another lamp or neon sign stands closer than `lamp_gap`."""
+        return any((x - a) ** 2 + (y - b) ** 2 < self.lamp_gap ** 2 for a, b, *_ in self.lamps)
+
     def k(self, x, y):
         return self.kind[x][y] if 0 <= x < SIZE and 0 <= y < SIZE else "water"
+
+    def lift(self, x, y):
+        return self.level.get((x, y), 0)
+
+    def even(self, *cells):
+        """Whether the cells are level ground of one height."""
+        return not any(c in self.slope for c in cells) and len({self.lift(*c) for c in cells}) == 1
+
+    def raise_ground(self, x0, y0, x1, y1, level):
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                self.level[x, y] = level
+                self.slope.pop((x, y), None)
+
+    def lay_ramp(self, x0, y0, x1, y1, level, rises, first=RISE):
+        """A ramp over the rectangle, from `level` to the storey above, towards the side `rises`."""
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                step = {UP: y1 - y, DOWN: y - y0, LEFT: x1 - x, RIGHT: x - x0}[rises]
+                self.level[x, y] = level
+                self.slope[x, y] = (rises, first[rises] + step)
+
+    def solid(self, x, y, dx, dy):
+        """The highest storey that is filled in the neighbour (dx, dy) of a cell, as seen from the cell."""
+        n = (x + dx, y + dy)
+        if n in self.height:
+            return self.height[n]
+        if self.k(*n) in ("water", "canal", "pool"):
+            return 0
+        rises = self.slope.get(n, (0, 0))[0]
+        return 1 + self.lift(*n) + (1 if rises and STEP[rises] == (-dx, -dy) else 0)
 
     def fill(self, x0, y0, x1, y1, kind, only=None):
         for x in range(x0, x1 + 1):
@@ -309,7 +361,7 @@ class Town:
                     j = y - y0 if not arms[UP] else y1 - y
                     if i == j:  # the lane that leaves the bend, by its outer or its inner pair of lanes
                         outer_v = arms[self.lanes_v(v)[0 if not arms[LEFT] else -1]]
-                        self.arrows[x, y] = dv if (i < 2) == outer_v else dh
+                        self.arrows[x, y] = dv if (i < v[1] // 2) == outer_v else dh
                     else:
                         self.arrows[x, y] = dh if j < i else dv
                     continue
@@ -319,7 +371,24 @@ class Town:
                         keep |= d
                 self.arrows[x, y] = keep
 
+    def lay_asphalt(self):
+        """The wheel tracks of the inner lanes run along the street; through a crossing they follow the street that goes
+        straight on, and end in plain asphalt where another one joins it."""
+        for x0, w, a, b in self.v_roads:
+            self.asphalt.update({(x, y): ASPHALT | 0x4000 for x in range(x0, x0 + w) for y in range(a, b + 1)})
+        for j in self.junctions:
+            arms = j["arms"]
+            across, down = arms[LEFT] and arms[RIGHT], arms[UP] and arms[DOWN]
+            for x in range(j["x0"], j["x1"] + 1):
+                for y in range(j["y0"], j["y1"] + 1):
+                    if across:
+                        plain = y == j["y0"] and arms[UP] or y == j["y1"] and arms[DOWN]
+                    else:
+                        plain = not down or x == j["x0"] and arms[LEFT] or x == j["x1"] and arms[RIGHT]
+                    self.asphalt[x, y] = PLAIN_ASPHALT if plain else ASPHALT if across else ASPHALT | 0x4000
+
     def paint_markings(self):
+        self.lay_asphalt()
         turn = {UP: 0xC000, DOWN: 0x4000, LEFT: 0x0000, RIGHT: 0x8000}  # a kerb at the lane's right hand
         near = {(x, y): True for j in self.junctions for x in range(j["x0"], j["x1"] + 1) for y in range(j["y0"], j["y1"] + 1)}
         for j in self.junctions:
@@ -372,9 +441,10 @@ class Town:
                 self.words[x, y] = (756 | a) if kerb_a else (756 | b) if kerb_b else (758 | b)
 
     def raise_building(self, x0, y0, x1, y1, top, style, cut=None):
-        """A house over the cells of the rectangle; `cut` = (x0, y0, x1, y1) stays free."""
+        """A house of `top` - 1 storeys over the cells of the rectangle; `cut` = (x0, y0, x1, y1) stays free."""
         number = len(self.buildings)
         self.buildings.append(style)
+        top = min(TOP_LEVEL, top + self.lift(x0, y0))
         for x in range(x0, x1 + 1):
             for y in range(y0, y1 + 1):
                 if cut and cut[0] <= x <= cut[2] and cut[1] <= y <= cut[3]:
@@ -413,12 +483,12 @@ class Town:
                 for x in range(a, c + 1):  # the tower stands back from a podium
                     for y in range(b, d + 1):
                         if x in (a, a + 1, c, c - 1) or y in (b, b + 1, d, d - 1):
-                            self.height[x, y] = max(2, top - 3)
+                            self.height[x, y] = min(TOP_LEVEL, max(2, top - 3) + self.lift(a, b))
             elif min(w, h) >= 4 and top < 6:  # the stair head on the roof
                 spots = [(x, y) for x in range(a + 1, c) for y in range(b + 1, d)
                          if all(self.building.get((x + i, y + j)) == number for i in (-1, 0, 1) for j in (-1, 0, 1))]
                 if spots:
-                    self.height[self.rng.choice(spots)] = top + 1
+                    self.height[self.rng.choice(spots)] = min(TOP_LEVEL, top + 1 + self.lift(a, b))
             if self.rng.random() < neon:
                 self.hang_sign(a, b, c, d, number)
 
@@ -426,20 +496,23 @@ class Town:
         """A neon sign across the pavement, on the house's north or south front."""
         side = self.rng.choice((-1, 1))
         x, y = self.rng.randint(x0, x1), (y0 if side < 0 else y1)
-        if self.building.get((x, y)) == number and self.k(x, y + side) in ("pave",) and self.height[x, y] >= 3:
+        up = self.lift(x, y)
+        if self.building.get((x, y)) == number and self.k(x, y + side) in ("pave",) and self.height[x, y] >= 3 + up and \
+                self.even((x, y), (x, y + side)) and not self.too_near(x + 0.5, y + side + 0.5):
             tile = self.rng.choice(NEON)
-            self.extra[x, y + side, 3] = (tile, tile | FLAT, 0, 0, 0, 0, AIR)
-            self.lamps.append((x + 0.5, y + side + 0.5, 3.2, 0xFF3060 if tile in (405, 409) else 0x30FFC0, 2.5))
+            self.extra[x, y + side, 3 + up] = (tile, tile | FLAT, 0, 0, 0, 0, AIR)
+            self.lamps.append((x + 0.5, y + side + 0.5, 3.2 + up, 0xFF3060 if tile in (405, 409) else 0x30FFC0, 2.5))
 
     def plant(self, x, y):
         """One tree: the original's 2 x 2 blocks of foliage, which the 3D view replaces with a tree model."""
         cells = [(x + i, y + j) for i in (0, 1) for j in (0, 1)]
-        if any(self.k(*c) != "lawn" or (c[0], c[1], 2) in self.extra for c in cells):
+        z = 2 + self.lift(x, y)
+        if any(self.k(*c) != "lawn" or (*c, z) in self.extra for c in cells) or not self.even(*cells):
             return
         for i in (0, 1):
             for j in (0, 1):
                 _, donor = self.source.get_column(184 + i, 194 + j)
-                self.extra[x + i, y + j, 2], self.extra[x + i, y + j, 3] = donor[1], donor[2]
+                self.extra[x + i, y + j, z], self.extra[x + i, y + j, z + 1] = donor[1], donor[2]
 
     def scatter_trees(self, x0, y0, x1, y1, count, gap=3):
         placed = []
@@ -468,7 +541,8 @@ class Town:
         self.scatter_trees(x0 + 3, y0 + 3, x1 - 3, y1 - 3, count * 2 + 2)
 
     def build_gantries(self):
-        """A beam over every arm of a crossing with lights, two posts on the pavement, a signal over each lane coming in."""
+        """A beam over every arm of a crossing with lights, two posts on the pavement. The signal that works the game hangs there
+        itself (TrafficLight::Init); with `gantry_signs` there is a sign and a signal box over each lane coming in as well."""
         for j in self.junctions:
             if not j["lights"]:
                 continue
@@ -480,32 +554,36 @@ class Town:
                 a, b = (j["x0"], j["x1"]) if along_v else (j["y0"], j["y1"])
                 edge = {UP: j["y0"], DOWN: j["y1"], LEFT: j["x0"], RIGHT: j["x1"]}[side]
                 out = -1 if side in (UP, LEFT) else 1
+                up = self.lift(j["x0"], j["y0"])
                 back = {UP: DOWN, DOWN: UP, LEFT: RIGHT, RIGHT: LEFT}[side]
                 for c in range(a - 1, b + 2):
                     beam, signal = ((c, edge + 2 * out), (c, edge + out)) if along_v else ((edge + 2 * out, c), (edge + out, c))
-                    comes_in = self.arrows.get(signal) == back
+                    comes_in = self.gantry_signs and self.arrows.get(signal) == back
                     tile = 590 if comes_in else 592
                     faces = [0, 0, 0, 0]
                     faces[first], faces[first + 1] = face(tile, near), face(tile, far)
-                    self.extra[(*beam, 3)] = (*faces, face(595, walk), 0, AIR)
+                    self.extra[(*beam, 3 + up)] = (*faces, face(595, walk), 0, AIR)
                     if comes_in:
                         faces = [0, 0, 0, 0]
                         faces[first], faces[first + 1] = face(591, far), face(591, near)
-                        self.extra[(*signal, 3)] = (*faces, face(576, bracket), 0, AIR)
+                        self.extra[(*signal, 3 + up)] = (*faces, face(576, bracket), 0, AIR)
                     if c in (a - 1, b + 1):
                         faces = [0, 0, 0, 0]
                         faces[first], faces[first + 1] = face(577, near), face(577, far)
-                        self.extra[(*beam, 2)] = (*faces, 0, 0, AIR)
+                        self.extra[(*beam, 2 + up)] = (*faces, 0, 0, AIR)
                         faces[first], faces[first + 1], lid = GANTRY_ENDS[side][c == b + 1]
-                        self.extra[(*beam, 3)] = (*faces, lid, 0, AIR)
+                        self.extra[(*beam, 3 + up)] = (*faces, lid, 0, AIR)
 
     def put_lamp(self, x, y, arm):
         dx, dy = STEP[arm]
-        cells = [(x, y, 2), (x, y, 3), (x, y, 4), (x + dx, y + dy, 4)]
-        crossing = any(j["x0"] - 3 <= x <= j["x1"] + 3 and j["y0"] - 3 <= y <= j["y1"] + 3 for j in self.junctions)
+        up = self.lift(x, y)
+        cells = [(x, y, 2 + up), (x, y, 3 + up), (x, y, 4 + up), (x + dx, y + dy, 4 + up)]
+        crossing = any(j["x0"] - far <= x <= j["x1"] + far and j["y0"] - far <= y <= j["y1"] + far
+                       for j in self.junctions for far in [self.lamp_signals if j["lights"] else 3])
         by_rail = any(self.railed(x, y, dx, dy) for dx, dy in STEP.values())
         if (crossing or by_rail or self.k(x, y) not in ("pave", "median") or self.k(x + dx, y + dy) != "road" or (x, y) in self.no_lamps
-                or any(c in self.extra for c in cells)):
+                or any(c in self.extra for c in cells) or not self.even((x, y), (x + dx, y + dy))
+                or self.too_near(x + dx + 0.5, y + dy + 0.5)):
             return
         first, near, far, bend, slope, lid = LAMP[arm]
         faces = [0, 0, 0, 0]
@@ -514,11 +592,11 @@ class Town:
         self.extra[cells[1]] = (*faces, 0, 0, SUPPORT)
         self.extra[cells[2]] = (0, 0, 0, 0, face(577, bend), 0, slope << 2)
         self.extra[cells[3]] = (0, 0, 0, 0, face(578, lid), 0, AIR)
-        self.lamps.append((x + dx + 0.5, y + dy + 0.5, 3.6, 0xFFB868, 4.0))
+        self.lamps.append((x + dx + 0.5, y + dy + 0.5, 3.6 + up, 0xFFB868, 4.0))
 
     def build_lamps(self):
         for first, w, a, b in self.v_roads:
-            for n, y in enumerate(range(a + 7, b - 3, 7)):
+            for n, y in enumerate(range(a + 7, b - 3, self.lamp_pitch)):
                 if w == 7:  # the boulevard: single posts on the median, the arms take turns
                     self.put_lamp(first + 3, y, LEFT if n % 2 else RIGHT)
                 elif n % 2:
@@ -526,7 +604,7 @@ class Town:
                 else:
                     self.put_lamp(first + w, y, LEFT)
         for first, w, a, b in self.h_roads:
-            for n, x in enumerate(range(a + 7, b - 3, 7)):
+            for n, x in enumerate(range(a + 7, b - 3, self.lamp_pitch)):
                 if n % 2:
                     self.put_lamp(x, first - 1, DOWN)
                 else:
@@ -540,7 +618,10 @@ class Town:
         if (x, y) in self.words:
             return self.words[x, y]
         if kind in ("road", "tarmac"):
-            return self.tables["road"](mask_of(lambda dx, dy: self.k(x + dx, y + dy) in ("road", "tarmac", "ramp", "city")))
+            word = self.tables["road"](mask_of(lambda dx, dy: self.k(x + dx, y + dy) in ("road", "tarmac", "ramp", "city")))
+            if word != ASPHALT:
+                return word
+            return PLAIN_ASPHALT if kind == "tarmac" else self.asphalt.get((x, y), word)
         if kind in ("lawn", "median"):
             return self.tables["lawn"](mask_of(lambda dx, dy: self.k(x + dx, y + dy) == kind))
         if kind == "pave":
@@ -567,16 +648,30 @@ class Town:
                     m.set_column(x, y, 0, blocks)
                     continue
                 around = ((-1, 0), (1, 0), (0, -1), (0, 1))
-                sides = [QUAY_TILE | SOLID if self.k(x + dx, y + dy) in wet else 0 for dx, dy in around]
-                ground = (*sides, self.ground_word(x, y), self.arrows.get((x, y), 0) if kind == "road" else 0, types[kind])
-                m.set_column(x, y, 1 - len(blocks), blocks + [ground])
-                rails = [kind != "road" and self.railed(x, y, dx, dy) for dx, dy in around]
+                filled = [self.solid(x, y, dx, dy) for dx, dy in around]
+                up, (rises, code) = self.lift(x, y), self.slope.get((x, y), (0, 0))
+                water = len(blocks)
+                for z in range(1, 2 + up):  # the walls of the ground where the one beside it is lower
+                    sides = [(QUAY_TILE if z == 1 else RAMP_WALL_TILE) | SOLID if n < z else 0 for n in filled]
+                    blocks.append((*sides, 0, 0, FIELD))
+                if rises:  # the ramp stands on the last of them
+                    blocks[-1] = (*blocks[-1][:5], 0, SUPPORT)
+                    along = 1 if rises in (UP, DOWN) else 0
+                    sides = [RAMP_WALL_TILE | SOLID if i // 2 != along and n < 2 + up and (x + dx, y + dy) not in self.slope else 0
+                             for i, ((dx, dy), n) in enumerate(zip(around, filled))]
+                else:
+                    sides = blocks.pop()[:4]
+                blocks.append((*sides, self.ground_word(x, y), self.arrows.get((x, y), 0) if kind == "road" else 0,
+                               code << 2 | types[kind]))
+                m.set_column(x, y, 1 - water, blocks)
+                rails = [kind != "road" and not rises and (self.railed(x, y, dx, dy) or n < up + 1 and up > 0)
+                         for (dx, dy), n in zip(around, filled)]
                 if any(rails):  # a flat face with the walls' bits, and its back on the opposite face
                     faces = [0, 0, 0, 0]
                     for i, there in enumerate(rails):
                         if there:
                             faces[i], faces[i ^ 1] = RAIL_TILE | SOLID | FLAT, faces[i ^ 1] or RAIL_TILE
-                    m.set_block(x, y, 2, (*faces, 0, 0, AIR))
+                    m.set_block(x, y, 2 + up, (*faces, 0, 0, AIR))
 
     def emit_flyover(self, m, x0, ys):
         x1, (north_end, deck, south, end_y) = x0 + 3, ys
@@ -607,25 +702,27 @@ class Town:
                 blocks.append((left, right, 0, 0, lids[x], arrow, slope << 2 | ROAD))
                 m.set_column(x, y, 1, blocks)
 
-    def wall_tile(self, style, number, face, along, length, z, top):
+    def wall_tile(self, style, number, face, along, length, z, top, ground=2):
         """Windows in even rows with a plain bay at each corner, one door in the middle of the ground floor."""
         if isinstance(style, tuple):
             return style[0]
         s = STYLES[style]
-        storey = s.ground if z == 2 else s.top if z == top else s.middle
+        if z < ground:  # the footing of a house beside lower ground
+            return s.middle[0][0]
+        storey = s.ground if z == ground else s.top if z == top else s.middle
         pick = (number * 7 + face * 3) % 97
-        if z == 2 and along == length // 2 and length >= 3:
+        if z == ground and along == length // 2 and length >= 3:
             return s.doors[pick % len(s.doors)]
         plain = length >= 4 and along in (0, length - 1)
         tiles = storey[0] if plain else storey[1]
-        return tiles[(pick + (along % 2 if z == 2 else 0)) % len(tiles)]
+        return tiles[(pick + (along % 2 if z == ground else 0)) % len(tiles)]
 
     def emit_buildings(self, m):
         steps = ((-1, 0), (1, 0), (0, -1), (0, 1))
         for (x, y), top in self.height.items():
             number = self.building[x, y]
             style = self.buildings[number]
-            around = [self.height.get((x + dx, y + dy), 1) for dx, dy in steps]
+            around = [self.solid(x, y, dx, dy) for dx, dy in steps]
             blocks = []
             for z in range(2, top + 1):
                 faces = [0, 0, 0, 0]
@@ -637,10 +734,11 @@ class Town:
                     def in_wall(s, n):
                         c = (x + ux * s * n, y + uy * s * n)
                         return self.building.get(c) == number and self.height[c] == top and \
-                            self.height.get((c[0] + dx, c[1] + dy), 1) < z
+                            self.solid(*c, dx, dy) < z
                     before = next(n for n in range(64) if not in_wall(-1, n + 1))
                     after = next(n for n in range(64) if not in_wall(1, n + 1))
-                    faces[f] = SOLID | self.wall_tile(style, number, f, before, before + after + 1, z, top)
+                    faces[f] = SOLID | self.wall_tile(style, number, f, before, before + after + 1, z, top,
+                                                             2 + self.lift(x, y))
                 blocks.append((*faces, 0, 0, FIELD))
             if isinstance(style, tuple):
                 lid = style[1]

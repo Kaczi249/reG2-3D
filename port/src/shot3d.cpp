@@ -8,8 +8,11 @@
 #include "Ped.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
+#include "map_0x370.hpp"
 #include "twin_stick.hpp"
 #include "../3D/frame3d.hpp"
+#include "../3D/models3d_draw.hpp"
+#include "../3D/pass3d.hpp"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -398,6 +401,57 @@ bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown)
     return false;
 }
 
+bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, Fix16* pPicture)
+{
+    if (!PortSettings::Shot3D() || !PortFrame3D::TppActive() || !pShooter || pShooter != PortTwinStick::OnFootPlayer())
+    {
+        return false;
+    }
+    const Sprite* pBody = pShooter->GetSprite();
+    const f32 body[2] = {ToF(pBody->mXy.x), ToF(pBody->mXy.y)};
+    f32 aim[3], hitZ = 0.0f, slope = 0.0f, picture = 0.0f;
+    if (PortFrame3D::TppShotAim(aim, &hitZ))
+    {
+        const f32 away = hypotf(aim[0] - body[0], aim[1] - body[1]);
+        f32 muzzle[3] = {body[0], body[1], ToF(pBody->mZpos) + 0.22f};
+        PortModels3DDraw::PedMuzzle(pBody, muzzle, false, body);
+        const f32 left = away - hypotf(muzzle[0] - body[0], muzzle[1] - body[1]);
+        slope = (hitZ - ToF(pFlame->mZpos)) / fmaxf(away, 0.15f);
+        picture = (aim[2] - muzzle[2]) / fmaxf(left, 0.15f);
+    }
+    else
+    {
+        // Nothing under the crosshair to aim at (right at his feet): along the view.
+        const PortPass3D::Camera camera = PortPass3D::GetCamera();
+        picture = camera.mFwd.mZ / fmaxf(hypotf(camera.mFwd.mX, camera.mFwd.mY), 0.01f);
+        slope = picture;
+    }
+    slope = fmaxf(-kMaxSlope, fminf(kMaxSlope, slope));
+    picture = fmaxf(-kMaxSlope, fminf(kMaxSlope, picture));
+    // As long a stream whichever way it goes.
+    const f32 run = 1.0f / sqrtf(1.0f + picture * picture);
+    *pRun = Fix16(run);
+    *pClimb = Fix16(0.1f * run * slope);
+    *pPicture = Fix16(picture);
+    return true;
+}
+
+Fix16 FlameFloor(Fix16 x, Fix16 y, Fix16 from, Fix16 to)
+{
+    f32 z = fminf(ToF(to), 7.9f);
+    // The top of the first block under where it was.
+    for (s32 at = static_cast<s32>(floorf(ToF(from) + 0.02f)) - 1; gMap_0x370 && at >= 0 && at < 8; at--)
+    {
+        const gmp_block_info* pBlock = gMap_0x370->GetBlock(static_cast<s32>(floorf(ToF(x))), static_cast<s32>(floorf(ToF(y))), at);
+        if (pBlock && !IS_AIR_TYPE(pBlock->mSlopeType))
+        {
+            z = fmaxf(z, static_cast<f32>(at + 1));
+            break;
+        }
+    }
+    return Fix16(fmaxf(z, 0.0f));
+}
+
 void Reset()
 {
     sNumShots = 0;
@@ -430,6 +484,22 @@ bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown)
     (void)pReach;
     (void)pDown;
     return false;
+}
+bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, Fix16* pPicture)
+{
+    (void)pShooter;
+    (void)pFlame;
+    (void)pRun;
+    (void)pClimb;
+    (void)pPicture;
+    return false;
+}
+Fix16 FlameFloor(Fix16 x, Fix16 y, Fix16 from, Fix16 to)
+{
+    (void)x;
+    (void)y;
+    (void)from;
+    return to;
 }
 void Reset()
 {

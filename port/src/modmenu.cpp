@@ -26,6 +26,7 @@
 #include "saveany.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
+#include "weapon_wheel.hpp"
 #include "winmain.hpp"
 #include <dinput.h>
 #include <math.h>
@@ -278,6 +279,30 @@ const CheatDef kCheats[] = {
 
 // ---- the actions -------------------------------------------------------------------------------------------------
 
+// INFINITE AMMO fills the weapons the game has. The types it was left without (PortWeaponWheel::Cut: only a letter in the
+// HUD) are left alone, and the pair of pistols is filled only for a player who has picked it up.
+bool InfiniteFor(const Weapon* w, s32 type)
+{
+    return !PortWeaponWheel::Cut(type) && (type != weapon_type::dual_pistol || w->HasAmmo());
+}
+
+// The cut types that an earlier INFINITE AMMO handed out (a saved game keeps them) are taken back.
+void ClearCutWeapons(Player* p)
+{
+    for (s32 i = 0; i < 28; i++)
+    {
+        Weapon* w = p->mWeapons[i];
+        if (w && PortWeaponWheel::Cut(i) && w->is_infinite_ammo())
+        {
+            w->SetAmmo(0);
+            if (p->mCurrWeaponIdx == i)
+            {
+                p->mCurrWeaponIdx = -1;
+            }
+        }
+    }
+}
+
 void Upkeep()
 {
     Player* p = Local();
@@ -298,6 +323,7 @@ void Upkeep()
     {
         ped->mWantedPoints = sFrozenWantedPoints;
     }
+    ClearCutWeapons(p);
     if (sInfiniteAmmo || sInstantReload)
     {
         for (s32 i = 0; i < 28; i++)
@@ -307,7 +333,7 @@ void Upkeep()
             {
                 continue;
             }
-            if (sInfiniteAmmo && !w->is_infinite_ammo())
+            if (sInfiniteAmmo && !w->is_infinite_ammo() && InfiniteFor(w, i))
             {
                 w->set_infinite_ammo();
             }
@@ -1032,7 +1058,10 @@ void ToggleInfiniteAmmoSet(s32, bool on)
         }
         if (on)
         {
-            w->set_infinite_ammo();
+            if (InfiniteFor(w, i))
+            {
+                w->set_infinite_ammo();
+            }
         }
         else if (w->is_infinite_ammo())
         {

@@ -122,6 +122,7 @@ void main()
     }
     vec3 rgb = texel.rgb * uSpriteTint.rgb;
     if (uEmissive > 0.5) { REG2_OUT_COLOUR(vec4(rgb, a)); return; }
+    gCloudLit = uFlat < 0.5;
     vec3 lit = Shade(rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
     REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(lit, vWorld)), a));
     return;

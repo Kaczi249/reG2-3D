@@ -24,6 +24,9 @@ bool TppActive();
 // boom, narrower lens, over the right shoulder) follows it, and the aim assist locks only with the pad.
 bool TppAiming();
 
+// First person with AIM held: the player looks through the sights of the gun in his hand, which take the reticle's place.
+bool ThroughSights();
+
 // True when the top-down view is drawn by the 3D pipeline (frame3d.cpp sTopDown3D, turn 486): the world pass from
 // the game's own top-down camera with the game's sprites, instead of the game's 2D frame. The weather's 3D effects
 // and its state push belong to the 3D pipeline there too, and the 2D overlay of MapRenderer::Draw is not seen.

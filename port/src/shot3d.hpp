@@ -26,6 +26,7 @@
 // decides what is hit.
 #pragma once
 
+#include "fix16.hpp"
 #include "types.hpp"
 
 class Ped;
@@ -49,6 +50,12 @@ bool Flight(const Sprite* pSprite, f32* pZ, f32* pDz, f32* pLift = nullptr);
 // that point (frame3d.cpp's ShotFromBarrel). False for every other sprite.
 // `down`: it is aimed at the ground and ends at the point.
 bool Line(const Sprite* pSprite, f32 from[3], f32* pReach, bool* pDown);
+// The way of one of the player's own flames, asked once as it leaves the gun (Particle_4C.cpp.patch): towards the point the
+// crosshair is on, up and down as well. pRun: the part of its step that goes along the map; pClimb: what it climbs in a step;
+// pPicture: how much its picture climbs for each cell along the map, from the muzzle. False: it stays level.
+bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, Fix16* pPicture);
+// The z of a flame that has come down to the ground there: it runs on along it.
+Fix16 FlameFloor(Fix16 x, Fix16 y, Fix16 from, Fix16 to);
 // A new game or a loaded save: the old level's shots are gone.
 void Reset();
 } // namespace PortShot3D

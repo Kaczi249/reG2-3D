@@ -996,10 +996,44 @@ bool AtBelt(const Vec& hand, const Pose& head, float bodyYaw)
     return at.y < -0.40f && at.y > -1.10f && fabsf(at.x) < 0.45f && at.z > -0.40f && at.z < 0.35f;
 }
 
-Vec MagazineWell(const Pose& aim, bool longGun)
+const MagazineWell& WellOf(int weaponType)
 {
-    // In the grip of a pistol, ahead of the grip of a long gun (tools/models/propsmith/weapons.py).
-    return Add(aim.mAt, Turn(aim.mTurn, longGun ? Vec{0.0f, -0.05f, -0.13f} : Vec{0.0f, -0.08f, 0.02f}));
+    static const MagazineWell kNone;
+    static const MagazineWell kPistol = {{0.0f, -0.043f, 0.028f}, {0.0f, 0.949f, -0.316f}, 0.010f, 0.066f, true};
+    static const MagazineWell kPaired = {{0.0f, -0.046f, 0.028f}, {0.0f, 0.949f, -0.316f}, 0.010f, 0.066f, true};
+    static const MagazineWell kSmg = {{0.0f, 0.003f, -0.108f}, {0.0f, 1.0f, 0.0f}, 0.106f, 0.084f, true};
+    static const MagazineWell kLauncher = {{0.0f, 0.002f, -0.119f}, {0.0f, 1.0f, 0.0f}, 0.116f, 0.131f, true};
+    static const MagazineWell kShotgun = {{0.0f, 0.038f, -0.119f}, {0.0f, 1.0f, 0.0f}, 0.0f, 0.041f, false};
+    // The tank is laid into its cradle by its middle.
+    static const MagazineWell kFlamer = {{0.0f, 0.051f, -0.166f}, {0.0f, 1.0f, 0.0f}, 0.0f, 0.0f, false};
+    switch (weaponType) // weapon_type (Source/enums.hpp)
+    {
+        case 0: return kPistol;
+        case 1: case 9: return kSmg;
+        case 2: return kLauncher;
+        case 6: return kShotgun;
+        case 8: return kFlamer;
+        case 10: return kPaired;
+        default: return kNone;
+    }
+}
+
+bool ToWell(const Pose& gun, int weaponType, const Vec& hand, const Vec& thumb, const Vec& fingers, Vec* pWay)
+{
+    const MagazineWell& well = WellOf(weaponType);
+    // The hand closes round the front half of the magazine: its middle line runs a little behind the controller.
+    const Vec tip = Add(hand, Add(Scale(Unit(thumb), well.mTip), Scale(Unit(fingers), well.mTurned ? -0.010f : 0.0f)));
+    *pWay = Sub(Add(gun.mAt, Turn(gun.mTurn, well.mMouth)), tip);
+    return !well.mTurned || Dot(Unit(thumb), Turn(gun.mTurn, well.mWay)) > 0.5f;
+}
+
+float FromMagazine(const Pose& gun, int weaponType, const Vec& hand)
+{
+    const MagazineWell& well = WellOf(weaponType);
+    const Vec off = Sub(hand, Add(gun.mAt, Turn(gun.mTurn, well.mMouth)));
+    const Vec out = Scale(Turn(gun.mTurn, well.mWay), -1.0f);
+    const float along = fminf(fmaxf(Dot(off, out), 0.0f), well.mHangs);
+    return Length(Sub(off, Scale(out, along)));
 }
 
 bool Swing::Update(const Vec& velocity, const Vec& away, float dt, bool touching)

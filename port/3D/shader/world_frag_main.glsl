@@ -158,7 +158,10 @@ void main()
     vec3 dpx = dFdx(vWorld);
     vec3 dpy = dFdy(vWorld);
     float det = duvx.x * duvy.y - duvx.y * duvy.x;
-    float texels = max(length(duvx), length(duvy)) * 64.0;
+    float longest = max(length(duvx), length(duvy)) * 64.0;
+    // Turn 1137: a street or a ramp runs away from the eye along one side of its texels only, and the filter follows that
+    // side (textureGrad): the relief goes by both sides, and reaches up to two and a half times as far.
+    float texels = max(sqrt(length(duvx) * length(duvy)) * 64.0, longest * 0.4);
     // Turn 1130: from five texels a pixel on `fade` below is 0 and the face is flat: all that is left of the relief is
     // which part of it is window, and that only matters after dark. A slope may be a flight of steps, which stay longer.
     bool slope = uParallax > 0.0 && geoN.z > 0.2 && geoN.z < 0.999;
@@ -213,13 +216,17 @@ void main()
           float toTread = d.z < -1e-4 ? across * rise / -d.z : 1e3;
           float toRiser = ahead > 1e-4 ? (1.0 - across) * run / ahead : 1e3;
           float reach = min(min(toTread, toRiser), 2.0 * run);
-          // Which of the two, softened over a pixel at the inner corner and at the nosing.
           float pixel = max(length(vec2(duvx.y, duvy.y)) * 64.0 / rows, 1e-4);
-          float riser = clamp(0.5 + (toTread - toRiser) / max(toTread + toRiser, 1e-4) / pixel * 0.5, 0.0, 1.0);
-          riser = mix(0.5, riser, clamp(min(across, 1.0 - across) / pixel * 2.0, 0.0, 1.0));
-          float there = clamp(across + reach * ahead / run, 0.0, 1.0);
-          float height = clamp(across + reach * d.z / rise, 0.0, 1.0);
-          float drawn = 1.0 - smoothstep(0.16, 0.40, pixel);
+          // Turn 1137: as much riser as the pixel's own stretch of the flight holds, however many steps that is: the
+          // steps melt into their mean far up a long flight, where they used to give way to a bare slope.
+          float corner0 = d.z >= -1e-4 ? 0.0 : ahead <= 1e-4 ? 1.0 : (run / ahead) / (run / ahead + rise / -d.z);
+          vec2 ends = across + vec2(-0.5, 0.5) * pixel;
+          vec2 upTo = floor(ends) * (1.0 - corner0) + max(fract(ends) - corner0, vec2(0.0));
+          float riser = clamp((upTo.y - upTo.x) / pixel, 0.0, 1.0);
+          float many = smoothstep(0.55, 1.2, pixel);
+          float there = mix(clamp(across + reach * ahead / run, 0.0, 1.0), 0.5, many);
+          float height = mix(clamp(across + reach * d.z / rise, 0.0, 1.0), 0.5, many);
+          float drawn = 1.0 - smoothstep(0.30, 0.65, pixel);
           vec2 onTread = vec2(reach * dot(d, T) / tlen, upV * (there - across) * rows / 64.0);
           vec2 onRiser = vec2(onTread.x, upV * ((1.0 - across) * rows - 0.9 + 0.9 * height) / 64.0);
           vec2 near = TileTextureUv(vUv + mix(onTread, onRiser, step(0.5, riser)));
@@ -228,13 +235,17 @@ void main()
           // The riser is seen by the street and not by the sky, and the corner by neither.
           float corner = mix(exp(-(1.0 - there) * run / rise * 1.6), exp(-height * 2.2), riser);
           art = textureGrad(uTile, artUv, duvx * 0.8, duvy * 0.8).rgb;
-          ao *= 1.0 - 0.38 * corner * drawn;
+          ao *= 1.0 - 0.38 * mix(corner, 0.42, many);
           // The edge people tread on is worn paler.
-          art *= 1.0 + 0.16 * drawn * (1.0 - smoothstep(0.04, 0.14, there)) * (1.0 - riser);
-          stepN = normalize(mix(geoN, mix(vec3(0.0, 0.0, 1.0), -gStepUp, riser), drawn));
+          art *= 1.0 + 0.16 * mix(1.0 - smoothstep(0.04, 0.14, there), 0.09, many) * (1.0 - riser);
+          // From below, past the height of the eye, only risers are left to see: the worn lip along each one's top and the
+          // shade at its foot are what tells them apart up there.
+          float lip = clamp((height - 0.74) / max(0.12, pixel * 0.5), 0.0, 1.0);
+          art *= 1.0 + 0.34 * riser * mix(lip, 0.20, many);
+          stepN = normalize(mix(vec3(0.0, 0.0, 1.0), -gStepUp, riser));
           lieN = stepN;
-          gStep = vec4(drawn, there, height, rise / run);
-          gFacetLean = mix(1.1, 0.25, drawn);
+          gStep = vec4(1.0, there, height, rise / run);
+          gFacetLean = 0.25;
           relief = vec4(128.0 / 255.0, 128.0 / 255.0, 1.0, 0.5);
           nt = vec3(0.0, 0.0, 1.0);
         }
@@ -417,6 +428,12 @@ void main()
   }
 #ifdef REG2_PATH_LIT
   gPathNook = clamp(ao / max(aoBaked, 0.05), 0.0, 1.0);
+#endif
+#if !defined(REG2_LOW)
+  {
+    vec3 turnX = dFdx(n), turnY = dFdy(n);
+    gNormalTurn = dot(turnX, turnX) + dot(turnY, turnY);
+  }
 #endif
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade, geoN));
   lit = max(lit, paneGlow * SceneEmit) + waterMirror;

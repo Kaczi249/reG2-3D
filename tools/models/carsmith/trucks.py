@@ -412,13 +412,24 @@ def food_body(c, prop):
 
 def hotdog(c, top):
     z, cx = c.st["z"], c.st["cx"]
-    zz = lambda t: z(48) + (z(160) - z(48)) * t
     m = 27
+
+    def bun(M, n, pts, k):
+        """The bun lies on the roof of the cab, not in it: its underside came through the ceiling over the driver."""
+        t = Mesh()
+        sweep(t, n, pts, UP, circle(.076, 24, .090), scale=k)
+        for p, nn, u in t.parts[n]:
+            p = p.copy()
+            for q in np.where((p[:, 2] < c.hull.ztl + c.st["tail_d"]) & (p[:, 1] < top + .055))[0]:
+                hit = c.hull.surface.cast((p[q, 0], 5.0, p[q, 2]), (0, -1, 0))
+                if hit:
+                    p[q, 1] = max(p[q, 1], hit[0][1] - .003)
+            M.tris(n, p, nn, u)
     for s in (1, -1):            # the bun
         t = .5 - .5 * np.cos(np.linspace(0, np.pi, m))      # closer together at the round ends
         pts = np.stack([np.full(m, s * 17 * cx), np.full(m, top + .055), z(48) + (z(158) - z(48)) * t], 1)
         k = np.sqrt(np.clip(1 - np.abs(2 * t - 1) ** 6, .0004, 1))
-        painted(c, lambda M, n: sweep(M, n, pts, UP, circle(.076, 24, .090), scale=k), plan=True, up="bun")
+        painted(c, lambda M, n: bun(M, n, pts, k), plan=True, up="bun")
     n = 31
     t = .5 - .5 * np.cos(np.linspace(0, np.pi, n))
     pts = np.stack([np.zeros(n), top + .110 + .018 * np.sin(np.pi * t), z(38) + (z(165) - z(38)) * t], 1)
@@ -456,13 +467,14 @@ def row(n, family, ws, cab, roof, hood, **kw):
 
 CAB = dict(tail_from_sprite=False, tail_in=.0, tail_d=.016, tail_exp=.35, tail_c=.17, tail_glass=(.13, .68, .86, .010), quarter=False, rim="truck",
            glass_frame="car_trim", quarter_min=.10, wheel=.082, tyre=.050)
-row(4, "van", (22, 28, 6), 36, 32, (22, 30), cab_end=62.5, load=bank, H=.48, H_all=.61, split_front=.008, grille=MOUTH(.10, .22, .36, 5), lamps=("round", .019, .36, .74), **CAB)
-row(52, "van", (28, 36, 5), 36, 32, (23, 31), cab_end=71.5, load=swat, H=.48, H_all=.60, split_front=.016, grille=MOUTH(.09, .22, .34, 4), lamps=("round", .018, .34, .76), extras=("lightbar",), **CAB)
+BLIND = dict(CAB, tail_glass=None)      # the load stands right behind the cab: a rear window showed nothing but its dark front wall
+row(4, "van", (22, 28, 6), 36, 32, (22, 30), cab_end=62.5, load=bank, H=.48, H_all=.61, split_front=.008, grille=MOUTH(.10, .22, .36, 5), lamps=("round", .019, .36, .74), **BLIND)
+row(52, "van", (28, 36, 5), 36, 32, (23, 31), cab_end=71.5, load=swat, H=.48, H_all=.60, split_front=.016, grille=MOUTH(.09, .22, .34, 4), lamps=("round", .018, .34, .76), extras=("lightbar",), **BLIND)
 row(7, "van", (46.5, 51.5, 3), 27, 23, (13, 23), cab_end=83, load=boxtruck, H=.50, H_all=.62, split_front=.005, grille=TALL(.050, .050, .0, .10, 9), nose_h=.62, cowl_h=.65,
-    hood_crown=.10, lamps=("stand", .022, 10, 19), open_wheels=True, **dict(CAB, wheel=.108, tyre=.058))
-row(17, "van", (30.5, 35, 4), 33, 27, (20, 30), cab_end=72, load=fire, H=.56, H_all=.60, split_front=.006, grille=MOUTH(.09, .24, .38, 5), lamps=("round", .019, .40, .70), **dict(CAB, wheel=.108, tyre=.056))
+    hood_crown=.10, lamps=("stand", .022, 10, 19), open_wheels=True, **dict(BLIND, wheel=.108, tyre=.058))
+row(17, "van", (30.5, 35, 4), 33, 27, (20, 30), cab_end=72, load=fire, H=.56, H_all=.60, split_front=.006, grille=MOUTH(.09, .24, .38, 5), lamps=("round", .019, .40, .70), **dict(BLIND, wheel=.108, tyre=.056))
 row(21, "van", (40.5, 45, 3), 24, 19, (16, 24), cab_end=77, load=garbage, H=.52, H_all=.62, split_front=.005, grille=("twin", .075, .32, .52, 5), lamps=("round", .019, .42, .80), nose_h=.60,
-    cowl_h=.65, **dict(CAB, wheel=.104, tyre=.056))
+    cowl_h=.65, **dict(BLIND, wheel=.104, tyre=.056))
 row(58, "van", (25, 28.5, 2), 32, 27, (20, 28), cab_end=66, load=tow, H=.48, H_all=.53, split_front=.005, grille=MOUTH(.10, .24, .40, 5), lamps=("round", .020, .42, .72), nose_h=.58, cowl_h=.64, **CAB)
 row(63, "van", (31.5, 36, 3), 31, 27, (18, 29), cab_end=72, load=tractor, H=.54, H_all=.70, split_front=.006, grille=TALL(.085, .085, .0, .10, 9), lamps=("round", .024, .36, .82), nose_h=.60,
     extras=("airhorns",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
@@ -470,7 +482,7 @@ row(64, "van", (27, 36, 3), 32, 28, (22, 30), cab_end=73.5, load=tractor, H=.56,
     extras=("airhorns",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
 for _n in (23, 24, 25, 26, 27, 85):
     row(_n, "van", (25.5, 30, 3), 38, 34, (21, 30), cab_end=63.5, load=(lambda f: lambda c: food_body(c, f))({27: icecream}.get(_n, hotdog)), H=.44, H_all=.58,
-        split_front=.0125, grille=MOUTH(.10, .24, .38, 5), lamps=("round", .019, .40, .74), **dict(CAB, wheel=.080))
+        split_front=.0125, grille=MOUTH(.10, .24, .38, 5), lamps=("round", .019, .40, .74), **dict(BLIND, wheel=.080))
 row(73, "van", (31, 36, 7), 31, 26, (17, 29), cab_end=72, load=tractor, H=.46, H_all=.50, wreck=True, wheel_rows=(26, 100), **dict(CAB, wheel=.092, tyre=.056))
 row(79, "van", (46, 52, 4), 29, 25, (15, 25), cab_end=82, load=boxtruck, H=.46, H_all=.56, wreck=True, wheel_rows=(30, 160), open_wheels=True, **dict(CAB, wheel=.108, tyre=.058))
 

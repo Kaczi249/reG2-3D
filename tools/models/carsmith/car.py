@@ -3,6 +3,7 @@ import numpy as np
 
 import parts as P
 from core import Mesh, Outline, frame, rmin, rounded_box, rrect, circle, smin, smoothstep, sweep, unit
+from interior import shell_half
 from hull import BOOT, Curve, DECK, FLANK, HOOD, Hull, NOSE, Outline2D, REAR, ROOF, Region, SCREEN, TAIL, TOP, WALL, gauss
 from uv import Sheet
 
@@ -54,6 +55,9 @@ class Car(object):
             n = len(self.o.half) - 3
             self.o.half[n:], self.o.raw[n:] = self.o.half[n - 1], self.o.raw[n - 1]
         self.m = Mesh()
+        if st["even"]:
+            self.o.straighten(st["even"] * st["cx"])
+            self.m.side = self.o.width      # (belly.ease leaves the straight side straight)
         self.doors = doors_of(spec) if not st.get("wreck") else []
         for d in self.doors:
             if st["door_swing"]:
@@ -548,30 +552,56 @@ class Car(object):
     def wheels(self):
         st, h, m = self.st, self.hull, self.m
         w = st["tyre"]
+        shell = shell_half(self)
         for k, (z, r) in enumerate(self.axles):
             half = self.flank_at(z, r)
             x = half - .010 - (.006 if st["skirt"] and k else 0)
+            covered = st["skirt"] and k == len(self.axles) - 1
+            # Out to the body wherever that is: beside a fender that swells behind the wheel one looked past the drum into the cabin.
+            out = half - .030 if covered else lambda y, q: np.maximum(half - .012, shell(y, q))
             for s in (1, -1):
                 P.wheel(m, s * x, r, z, s, r, w, st["rim"])
-                P.arch_liner(m, s, half - (.030 if st["skirt"] and k == len(self.axles) - 1 else .012), max(half - w - .035, .03), r, z, r * st["arch"] + .003, st["sill"] * st["H"])
+                P.arch_liner(m, s, out, max(half - w - .035, .03), r, z, r * st["arch"] + .003, st["sill"] * st["H"])
             sweep(m, "car_trim", [(-x, r, z), (x, r, z)], (0, 1, 0), circle(.009, 6), caps=False)
 
     def flank_at(self, z, r):
         return min(float(self.hull.W(q)) for q in (z, z - r * .5, z + r * .5))
 
     def floor(self):
-        """The pan between the sills, notched round the wheels."""
+        """The pan between the sills, notched round the wheels. At the two ends the body's wall stops well over it: an apron
+        carries the wall on down to the pan, and the pan ends along the apron's foot. Without it the bare slab and the
+        carpet looked out under the bumpers, and the slab's square corners past the rounded ones of the body."""
         h, m, st = self.hull, self.m, self.st
         y = st["sill"] * st["H"] + .004
-        z = np.unique(np.concatenate([np.linspace(h.zn + .02, h.ztl - .02, 24)]
+        z = np.unique(np.concatenate([np.linspace(h.zn, h.ztl, 26)]
                                      + [[a - self.arch_r, a - self.arch_r + .001, a + self.arch_r - .001, a + self.arch_r] for a, _ in self.axles]))
         w = np.maximum(h.Wlow(z) - st["tuck"] - .001, .02)
         for a, _ in self.axles:
             on = np.abs(z - a) < self.arch_r - .0005
             w = np.where(on, np.minimum(w, w - st["tyre"] - .030), w)
-        g = np.stack([np.stack([-w, np.full_like(z, y), z], 1), np.stack([w, np.full_like(z, y), z], 1)], 1)
+        k = np.linspace(-1, 1, 21)
+        front, rear = self._apron(True, k, y), self._apron(False, k, y)
+        x = w[:, None] * k
+        g = np.stack([x, np.full_like(x, y), np.broadcast_to(z[:, None], x.shape)], 2)
+        order = lambda foot: (np.sort(foot[:, 0]), foot[np.argsort(foot[:, 0]), 2])
+        g[..., 2] = np.clip(g[..., 2], np.interp(x, *order(front)), np.interp(x, *order(rear)))
+        g[0], g[-1] = front, rear
         m.grid("car_trim", g, np.broadcast_to((0, -1.0, 0), g.shape))
         sweep(m, "car_trim", [(0, y - .008, h.zn + .02), (0, y - .008, h.ztl - .02)], (0, 1, 0), rrect(.035, .010, .004, 1))
+
+    def _apron(self, front, k, y):
+        """The wall under an end of the body, from its lower edge down to the pan; -> its foot, for x from -1 to 1 (`k`)."""
+        p, nc = self.hull.surface.p, self.hull.nc
+        rows = p[nc::-1] if front else p[-nc - 1:]          # from the last station round to the lower edge
+        edge = rows[:, 0]                                   # the corner of the sill, as it goes round the end
+        lip = rows[-1]
+        s = np.argsort(lip[:, 0], kind="stable")
+        back = np.interp(np.abs(edge[-1, 0]) * k, lip[s, 0], lip[s, 2]) - edge[-1, 2]
+        g = np.stack([np.abs(edge[:, 0])[:, None] * k, np.broadcast_to(np.maximum(edge[:, 1], y)[:, None], (len(edge), len(k))),
+                      edge[:, 2][:, None] + back], 2)
+        n = np.cross(g[1, len(k) // 2] - g[0, len(k) // 2], g[0, len(k) // 2 + 1] - g[0, len(k) // 2])
+        self.m.grid("car_paint", g, flip=(n[2] > 0) == front)
+        return g[0]
 
     def cabin(self):
         """Lining, seats, dashboard and controls: interior.py."""
@@ -702,7 +732,7 @@ class Car(object):
         st, h = self.st, self.hull
         for s in (1, -1):
             w = self.windows[s]
-            if w and not st["gull"]:
+            if w and st["gutter"] and not st["gull"]:
                 pts, nn = self.wall_line(s, max(min(a for a, b in w) + .004, st["zh"] + .004), min(max(b for a, b in w) - .004, st["zr"] - .004), lambda z: self.win_top(z) + st["rail"] * .70 + .0040)
                 if len(pts) > 2:
                     k = np.clip(np.minimum(np.linspace(0, 6, len(pts)), np.linspace(6, 0, len(pts))) + .25, 0, 1)
@@ -771,6 +801,10 @@ class Car(object):
         st, h, m = self.st, self.hull, self.m
         kind, r, y, xf = st["lamps"][:4]
         x0, r = self.lamp_place()
+        pair = [(x0 - k * r * 2.5, r, y) for k in range(2 if kind == "twin" else 1)]
+        if st["lamps_in"]:       # a second, smaller lamp on either side, on the face itself
+            c, r1, y1 = st["lamps_in"]
+            pair.append((c * st["cx"], r1 * st["lamp_size"], y1))
         for s in (1, -1):
             if kind == "stand":      # free-standing lamps between bonnet and wing: `y` = rows behind the nose, `xf` = columns
                 z = st["z"](y)
@@ -786,8 +820,8 @@ class Car(object):
                 P.lamp(m, p[0] - n[0] * r * .1, unit(n[0] + P.FWD * .8), r, sx=1.0, sy=1.35, depth=.18, bezel="car_trim")
                 m.whole(had)
                 continue
-            for k in range(2 if kind == "twin" else 1):
-                x = s * (x0 - k * r * 2.5)
+            for x, r, y in pair:
+                x = s * x
                 hit = h.front(x, y * st["H"])
                 if hit is None:
                     continue
@@ -796,6 +830,10 @@ class Car(object):
                     low = h.front(x, y * st["H"] - r * .8)
                     if low is not None and p[2] - low[0][2] > r * .5:
                         p = p + [0, r * .25, -min(p[2] - low[0][2] - r * .2, r * 2.5)]
+                if st["lamps_in"] and x * s == x0:       # between the face and the wing: clear of both all round
+                    ring = [h.front(x + r * 1.15 * np.cos(q), y * st["H"] + r * 1.15 * np.sin(q)) for q in np.arange(8) * np.pi / 4]
+                    p = np.array([p[0], y * st["H"], min(p[2], np.mean(sorted(q[0][2] for q in ring if q is not None)[:3]) + r * .35)])
+                    n = P.FWD
                 ax = unit(P.FWD * 1.6 + n * [.5, .35, .6])
                 if kind == "square":
                     had = m.counts()

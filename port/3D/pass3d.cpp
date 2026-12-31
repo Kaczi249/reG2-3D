@@ -1,3 +1,4 @@
+#include "models3d_draw.hpp"
 #include "pass3d.hpp"
 #include "xr_session.hpp"
 
@@ -16,6 +17,7 @@
 // Turn 962: the view change's veil and defocus, which the composite draws on the picture it puts into the game's frame.
 #include "frame3d.hpp"
 #include "heat_haze.hpp"
+#include "../src/blastextras.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 #include "settings.hpp"
@@ -280,6 +282,27 @@ bool PostEnabled()
     return sOn;
 }
 
+// The temporal anti-aliasing's state (shader/taa.glsl). TaaBegin decides the frame's jitter ahead of the colour pass,
+// TaaValues hands the resolve its rows and TaaEnd puts the camera straight again for whatever is drawn next.
+float sTaaJitter[2]; // of the projection, in half pictures
+bool sTaaFrame;
+bool sTaaGlRefused;
+unsigned int sTaaCount;
+Camera sTaaLast;
+bool sTaaLastValid;
+Uint64 sTaaLastNs;
+int sTaaLastW, sTaaLastH;
+GLuint sTaaTex[2], sTaaFbo[2];
+GLuint sJoinTex, sJoinFbo; // the target with the light gather over it
+int sJoinW, sJoinH;
+PortShader::Program sJoinProgram;
+int sTaaW, sTaaH, sTaaNow;
+bool sTaaKept; // sTaaTex[sTaaNow] holds the last frame's picture
+bool sTaaDrawn; // and this frame's
+PortShader::Program sTaaProgram;
+bool sTaaTried;
+void TaaBegin();
+
 // V4's per-frame composite: every 3D frame is rendered by the Vulkan backend and its picture is put into the GL
 // frame in place of the GL 3D target. The GL passes still run — they are what feeds the model and shadow capture
 // the Vulkan shot replays (V5 retires them). Turn 353: the RENDERER option in the GRAPHICS menu picks the API —
@@ -470,6 +493,7 @@ struct LampSlot
     // How far from the slot's own centre the shadow pass has to draw casters (the pool's radius, not the far plane:
     // a vertical lamp has its camera a hundred cells up, and culling by that would draw the whole city).
     float mReach;
+    float mWidth; // half the width of the light itself, in cells: how fast its shadows' edges open
     // How much of its shadow it has, 0..1 (BeginLampShadows).
     float mShare;
 };
@@ -504,6 +528,7 @@ bool sVkFrameValid;
 // Turn 321: this frame went into the Vulkan backend's shared image — the composite samples an imported texture
 // instead of uploading pixels.
 bool sVkFrameShared;
+int sVkOutW, sVkOutH; // the size of the picture that shot wrote
 // Turn 321: set once GL has shown it cannot import the shared frame (no GL_EXT_memory_object_fd, or an import that
 // failed); the backend then reads the pixels back again instead of leaving frames with no picture.
 bool sVkSharedBlocked;
@@ -522,7 +547,7 @@ GLint qBloom, qFxaa, qTone;
 GLint qSunCloud;
 // Turn 921: the 3D views' heat shimmer — how many sources uHeat holds, the sources themselves (x, y, z, level), and
 // GTA2_HAZE3D_DEBUG's colour ramp (uHeatDebug).
-GLint qHeatCount, qHeat, qHeatDebug;
+GLint qHeatCount, qHeat, qHeatDebug, qWave;
 // Turn 962: the view change's veil and defocus on both programs that put the 3D picture into the game's frame (the
 // GL post pass and the composite of present.frag.glsl — the latter also draws the Vulkan picture).
 GLint qVeil, qVeilBlur, qVeilAspect;
@@ -1097,6 +1122,7 @@ void BuildLampSlotTable(std::vector<unsigned char>& out)
         pFwd[1] = lamp.mFwd.mY;
         pFwd[2] = lamp.mFwd.mZ;
         reinterpret_cast<float*>(pRaw + 6 * arrayBytes + row)[0] = lamp.mTan;
+        reinterpret_cast<float*>(pRaw + 6 * arrayBytes + row)[1] = lamp.mWidth;
         float* pNearFar = reinterpret_cast<float*>(pRaw + 7 * arrayBytes + row);
         pNearFar[0] = lamp.mNear;
         pNearFar[1] = lamp.mFar;
@@ -2186,6 +2212,7 @@ bool Ensure(GLRenderer* pRenderer)
     qHeatCount = PortShader::Uniform(gl, sPostProgram, "uHeatCount");
     qHeat = PortShader::Uniform(gl, sPostProgram, "uHeat[0]");
     qHeatDebug = PortShader::Uniform(gl, sPostProgram, "uHeatDebug");
+    qWave = PortShader::Uniform(gl, sPostProgram, "uWave[0]");
     // The two-part sky first; a driver that refuses it, or the switch, gets the sky in one piece.
     const char* pSplit = getenv("REG2_3D_CLOUDSCALE");
     sSkySplit = !(pSplit && atof(pSplit) >= 1.0);
@@ -2642,6 +2669,8 @@ int BeginLampShadows(const Vec3& centre)
         out.mIndex = candidates[k].mIndex;
         out.mPos = light.mPos;
         out.mShadowPos = light.mPos;
+        // Turn 1137: half the width of what shines, in cells: a headlamp's glass, a lamp's globe, a wide sign or a fire.
+        out.mWidth = light.mBeam > 0.5f ? 0.022f : fminf(0.022f + 0.005f * light.mRange, 0.055f);
         plainOf[slot] = candidates[k].mPlain, edgeOf[slot] = candidates[k].mEdge;
         // The light's own direction: a beam points along (mDirX, mDirY), tilted down a little so the cone reaches the
         // road; a plain lamp shines straight down (its pool is under it).
@@ -3333,6 +3362,7 @@ void DrawCloudMap(const GLFuncs& gl)
 
 void Begin()
 {
+    TaaBegin();
     // Turn 306: in Vulkan-only mode the GL 3D target is never shown, so its clear and sky are not drawn either.
     if (!sReady || VulkanOnly())
     {
@@ -3417,6 +3447,231 @@ void DrawSky()
 // field keeps the player sharp. Disabled with REG2_3D_NOPOST=1; each effect can be scaled from the environment.
 namespace
 {
+float Halton(unsigned int index, unsigned int base)
+{
+    float value = 0.0f, part = 1.0f;
+    for (; index > 0; index /= base)
+    {
+        part /= static_cast<float>(base);
+        value += part * static_cast<float>(index % base);
+    }
+    return value;
+}
+
+void TaaBegin()
+{
+    sTaaJitter[0] = sTaaJitter[1] = 0.0f;
+    sTaaDrawn = false;
+    sTaaFrame = sReady && sCamera.mValid && TaaOn();
+    if (!sTaaFrame)
+    {
+        sTaaLastValid = sTaaKept = false;
+        return;
+    }
+    // A smaller target needs more of them to have looked everywhere inside the frame's own pixels.
+    const float ratio = static_cast<float>(sFrameHeight) / static_cast<float>(sHeight);
+    const unsigned int steps = ratio > 1.6f ? 32u : (ratio > 1.1f ? 16u : 8u);
+    const unsigned int step = sTaaCount++ % steps + 1u;
+    sTaaJitter[0] = (Halton(step, 2) - 0.5f) * 2.0f / static_cast<float>(sWidth);
+    sTaaJitter[1] = (Halton(step, 3) - 0.5f) * 2.0f / static_cast<float>(sHeight);
+}
+
+// The rows of shader/taa.glsl, and this frame becomes the last one: once a frame. `topDown`: the picture's first row is the
+// top one (Vulkan), so everything that points up is turned over.
+void TaaValues(float pRows[kTaaRows][4], bool topDown)
+{
+    memset(pRows, 0, sizeof(float) * kTaaRows * 4);
+    const Camera& now = sCamera;
+    const Uint64 ns = SDL_GetTicksNS();
+    const Camera& last = sTaaLastValid ? sTaaLast : now;
+    const float ex = now.mEye.mX - last.mEye.mX, ey = now.mEye.mY - last.mEye.mY, ez = now.mEye.mZ - last.mEye.mZ;
+    const float ahead = now.mFwd.mX * last.mFwd.mX + now.mFwd.mY * last.mFwd.mY + now.mFwd.mZ * last.mFwd.mZ;
+    // A cut, another size or a pause in between: nothing of the old picture is of use.
+    const bool fresh = !sTaaLastValid || ex * ex + ey * ey + ez * ez > 9.0f || ahead < 0.5f || ns - sTaaLastNs > 400000000ull ||
+                       sTaaLastW != sFrameWidth || sTaaLastH != sFrameHeight;
+    if (fresh && EnvStrength("REG2_3D_TAADBG", 0.0f) > 0.0f)
+    {
+        fprintf(stderr, "[taa] history dropped: known %d, moved %.2f cells, ahead %.3f, %.0f ms since\n", sTaaLastValid ? 1 : 0,
+                sqrtf(ex * ex + ey * ey + ez * ez), ahead, static_cast<double>(ns - sTaaLastNs) * 1e-6);
+    }
+    const float turn = topDown ? -1.0f : 1.0f;
+    const auto put = [&](int row, const Vec3& v, float sign, float w) {
+        pRows[row][0] = v.mX * sign;
+        pRows[row][1] = v.mY * sign;
+        pRows[row][2] = v.mZ * sign;
+        pRows[row][3] = w;
+    };
+    const float eye[3] = {now.mEye.mX, now.mEye.mY, now.mEye.mZ};
+    float onLens = 0.0f;
+    const int boxes = PortModels3DDraw::MovingBoxes(eye, pRows + 12, kTaaBoxes, &onLens);
+    put(0, now.mEye, 1.0f, now.mNear > 0.0f ? now.mNear : 0.05f);
+    put(1, now.mRight, 1.0f, now.mTanHalfFov * now.mAspect);
+    put(2, now.mUp, turn, now.mTanHalfFov);
+    put(3, now.mFwd, 1.0f, 220.0f);
+    put(4, last.mEye, 1.0f, onLens);
+    put(5, last.mRight, 1.0f, last.mTanHalfFov * last.mAspect);
+    put(6, last.mUp, turn, last.mTanHalfFov);
+    put(7, last.mFwd, 1.0f, fresh ? 1.0f : 0.0f);
+    const auto size = [&](int row, int w, int h) {
+        pRows[row][0] = static_cast<float>(w);
+        pRows[row][1] = static_cast<float>(h);
+        pRows[row][2] = 1.0f / static_cast<float>(w);
+        pRows[row][3] = 1.0f / static_cast<float>(h);
+    };
+    size(8, sWidth, sHeight);
+    size(9, sFrameWidth, sFrameHeight);
+    pRows[10][0] = 0.5f * sTaaJitter[0];
+    pRows[10][1] = 0.5f * sTaaJitter[1] * turn;
+    pRows[10][2] = static_cast<float>(boxes);
+    pRows[10][3] = EnvStrength("REG2_3D_TAAVIEW", 0.0f);
+    pRows[11][0] = EnvStrength("REG2_3D_TAAFRAMES", 12.0f);
+    pRows[11][1] = EnvStrength("REG2_3D_TAACLIP", 1.5f);
+    pRows[11][2] = EnvStrength("REG2_3D_TAACLIPMOVE", 1.0f);
+    sTaaLast = now;
+    sTaaLastValid = true;
+    sTaaLastNs = ns;
+    sTaaLastW = sFrameWidth;
+    sTaaLastH = sFrameHeight;
+}
+
+void TaaEnd()
+{
+    sTaaJitter[0] = sTaaJitter[1] = 0.0f;
+}
+
+// The light gather over the target, ahead of the history (the post program's PostJoined): its distances move with the
+// jitter, so behind the history every edge would flicker.
+bool JoinGather(const GLFuncs& gl)
+{
+    if (!sJoinProgram.mOk)
+    {
+        return false;
+    }
+    if (!sJoinTex)
+    {
+        gl.glGenTextures(1, &sJoinTex);
+        gl.glGenFramebuffers(1, &sJoinFbo);
+    }
+    if (sJoinW != sWidth || sJoinH != sHeight)
+    {
+        sJoinW = sWidth;
+        sJoinH = sHeight;
+        BindUnit(gl, 0, sJoinTex);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, sWidth, sHeight, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, sJoinFbo);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sJoinTex, 0);
+    }
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sJoinFbo);
+    gl.glViewport(0, 0, sWidth, sHeight);
+    gl.glUseProgram(sJoinProgram.mId);
+    BindUnit(gl, 5, sGatherTex[5]);
+    BindUnit(gl, 3, sGatherTex[3]);
+    BindUnit(gl, 2, sGatherTex[2]);
+    BindUnit(gl, 1, sDepthTex);
+    BindUnit(gl, 0, sColourTex);
+    const auto at = [&](const char* pName) { return PortShader::Uniform(gl, sJoinProgram, pName); };
+    gl.glUniform1i(at("uImage"), 0);
+    gl.glUniform1i(at("uDepth"), 1);
+    gl.glUniform1i(at("uGatherSurface"), 2);
+    gl.glUniform1i(at("uGatherAirTex"), 3);
+    gl.glUniform1i(at("uHalfDepth"), 5);
+    gl.glUniform1f(at("uFlipY"), 1.0f);
+    gl.glUniform1f(at("uNear"), 0.05f);
+    gl.glUniform1f(at("uFar"), 220.0f);
+    gl.glUniform2f(at("uGatherDim"), static_cast<float>(sGatherW), static_cast<float>(sGatherH));
+    gl.glBindVertexArray(sVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    return true;
+}
+
+// OpenGL's resolve. True when sTaaTex[sTaaNow] is this frame's picture at the frame's own size.
+bool RunTaa(const GLFuncs& gl, bool gathered)
+{
+    if (!sTaaFrame || sTaaGlRefused)
+    {
+        return false;
+    }
+    if (!sTaaTried)
+    {
+        sTaaTried = true;
+        char head[96];
+        snprintf(head, sizeof(head), "#define REG2_TAA_BOXES %d\n#define REG2_TAA_ROWS %d\n", kTaaBoxes, kTaaRows);
+        std::string text = PortShaderText::kTaaFrag;
+        const size_t body = text.find("void main");
+        text = std::string(head) + text.substr(0, body) + PortShaderText::kTaa + text.substr(body);
+        sTaaProgram = PortShader::Build(gl, sEs, kPresentVS, text.c_str(), "render3d/taa");
+        const std::string join = "#define REG2_JOIN 1\n#define REG2_HALF_INPUT 1\nuniform highp sampler2D uHalfDepth;\n" +
+                                 std::string(kPostFS);
+        sJoinProgram = PortShader::Build(gl, sEs, kPresentVS, join.c_str(), "render3d/join");
+    }
+    if (sTaaProgram.mOk && (sTaaW != sFrameWidth || sTaaH != sFrameHeight || !sTaaTex[0]))
+    {
+        if (!sTaaTex[0])
+        {
+            gl.glGenTextures(2, sTaaTex);
+            gl.glGenFramebuffers(2, sTaaFbo);
+        }
+        sTaaW = sFrameWidth;
+        sTaaH = sFrameHeight;
+        sTaaKept = false;
+        for (int i = 0; i < 2; i++)
+        {
+            BindUnit(gl, 0, sTaaTex[i]);
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, sTaaW, sTaaH, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            gl.glBindFramebuffer(GL_FRAMEBUFFER, sTaaFbo[i]);
+            gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sTaaTex[i], 0);
+            const GLenum buffer = GL_COLOR_ATTACHMENT0;
+            gl.glDrawBuffers(1, &buffer);
+            sTaaGlRefused = sTaaGlRefused || gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE;
+        }
+    }
+    if (!sTaaProgram.mOk || !sJoinProgram.mOk || sTaaGlRefused)
+    {
+        sTaaGlRefused = true;
+        fprintf(stderr, "[render3d] no temporal anti-aliasing: its program or its half-float pictures are refused\n");
+        return false;
+    }
+    float rows[kTaaRows][4];
+    TaaValues(rows, false);
+    if (!sTaaKept)
+    {
+        rows[7][3] = 1.0f;
+    }
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glDepthMask(GL_FALSE);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    const bool joined = gathered && JoinGather(gl);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sTaaFbo[1 - sTaaNow]);
+    gl.glViewport(0, 0, sTaaW, sTaaH);
+    gl.glUseProgram(sTaaProgram.mId);
+    BindUnit(gl, 2, sTaaTex[sTaaNow]);
+    BindUnit(gl, 1, sDepthTex);
+    BindUnit(gl, 0, joined ? sJoinTex : sColourTex);
+    gl.glUniform1i(PortShader::Uniform(gl, sTaaProgram, "uTaaColour"), 0);
+    gl.glUniform1i(PortShader::Uniform(gl, sTaaProgram, "uTaaDepth"), 1);
+    gl.glUniform1i(PortShader::Uniform(gl, sTaaProgram, "uTaaHistory"), 2);
+    gl.glUniform1f(PortShader::Uniform(gl, sTaaProgram, "uFlipY"), 1.0f);
+    gl.glUniform4fv(PortShader::Uniform(gl, sTaaProgram, "uTaa[0]"), kTaaRows, &rows[0][0]);
+    gl.glBindVertexArray(sVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    BindUnit(gl, 0, sColourTex);
+    sTaaNow = 1 - sTaaNow;
+    sTaaKept = sTaaDrawn = true;
+    return true;
+}
+
 // The post pass's values — the one source PostProcess (GL uniforms) and GetPostFrameValues (the Vulkan PostFrame
 // block) both read. `pAdvancePrev` moves the motion blur's previous camera forward after the values were taken: the
 // GL pass does it once per frame; the Vulkan shot (taken before the GL pass in the same frame) reads the previous
@@ -3454,6 +3709,8 @@ struct PostValues
     float mHeat[kPostHeatMax][4];
     // GTA2_HAZE3D_DEBUG=1: show the heat as a colour ramp (row 15.z, the GL uHeatDebug).
     float mHeatDebug;
+    // Turn 1145: the shock waves (rows 25..32, uWave[]).
+    float mWave[kPostWaveMax * 2][4];
 };
 
 // Turn 896: the cloud deck's noise on the CPU — the exact copy of sky.frag.glsl's Hash / Noise / CloudBaseField /
@@ -3697,6 +3954,8 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     // Turn 921: the 3D views' heat shimmer — the fires of the heat haze module (the same list the 2D view's mask
     // draws), as world positions the post shader projects into the picture.
     p->mHeatCount = PortHeatHaze::Sources3D(&p->mHeat[0][0], kPostHeatMax);
+    memset(p->mWave, 0, sizeof(p->mWave));
+    PortBlastExtras::ShockWaves(p->mWave, kPostWaveMax);
     const char* pHeatDbg = getenv("GTA2_HAZE3D_DEBUG");
     p->mHeatDebug = (pHeatDbg && *pHeatDbg && atoi(pHeatDbg) != 0) ? 1.0f : 0.0f;
     // Turn 901: REG2_3D_SUNCLOUDDBG=1 — the god rays' cloud gate, twice a second.
@@ -3796,6 +4055,7 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
             pRows[16 + i][c] = pv.mHeat[i][c];
         }
     }
+    memcpy(pRows[25], pv.mWave, sizeof(pv.mWave));
 }
 
 // Turn 962: the view change's veil and defocus (PortFrame3D::ViewTransitionVeil / ViewTransitionBlurRadius) that the
@@ -3808,6 +4068,21 @@ void SetViewVeil(GLint veil, GLint blur, GLint aspect)
     gl.glUniform1f(veil, PortFrame3D::ViewTransitionVeil());
     gl.glUniform1f(blur, PortFrame3D::ViewTransitionBlurRadius());
     gl.glUniform1f(aspect, sFrameHeight > 0 ? static_cast<float>(sFrameWidth) / static_cast<float>(sFrameHeight) : 1.0f);
+}
+
+bool TaaOn()
+{
+    if (sTopDownFrame || sStereoTarget || sEyeTarget || sEyeImage || PortShader::LowProfile())
+    {
+        return false;
+    }
+#if defined(REG2_VK3D)
+    if (VulkanFramePath() ? PortVk3D::TaaRefused() : sTaaGlRefused)
+    {
+        return false;
+    }
+#endif
+    return EnvStrength("REG2_3D_TAA", PostEnabled() && PortSettings::AntiAliasing() ? 1.0f : 0.0f) > 0.0f;
 }
 
 bool HdrOn()
@@ -4037,6 +4312,13 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
         pv.mDof = pv.mBlur = 0.0f;
     }
     const bool gathered = RunGather(gl, pv);
+    const bool viewing = EnvStrength("REG2_3D_GATHERVIEW", 0.0f) > 0.0f;
+    const bool resolved = RunTaa(gl, gathered && !viewing);
+    if (resolved)
+    {
+        pv.mFxaa = 0.0f;
+    }
+    const bool postGathers = gathered && (viewing || !resolved);
     BindPictureTarget(pRenderer);
     if (gathered)
     {
@@ -4053,7 +4335,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUseProgram(sPostProgram.mId);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sTaaDrawn ? sTaaTex[sTaaNow] : sColourTex);
     gl.glActiveTexture(GL_TEXTURE0 + 1);
     gl.glBindTexture(GL_TEXTURE_2D, sDepthTex);
     gl.glActiveTexture(GL_TEXTURE0);
@@ -4069,8 +4351,9 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1i(qGatherAir, 3);
     gl.glUniform1i(qHalfDepth, 5);
     gl.glUniform2f(qGatherDim, static_cast<float>(sGatherW), static_cast<float>(sGatherH));
+    gl.glUniform1f(PortShader::Uniform(gl, sPostProgram, "uResolved"), resolved ? 1.0f : 0.0f);
     gl.glUniform1f(qHdrPost, sColourHdr ? 1.0f : 0.0f);
-    gl.glUniform1f(qGatherOn, gathered ? 1.0f + EnvStrength("REG2_3D_GATHERVIEW", 0.0f) : 0.0f);
+    gl.glUniform1f(qGatherOn, postGathers ? 1.0f + EnvStrength("REG2_3D_GATHERVIEW", 0.0f) : 0.0f);
     gl.glUniform1i(qImage, 0);
     gl.glUniform1i(qDepth, 1);
     gl.glUniform1f(qFlip, -1.0f);
@@ -4105,6 +4388,10 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     for (int i = 0; i < kPostHeatMax; i++)
     {
         gl.glUniform4f(qHeat + i, pv.mHeat[i][0], pv.mHeat[i][1], pv.mHeat[i][2], pv.mHeat[i][3]);
+    }
+    for (int i = 0; qWave >= 0 && i < kPostWaveMax * 2; i++) // not in the low profile's program
+    {
+        gl.glUniform4f(qWave + i, pv.mWave[i][0], pv.mWave[i][1], pv.mWave[i][2], pv.mWave[i][3]);
     }
     SetViewVeil(qVeil, qVeilBlur, qVeilAspect);
     gl.glBindVertexArray(sVao);
@@ -4169,6 +4456,7 @@ void Compose(GLRenderer* pRenderer)
     {
         // The post pass already put the frame into the game's target; only its state is left to restore.
         sPostActive = false;
+        TaaEnd();
         pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
                                static_cast<f32>(pRenderer->LogicalHeight()));
         pRenderer->InvalidateState();
@@ -4190,6 +4478,8 @@ void Compose(GLRenderer* pRenderer)
     }
     // The game's own triangles are still queued: they must reach the frame before the overlay does.
     pRenderer->FlushPending();
+    RunTaa(gl, false);
+    TaaEnd();
     BindPictureTarget(pRenderer);
     // The frame's own viewport: the 3D target is sampled across all of it (linear, so a smaller target is stretched).
     gl.glViewport(static_cast<int>(sPresentX * static_cast<float>(sFrameWidth)), 0,
@@ -4210,7 +4500,7 @@ void Compose(GLRenderer* pRenderer)
         // tier is set).
         const float scale = RenderScale();
         float sharpen = 0.0f;
-        if (scale < 0.999f)
+        if (scale < 0.999f && !sTaaDrawn)
         {
             sharpen = (1.0f - scale) * 1.5f;
             const char* pSwitch = getenv("REG2_3D_SHARPEN");
@@ -4231,7 +4521,7 @@ void Compose(GLRenderer* pRenderer)
     SetViewVeil(pVeil, pVeilBlur, pVeilAspect);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sTaaDrawn ? sTaaTex[sTaaNow] : sColourTex);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
@@ -4659,9 +4949,24 @@ bool NoShadowMaps()
     return sOn;
 }
 
+// The camera with the temporal anti-aliasing's part of a pixel in its axes: ProjectWorld divides by the depth along
+// mFwd, so leaning the other two towards it moves the whole picture and nothing else.
+Camera JitteredCamera()
+{
+    Camera camera = sCamera;
+    if (sTaaJitter[0] != 0.0f || sTaaJitter[1] != 0.0f)
+    {
+        const float x = sTaaJitter[0] * camera.mTanHalfFov * camera.mAspect, y = sTaaJitter[1] * camera.mTanHalfFov;
+        const Vec3 f = camera.mFwd;
+        camera.mRight = {camera.mRight.mX + f.mX * x, camera.mRight.mY + f.mY * x, camera.mRight.mZ + f.mZ * x};
+        camera.mUp = {camera.mUp.mX + f.mX * y, camera.mUp.mY + f.mY * y, camera.mUp.mZ + f.mZ * y};
+    }
+    return camera;
+}
+
 void FillFrameValues(FrameValues* p)
 {
-    p->mCamera = sCamera;
+    p->mCamera = JitteredCamera();
     p->mSun = EffectiveSun();
     // A short near plane (0.05 cells): with true clip-space w in ProjectWorld the hardware clips geometry behind the
     // eye, and a camera zoomed right up to the character against a wall still keeps his body in front of the near
@@ -5477,7 +5782,30 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     // Turn 1130: and as on OpenGL not at all where the tier leaves the pass out (REG2_3D_POST=0): the integrated GPUs paid
     // for a full pass that their setting had switched off.
     vk.mWithPost = PostEnabled() && (!TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f ||
-                                     vk.mPost.mRows[24][0] > 0.0f);
+                                     vk.mPost.mRows[24][0] > 0.0f || vk.mPost.mRows[26][0] > 0.0f);
+    vk.mWithTaa = sTaaFrame && !eyeShot;
+    if (vk.mWithTaa)
+    {
+        if (!vk.mWithPost)
+        {
+            // The pass brings the picture into the frame here; the effects the tier left out stay out.
+            float(*pPost)[4] = vk.mPost.mRows;
+            pPost[1][1] = pPost[1][2] = pPost[3][3] = pPost[14][0] = pPost[14][3] = 0.0f;
+            vk.mWithPost = true;
+        }
+        TaaValues(vk.mTaa, true);
+        vk.mPost.mRows[14][1] = 0.0f; // no FXAA over it
+        vk.mPost.mRows[15][3] = 1.0f;
+        vk.mOutWidth = sFrameWidth;
+        vk.mOutHeight = sFrameHeight;
+        sVkOutW = sFrameWidth;
+        sVkOutH = sFrameHeight;
+    }
+    else
+    {
+        sVkOutW = sWidth;
+        sVkOutH = sHeight;
+    }
     vk.mWithGather = GatherValues(vk.mGather);
     if (vk.mWithGather)
     {
@@ -5493,6 +5821,12 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     vk.mPathTracing = PortOptions3D::PathTracing() && PortLighting::Modern();
     if (!vk.mHdr) { vk.mFrame[19][3] = 0.0f; }
     vk.mPost.mRows[24][3] = vk.mHdr ? 1.0f : 0.0f;
+    // Ahead of the history the gather's edges stand still; REG2_3D_GATHERVIEW is the post pass's.
+    vk.mTaaJoin = vk.mWithTaa && vk.mWithGather && vk.mPost.mRows[24][0] < 1.5f;
+    if (vk.mTaaJoin)
+    {
+        vk.mPost.mRows[24][0] = 0.0f;
+    }
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
     // Turn 689: the frame render split — the world params, the mirror shot (which carries the frame's shadow passes)
     // and the colour shot — under the same switch as the shots' own lines (every 30th frame).
@@ -5639,7 +5973,7 @@ void PumpModelShots()
         // The shared frame (turn 318) leaves the pixels on the GPU: valid when the backend exported it for this size.
         sVkFrameShared = ok && PortVk3D::SharedFrameWritten();
         sVkFrameValid = ok && (sVkFrameShared || sEyeImage ||
-                               sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4);
+                               sVkFramePixels.size() == static_cast<size_t>(sVkOutW) * static_cast<size_t>(sVkOutH) * 4);
         sEyeImageDrawn = sVkFrameValid && sEyeImage;
         // Turn 914: when the picture was submitted (the composite of the next frame's staleness guard).
         sVkFrameNs = SDL_GetTicksNS();
@@ -5666,6 +6000,10 @@ void PumpModelShots()
             fprintf(stderr, "[vk3d] frame %dx%d -> %s\n", sWidth, sHeight, sVkFrameValid ? "ok" : "failed");
         }
         sVkFrameValid = sVkFrameValid && !sEyeImage; // an eye's picture is not for the window
+        if (VulkanOnly())
+        {
+            TaaEnd();
+        }
     }
     else
     {
@@ -6092,8 +6430,8 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
         }
     }
     const GLFuncs& gl = Funcs();
-    const int w = sWidth;
-    const int h = sHeight;
+    const int w = sVkOutW;
+    const int h = sVkOutH;
     // Turn 321: the shared frame first — GL samples the texture the Vulkan picture was copied into.
     const unsigned int sharedTex = sVkFrameShared ? SharedFrameTexture(w, h) : 0u;
     if (!sharedTex)
@@ -6252,6 +6590,13 @@ void ContextLost()
         texture = 0;
     }
     sGatherFbo[0] = sGatherFbo[1] = sGatherFbo[2] = 0;
+    sTaaTex[0] = sTaaTex[1] = sTaaFbo[0] = sTaaFbo[1] = 0;
+    sTaaW = sTaaH = 0;
+    sJoinTex = sJoinFbo = 0;
+    sJoinW = sJoinH = 0;
+    sJoinProgram = PortShader::Program{0, false};
+    sTaaProgram = PortShader::Program{0, false};
+    sTaaTried = sTaaKept = sTaaGlRefused = false;
     sGatherW = sGatherH = 0;
     sGatherTried = sGatherReady = false;
     sCloudFbo = sCloudTex = sCloudMapFbo = sCloudMapTex = 0;

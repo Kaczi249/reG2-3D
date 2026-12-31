@@ -380,6 +380,41 @@ def shell_test(car):
     return outside
 
 
+def shell_half(car, air=.004):
+    """-> f(y, z): half the width between the shell's sides at each height and station, less `air`; 0 over the roof."""
+    outside, x = shell_test(car), np.arange(0, car.o.W / 2 + .01, .001)
+
+    def half(y, z):
+        y, z = np.broadcast_arrays(np.atleast_1d(np.asarray(y, float)), np.asarray(z, float))
+        v = np.stack([np.tile(x, len(y)), np.repeat(y, len(x)), np.repeat(z, len(x))], 1)
+        out = outside(v, air).reshape(len(y), len(x))
+        return x[np.where(out.any(1), np.maximum(out.argmax(1) - 1, 0), len(x) - 1)]
+    return half
+
+
+def back_wall(car, z, y0):
+    """The wall behind the crew of a cab, from side to side and floor to roof, round the rear window if there is one. (The
+    linings of the sides and of the tail do not meet: past a wall that ended short of them one looked into the dark.)"""
+    st, m = car.st, car.m
+    half = shell_half(car)
+    y = np.arange(y0, car.hull.surface.p[..., 1].max(), .004)
+    w = half(y, z)
+    y, w = y[w > .010], w[w > .010]
+    row = lambda a, b, k: np.stack([np.stack([a, y[k], 0 * a + z], 1), np.stack([b, y[k], 0 * a + z], 1)], 1)
+    parts = []
+    if st["tail_glass"]:
+        gw, g0, g1 = st["tail_glass"][0] + .006, st["tail_glass"][1] * st["H"] - .006, st["tail_glass"][2] * st["H"] + .006
+        k = np.searchsorted(y, (g0, g1))
+        y[k[0]] = g0
+        low, mid, high = np.arange(k[0] + 1), np.arange(k[0], min(k[1] + 1, len(y))), np.arange(k[1], len(y))
+        parts += [row(-w[q], w[q], q) for q in (low, high) if len(q) > 1]
+        parts += [row(s * np.minimum(w[mid], gw), s * w[mid], mid) for s in (1, -1)]
+    else:
+        parts.append(row(-w, w, np.arange(len(y))))
+    for g in parts:
+        m.grid(LINING, g, np.broadcast_to((0, 0, -1.0), g.shape))
+
+
 def trim_outside(car, names, air=.0018):
     """Drops what would stand out of the body: in a crease of the shell a lining set inwards comes out on the other side.
     Not the steering wheel: `wheel_place` finds it a place where all of it is inside, and a wheel with a piece cut out of
@@ -505,7 +540,7 @@ def places(car, room):
         m.grid(CARPET, k, flip=s > 0)
         for a, r in car.axles:
             if zz[0] - r < a < zz[-1] + r:
-                wheel_box(m, s, float(h.Wlow(a)) - st["tuck"] - st["tyre"] - .036, float(h.W(a)) - .016, r, a, r * st["arch"] + .010, fy)
+                wheel_box(m, s, float(h.Wlow(a)) - st["tuck"] - st["tyre"] - .036, float(h.W(a)) - .016, r, a, r * st["arch"] + .010, fy, room.back + .004 if st["box"] else np.inf)
     tunnel = (.030, .020 if fam != "van" else .012)
     if not (st["box"] and st["panes"]):
         sweep(m, CARPET, [(0, fy, st["zc"] + .008), (0, fy, room.back)], Y, [(-tunnel[0], 0), (-tunnel[0] * .72, tunnel[1] * .8), (-tunnel[0] * .4, tunnel[1]), (tunnel[0] * .4, tunnel[1]), (tunnel[0] * .72, tunnel[1] * .8), (tunnel[0], 0)])
@@ -553,13 +588,10 @@ def places(car, room):
     elif not st["box"] or len(room.rows) > 1:
         last = behind(car, room, z0, cushion, two, seats)
     # ---- the bulkhead behind the last row, and the shelf under the rear window
-    if not st["box"] and not st["canvas"]:
+    if not st["box"]:
         shelf(car, room, last)
     if st["box"]:
-        zb = room.back + .004
-        w = float(h.W(zb)) - .012
-        up = st["tail_glass"][1] * st["H"] - .006 if st["tail_glass"] else belt
-        m.poly(LINING, [(-w, fy, zb), (w, fy, zb), (w, up, zb), (-w, up, zb)], (0, 0, -1.0))
+        back_wall(car, room.back + .004, fy)
     # ---- the driver
     # Built as in a drawing of a car with its wheel on the left, at -x, and then mirrored: the level is left-handed, so on
     # the screen +x is the car's left, where the game's driver gets in (door 0).
@@ -648,11 +680,11 @@ def wheel_of(mesh):
     return mesh.anchors["wheel"][0].copy(), {k: [(p.copy(), n.copy(), u) for p, n, u in v] for k, v in mesh.parts.items() if k.startswith(WHEEL)}
 
 
-def wheel_box(m, s, x_in, x_out, y, z, r, floor):
-    """The inside of a wheel arch: half a drum with a closed end."""
+def wheel_box(m, s, x_in, x_out, y, z, r, floor, back=np.inf):
+    """The inside of a wheel arch: half a drum with a closed end, cut off at `back` (the wall of a cab that ends over its wheel)."""
     lo = np.arcsin(np.clip((floor - .003 - y) / r, -1, 1))
     a = np.linspace(lo, np.pi - lo, 15)
-    ring = lambda x, q: np.stack([np.full(15, s * x), y + np.sin(a) * q, z + np.cos(a) * q], 1)
+    ring = lambda x, q: np.stack([np.full(15, s * x), y + np.sin(a) * q, np.minimum(z + np.cos(a) * q, back)], 1)
     g = np.stack([ring(x_out, r), ring(x_in + .008, r), ring(x_in + .002, r - .002), ring(x_in, r - .008)], 1)
     out = np.stack([np.zeros(15), np.sin(a), np.cos(a)], 1)
     side = np.array([-s, 0, 0.0])
@@ -808,9 +840,37 @@ def saloon(car, room, z0, cushion, seats):
     return last
 
 
+def upstand(car, z, y0, most=np.inf):
+    """A wall across the car at `z` (f of x), from `y0` up to the shell: what closes the gap under the rear window, where the
+    lining of the slope ends above the shelf and the bare inside of the boot stood black under the glass. No higher than `most`."""
+    h, side = car.hull, shell_half(car, .005)
+    k, t = np.linspace(-1, 1, 25), np.linspace(0, 1, 5)
+    g = np.zeros((len(k), len(t), 3))
+    for i, q in enumerate(k):
+        w = float(side(y0 + .003, float(z(q * float(h.G(car.st["zt"])))))[0])
+        x = q * w
+        at = float(z(x))
+        top = max(min(float(h.top_y(x, at)[0][1]) - .005, most), y0)
+        y = y0 + (top - y0) * t
+        g[i] = np.stack([np.sign(x) * np.minimum(abs(x), side(y, at)), y, 0 * t + at], 1)
+    car.m.grid(LINING, g, np.broadcast_to((0, 0, -1.0), g.shape))
+
+
 def shelf(car, room, last):
     """Behind the last seats: the bulkhead to the boot and the shelf under the rear window."""
     st, h, m = car.st, car.hull, car.m
+    if st.get("bed") or st["canvas"]:       # no boot and no shelf: the wall in front of the bed
+        z = max(min(st["zt"], room.back + .02) - .010, last + .072)
+        foot = [ln.p[:, 1].min() for r in range(1, len(car.lines)) for (name, inside), outs in car.lines[r].items()
+                if name == "glass" and inside for ln in outs if ln.p[:, 2].min() > last and np.abs(ln.p[:, 0]).min() < .03]
+        # (row by row as wide as the shell there: between columns it cut the corner where the pillar stands on the body, and
+        # came out through the metal behind the door)
+        y = np.arange(room.floor, min(min(foot, default=np.inf) + .002, float(h.top_y(0, z)[0][1]) - .005), .004)
+        w = shell_half(car, .005)(y, z)
+        w = np.minimum(w, np.minimum(np.append(w[1:], w[-1]), np.append(w[0], w[:-1])))
+        g = np.stack([np.stack([k * w, y, 0 * y + z], 1) for k in np.linspace(-1, 1, 9)], 1)
+        m.grid(LINING, g, np.broadcast_to((0, 0, -1.0), g.shape))
+        return
     y = min(float(h.B(room.back)), st["boot_h"] * st["H"]) - .007
     a, b = last + .086, st["zt"] - .010
     if b - a < .015:
@@ -824,6 +884,7 @@ def shelf(car, room, last):
     w = half[0] + .002
     q = np.array([(-w, room.floor, a), (w, room.floor, a), (w, y, a), (-w, y, a)])
     m.poly(CARPET, q, (0, 0, -1.0))
+    upstand(car, lambda x: b - st["rbow"] * .9 * min(abs(x) / max(half[-1], .01), 1) ** 2, y - .001)
     if b - a > .05:
         for s in (1, -1):       # loudspeakers
             lathe(m, RUBBER, (s * half[2] * .55, y, (a + b) / 2), Y, [(min(.020, (b - a) * .32), 0), (min(.018, (b - a) * .29), .0016), (.0002, .0010)], 14)

@@ -214,6 +214,22 @@ float gPathMirror = 0.0; // how much of a traced reflection lies on it
 float gPathNook = 1.0;   // the occlusion of the tile's own relief, too fine for the rays
 #endif
 
+// Turn 1140: what the surface mirrors (the sun's, the lamps' and the sky's glints), summed as light. Shade lays it on the
+// colour itself, unless the caller asks to do so later (gHoldGlint: a pedestrian, whose own light comes in between).
+vec3 gGlint = vec3(0.0);
+// How much the normal turns within the pixel, squared (the fragment programs set it: a vertex stage has no derivatives). It
+// widens the lobe by as much: a glint finer than a pixel would sparkle.
+float gNormalTurn = 0.0;
+bool gHoldGlint = false;
+// Turn 1145: smoke, spray and dust (models_sprite.frag.glsl) have no side turned to the eye: they take the light from all round.
+// With a normal that turns to the eye a jet of water was four times as bright below the horizon as above it, cut by a line.
+bool gCloudLit = false;
+// Light over light: a glint shows on a dark coat and is lost on a white wall, as the eye has it.
+vec3 SceneAddGlint(vec3 colour, vec3 glint)
+{
+  return sqrt(colour * colour + glint);
+}
+
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
 // model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
@@ -230,7 +246,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // BuildCamera), so gl_FrontFacing says the opposite of "towards the camera" in the 3D view — it turned every
 // normal away from the eye, which made ndl 0 on every surface and the whole level uShadeLo dark (measured: the
 // 3D view drew 0.45 of the top-down brightness, at any hour, with no sun on any face).
-  if (dot(n, uEye - world) < 0.0) { n = -n; }
+  if (!gCloudLit && dot(n, uEye - world) < 0.0) { n = -n; }
 // Turn 293: the level's ambient flat, the very number the top-down scene shader lights a tile with (uAmbientLight,
 // times the AO below) — the base picture of the 3D view is the top-down one 1:1. Everything the top-down view has
 // not got — the sun's shape, the sun's and the lamps' specular — is added on top of this base, in the shaders.
@@ -268,6 +284,13 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float groundShare = 1.0 - skyShare;
   vec3 gi = uAmbientSky * (skyShare * skyVis) + uAmbientGround * groundShare;
 // The classic lighting mode (uModern 0) keeps the original flat ambient, as the hemisphere did.
+  // Turn 1140: the sky is brighter round the sun, so a wall and a body in the shade still have a side; and what a relief
+  // turns away from the open street sees less of it, or its shape is gone wherever the sun does not reach.
+  float sunSide = dot(n.xy, uSunDir.xy) * uSunStrength * (1.0 - uNight);
+  gi *= 1.0 + 0.34 * sunSide;
+#if defined(REG2_VK_AO) || defined(REG2_GL_WORLD)
+  gi *= 1.0 - 0.60 * clamp(1.0 - abs(dot(n, gFacetNormal)), 0.0, 1.0);
+#endif
   vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern * gSkyLit * (1.0 - plain) * uVkLook);
 #else
   vec3 ambient = uAmbientLight;
@@ -307,6 +330,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // matte tile stays matte and a lamp only glints where the art says the surface is shiny.
   vec3 viewDir = normalize(uEye - world);
   vec3 lampSpec = vec3(0.0);
+  float alpha = SceneAlpha(shininess);
+  alpha = sqrt(min(alpha * alpha + min(0.8 * gNormalTurn, 0.20), 1.0));
 #if defined(REG2_LOW)
   float shadowTexelOn = 0.0;
 #else
@@ -356,6 +381,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
                                             0.0, haze);
       bool headlamps = beamDir.w > 1.5;
       float facing = !linear ? 1.0 : headlamps ? SceneHeadlampFacing(lampN, toLamp) : SceneLampFacing(lampN, toLamp);
+      if (gCloudLit) { facing = 0.62; }
       if (headlamps) { lampRaw *= gHeadlampShare; }
       else { facing += gStreetFill * max(1.0 - facing, 0.0); }
       vec3 lamp = lampRaw * facing;
@@ -404,8 +430,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
         }
         if (len2 > 1e-4)
         {
-          vec3 hv = normalize(toLamp * inversesqrt(len2) + viewDir);
-          lampSpec += lamp * pow(max(dot(n, hv), 0.0), shininess);
+          // A lantern is half a cell wide to a surface close by: its image is as much wider.
+          float near = clamp(alpha + 0.05 / sqrt(len2 + 0.05), 0.0, 1.0);
+          lampSpec += lamp * lamp * SceneGlint(n, viewDir, toLamp * inversesqrt(len2), specular, near);
         }
       }
 #endif
@@ -451,6 +478,10 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   {
     // The sun's or the moon's tint belongs to its own light, not to the lamps'.
     vec3 skyLight = (ambientTerm * shape + sunBounce) * uSunColour;
+    // Turn 1137: what the sun is kept from is lit by the sky alone, and is the bluer for it; most when the sun is low and
+    // warm, not at all under the moon.
+    float skyOnly = (1.0 - shadow) * min(ndl / max(uSunDir.z, 0.02), 1.0) * uSunStrength * (1.0 - uNight) * (1.0 - plain);
+    skyLight *= mix(vec3(1.0), vec3(0.90, 0.99, 1.15), skyOnly * clamp(1.75 - uSunDir.z * 1.3, 0.0, 1.0));
     float lampAo = mix(1.0, ao, 0.25) * shade * shade;
     colour = art * sqrt(skyLight * skyLight + (lamps * 1.55 + lampIndirect * lampIndirect) * (lampAo * lampAo));
   }
@@ -467,35 +498,48 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   }
 #endif
 #if !defined(REG2_LOW)
-  // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
-  colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
-// The lamps' specular: each light's own lobe, tinted by the surface's specular map. A lamp two cells away
-// gives a glint on wet tarmac and on chrome that the flat diffuse sum never shows; a matte tile's
-// specular is near zero, so the street stays as the original paints it.
-  colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
-#if defined(REG2_ENV_CUBE)
-// Turn 831: the environment's reflection on a glossy surface (the world's tile specular map: R strength, G gloss).
-// The cube holds the sky, the sun/moon disc and the street below the horizon; the fresnel term makes a wall catch
-// the sky at a grazing view and a roof stay matte, the mip level is the roughness blur. Water and the sky's own
-// light are left to SceneWater (gSkyLit 0), and the classic mode has no environment reflection.
-  if (plain < 0.5 && uModern > 0.5 && gSkyLit > 0.5)
+  // Turn 1140: the glints are light like the rest: the sun as strong as it lies on the street, the lamps as they lie on the
+  // spot, the sky by the Fresnel of a rough surface. What stands under a deck or in a corner has no sky to mirror.
+  if (plain < 0.5 && uModern > 0.5)
   {
-    float strength = clamp((dot(specular, vec3(0.3333)) - 0.012) / 0.050, 0.0, 1.0);
-    if (strength > 0.001)
+    vec3 sunLight = uAmbientLight * uSunColour;
+    // Grass, brick and rough paving are deeper than any lobe: they hide most of what they mirror in themselves.
+    float open = mix(1.0, 0.20, smoothstep(0.14, 0.36, alpha));
+    gGlint = SceneGlint(n, viewDir, uSunDir, specular, alpha) * sunLight * sunLight * (1.7 * uSunStrength * shadow * mix(open, 1.0, 0.2));
+    gGlint += lampSpec * 1.55;
+#if defined(REG2_ENV_CUBE)
+    // Water has its own reflection (SceneWater: gSkyLit 0).
+    if (gSkyLit > 0.5)
     {
-      float gloss = clamp((shininess - 8.0) / 88.0, 0.0, 1.0);
-      float ndvEnv = clamp(dot(n, viewDir), 0.0, 1.0);
-      float fresEnv = 0.04 + 0.96 * pow(1.0 - ndvEnv, 5.0);
-      vec3 env = SceneEnv(reflect(-viewDir, n), (1.0 - gloss) * 4.5);
-      float mirrored = fresEnv * (0.25 + 0.75 * gloss) * strength * 0.75;
+      vec3 mirrored = SceneSheen(specular, alpha, dot(n, viewDir)) * open;
+#if (defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)) && (defined(REG2_VK_AO) || defined(REG2_GL_WORLD))
+      mirrored *= ao * clamp(skyVis * 1.3, 0.0, 1.0);
+#endif
 #ifdef REG2_PATH_LIT
-      gPathMirror = mirrored * smoothstep(0.012, 0.035, mirrored);
-      mirrored -= gPathMirror;
+      float traced = dot(mirrored, vec3(0.3333));
+      gPathMirror = traced * smoothstep(0.05, 0.12, traced) * (1.0 - smoothstep(0.20, 0.40, alpha));
+      mirrored *= 1.0 - gPathMirror / max(traced, 1e-4);
 #endif
-      colour += env * mirrored;
+      vec3 mirrorDir = reflect(-viewDir, n);
+      vec3 env = SceneEnv(mirrorDir, alpha * 6.0);
+      // A wall's window faces the houses over the street, and has the sky only from above their roofs.
+      env *= mix(1.0, mix(0.30, 1.0, smoothstep(0.10, 0.60, mirrorDir.z)), 1.0 - abs(n.z));
+      // The street under an eave or a deck lies in that deck's own shade.
+      env *= 1.0 - 0.70 * clamp(-n.z, 0.0, 1.0);
+      gGlint += env * env * mirrored;
     }
-  }
 #endif
+#ifdef REG2_PATH_LIT
+    // The traced light comes on top later: as much as the glint adds to a surface lit about halfway.
+    if (gSkyLit > 0.5 && !gHoldGlint)
+    {
+      vec3 middle = art * 0.6;
+      colour += SceneAddGlint(middle, gGlint) - middle;
+    }
+    else
+#endif
+    if (!gHoldGlint) { colour = SceneAddGlint(colour, gGlint); }
+  }
 #endif
 #if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
 // Turn 657: the user's "światło jest zbyt ostre i prześwietlone" — a shoulder above 0.80 instead of a hard clip.

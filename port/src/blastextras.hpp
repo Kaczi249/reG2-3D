@@ -16,4 +16,7 @@ void DrawLayer(s32 layer);
 void Reset();
 // The blasts of the last seconds, for the fog: x, y, z, age in seconds, id (a new id pushes the wisps away).
 s32 RecentBlasts(f32 (*pOut)[5], s32 max);
+// The shock waves running now, the newest first, for the 3D views' post pass: two rows each, x, y, z, radius and strength,
+// thickness of the front, 0, 0. How many there are; REG2_3D_SHOCKWAVE=0 none.
+s32 ShockWaves(f32 (*pOut)[4], s32 max);
 } // namespace PortBlastExtras

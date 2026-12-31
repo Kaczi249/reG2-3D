@@ -6,6 +6,7 @@
 #include "Game.hpp"
 #include "Player.hpp"
 #include "input_bits.hpp"
+#include "loading.hpp"
 #include "saves.hpp"
 #include "settings.hpp"
 #include "winmain.hpp"
@@ -54,7 +55,7 @@ u32 InputWord(u32 inputs)
     }
     // reG2-3D (PLAN-VR): the magazine, the holsters and the blows of the headset's hands
     inputs = PortVRPlay::InputWord(inputs);
-    return inputs;
+    return PortLoading::InputWord(inputs); // reG2-3D (turn 1136): not what was pressed while the level loaded
 }
 } // namespace PortPunch
 

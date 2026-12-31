@@ -120,7 +120,7 @@ void BeginFrame()
     sEmitted3D = 0;
 }
 
-f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare)
+f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare, const f32* pAt)
 {
     f32 right = dx, up = -dy; // the classic top-down view: x to the right, y down the screen
 #if defined(GTA2_PORT_SDL)
@@ -129,12 +129,23 @@ f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare)
     {
         right = dx * camera.mRight.mX + dy * camera.mRight.mY + dz * camera.mRight.mZ;
         up = dx * camera.mUp.mX + dy * camera.mUp.mY + dz * camera.mUp.mZ;
+        if (pAt)
+        {
+            const f32 x = pAt[0] - camera.mEye.mX, y = pAt[1] - camera.mEye.mY, z = pAt[2] - camera.mEye.mZ;
+            const f32 depth = x * camera.mFwd.mX + y * camera.mFwd.mY + z * camera.mFwd.mZ;
+            if (depth > 0.05f)
+            {
+                const f32 away = (dx * camera.mFwd.mX + dy * camera.mFwd.mY + dz * camera.mFwd.mZ) / depth;
+                right -= away * (x * camera.mRight.mX + y * camera.mRight.mY + z * camera.mRight.mZ);
+                up -= away * (x * camera.mUp.mX + y * camera.mUp.mY + z * camera.mUp.mZ);
+            }
+        }
     }
 #endif
     if (pShare)
     {
         const f32 length = sqrtf(dx * dx + dy * dy + dz * dz);
-        *pShare = length > 1e-5f ? sqrtf(right * right + up * up) / length : 0.0f;
+        *pShare = length > 1e-5f ? fminf(1.0f, sqrtf(right * right + up * up) / length) : 0.0f;
     }
     return atan2f(up, right);
 }

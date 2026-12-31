@@ -37,9 +37,13 @@ SPINE_SHARE = {"Spine": 0.20, "Spine2": 0.20, "Spine3": 0.25, "Chest": 0.35}
 NECK_SHARE = {"Neck": 0.30, "Neck2": 0.20, "Head": 0.50}
 
 
-def K(head, pelvis, hr, hl, fr, fl, ground=0, **prior):
-    """One key: (x, y, height) of the head's centre, the hips, the hands and the ankles, right then left."""
-    return {"head": head, "pelvis": pelvis, "hr": hr, "hl": hl, "fr": fr, "fl": fl, "ground": ground, "prior": prior}
+def K(head, pelvis, hr, hl, fr, fl, ground=0, firm=0, **prior):
+    """One key: (x, y, height) of the head's centre, the hips, the hands and the ankles, right then left. `firm`: the trunk
+    keeps to its priors (0 where none is given) before it keeps to the points."""
+    return {"head": head, "pelvis": pelvis, "hr": hr, "hl": hl, "fr": fr, "fl": fl, "ground": ground, "prior": prior, "firm": firm}
+
+
+TRUNK = ("yaw", "roll", "lean", "syaw", "sroll", "slean", "nyaw", "nroll", "nlean")
 
 
 def P(low=None, **pose):
@@ -61,7 +65,12 @@ def seated(wheel=None):
         hands = [at(s * .043, ahead + .002, up + .008) for s in (-1, 1)]
     else:
         hands = [at(s * .026, .040, .042) for s in (-1, 1)]
-    return K(at(0, -.030, .160), at(0, -.024, .010), *hands, at(-.018, .125, -.012), at(.018, .125, -.012))
+    # His back lies on the seat's, which leans back by some .3 (measured on the cars' own seats); to a wheel far ahead he
+    # comes forward a little, no more than the arms want. Nothing is wrung: `firm` holds the body straight.
+    far = wheel is not None and wheel[1] > .09
+    body = dict(lean=.20, slean=-.16, nlean=-.05) if far else dict(lean=.36, slean=-.16, nlean=-.22)
+    head = at(0, -.014, .162) if far else at(0, -.034, .160)
+    return K(head, at(0, -.012, .010), *hands, at(-.018, .125, -.012), at(.018, .125, -.012), firm=1, **body)
 
 
 def turned(key):
@@ -75,27 +84,18 @@ def turned(key):
 
 H = math.pi / 2.0
 CLIPS = {
-    # Jumping_5, frames 16..23. Authored, not solved: the sprite's frames are a leap seen from above, and the poses solved
-    # from them were a crouch with the back bent double and the hips turned up to 66 degrees, which is what the camera
-    # behind the body showed. A running leap instead: off the left foot with the right knee driven up, both knees tucked
-    # at the top, the legs let down and the landing taken on bent knees; the hips face the way the body goes all along.
+    # Jumping_5, frames 16..23, as the hero's sprites have it: off the right foot, the left leg swung ahead, both legs ahead at
+    # the top, then the long stride, right leg ahead and left behind, and down on the right. Places are from the hips, not from
+    # the picture's middle, and divided by how much larger the frames draw the body as it nears the camera (1.05 to 1.3).
     "Jump": [
-        P(low=0.0, lean=-.10, slean=-.20, nlean=.15, lLlean=-.45, lLknee=.20, lLfoot=-.6, lRlean=.95, lRknee=1.30,
-          aLlean=.8, aLfold=1.5, aLroll=.10, aRlean=-.7, aRfold=1.0, aRroll=-.15),
-        P(lean=-.10, slean=-.15, nlean=.15, lLlean=-.60, lLknee=.55, lLfoot=-.5, lRlean=1.20, lRknee=1.50,
-          aLlean=1.1, aLfold=1.3, aLroll=.15, aRlean=-.5, aRfold=.9, aRroll=-.25),
-        P(lean=-.08, slean=-.12, nlean=.12, lLlean=-.50, lLknee=.95, lLfoot=-.4, lRlean=1.25, lRknee=1.40,
-          aLlean=1.2, aLfold=1.1, aLroll=.35, aRlean=-.1, aRfold=.9, aRroll=-.50),
-        P(lean=-.08, slean=-.15, nlean=.12, lLlean=.25, lLknee=1.35, lLfoot=-.3, lRlean=1.10, lRknee=1.30,
-          aLlean=.9, aLfold=1.0, aLroll=.60, aRlean=.4, aRfold=.9, aRroll=-.65),
-        P(lean=-.10, slean=-.25, nlean=.18, lLlean=.95, lLknee=1.50, lLfoot=-.2, lRlean=1.00, lRknee=1.45, lRfoot=-.2,
-          aLlean=.6, aLfold=1.1, aLroll=.65, aRlean=.6, aRfold=1.1, aRroll=-.65),
-        P(lean=-.10, slean=-.22, nlean=.18, lLlean=.85, lLknee=1.20, lRlean=.90, lRknee=1.15,
-          aLlean=.35, aLfold=1.1, aLroll=.60, aRlean=.35, aRfold=1.1, aRroll=-.60),
-        P(lean=-.08, slean=-.15, nlean=.12, lLlean=.45, lLknee=.50, lLfoot=.1, lRlean=.65, lRknee=.65, lRfoot=.1,
-          aLlean=.15, aLfold=.9, aLroll=.50, aRlean=.15, aRfold=.9, aRroll=-.50),
-        P(low=0.0, lean=-.15, slean=-.30, nlean=.25, lLlean=.55, lLknee=.85, lLfoot=-.15, lRlean=.75, lRknee=1.00,
-          lRfoot=-.10, aLlean=.5, aLfold=.9, aLroll=.30, aRlean=.5, aRfold=.9, aRroll=-.30),
+        K((-1, 5, .372), (0, 0, .200), (-6, 5.5, .25), (7.5, .5, .25), (-2, -6, .050), (2, 3, .105), slean=-.25),
+        K((0, 4, .376), (0, 0, .203), (-5, 4.5, .24), (8.5, -3, .26), (-2, -5, .100), (2, 6, .105), slean=-.2),
+        K((.5, 3, .380), (0, 0, .205), (-3.5, 4.5, .25), (8, -4.5, .29), (-2, -1, .100), (1.5, 8, .095), slean=-.15),
+        K((1, 1.6, .382), (0, 0, .205), (-5, 4, .25), (7, 0, .28), (-3, 7, .105), (1.5, 6.5, .080), slean=-.1),
+        K((1, .8, .382), (0, 0, .205), (-5, 2, .24), (6.5, 2.3, .26), (-3, 8.5, .095), (2, 0, .055), slean=-.05),
+        K((1, .6, .382), (0, 0, .205), (-5, 1, .23), (6, 3.5, .25), (-3, 9, .090), (2.5, -5.5, .075), slean=-.05),
+        K((1, 1.4, .378), (0, 0, .200), (-5, 1, .22), (5.5, 6, .25), (-3, 8.5, .070), (2.5, -9, .100), slean=-.1),
+        K((.5, 3, .350), (0, 0, .175), (-5, -.5, .21), (6, 4, .22), (-2.5, 6, .036), (2.5, -8.5, .075), slean=-.2),
     ],
     # Entering_Car_6, 24..27: turned to the car (yaw H: to the body's right), the left hand opens the door. 32..35: into the seat, legs forward.
     "EnterDoor": [
@@ -313,6 +313,8 @@ def residual(v, key, last, parent, offset):
             soft = 0.45  # the way the body faces is known; weaker, it came out turned nearly round with the back wrung
         if n in ("nyaw", "nroll"):
             soft = 0.40  # the faces look the way the body does
+        if key.get("firm") and n in TRUNK:
+            soft = 1.5 if n in ("yaw", "roll", "syaw", "sroll", "nyaw", "nroll") else 0.6
         r.append((v[i] - want) * soft * 4.0)
         r.append((v[i] - last[i]) * 0.40 if last is not None and i > 2 else 0.0)
         lo, hi = LIMITS.get(n, (-9, 9))

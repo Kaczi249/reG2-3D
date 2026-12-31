@@ -29,6 +29,9 @@ RAG = colour("wpn_rag", 206, 198, 172)
 FLAME = colour("wpn_flame", 255, 138, 16)
 FLAME_RED = colour("wpn_flame_red", 214, 40, 6)
 OLIVE = colour("wpn_grenade", 58, 58, 56)
+# The lit marks of the sights (models3d_draw.cpp PickupGlow: a steady light of the material's own colour).
+MARK = colour("wpn_sight_green", 120, 255, 130)
+RED = colour("wpn_sight_red", 255, 44, 26)
 
 # The street pickups wear the green of the code_obj1 sprites (18..105); the car's smg their orange-brown (134..141).
 GREEN = [colour("pck_g_dark", 20, 62, 34), colour("pck_g_mid", 38, 104, 58), colour("pck_g_light", 62, 146, 86),
@@ -72,12 +75,54 @@ class Gun(object):
         for s in (-1, 1):
             kit.turned(self.m, mat, (s * (x - .2), -row, c), (s, 0, 0), [(r, 0), (r, .1 + out), (r * .75, .2 + out), (0, .2 + out)], sides)
 
-    def rear(self, dc, dr, half=3.5, sight=True):
-        """The rear half every gun in the art shares, moved by (columns, rows) from where the pistol's icon has it."""
+    # The sights. `row` is the line of sight: the top of a front post, the middle of a ring (SIGHTS below has it for each gun).
+    # The eye is behind the gun, on +column, and the lit marks face it.
+    def mark(self, mat, row, c, r, x=0.0):
+        self.tube(mat, row, [(r, c - .3), (r, c + .06), (r * .7, c + .16), (0, c + .16)], 14, x)
+
+    def post(self, row, c, base, half=.5, long=2.6, mat=RED):
+        """A front sight: a ramp that rises to an upright rear face, with a lit bead under its top edge."""
+        self.side(DARK, [(c - long, base), (c - .5, row + .1), (c, row), (c + .5, row), (c + .5, base)], half, .08)
+        self.side(DARK, [(c - long - .6, base + .5), (c - long, base - .5), (c + .9, base - .5), (c + 1.4, base + .5)], half + .55, .15)
+        self.mark(mat, row + half + .08, c + .5, half * .62)
+
+    def notch(self, row, c, base, half=2.6, gap=1.15, deep=1.35, mat=MARK):
+        """A rear sight: a block with a square notch, its two ears level with the front post, a lit dot on each."""
+        self.side(BODY, kit.soft([(c - 2.6, base), (c - 1.8, row + deep + .1), (c + 1.0, row + deep + .1), (c + 1.4, base)], .2), half + .15, .2)
+        ear = (half - gap) / 2
+        for s in (-1, 1):
+            self.side(DARK, [(c - 1.6, row + deep + .3), (c - .7, row), (c + .7, row), (c + .9, row + deep + .3)], ear, .1, s * (gap + ear))
+            self.mark(mat, row + .62, c + .74, min(.42, ear * .6), s * (gap + ear))
+        self.pin(LIGHT, row + deep + .75, c - .4, .42, half + .15, .12, 10)
+
+    def ring(self, row, c, base, r0, r1, long=1.2, foot=1.5, sides=28):
+        """An aperture on a foot, seen through along the barrel; r0 the hole, r1 the outside."""
+        self.tube(DARK, row, [(r0, c + long), (r0, c), (r0 + .15, c - .15), (r1 - .15, c - .15), (r1, c), (r1, c + long),
+                              (r1 - .15, c + long + .15), (r0 + .15, c + long + .15), (r0, c + long)], sides)
+        self.side(DARK, [(c - .9, base), (c - .1, row + r1 - .25), (c + long + .1, row + r1 - .25), (c + long + 1.1, base)], foot, .2)
+        self.pin(LIGHT, base - .55, c + long / 2, .4, foot, .12, 10)
+
+    def ribs(self, c0, c1, row, half=1.5, step=1.3):
+        """The matt cross ribs along the top that keep the light out of the sights."""
+        for c in np.arange(c0, c1, step):
+            self.side(DARK, [(c, row + .15), (c + .1, row - .3), (c + .55, row - .3), (c + .65, row + .15)], half, .06)
+
+    def rear(self, dc, dr, half=3.5, ribs=True, well=None):
+        """The rear half every gun in the art shares, moved by (columns, rows) from where the pistol's icon has it.
+        `well`: the magazine goes into the grip (a pistol): "shut" with one in, "open" without."""
         q = lambda *p: np.array([(a + dc, b + dr) for a, b in p], float)
         self.side(BODY, kit.soft(q((16, 2), (37, 2), (37, 12), (31.6, 12), (31, 15), (16, 15)), (.2, 1.2, 1.2, 1, .4, .3)), half - .5, .8)
         self.cyl(BODY, 6.6 + dr, 25.6 + dc, 38.2 + dc, 4.5, 28, .9, sx=.96)                 # the round rear end
-        self.cyl(DARK, 6.6 + dr, 37.9 + dc, 38.6 + dc, 3.3, 28, .2, sx=.96)
+        # its cap, which a player looks at all the time: a stepped rim, the bolt's end with a slot in it, two screws
+        self.tube(DARK, 6.6 + dr, [(3.5, 37.9 + dc), (3.5, 38.5 + dc), (3.3, 38.7 + dc), (2.7, 38.7 + dc), (2.55, 38.35 + dc), (0, 38.35 + dc)], 28, sx=.96)
+        self.tube(BODY, 6.6 + dr, [(1.5, 38.2 + dc), (1.5, 38.9 + dc), (1.3, 39.1 + dc), (0, 39.1 + dc)], 20)
+        self.side(DARK, [(38.8 + dc, 6.3 + dr), (39.16 + dc, 6.3 + dr), (39.16 + dc, 6.9 + dr), (38.8 + dc, 6.9 + dr)], 1.1, .02)
+        for s in (-1, 1):
+            self.tube(LIGHT, 6.6 + dr, [(.38, 38.2 + dc), (.38, 38.5 + dc), (.26, 38.6 + dc), (0, 38.6 + dc)], 10, s * 2.05)
+        for c in (33.9, 34.9, 35.9, 36.9):                                                    # finger grooves round it
+            self.tube(DARK, 6.6 + dr, [(4.4, c + dc - .25), (4.62, c + dc - .15), (4.62, c + dc + .15), (4.4, c + dc + .25)], 28, sx=.96)
+        if ribs:
+            self.ribs(17.2 + dc, 28.6 + dc, 2.0 + dr)
         # the frame plate round the action, the button in it and the dark collar hung below the top
         self.flanks(BODY, kit.soft(q((17.2, 3.4), (26, 3.4), (28.5, 7), (28.5, 13.6), (17.2, 13.6)), .8), half - .5, .55, .25)
         self.flanks(DARK, kit.soft(q((19.6, 2.8), (26.4, 2.8), (25.2, 7.8), (20.9, 7.8)), .9), half + .05, .22)
@@ -90,8 +135,11 @@ class Gun(object):
                          (0, 19.2 + dr, 25.5 + dc), (0, 18.4 + dr, 27 + dc)], .62, 10)
         self.line(LIGHT, [(0, 14.6 + dr, 23.4 + dc), (0, 16.2 + dr, 23.3 + dc), (0, 17.8 + dr, 22.4 + dc)], .5, 8)
         # the raked grip with its chequered cheeks
-        self.side(WOOD, kit.soft(q((25.8, 13.8), (31.6, 13.8), (31.6, 16), (35, 21.4), (38.2, 25.4), (37.6, 28.4), (33.6, 30), (30.4, 30),
-                                   (27.4, 23.4)), (.2, .2, 1, 3, 1.6, 1.2, 1, .9, 3)), 2.9, 1.1)
+        if well == "open":
+            self.hollow_grip(q)
+        else:
+            self.side(WOOD, kit.soft(q((25.8, 13.8), (31.6, 13.8), (31.6, 16), (35, 21.4), (38.2, 25.4), (37.6, 28.4), (33.6, 30), (30.4, 30),
+                                       (27.4, 23.4)), (.2, .2, 1, 3, 1.6, 1.2, 1, .9, 3)), 2.9, 1.1)
         cheek = q((28.6, 16.6), (30.8, 16.6), (34, 21.8), (36.6, 25.4), (36.2, 27.2), (32, 27.4), (29.2, 22.4))
         self.flanks(DARK, kit.soft(cheek, .5), 2.85, .22)
         # the diagonal cuts of the chequering: each ends inside the cheek and lies in its face, not on rods proud of it
@@ -101,11 +149,33 @@ class Gun(object):
             wide = 1.0 + .16 * k
             a, b = m - across * wide, m + across * wide
             self.flanks(CHECK, kit.bar(a[0], a[1], b[0], b[1], .55), 3.05, .1, .04)
-        self.side(DARK, kit.soft(q((30.2, 29.4), (37.6, 28), (37.4, 29.2), (33.4, 30.7), (30.4, 30.7)), .4), 3.0, .3)
-        if sight:                                                                             # the same block from the side, a notch from behind
+        if well != "open":
+            self.side(DARK, kit.soft(q((30.2, 29.4), (37.6, 28), (37.4, 29.2), (33.4, 30.7), (30.4, 30.7)), .4), 2.5 if well else 3.0, .3)
+        if well:                                                # the flared mouth round the magazine's foot
+            self.side(BODY, q((29.7, 28.6), (30.8, 28.4), (31.5, 31.3), (30.3, 31.5)), 3.3, .2)
+            self.side(BODY, q((37.0, 26.9), (38.3, 26.6), (38.7, 29.4), (37.5, 29.8)), 3.3, .2)
             for s in (-1, 1):
-                self.side(DARK, q((30.6, 2.2), (31.2, .8), (32.8, .8), (33.4, 2.2)), .5, .15, s * .95)
-            self.side(DARK, q((30.6, 2.3), (30.9, 1.5), (33.1, 1.5), (33.4, 2.3)), 1.4, .1)
+                self.side(BODY, q((30.2, 28.8), (37.8, 27), (38.2, 29.5), (30.8, 31.4)), .4, .15, s * 2.95)
+    def hollow_grip(self, q):
+        """The grip of a pistol whose magazine is out: solid above, four walls round a dark shaft below."""
+        self.side(WOOD, kit.soft(q((25.8, 13.8), (31.6, 13.8), (31.6, 16), (35, 21.4), (36.2, 22.9), (27.4, 23.4)), (.2, .2, 1, 3, .1, .1)), 2.9, .3)
+        self.side(DARK, q((28.4, 23), (35.4, 22.6), (35.8, 23.4), (28.8, 23.9)), 1.95, .05)
+        self.side(WOOD, q((27.4, 23.2), (28.9, 23.1), (31.8, 29.9), (30.4, 30)), 2.9, .3)
+        self.side(WOOD, q((34.8, 22.7), (36.1, 22.7), (38.2, 25.4), (37.6, 28.4), (36.4, 28.9), (36.7, 25.8)), 2.9, .3)
+        for s in (-1, 1):
+            self.side(WOOD, q((27.6, 23.2), (36.0, 22.7), (38, 25.4), (37.4, 28.4), (33.6, 29.9), (30.5, 29.9)), .45, .1, s * 2.4)
+
+    def well(self, c0, c1, front, back, top, mouth, outer, inner):
+        """A magazine's well under a receiver: four walls round a shaft from c0 to c1, a dark roof in it, a lip round its mouth."""
+        self.side(BODY, [(front, top), (c0, top), (c0, mouth), (front + 1.6, mouth), (front, mouth - 2.2)], outer, .4)
+        self.side(BODY, [(c1, top), (back, top), (back, mouth - 1.8), (back - .8, mouth), (c1, mouth)], outer, .3)
+        wall = (outer - inner) / 2
+        for s in (-1, 1):
+            self.side(BODY, [(c0 - .8, top), (c1 + .5, top), (c1 + .5, mouth), (c0 - .8, mouth)], wall, .1, s * (inner + wall))
+            self.side(DARK, [(c0 - .9, mouth - 1), (c1 + .8, mouth - 1), (c1 + .8, mouth + .5), (c0 - .9, mouth + .5)], wall + .1, .15, s * (inner + wall + .2))
+        for c in (c0 - .5, c1 + .4):
+            self.side(DARK, [(c - .4, mouth - .6), (c + .4, mouth - .6), (c + .4, mouth + .5), (c - .4, mouth + .5)], outer + .3, .15)
+        self.side(DARK, [(c0 - .2, top - .4), (c1 + .2, top - .4), (c1 + .2, top + .3), (c0 - .2, top + .3)], inner + .1, .05)
 
     def action(self, c0, c1, r0=2, r1=14, half=3.4):
         """The slotted front receiver of the smg, the launcher and the shotgun: two dark slots between bright ribs."""
@@ -143,7 +213,7 @@ class Gun(object):
             self.line(DARK, [(x, row + y, c0 - .2), (x, row + y, c1 + .2)], .5, 6)
 
 
-def pistol():
+def pistol(magazine=True):
     g = Gun()
     g.side(BODY, kit.soft([(1.6, 3), (16.5, 3), (16.5, 12.6), (9, 12.6), (8.4, 11.4), (1.6, 11.4)], (.9, .2, .2, .5, .3, .9)), 3.1, .8)
     g.flanks(DARK, [(2.6, 9), (16.4, 9), (16.4, 10), (2.6, 10)], 2.95, .22)
@@ -151,18 +221,32 @@ def pistol():
     for k in range(4):
         g.flanks(DARK, kit.bar(6.4 + k * 1.3, 5, 6.0 + k * 1.3, 7.6, .5), 3.25, .15, .05)
     g.muzzle(6.4, 1.0, 2.1, .7, LIGHT, 3.0, 24)
-    g.side(DARK, [(3, 3.2), (3.4, 2), (4.8, 2), (5.4, 3.2)], .7, .15)
-    g.rear(0, 0)
+    # the ejection port on the right, the bright barrel in it
+    g.side(DARK, kit.soft([(10.4, 3.5), (15.8, 3.5), (15.8, 5.4), (10.4, 5.4)], .3), .2, .05, 3.05)
+    g.side(LIGHT, kit.soft([(10.9, 3.9), (15.3, 3.9), (15.3, 5.0), (10.9, 5.0)], .3), .2, .08, 3.15)
+    g.ribs(6.6, 15.6, 3.0, 1.2)
+    row, back = SIGHTS[0][:2]
+    g.post(row, 4.2, 3.2, .48)
+    g.notch(row, back, 2.4)
+    g.rear(0, 0, well="shut" if magazine else "open")
     return g.m
 
 
 def smg_body(g, d=0, magazine=True):
     g.action(14 + d, 26 + d)
-    g.side(BODY, kit.soft([(15.2 + d, 13), (25.4 + d, 13), (25.4 + d, 18.6), (24.4 + d, 20.4), (17 + d, 20.4), (15.2 + d, 18)], .5), 3.0, .6)
+    # the sights of both machine pistols: a hooded post, seen through a ring
+    row, back = SIGHTS[1][0], SIGHTS[1][1] + d
+    g.post(row, 10 + d, 3.6, .3, 1.2)
+    g.tube(DARK, row, [(1.75, 11 + d), (1.75, 8.4 + d), (1.9, 8.2 + d), (2.15, 8.2 + d), (2.3, 8.4 + d), (2.3, 11 + d), (2.15, 11.2 + d),
+                       (1.9, 11.2 + d), (1.75, 11 + d)], 28)
+    g.ring(row, back, 2.2, 1.3, 2.0)
+    # the cocking handle in its slot on the left
+    g.side(DARK, [(16 + d, 6.5), (25 + d, 6.5), (25 + d, 7.3), (16 + d, 7.3)], .2, .05, -3.45)
+    kit.turned(g.m, LIGHT, (-3.3, -6.9, 17.6 + d), (-1, 0, 0), [(.45, 0), (.45, 1.1), (.8, 1.3), (.8, 2.4), (.6, 2.6), (0, 2.6)], 14)
+    g.side(BODY, kit.soft([(15.2 + d, 13), (25.4 + d, 13), (25.4 + d, 16.4), (15.2 + d, 16.4)], .2), 3.0, .4)
+    g.well(17.8 + d, 24.2 + d, 15.2 + d, 25.6 + d, 16.2, 20.4, 3.0, 2.2)
     if magazine:
-        g.magazine(18 + d, 24 + d, 19, 39)
-    else:                                                   # the empty well
-        g.side(DARK, [(18.4 + d, 19.6), (23.6 + d, 19.6), (23.6 + d, 20.9), (18.4 + d, 20.9)], 1.9, .2)
+        g.magazine(18 + d, 24 + d, 17, 39)
     g.rear(10 + d, 0)
 
 
@@ -202,16 +286,28 @@ def launcher(magazine=True):
         g.tube(BODY, row, [(4.8, c), (5.25, c + .3), (5.25, c + 1.7), (4.8, c + 2)], 24)
     g.side(BODY, kit.soft([(49, 15), (62, 13.6), (84, 12.4), (84, 13.8), (62, 15.2), (49, 17.4)], .4), 5.05, .3)
     g.action(17, 29, 9, 21, 5.4)
-    g.side(BODY, kit.soft([(17, 20), (28.4, 20), (28.4, 26.4), (26.6, 27.6), (19, 27.6), (17, 25)], .6), 3.4, .7)
+    g.side(BODY, kit.soft([(17, 20), (28.4, 20), (28.4, 23), (17, 23)], .3), 3.4, .5)
+    g.well(19.8, 26.2, 17, 28.4, 22.8, 27.6, 3.4, 2.35)
     if magazine:
-        g.magazine(20, 26, 26, 46, 2.2)
-    g.rear(12, 7, 5.6, sight=False)
-    g.side(BODY, [(28, 9.4), (33, 6), (42, 6), (46, 9.4)], 1.7, .4)                              # the scope's saddle
-    g.tube(BODY, 4.4, [(1.6, 25), (1.7, 24.2), (2.6, 24.2), (2.6, 30), (2.1, 31), (2.1, 43), (2.4, 46), (2.8, 50), (2.8, 52), (1.8, 52.2), (1.8, 51)], 18)
-    for c in (24.7, 51.6):
-        g.tube(COIL if c < 30 else DARK, 4.4, [(0, c), (1.75, c)], 18)
-    for c in (27.6, 42):
-        g.tube(DARK, 4.4, [(2.1, c), (3.1, c + .2), (3.1, c + 1.7), (2.1, c + 1.9)], 18)
+        g.magazine(20, 26, 23.4, 46, 2.2)
+    g.rear(12, 7, 5.6, ribs=False)
+    # the scope: a wide tube open from end to end, a lit cross at its far end, a drum for the range on top
+    row, back = SIGHTS[2][:2]
+    c0, c1, r0, r1 = back - 13, back, 3.5, 4.1
+    g.side(BODY, [(28, 9.4), (31, 7.4), (41, 7.4), (45, 9.4)], 1.7, .4)
+    g.tube(DARK, row, [(r0, c1), (r0, c0)], 36)
+    g.tube(BODY, row, [(r0, c0), (r0 + .3, c0 - .3), (r1 + .3, c0 - .3), (r1 + .5, c0), (r1 + .5, c0 + 2.6), (r1, c0 + 3.4), (r1, c1 - 2.6),
+                       (r1 + .4, c1 - 2), (r1 + .4, c1), (r1 + .1, c1 + .3), (r0 + .2, c1 + .3), (r0, c1)], 36)
+    for c in (c0 + 4, c1 - 4.6):
+        g.tube(DARK, row, [(r1 - .1, c), (r1 + .5, c + .2), (r1 + .5, c + 1.4), (r1 - .1, c + 1.6)], 36)
+    kit.turned(g.m, DARK, (0, -(row - r1 + .3), (c0 + c1) / 2 + .4), (0, 1, 0), [(1.5, 0), (1.5, 1.3), (1.2, 1.6), (0, 1.6)], 18)
+    at = c0 - .1
+    for s in (-1, 1):
+        g.line(COIL, [(s * .75, row, at), (s * (r0 + .1), row, at)], .05, 6)
+        g.line(COIL, [(0, row + s * .75, at), (0, row + s * (r0 + .1), at)], .05, 6)
+    for k in (1.45, 2.15, 2.85):                                                                 # the drop of the rocket
+        g.line(COIL, [(-.5, row + k, at), (.5, row + k, at)], .05, 6)
+    g.mark(RED, row, at, .13)
     return g.m
 
 
@@ -224,7 +320,7 @@ def shocker():
     g.side(BODY, kit.soft([(17, 16), (30, 16), (30, 19.8), (17, 19.8)], .5), 3.6, .7)
     g.side(BODY, [(17, 4.8), (28, 4.8), (28, 6.6), (17, 6.6)], 3.2, .4)
     g.cell(row, 18, 26, 3.7)
-    g.rear(12, 4, sight=False)
+    g.rear(12, 4, ribs=False)
     # The lamps of the concept render: a row of four on the round rear end and a strip along the lower frame.
     for c in (42, 44.1, 46.2, 48.3):
         g.pin(COIL, 9.4, c, .62, 4.2, .3, 12)
@@ -233,24 +329,37 @@ def shocker():
     for c in (20, 35.4, 40.6):
         g.tube(DARK, 3.2, [(1.8, c), (2.35, c + .2), (2.35, c + 1.6), (1.8, c + 1.8)], 16)
         g.side(DARK, [(c + .1, 3.4), (c + 1.7, 3.4), (c + 1.7, 6), (c + .1, 6)], 1.2, .2)
+    row, back = SIGHTS[3][:2]
+    g.post(row, 17.6, 1.6, .5, 1.8, COIL)
+    g.notch(row, back, 1.7, 2.5, 1.15, 1.1, COIL)
     return g.m
 
 
-def shotgun():
+def shotgun(magazine=True):
     g = Gun()
     g.cyl(BODY, 6.6, 2.8, 40, 2.5, 18, .2)
     g.muzzle(6.6, 2.4, 2.65, .7, LIGHT, 2.5, 18)
     g.cyl(BODY, 12.4, 1.2, 52, 2.4, 18, .5)
     g.cyl(LIGHT, 12.4, .8, 2.2, 1.7, 16, .3)
     g.side(DARK, kit.soft([(6, 3.4), (8.8, 3.4), (8.8, 15.4), (6, 15.4)], .8), 2.9, .5)          # the barrel clamp
-    g.side(DARK, [(6.6, 3.6), (7, 2), (8, 2), (8.4, 3.6)], .7, .15)
+    row, back = SIGHTS[6][:2]
+    g.post(row, 7.6, 3.6, .42, 1.4)
+    g.ring(row, back, 1.2, 1.45, 2.1, 1.0)
     g.cyl(TUBE, 5.8, 31.6, 39.5, 3.5, 24, .8)
     prof = [(0, 28), (3.0, 28)]
     for k in range(5):                                                                            # the ribbed pump
         prof += [(3.7, 28.5 + k * 3.1), (3.7, 30.6 + k * 3.1), (3.0, 30.8 + k * 3.1), (3.0, 31.4 + k * 3.1)]
     g.tube(WOOD, 12.6, prof + [(0, 43.6)], 18, sy=1.05)
     g.action(38.6, 52.6, .8, 14.4, 3.4)
-    g.rear(36, -1, sight=False)
+    # the loading port under the action: a frame round a dark opening, a bright gate across it when the tube is full
+    for s in (-1, 1):
+        g.side(BODY, [(40, 13.8), (51, 13.8), (50.6, 16), (40.4, 16)], .45, .2, s * 2.45)
+    g.side(BODY, [(39.8, 13.8), (41, 13.8), (41, 16), (40.3, 16)], 2.9, .2)
+    g.side(BODY, [(50, 13.8), (51.2, 13.8), (50.7, 16), (50, 16)], 2.9, .2)
+    g.side(DARK, [(40.8, 14), (50.2, 14), (50.2, 14.6), (40.8, 14.6)], 2.05, .05)
+    if magazine:
+        g.side(LIGHT, [(41.2, 14.6), (49.8, 14.6), (49.8, 15.3), (41.2, 15.3)], 1.9, .2)
+    g.rear(36, -1)
     return g.m
 
 
@@ -271,7 +380,7 @@ def baton():
     return g.m
 
 
-def flamer():
+def flamer(magazine=True):
     g = Gun()
     # the barrel in its shroud, vents along the underside
     g.side(BODY, kit.soft([(4, 5), (36, 5), (36, 11), (12, 11), (4, 9)], (.6, .3, .3, 1, .6)), 2.6, .8)
@@ -282,15 +391,29 @@ def flamer():
     # the igniter below it
     g.line(DARK, [(0, 13.6, 13), (0, 13.2, 6), (0, 11, 2.6)], .75, 8)
     g.cyl(LIGHT, 11.2, 2.0, 3.6, .9, 10, .2)
-    # the fuel tank
-    g.tube(TUBE, 15.8, [(0, 12.6), (1.6, 12.7), (3.4, 13.5), (4.4, 15), (4.6, 16.5), (4.6, 42), (4.2, 44), (3, 45.4), (0, 46)], 22)
-    for c in (18, 38):
-        g.tube(DARK, 15.8, [(4.5, c), (4.95, c + .2), (4.95, c + 1.6), (4.5, c + 1.8)], 22)
+    if magazine:                                            # the fuel tank
+        g.tube(TUBE, 15.8, [(0, 12.6), (1.6, 12.7), (3.4, 13.5), (4.4, 15), (4.6, 16.5), (4.6, 42), (4.2, 44), (3, 45.4), (0, 46)], 22)
+        for c in (18, 38):
+            g.tube(DARK, 15.8, [(4.5, c), (4.95, c + .2), (4.95, c + 1.6), (4.5, c + 1.8)], 22)
+    else:                                                   # its empty cradle: a rail, two open clamps and the coupling
+        g.side(BODY, kit.soft([(14, 10.4), (36, 10.4), (36, 11.8), (14, 11.8)], .3), 1.7, .3)
+        for c in (18.8, 34.6):
+            arc = [math.radians(a) for a in range(-20, 201, 20)]
+            g.line(DARK, [(5.0 * math.cos(a), 15.8 - 5.0 * math.sin(a), c) for a in arc], .7, 8)
+        g.cyl(LIGHT, 15.8, 31.6, 34.4, 1.3, 16, .3)
+        g.cyl(DARK, 15.8, 31.4, 32, .8, 12, .1)
     g.action(34, 47, 5, 17.6, 3.4)
-    g.rear(31, 3, sight=False)
+    g.rear(31, 3, ribs=False)
+    row, back = SIGHTS[8][:2]
+    g.post(row, 8, 5.2, .5, 3.2)
+    g.notch(row, back, 5.2, 2.7, 1.25, 1.4)
     # the pipe: out of the tank, under it, up across the flank and over the top to the rear
-    g.line(HOSE, kit.curve([(4.4, 14.4, 21.6), (5.2, 18, 22.2), (3.6, 21.8, 25), (1.6, 23.4, 29.6), (3.2, 22, 34), (5.0, 17, 37.4),
-                            (4.6, 10.6, 42.4), (4.0, 5.6, 46.8), (2.2, 3, 51)], 40), .68, 8)
+    over = [(3.2, 22, 34), (5.0, 17, 37.4), (4.6, 10.6, 42.4), (4.0, 5.6, 46.8), (2.2, 3, 51)]
+    if magazine:
+        over = [(4.4, 14.4, 21.6), (5.2, 18, 22.2), (3.6, 21.8, 25), (1.6, 23.4, 29.6)] + over
+    else:
+        over = [(2.6, 16.6, 35)] + over[1:]
+    g.line(HOSE, kit.curve(over, 40), .68, 8)
     g.cyl(DARK, 3.0, 45.6, 49.6, 1.7, 14, .4)
     g.line(HOSE, kit.curve([(2.2, 3, 50), (0, 2.2, 55), (0, 2, 59), (0, 4.6, 64.6)], 14), 1.15, 10)
     return g.m
@@ -343,6 +466,10 @@ def grenade():
     kit.rod(m, LIGHT, (0, 13.6, -2.4), (0, 13.6, 2.4), .4, 8)
     return m
 
+
+# weapon_type -> (row of the line of sight, column of the rear sight). The game puts the player's eye on that line when he looks
+# through the sights: `GunSights` in port/3D/models3d_draw.cpp has the same places as `sight_point` gives them, and changes with them.
+SIGHTS = {0: (.2, 32), 1: (-1.5, 44), 2: (3.6, 44), 3: (-1.0, 43), 6: (-1.7, 67), 8: (-1.6, 43.4), 9: (-1.5, 59), 10: (.2, 32)}
 
 # weapon_type -> (drawing, the icon point in the fist, model units per icon pixel). Every two-handed gun has its
 # magazine, pump or tank 0.042 ahead of the grip: that is where the renderer's arm pose puts the left palm.
@@ -417,21 +544,22 @@ def rocket():
 
 
 def fuel():
+    """The flamethrower's own tank (flamer), stood up."""
     m = core.Mesh()
-    upright(m, TUBE, 0, [(0, 26), (4.6, 26), (5.8, 24.8), (5.8, 7), (4.4, 4.6), (2, 3.8), (0, 3.8)], 24)
-    for row in (9, 21):
-        upright(m, DARK, 0, [(5.7, row + .9), (6.1, row + .7), (6.1, row - .7), (5.7, row - .9)], 24)
-    upright(m, LIGHT, 0, [(0, 4), (1.5, 4), (1.5, 1.4), (2.1, 1.2), (2.1, .2), (0, .2)], 16)
+    tank = [(0, 0), (1.6, .1), (3.4, .9), (4.4, 2.4), (4.6, 3.9), (4.6, 29.4), (4.2, 31.4), (3, 32.8), (0, 33.4)]
+    upright(m, TUBE, 0, tank[::-1], 24)
+    for row in (6.3, 26.3):
+        upright(m, DARK, 0, [(4.5, row + .9), (4.95, row + .7), (4.95, row - .7), (4.5, row - .9)], 24)
     return m
 
 
 # model number -> (drawing, the point in the fist as (column, row), model units per pixel): the pistols', the two smgs',
 # the shotgun's, the rocket launcher's and the flamethrower's
 SPARE = {20: (pistol_clip, (3, 13.5), .00140), 21: (smg_clip, (3, 15.5), .00200), 22: (shell, (0, 6.5), .00190),
-         23: (rocket, (0, 22), .00170), 24: (fuel, (0, 17), .00170)}
+         23: (rocket, (0, 22), .00170), 24: (fuel, (0, 16.7), .00140)}
 
 # A gun with its magazine out (OwnBody::mGunOpen): its number is the gun's own and 30.
-OPEN = (1, 2, 9)
+OPEN = (0, 1, 2, 6, 8, 9, 10)
 
 
 def draw(kind):
@@ -452,6 +580,12 @@ def in_hand(kind, mesh):
     _, (c, r), k = GUNS.get(kind if kind < 30 else kind - 30) or SPARE[kind]
     turn = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
     return kit.moved(mesh, turn, k, FIST - np.array([0, c, r]) * k)
+
+
+def sight_point(kind):
+    """The rear sight from the fist in the weapon's file: (along the barrel towards the wrist, up), in model units."""
+    (row, back), (_, (c, r), k) = SIGHTS[kind], GUNS[kind]
+    return (back - c) * k, (r - row) * k
 
 
 def pickup_cells(px):

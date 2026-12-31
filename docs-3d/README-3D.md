@@ -14,7 +14,7 @@ This file is the way in. The detail of every subject is in [REFERENCE-3D.md](REF
 | `port/` | the port (upstream reG2): renderer, platform, menus, settings, network. Ours inside it: `port/3D/` and marked hooks |
 | `port/3D/` | the whole 3D layer: the frame (`frame3d`), the map (`world3d*`, `tile_*`), models (`models3d*`, `ped_*`, `car_livery`), light and sky (`lighting3d`, `lights3d`, `day_night3d`, `scene_shader`), the passes (`pass3d`), Vulkan (`vk3d*`, `vulkan3d`), the HUD and radar in 3D (`tpphud`, `radar3d`), the test API (`testapi`) |
 | `port/src/` | the port's menus and options: `menu.cpp` with `menu_modern.inl` and `menu_front.inl`, `menu_shell`, `pause_menu`, `options_menu`, `frontend_page`, `settings` |
-| `assets/` | only what the game loads: `models/` (cars, peds, objects, vegetation, weapons), `atlases/`, `audio/`, `facefills/`, `fonts/`. `port/stage_assets.cmake` copies it beside the binary |
+| `assets/` | only what the game loads: `models/` (cars, peds, objects, vegetation, weapons), `atlases/`, `audio/`, `fonts/`. `port/stage_assets.cmake` copies it beside the binary |
 | `tools/` | everything that builds or checks: see [`tools/README.md`](../tools/README.md) |
 | `docs-3d/` | this documentation |
 | `build/`, `release/` | build trees and runnable outputs; ignored by git |

@@ -484,12 +484,32 @@ void Fall(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     pBody->mLoose = sFalling.mModel;
 }
 
-// Where the magazine goes into the gun he holds.
-Vec Well()
+// The gun he holds, as the magazine's place in it goes by it, and where the middle of a magazine that is in it is.
+Pose GunHeld()
 {
-    const Controller& right = sRig.mHand[1];
-    return MagazineWell({right.mGrip.mAt, right.mAim.mTurn}, IsLong(WeaponInHand(Local())));
+    return {sRig.mHand[1].mGrip.mAt, sRig.mHand[1].mAim.mTurn};
 }
+
+Vec InGun()
+{
+    const MagazineWell& well = WellOf(WeaponInHand(Local()));
+    const Pose gun = GunHeld();
+    return Add(gun.mAt, Turn(gun.mTurn, Sub(well.mMouth, Scale(well.mWay, 0.5f * well.mHangs))));
+}
+
+// The ways a hand's fingers and thumb go. A fist does not stand square on what it holds: at a straight wrist the handle leans
+// ahead, and where the controller points lies near the way of the forearm. Taken from the handle alone the hands hung down
+// from the wrists.
+void HandWays(const Controller& c, Vec* pFingers, Vec* pThumb)
+{
+    const Vec fingers0 = Turn(c.mGrip.mTurn, {0.0f, -1.0f, 0.0f}), thumb0 = Turn(c.mGrip.mTurn, {0.0f, 0.0f, -1.0f});
+    *pFingers = Unit(Add(Scale(fingers0, 0.4f), Scale(Turn(c.mAim.mTurn, {0.0f, 0.0f, -1.0f}), 0.6f)));
+    *pThumb = Unit(Add(Scale(thumb0, 0.4f), Scale(Turn(c.mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.6f)));
+}
+
+// Near the opening the magazine in the hand is drawn into line with it: by how much, and the way there.
+float sGuide;
+Vec sGuideWay;
 
 // The button on the gun: the magazine drops out; with none in, the next one goes in by itself after a moment.
 void PressEject()
@@ -503,7 +523,7 @@ void PressEject()
     sPulling = false;
     if (in && !sMagazine.In())
     {
-        LetFall(Well(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
+        LetFall(InGun(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
     }
 }
 
@@ -516,19 +536,20 @@ void WorkMagazine()
     {
         sMagazine.Drop();
         sPulling = false;
+        sGuide = 0.0f;
         return;
     }
-    const Vec well = Well(), off = Sub(left.mGrip.mAt, well);
-    // Two controllers cannot come as close as a hand and a magazine: anywhere about the gun's grip will do.
-    const float away = fminf(Length(off), Length(Sub(left.mGrip.mAt, sRig.mHand[1].mGrip.mAt)));
+    const Pose gun = GunHeld();
+    const Vec off = Sub(left.mGrip.mAt, gun.mAt);
+    const float held = FromMagazine(gun, weapon, left.mGrip.mAt);
     if (sGripNew[0])
     {
-        if (sMagazine.In() && away < 0.17f)
+        if (sMagazine.In() && held < kWellPull)
         {
             sPulling = true;
             sPullFrom = off;
         }
-        else if (away > 0.20f && AtBelt(left.mGrip.mAt, sRig.mHead, sBodyYaw) &&
+        else if (fminf(held, Length(off)) > 0.20f && AtBelt(left.mGrip.mAt, sRig.mHead, sBodyYaw) &&
                  (!sMagazine.In() || sMagazine.Rounds() < MagazineSize(weapon)) && sMagazine.Take())
         {
             sMagazineAway = true;
@@ -549,17 +570,29 @@ void WorkMagazine()
     }
     if (sMagazine.InHand())
     {
-        sMagazineAway = sMagazineAway || away > 0.22f;
+        // It is the end of the magazine that has to come to the opening, not the hand: two controllers cannot come that close.
+        Vec fingers, thumb, way;
+        HandWays(left, &fingers, &thumb);
+        const bool turned = ToWell(gun, weapon, left.mGrip.mAt, thumb, fingers, &way);
+        const float away = Length(way);
+        sMagazineAway = sMagazineAway || away > 0.13f;
+        const float was = sGuide;
+        sGuide = turned && sMagazineAway ? fminf(fmaxf((kWellGuide - away) / (kWellGuide - kWellReach), 0.0f), 1.0f) : 0.0f;
+        sGuideWay = way;
+        if (was <= 0.0f && sGuide > 0.0f)
+        {
+            Buzz(0, 0.25f, 0.02f);
+        }
         if (!sGrip[0])
         {
             LetFall(left.mGrip.mAt, left.mSpeed);
             sMagazine.Drop(); // no round is lost: they are still counted on the belt
         }
-        else if (sMagazineAway && away < 0.17f)
+        else if (sMagazineAway && turned && away < kWellReach)
         {
             if (sMagazine.In())
             {
-                LetFall(well, {0.0f, -0.4f, 0.0f}); // the old one makes room
+                LetFall(InGun(), {0.0f, -0.4f, 0.0f}); // the old one makes room
             }
             if (sMagazine.Insert())
             {
@@ -567,6 +600,10 @@ void WorkMagazine()
                 Buzz(1, 0.6f, 0.05f);
             }
         }
+    }
+    else
+    {
+        sGuide = 0.0f;
     }
 }
 
@@ -1895,11 +1932,8 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
             body.mNoGun = true;
         }
         const bool gun = (hand == 1 && armed) || (hand == 0 && weapon == weapon_type::dual_pistol && !scene.mInCar);
-        // A fist does not stand square on what it holds: at a straight wrist the handle leans ahead, and where the controller
-        // points lies near the way of the forearm. Taken from the handle alone the hands hung down from the wrists.
-        const Vec fingers0 = Turn(c.mGrip.mTurn, {0.0f, -1.0f, 0.0f}), thumb0 = Turn(c.mGrip.mTurn, {0.0f, 0.0f, -1.0f});
-        Vec fingers = Unit(Add(Scale(fingers0, 0.4f), Scale(Turn(c.mAim.mTurn, {0.0f, 0.0f, -1.0f}), 0.6f)));
-        Vec thumb = Unit(Add(Scale(thumb0, 0.4f), Scale(Turn(c.mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.6f)));
+        Vec fingers, thumb;
+        HandWays(c, &fingers, &thumb);
         if (gun)
         {
             // A barrel goes where the controller points.
@@ -1913,6 +1947,27 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
             }
         }
         Vec at = Stopped(scene, hand, fingers);
+        if (hand == 0)
+        {
+            // The magazine slides into line with the well; once it is in, the hand eases back to where the player has his own.
+            static float sLine;
+            static Vec sLineWay;
+            sLine += ((sMagazine.InHand() ? sGuide : 0.0f) - sLine) * (1.0f - expf(-scene.mDt / 0.05f));
+            sLineWay = sGuide > 0.0f ? sGuideWay : sLineWay;
+            if (sLine > 0.005f)
+            {
+                const MagazineWell& well = WellOf(weapon);
+                if (well.mTurned)
+                {
+                    const Quat turn = sRig.mHand[1].mAim.mTurn;
+                    fingers = Unit(Add(Scale(fingers, 1.0f - sLine), Scale(Turn(turn, {0.0f, well.mWay.z, -well.mWay.y}), sLine)));
+                    thumb = Unit(Add(Scale(thumb, 1.0f - sLine), Scale(Turn(turn, well.mWay), sLine)));
+                }
+                const PortPass3D::Vec3 way = WayInLevel(sLineWay);
+                const float k = sLine * kCellsPerMetre;
+                at = Add(at, {way.mX * k, way.mY * k, way.mZ * k});
+            }
+        }
         if (gun && armed && c.mOn && PortSettings::VrCollision() && scene.mSolid && !scene.mBoarding)
         {
             // The barrel in a wall pushes the gun back; further than an arm gives, it does not fire.
@@ -2670,7 +2725,7 @@ unsigned int InputWord(unsigned int inputs)
             Buzz(1, 0.25f, 0.02f); // the click of an empty gun: its magazine drops out
             if (sMagazine.EjectEmpty(mode))
             {
-                LetFall(Well(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
+                LetFall(InGun(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
             }
         }
     }

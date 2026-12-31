@@ -1225,4 +1225,36 @@ s32 RecentBlasts(f32 (*pOut)[5], s32 max)
     }
     return n;
 }
+
+s32 ShockWaves(f32 (*pOut)[4], s32 max)
+{
+    static const char* sSwitch = getenv("REG2_3D_SHOCKWAVE");
+    if (sSwitch && *sSwitch && atoi(sSwitch) == 0)
+    {
+        return 0;
+    }
+    s32 n = 0;
+    for (s32 i = sNumBlasts - 1; i >= 0 && n < max; i--)
+    {
+        const Blast& b = sBlasts[i];
+        const f32 age = static_cast<f32>(sTicks - b.mBornTick) * kTick + static_cast<f32>(sAcc);
+        const f32 u = age / PortEffectLooks::kShockLife;
+        if (u < 0.0f || u >= 1.0f || b.mPower <= 0.0f)
+        {
+            continue;
+        }
+        const f32 radius = PortEffectLooks::ShockRadius(b.mPower, age);
+        f32* pRow = pOut[n * 2];
+        f32* pFront = pOut[n * 2 + 1];
+        pRow[0] = b.mX;
+        pRow[1] = b.mY;
+        pRow[2] = b.mZ + 0.15f;
+        pRow[3] = radius;
+        pFront[0] = fminf(b.mPower, 1.3f) * (1.0f - u) * (1.0f - u) * fminf(age / 0.03f, 1.0f);
+        pFront[1] = 0.10f + 0.10f * radius;
+        pFront[2] = pFront[3] = 0.0f;
+        n++;
+    }
+    return n;
+}
 } // namespace PortBlastExtras

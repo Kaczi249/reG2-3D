@@ -160,6 +160,12 @@ def _soft(stair, room=.3 / 64.0, steps=False):
     return out
 
 
+def _closed(line, reach=8):
+    """The line with its notches up to `reach` pixels to either side filled; its corners stay."""
+    view = lambda v, pad: np.lib.stride_tricks.sliding_window_view(np.pad(v, reach, mode="constant", constant_values=pad), 2 * reach + 1)
+    return view(view(line, -np.inf).max(1), np.inf).min(1)
+
+
 def _extent(tris, ax, at, grid):
     """How far the triangles reach along `ax` to either side at each place of `grid` along `at`: (plus, minus)."""
     g0, step, n = grid[0], grid[1] - grid[0], len(grid)
@@ -254,6 +260,8 @@ def ease(mesh, spec, span=.16):
     if full.sum() >= 4:
         far = _soft(np.array([(c.max() + 1 - h / 2.0) / 64.0 for c in cols if len(c)]))
         near = _soft(np.array([(h / 2.0 - c.min()) / 64.0 for c in cols if len(c)]))
+        if hasattr(mesh, "side"):   # a bumper runs straight past the notches between lamps and guards
+            far, near = _closed(far), _closed(near)
         ref = h / 128.0 - span
         plus, minus = _extent(body(), 2, 0, grid)
         fs = []
@@ -290,6 +298,9 @@ def ease(mesh, spec, span=.16):
     end = np.minimum(i, i[::-1]) < 10
     far = np.where(end, np.maximum(far, [(c.max() + 1 - w / 2.0) / 64.0 + LEAN for c in rows if len(c)]), far)
     near = np.where(end, np.maximum(near, [(w / 2.0 - c.min()) / 64.0 + LEAN for c in rows if len(c)]), near)
+    if hasattr(mesh, "side"):       # a side drawn straight is not pressed into the picture's waists
+        side = mesh.side(centre[full])
+        far, near = np.maximum(far, side), np.maximum(near, side)
     import footprint
     for _ in range(2):
         # The body, and what lies on it for a length - a moulding, a running board; a mirror or a handle would press
@@ -386,7 +397,9 @@ def fill(mesh, spec, edge=False, least=1):
         px = np.zeros((h, w), bool)
         for a, b in part:
             px[a, b] = True
-        count += len(part)
+        if hasattr(mesh, "side"):       # its bumper is one straight bar: no plate stands ahead of it
+            px[[0, -1]] = False
+        count += int(px.sum())
         for i in np.where(px.any(1))[0]:
             row = np.concatenate([[False], px[i], [False]])
             edges = np.where(row[1:] != row[:-1])[0]
@@ -394,6 +407,8 @@ def fill(mesh, spec, edge=False, least=1):
             for a, b in zip(edges[::2], edges[1::2]):
                 x0, x1 = (a - w / 2.0) / 64.0, (b - w / 2.0) / 64.0
                 pts += [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z0), (x1, y, z1), (x0, y, z1)]
+    if not pts:
+        return 0
     p = np.array(pts, float)
     mesh.parts.setdefault("car_trim", []).append((p, np.tile([0.0, 1.0, 0.0], (len(p), 1)), np.full((len(p), 2), -1.0)))
     return count

@@ -36,6 +36,8 @@ struct Axes
     V3 x, y, z;
 };
 
+// How far the shoulder comes along with a reach, in the body's own measure (nine centimetres).
+constexpr float kGive = 0.022f;
 struct Arm
 {
     V3 mShoulder, mWrist;
@@ -43,6 +45,8 @@ struct Arm
     Axes mHand;
     V3 mAlong;            // the way of a straight forearm, back from the hand; 0: the hand's own (mHand.y)
     bool mRight = false;
+    float mGive = kGive;    // how far the shoulder comes along with a reach (kGive)
+    float mElastic = 0.30f;  // how much shorter or longer the upper arm may be; small for an arm that is seen whole
 };
 struct Solved
 {
@@ -53,8 +57,6 @@ struct Solved
     float mBend = 0.0f;  // the wrist's own bend, radians
 };
 
-// How far the shoulder comes along with a reach, in the body's own measure (nine centimetres).
-constexpr float kGive = 0.022f;
 // The part of the hand's turn that the forearm shows at its middle.
 constexpr float kShare = 0.55f;
 
@@ -117,14 +119,14 @@ inline void Straighten(const Arm& arm, float upper, Solved* pOut)
         const V3 elbow = wrist + About(now, axis, turn) * fore;
         const V3 off = elbow - shoulder0;
         const float length = Length(off), wrong = length - upper;
-        const float along = fmaxf(fminf(wrong, kGive), -kGive);
+        const float along = fmaxf(fminf(wrong, arm.mGive), -arm.mGive);
         *pShoulder = shoulder0 + off * (along / fmaxf(length, 1e-4f));
         return elbow;
     };
     const auto cost = [&](float turn) {
         V3 shoulder;
         const V3 elbow = place(turn, &shoulder);
-        const float left = bend - turn, off = (Length(elbow - shoulder) / upper - 1.0f) / 0.30f;
+        const float left = bend - turn, off = (Length(elbow - shoulder) / upper - 1.0f) / arm.mElastic;
         const float side = arm.mRight ? -elbow.x : elbow.x;
         const float in = fmaxf(own * 0.80f - side, 0.0f) / 0.03f * (elbow.z > -0.030f ? 1.0f : 0.3f);
         const float high = fmaxf(elbow.y - shoulder0.y - 0.010f, 0.0f) / 0.04f;
@@ -188,7 +190,7 @@ inline Solved Solve(const Arm& arm)
     float wanted = Length(reach);
     reach = Unit(reach, {0.0f, -1.0f, 0.0f});
     float a = arm.mUpper, b = arm.mFore;
-    const float give = fminf(fmaxf(wanted - (a + b) * 0.96f, 0.0f), kGive);
+    const float give = fminf(fmaxf(wanted - (a + b) * 0.96f, 0.0f), arm.mGive);
     shoulder = shoulder + reach * give;
     wanted -= give;
     const float stretch = fmaxf(wanted / ((a + b) * 0.995f), 1.0f);
@@ -239,5 +241,49 @@ inline Solved Solve(const Arm& arm)
     best.mFore.x = About(best.mFore.x, best.mFore.y, turn);
     best.mFore.z = About(best.mFore.z, best.mFore.y, turn);
     return best;
+}
+
+// Turn 1147: an arm whose shoulder nobody sees: that of a player before his own eyes, whose gun is further out than the body under
+// him would reach. The bones keep their lengths. The forearm goes from the wrist the way `way` as far as the wrist bends
+// (`most`, radians), the shoulder comes along, and the upper arm swings about the forearm until that is not turned further than
+// a forearm turns.
+inline Solved SolveLoose(const Arm& arm, const V3& way, float most)
+{
+    Solved out;
+    const V3 back = Unit(arm.mHand.y), wanted = Unit(way);
+    const V3 across = Cross(back, wanted);
+    const float sine = Length(across), off = atan2f(sine, Dot(back, wanted));
+    const V3 behind = sine > 1e-4f ? About(back, across * (1.0f / sine), fminf(off, most)) : back; // from the wrist to the elbow
+    out.mElbow = arm.mWrist + behind * arm.mFore;
+    out.mBend = fminf(off, most);
+    out.mFore.y = behind;
+    // The thumb's side of the hand, swung straight on the forearm.
+    const V3 turned = Cross(arm.mHand.y, behind);
+    const float rest = Length(turned);
+    const V3 thumb = rest > 1e-4f ? About(arm.mHand.z, turned * (1.0f / rest), out.mBend) : arm.mHand.z;
+    // The upper arm goes up and back to its own shoulder, at an angle an elbow has.
+    const V3 home = Unit(arm.mShoulder - out.mElbow);
+    const float open = fmaxf(-0.80f, fminf(0.92f, Dot(home, behind)));
+    V3 side = home - behind * Dot(home, behind);
+    side = Unit(side, Unit(Cross(behind, {1.0f, 0.0f, 0.0f})));
+    const auto lay = [&](const V3& to) {
+        const V3 up = behind * open + to * sqrtf(1.0f - open * open); // from the elbow to the shoulder
+        const V3 hinge = Unit(Cross(up, behind)); // as Detail::Lay's: across the plane of the two bones
+        out.mShoulder = out.mElbow + up * arm.mUpper;
+        out.mUpper.y = up;
+        out.mUpper.x = hinge;
+        out.mUpper.z = Cross(hinge, up);
+        out.mFore.x = hinge;
+        out.mFore.z = Cross(hinge, behind);
+        out.mTwist = atan2f(Dot(Cross(out.mFore.z, thumb), behind), Dot(out.mFore.z, thumb));
+    };
+    lay(side);
+    constexpr float kTurns = 1.05f;
+    const float over = fabsf(out.mTwist) - kTurns;
+    if (over > 0.0f)
+    {
+        lay(About(side, behind, out.mTwist > 0.0f ? over : -over));
+    }
+    return out;
 }
 } // namespace PortVRArm

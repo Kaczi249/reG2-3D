@@ -1306,7 +1306,8 @@ void DrawReticle()
     // reG2-3D (turn 1105): and in a vehicle whose gun follows the view: nothing showed where its shots would go
     const bool carGun = tpp && PortFrame3D::CarGunAims();
     if ((!pSprite && !carGun) || !gViewCamera || !PortSettings::Crosshair() || PortVR::EyesReady() ||
-        (tpp && !PortFrame3D::TppAiming() && !RestingReticle() && !carGun))
+        (tpp && !PortFrame3D::TppAiming() && !RestingReticle() && !carGun) ||
+        (tpp && PortFrame3D::ThroughSights())) // reG2-3D (turn 1144): the gun's own sights take its place
     {
         return;
     }

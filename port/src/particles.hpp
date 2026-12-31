@@ -55,8 +55,9 @@ struct Quad
 };
 
 // The quad angle that lays its x along a direction in the map (z up), in the view being drawn. pShare: how much of the
-// direction's length that view sees (0 looking along it).
-f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare);
+// direction's length that view sees (0 looking along it). pAt: where it lies; near the eye a thing that goes away from it runs towards the vanishing
+// point on the screen, which its direction alone does not say.
+f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare, const f32* pAt = nullptr);
 
 // A new frame's list: the previous frame's undrawn 2D quads are dropped (frame_loop.cpp BeginDraw).
 void BeginFrame();

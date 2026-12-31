@@ -56,6 +56,8 @@ blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/
 - The two thrown weapons `wpn_4` (molotov) and `wpn_5` (grenade) stand across the fist: their up axis is -z (past the
   thumb), leant a little towards -y (`THROWN_FIST`, `THROWN_LEAN` in `propsmith/weapons.py`, which builds the shipped
   weapon files; turn 1041).
+- A gun with its magazine out is a file of its own, numbered 30 higher (`OPEN` in `propsmith/weapons.py`). The place of the
+  well is repeated in `WellOf` (`port/vr/vr_logic.cpp`): whoever moves a well in the drawing changes it there too (turn 1136).
 
 ### Geometry and budget
 
@@ -177,6 +179,26 @@ not by `build_weapon.py`. Build to a scratch folder and look before installing:
 - `tools/atlas/weapon_textures.py` still paints the coil tile from the old lavender; the tile is laid on as a
   difference from its own mean, so the colour in the game is the material's. `wpn_3` 5 736 -> 6 524 triangles,
   `wpn_7` 3 804 -> 3 864.
+
+### Sights (turn 1144)
+
+Every gun in `propsmith/weapons.py` has sights on one line, parallel to the barrel. `SIGHTS` holds its row and the column of the rear sight; `sight_point` turns them into the
+file's measure. **`SightsOf` in `port/3D/models3d_draw.cpp` repeats these numbers: whoever moves a sight changes both.**
+
+| gun | rear | front |
+| --- | --- | --- |
+| pistol, paired pistols, flamethrower | notch with two green dots (`notch`) | post with a red bead (`post`) |
+| shocker | the same, cyan (`COIL`) | the same, cyan |
+| SMG, silenced SMG | ring (`ring`) | post in a hood |
+| shotgun | wide ring | tall post on the barrel clamp |
+| launcher | open tube with a lit cross, a range scale and a red dot | none |
+
+- The marks are `wpn_sight_green` and `wpn_sight_red`. `PickupGlow` lights every material with `sight` in its name steadily in its own colour, so they are seen at night.
+- The notch is 2.3 pixels wide and the post 1: a narrower notch leaves no light at the sides of the post at arm's length.
+- Nothing of the gun may stand above the line between the eye and the front sight: the flamethrower's hose sets the height of its sights.
+- The feet of the rings are `DARK`: blued steel there shone white towards the eye.
+- The cap at the rear of the receiver is what a player sees most: a stepped rim, the slotted end of the bolt, two screws. Finger grooves round it, matt ribs along the top, a
+  cocking handle on the SMGs and an ejection port on the pistols are new as well. The guns have 6 400 to 10 400 triangles.
 
 ## 5. Checks and sheets
 

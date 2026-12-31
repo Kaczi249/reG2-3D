@@ -38,8 +38,24 @@ Corrections to the text below:
 - The tier depends on the window: the 610M gets MEDIUM (no relief) at 2560×1440 and HIGH at 1706×960. Pin `REG2_3D_TIER` and
   `REG2_3D_RENDERSCALE` for comparisons.
 
-Not done: temporal reuse of the gather, TAA and upscaling, the 610M's Vulkan shadows (5.4 ms against 1.4), vertex packing,
-texture compression, the quality upgrades.
+## Done in turn 1135: temporal anti-aliasing and upscaling
+
+A still view by day in a hidden window, 2560×1440 on the RX 9070 XT; GPU milliseconds from `[gpuprof]`, all stages added.
+
+| GPU, renderer | without | with TAA | with TAA at scale 0.6 |
+|---|---|---|---|
+| RX 9070 XT, Vulkan, ULTRA | 2.34 | 2.54 | 1.16 (0.94 without TAA) |
+| RX 9070 XT, OpenGL, ULTRA | 1.38 | 1.60 | not measured |
+| Radeon 610M, Vulkan, HIGH, scale 0.75 | 31.2 | 42.4 | not measured |
+| Radeon 610M, OpenGL, HIGH, scale 0.75 | 26.5 | 33.1 | not measured |
+
+- On by default where the post pass runs (ULTRA and desktops without a tier) and ANTI-ALIASING is on. On the 610M it costs 7 to 11 ms, more than it could win back
+  there, so the lower tiers and the phones stay without it; `REG2_3D_TAA=1` turns it on for the tiers, not in the phones' low profile.
+- Flicker of a still view (four pictures, 99.9th percentile of the largest difference): 25–26/255 with it, 21–22 without; what is left is the drifting clouds.
+- Movers are named as boxes with their last place instead of a velocity picture: no second target, nothing for the vertex shaders to do, the same on both renderers.
+
+Not done: temporal reuse of the gather, the 610M's Vulkan shadows (5.4 ms against 1.4 in the audit; 2.4 against 0.3 in this turn's scene), PATH TRACING at half size,
+vertex packing, texture compression, the quality upgrades (softer shadows by distance, another tone curve).
 
 ## How it was measured
 
@@ -240,7 +256,9 @@ Rather than dropping them (best-quality requirement):
 - Keep the ray set at 4 (plus ≤ 6 lamp rays) — the cost is dominated by traversal and the per-hit skylight path,
   not ray count, so halving taps is not the lever; amortising pixels over frames is.
 
-### P1 — temporal anti-aliasing (and temporal upscaling)
+### P1 — temporal anti-aliasing (and temporal upscaling) — done in turn 1135, off on integrated GPUs and phones
+
+The text below is the audit's, from before it.
 
 Today the only 3D AA is FXAA inside the post pass, and the post pass is off below ULTRA
 (`REG2_3D_POST=0` for LOW/MEDIUM/HIGH): HIGH tiers and all phones run the 3D view with **no anti-aliasing at all**,
@@ -306,7 +324,7 @@ to Vulkan. Do not start here.
 1. P0 relief early-out — biggest quality-preserving gain on integrated GPUs and phones.
 2. P0 path tracing half-res + temporal amortisation (and the boot-vs-toggle discrepancy).
 3. P1 gather temporal reuse (keep the rays).
-4. P1 TAA (and TAAU / FSR 3.1 on desktop Vulkan).
+4. P1 TAA with upscaling: done in turn 1135 (FSR 3.1 not tried).
 5. P1 Vulkan-iGPU handoff diagnosis; keep GL auto choice until fixed.
 6. P2 vertex/texture packing, then the quality upgrades.
 

@@ -11,6 +11,7 @@
 set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/frame3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/world3d_bake.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/face_fill.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/debug3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/lights3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/maprenderer3d.cpp
@@ -150,6 +151,8 @@ set(REG2_SHADER_TEXT_ENTRIES
     Gather=${REG2_SHADER_TEXT_DIR}/gather.glsl
     ReduceFrag=${REG2_SHADER_TEXT_DIR}/reduce.frag.glsl
     GatherFrag=${REG2_SHADER_TEXT_DIR}/gather.frag.glsl
+    Taa=${REG2_SHADER_TEXT_DIR}/taa.glsl
+    TaaFrag=${REG2_SHADER_TEXT_DIR}/taa.frag.glsl
     Blur=${REG2_SHADER_TEXT_DIR}/blur.glsl
     BlurFrag=${REG2_SHADER_TEXT_DIR}/blur.frag.glsl
     # Turn 962: the view change's veil and defocus, prepended to the picture shaders of both renderers.
@@ -245,7 +248,7 @@ if(TARGET gta2gl)
         foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
                 ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag
                 PostVert:post.vert PostFrag:post.frag GatherComp:gather.comp BlurComp:blur.comp
-                GatherRtComp:gather_rt.comp ReduceComp:reduce.comp CloudMapComp:cloud_map.comp
+                GatherRtComp:gather_rt.comp ReduceComp:reduce.comp TaaComp:taa.comp JoinComp:join.comp CloudMapComp:cloud_map.comp
                 SkyCloudsComp:sky_clouds.comp SkyFrontFrag:sky_front.frag WorldPathFrag:world_path.frag ModelPathFrag:model_path.frag
                 SpritePathFrag:sprite_path.frag TraceRtComp:trace_rt.comp TraceBlurComp:trace_blur.comp
                 TraceSkinVert:trace_skin.vert)
@@ -334,7 +337,7 @@ endif()
 
 # --- the 3D view's assets, from one place ---------------------------------------------------------------
 # assets/ holds the files the game loads and nothing else: models/{cars,peds,objects,vegetation,weapons}, atlases/,
-# audio/, facefills/ and fonts/. That folder is the only place they are edited; every build packs what the game loads
+# audio/ and fonts/. That folder is the only place they are edited; every build packs what the game loads
 # (stage_assets.cmake has the list) into one file next to the binary, <runtime>/assets.pak, whose checksums the game
 # compares at start-up (3D/asset_pack.hpp, tools/repo/pack_assets.py), and removes the loose <runtime>/assets of
 # older builds. -DREG2_ASSET_PACK=OFF, or a machine without Python, copies the files into <runtime>/assets as before;

@@ -13,7 +13,6 @@ set(patterns
     "^atlases/[^/]+\\.(rgba|bin)$"   # models3d_draw.cpp
     "^audio/[^/]+\\.wav$"            # weather.cpp
     "^audio/CREDITS\\.txt$"          # the recordings' licences
-    "^facefills/[^/]+\\.csv$"        # world3d_bake.cpp
     "^fonts/[^/]+\\.ttf$")           # glyphs.cpp
 
 get_filename_component(SRC "${SRC}" REALPATH)

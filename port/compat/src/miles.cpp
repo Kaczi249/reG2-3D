@@ -54,6 +54,9 @@ struct Sample
     // next buffer, so that the game's rhythm (a shot every 3 steps) survives large audio buffers.
     Uint64 mStartNs = 0;
     Uint64 mStopNs = 0;
+    // reG2-3D (turn 1136): a long loop's step from its end back to its start, let down over kSeamFrames.
+    float mSeam[2] = {};
+    int mSeamLeft = 0;
 };
 
 // A WAV file read block by block on the audio thread.
@@ -106,6 +109,7 @@ struct Driver
 // A stop fades out, and a volume or pan change ramps, over this many frames (7.5 ms), as a step in the
 // waveform clicks.
 const int kRampFrames = kOutRate * 3 / 400;
+const int kSeamFrames = kOutRate / 100; // reG2-3D (turn 1136)
 
 float Ramp(float current, float target)
 {
@@ -145,6 +149,22 @@ struct SoundLog
     int mPlayed = 0;
     double mDelayMs = 0;
     double mMaxDelayMs = 0;
+
+    // reG2-3D (turn 1136): GTA2_SOUND_LOG=3: a buffer asked for late, or that took longer than it lasts (a crackle).
+    bool mBuffers = mOn && SDL_atoi(SDL_getenv("GTA2_SOUND_LOG")) == 3;
+    void Buffer(Uint64 began, Uint64 locked, Uint64 done, int frames)
+    {
+        static Uint64 sLast;
+        static double sWorst;
+        const double lasts = frames * 1000.0 / kOutRate, gap = sLast ? (began - sLast) / 1e6 : 0.0, took = (done - began) / 1e6;
+        sLast = began;
+        if (gap > lasts * 1.5 + 2.0 || took > lasts * 0.5 || took > sWorst)
+        {
+            sWorst = SDL_max(sWorst, took);
+            SDL_Log("sound buffer at %.1f: %.1f ms long, %.1f after the last, took %.2f (%.2f waiting)", began / 1e6, lasts, gap, took,
+                    (locked - began) / 1e6);
+        }
+    }
 
     void Started(const Sample* s, Uint64 now)
     {
@@ -437,6 +457,11 @@ void MixSampleAs(Sample* s, float* out, int frames, u32 loopStart, u32 loopEnd, 
     float gainL = s->mGain[0];
     float gainR = s->mGain[1];
     int fadeLeft = s->mFade;
+    // reG2-3D (turn 1136): the game's long loops (the city's hum) do not end where they begin, and every turn of them
+    // clicked. An engine's short one is left as it is: its seam is part of its note.
+    const bool longLoop = loopEnd - loopStart > static_cast<u32>(s->mRate) / 2;
+    float lastL = 0, lastR = 0;
+    bool wrapped = false;
     for (int i = 0; i < frames; i++)
     {
         float fade = 1.0f;
@@ -462,6 +487,16 @@ void MixSampleAs(Sample* s, float* out, int frames, u32 loopStart, u32 loopEnd, 
             {
                 s->mLoopCount--;
             }
+            wrapped = longLoop;
+            if (kStereo)
+            {
+                lastL = SampleValue<k16>(pData, (loopEnd - 1) * 2, flip8);
+                lastR = SampleValue<k16>(pData, (loopEnd - 1) * 2 + 1, flip8);
+            }
+            else
+            {
+                lastL = lastR = SampleValue<k16>(pData, loopEnd - 1, flip8);
+            }
             pos = loopStart + (pos - loopEnd);
             f = (u32)pos;
             if (f >= loopEnd)
@@ -482,6 +517,20 @@ void MixSampleAs(Sample* s, float* out, int frames, u32 loopStart, u32 loopEnd, 
         else
         {
             l = r = SampleValue<k16>(pData, f, flip8) * (1 - t) + SampleValue<k16>(pData, f2, flip8) * t;
+        }
+        if (wrapped)
+        {
+            wrapped = false;
+            s->mSeam[0] = lastL - l;
+            s->mSeam[1] = lastR - r;
+            s->mSeamLeft = kSeamFrames;
+        }
+        if (s->mSeamLeft > 0)
+        {
+            const float left01 = static_cast<float>(s->mSeamLeft--) / kSeamFrames;
+            const float share = left01 * left01 * (3.0f - 2.0f * left01);
+            l += s->mSeam[0] * share;
+            r += s->mSeam[1] * share;
         }
         out[i * 2] += l * gainL * fade;
         out[i * 2 + 1] += r * gainR * fade;
@@ -730,10 +779,14 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
     }
     std::vector<float> mix((size_t)frames * 2, 0.0f);
     u32 voices = 0;
+    const Uint64 began = SDL_GetTicksNS();
+    Uint64 locked = began;
     {
         std::lock_guard<std::recursive_mutex> lock(Lock());
+        locked = SDL_GetTicksNS();
         // reG2-3D (turn 763): a held mix leaves every source where it is (sAudioHeld, port_HoldAudio).
-        if (sDriver && !sAudioHeld)
+        // turn 1136: the first buffer of a hold still plays, down to nothing.
+        if (sDriver && (!sAudioHeld || sHoldGain > 0.0f))
         {
             const Uint64 now = SDL_GetTicksNS();
             const MixWindow window = {sMixedUntil ? sMixedUntil : now, now, frames};
@@ -822,8 +875,14 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
         // reG2-3D (turn 763): the hold and its release ramp (sAudioHeld, port_HoldAudio).
         if (sAudioHeld)
         {
+            const float from = sHoldGain;
+            for (int i = 0; i < frames; i++)
+            {
+                const float gain = from * (1.0f - static_cast<float>(i + 1) / static_cast<float>(frames));
+                mix[(size_t)i * 2] *= gain;
+                mix[(size_t)i * 2 + 1] *= gain;
+            }
             sHoldGain = 0.0f;
-            std::fill(mix.begin(), mix.end(), 0.0f);
         }
         else if (sHoldGain < 1.0f)
         {
@@ -840,6 +899,16 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
     for (float& v : mix)
     {
         v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+    }
+    // GTA2_SOUND_MUTE=1: the real device and its timing, for a test nobody is to hear.
+    static const bool sMute = SDL_getenv("GTA2_SOUND_MUTE") != NULL;
+    if (sMute)
+    {
+        std::fill(mix.begin(), mix.end(), 0.0f);
+    }
+    if (sSoundLog.mBuffers)
+    {
+        sSoundLog.Buffer(began, locked, SDL_GetTicksNS(), frames);
     }
     SDL_PutAudioStreamData(stream, mix.data(), (int)(mix.size() * sizeof(float)));
 }
@@ -1123,12 +1192,14 @@ void port_HoldAudio(bool hold)
         return;
     }
     sAudioHeld = hold;
-    sHoldGain = 0.0f;
     SDL_Log("Audio: %s", hold ? "mix held for the loading screen" : "mix released with the first game frame");
     if (!hold)
     {
         // The next buffer is the one the sounds start in (the game's starts keep their place in it).
         sMixedUntil = 0;
+        // turn 1136: what the game stopped behind the loading picture would fade out now, all at once: a crackle.
+        DropFading();
+        sHoldGain = 0.0f;
     }
 }
 

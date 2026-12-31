@@ -85,6 +85,14 @@ class Outline2D(object):
                 out = np.clip(gauss(out, sigma), lo, hi)
         return gauss(out, 2.0)
 
+    def straighten(self, half):
+        """One straight side, `half` wide, between the two ends as drawn: for a body whose picture steps in and out
+        by more than its pixels explain. footprint.fit and belly.ease press the model onto this line."""
+        d = self.L / 2 - np.abs(self.rz)
+        on = np.where(self.rz < 0, smoothstep(.02, .20, d), smoothstep(.02, .10, d))
+        self.half = self.half + (half - self.half) * on
+        self.raw = np.where(on > .5, np.maximum(self.raw, self.half), self.raw)
+
     def width(self, z):
         return np.interp(z, self.rz, self.half)
 
@@ -385,7 +393,7 @@ class Hull(object):
         x5 = R * w
         y5 = E + (C - E) * (1 - w ** p)
         # The pressed spine: the middle of the bonnet, and half as much of the boot, stands up in a soft ridge.
-        on = smoothstep(self.zc - .01, self.zc - .10, z) + (0 if st["box"] else .5 * smoothstep(self.zt + .01, self.zt + .08, z))
+        on = smoothstep(self.zc - .01, self.zc - .10, z) + (0 if st["box"] or st["even"] else .5 * smoothstep(self.zt + .01, self.zt + .08, z))
         y5 = y5 + st["ridge"] * on[:, None] * np.exp(-(w / .24) ** 2)
         x = np.concatenate([np.broadcast_to(a, (len(z), a.shape[1])) for a in (x1, x2, x3, x4, x5)], 1)
         y = np.concatenate([np.broadcast_to(a, (len(z), a.shape[1])) for a in (y1, y2, y3, y4, y5)], 1)

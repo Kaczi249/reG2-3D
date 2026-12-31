@@ -61,7 +61,13 @@ everything else is keyed on the name:
   (the street's hash is `% 8`), without a beard. **8, CLASSIC**: the man of GTA2's cover: a slab of a jaw (`JAWS[3]`), brows
   drawn down over narrow eyes, deep folds, the corners of the mouth down; with hair 9. **9, NEW**: the hero of GTA III: a
   longer calm face (`JAWS[4]`), thick straight brows, a thin mouth; with hair 10. `DressHero` (`frame3d.cpp`) gives both a
-  light skin (0.92, 0.72, 0.60) and the NEW one auburn hair.
+  skin of 0.86, 0.655, 0.535 and the NEW one auburn hair. Two traits are theirs alone (turn 1134, `skin_shade`): `stubble` darkens the jaw with a
+  soft edge and `worn` draws bags and lines by the eyes.
+- **The relief round the eyes** (turn 1139, `facemesh.shape`; 0 on every street face): `root` raises and narrows the root of the
+  nose and notches it under the forehead, `orbit` sinks the skin beside the root and under the brow, so the crease of the upper lid
+  shows, `turned` turns the midface back towards the ears. The heroes have all three, an outer corner of the eye a little below level
+  (`tilt` under 0.012) and `cheek` below 1: these are what makes the two read as European. Wide cheekbones, a low root, narrow lids and
+  a raised outer corner together undo it.
 - **Hair 0..10** (`ped_hair_0..10`): 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap
   (beanie), 8 mop, 9 the CLASSIC hero's crop with the hairline climbed at the temples (`HAIR_RECEDE`; its cap has a
   `dome`: over the skull's flat top a cap that only follows the skull reads as a knob), 10 the NEW hero's full hair swept over
@@ -136,7 +142,7 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
   `CarDoorAlignmentSolver` and the model's own seat. A key with `yaw=+H` is turned to the body's right, to the car at a left-hand door.
   After a change of the rig run `pedclips.py --write --check`.
   `DriveFar`, `DriveNear` and `Ride` are people in cars (`seated`): the first two are a grid of wheel positions that `AddRider`
-  blends for each car, see 14-carsmith.md.
+  blends for each car, see 14-carsmith.md. The hands close round the rim itself with the grip that VR uses (`FitOf(kFitRim)`, turn 1134).
   `Initial_18` is a standing body (sprite 0), not the pulled-out one (state 8, sprite 36).
 - **Clothes are tailored** (`tailor.py`, `tailored_top` / `tailored_trousers` in `build_ped.py`): a garment is one piece of
   cloth, torso with sleeves, hips with legs. It is a distance field cut with the arms 40° and the legs 12° away from the
@@ -302,11 +308,9 @@ Test switches: `REG2_3D_WOMEN=<percent>`, `REG2_3D_PHYSIQUE=<0..4>` for the whol
   hold back to the two-hand carry as the walk turns into a run and the shoulders lower it across the chest
   (`-0.40 * port`); the same lowering takes a pedestrian's carried gun down from his face. `pedpose.py runrest1` /
   `runrest2` show the player's run with the gun down.
-- **The jump** (2026-12-29): the eight keys of `Jump` are written as poses (`P(...)` in `pedclips.py`: the fields a key
-  names, the rest 0; `low` stands the lower foot that high over the road), not solved from the sprite. The solved ones
-  were a crouch with the back bent double and the hips turned up to 66 degrees, and from behind the head was hidden by
-  the shoulders. Now: off the left foot with the right knee up, both knees tucked at the top, the landing on bent
-  knees, the hips facing ahead all along. `--check` skips written keys.
+- **The jump** (turn 1134): the eight keys of `Jump` are solved from the hero's sprites 16..23 like the other clips: off the right foot with the left leg ahead, both legs
+  ahead at the top, a long stride with the right leg ahead, down on the right foot. The places are measured from the hips and divided by 1.05 to 1.3, because the sprite is
+  drawn larger the higher the body is. The trunk's fields are held near their written values (`firm`), or the solver bends the back double to reach a hand.
   A body with a weapon keeps its arms in the hold through the jump and the vault (`heldArm` / `heldHand` in
   `BuildBones`): the clip's arms let a two-handed gun hang from one hand. The vault's hand on the car is open with the
   wrist bent back, palm down (`VaultAnim` Hand.L -0.75; at +0.55 it curled up in front of the body).

@@ -1,4 +1,5 @@
 #include "loading.hpp"
+#include "input_bits.hpp"
 #include "Frontend.hpp"
 #include "frame3d.hpp"
 #include "Function.hpp"
@@ -62,6 +63,8 @@ Art sArts[kNumArts] = {{}, {}, {}, {}};
 s32 sArt = -1; // the picture of this boot (chosen once, new on the next boot)
 bool sActive;
 bool sHold;        // the mixer is held until the loading picture is off the screen (turn 763)
+u32 sNotYet;             // the controls that wait to be let go (InputWord)
+Uint64 sFirstFrame;      // when the game's own first frame was presented, 0 before it
 bool sReleaseFlip; // Finish is done: the next frame presented is the game's, the mix goes on with it
 bool sPageLogged;
 bool sMissingLogged;
@@ -507,6 +510,9 @@ void Begin()
     // reG2-3D (turn 763): the mix is held silent from here until the first game frame is on the screen: the level boot
     // opens the mission's vocal and the radio station before the 3D world is baked, which takes most of a second, so
     // the sound used to start while the loading picture was still up.
+    sNotYet = input_bit::Attack | input_bit::EnterExit | input_bit::HandbrakeJump | input_bit::PrevWeapon | input_bit::NextWeapon |
+              input_bit::Special1 | input_bit::Special2 | input_bit::Special3;
+    sFirstFrame = 0;
     if (!sHold)
     {
         sHold = true;
@@ -602,7 +608,18 @@ void AfterFlip()
         sReleaseFlip = false;
         sHold = false;
         port_HoldAudio(false);
+        sFirstFrame = SDL_GetTicksNS();
     }
+}
+
+u32 InputWord(u32 inputs)
+{
+    // What was pressed before the first frame reaches the game's queue a step or more after it.
+    if (sNotYet && sFirstFrame && SDL_GetTicksNS() - sFirstFrame > 250000000ull)
+    {
+        sNotYet &= inputs;
+    }
+    return inputs & ~sNotYet;
 }
 
 bool Active()
@@ -629,6 +646,11 @@ void Finish()
 
 void AfterFlip()
 {
+}
+
+u32 InputWord(u32 inputs)
+{
+    return inputs;
 }
 
 bool Active()

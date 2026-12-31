@@ -814,7 +814,42 @@ void main()
     }
 #endif
   }
-  vec3 lit = Shade(albedo, nrm, vWorld, vec3(lacquered ? shine * 0.35 : shine), lacquered ? 220.0 : uShininess, bodyAo, faceShade);
+  // Turn 1140: what the surface mirrors seen straight on. The materials' strengths are painters' numbers, up to six tenths; a
+  // real surface that is no metal has two to eight hundredths, and its polish says the rest.
+  bool person = uSelfLit > 0.5;
+  vec3 mirrorF0 = vec3(lacquered ? shine * 0.12 : clamp(shine * 0.42, 0.0, 0.25));
+  float polish = lacquered ? 220.0 : uShininess;
+  if (person && uSpecStrength < 0.15)
+  {
+    // Skin has a soft gloss of its own oil; cloth, hair and boots next to none, but for the edge the light runs along.
+    bool skin = uMatKind < -0.5;
+    mirrorF0 = vec3(skin ? 0.030 : 0.035);
+    polish = skin ? 16.0 : 5.0;
+  }
+  gHoldGlint = uSelfLit > 0.001;
+#if !defined(REG2_LOW)
+  {
+    vec3 turnX = dFdx(nrm), turnY = dFdy(nrm);
+    gNormalTurn = dot(turnX, turnX) + dot(turnY, turnY);
+  }
+#endif
+  vec3 lit = Shade(albedo, nrm, vWorld, mirrorF0, polish, bodyAo, faceShade);
+#if !defined(REG2_LOW)
+  // The sky and the street in a dull surface: hardly there straight on, and a pale rim where it turns from the eye. The
+  // varnish, the metals and the glass have their sharp mirror below.
+  if (uModern > 0.5 && !lacquered && !glassFace && uMetal <= 0.001)
+  {
+    vec3 rv = normalize(uEye - vWorld);
+    vec3 rn = dot(nrm, rv) < 0.0 ? -nrm : nrm;
+    float rough = SceneAlpha(polish);
+    vec3 around = mix(uAmbientLight * uSunColour * 0.16 + min(gLampLight, vec3(1.2)) * 0.12, uSkyColour * 1.15 * gModelSky,
+                      smoothstep(-0.55, 0.65, reflect(-rv, rn).z));
+    float baked = uSelfLit > 0.001 ? clamp(length(vLocalNrm), 0.0, 1.0) : 1.0;
+    vec3 rim = around * around * SceneSheen(mirrorF0, rough, dot(rn, rv)) * (bodyAo * baked * baked * (person ? 0.36 : 0.8));
+    if (gHoldGlint) { gGlint += rim; }
+    else { lit = SceneAddGlint(lit, rim); }
+  }
+#endif
 // The metallic sheen of a car's lacquer: the paint reflects the street it stands in — the sky above, the road
 // below and the sun as a sharp glint — tinted by the paint's own colour (a metal's reflection carries the
 // colour of the metal) and strongest at a grazing view, which is the Fresnel a metal shows. It is added to the
@@ -917,6 +952,9 @@ void main()
   if (uSelfLit > 0.001)
   {
     vec3 n = normalize(vNrm);
+#if !defined(REG2_LOW)
+    if (dot(n, uEye - vWorld) < 0.0) { n = -n; }
+#endif
     float up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
 // A soft key from over one shoulder, so a face and a fold have a lit side and a shaded one at any hour.
     float key = clamp(dot(n, vec3(-0.46, 0.55, 0.70)) * 0.5 + 0.5, 0.0, 1.0);
@@ -927,7 +965,26 @@ void main()
     vec3 tint = mix(vec3(1.0), uAmbientLight / max(hour, 0.02), 0.6 * (1.0 - hour));
 // A little is left at night (half of the brightness, half the share), so a dark suit still parts from a dark wall.
     float keep = pow(hour, 0.45);
-    lit = mix(lit, albedo * tint * keep * (0.54 + 0.29 * up + 0.45 * key * key), uSelfLit * (0.45 + 0.55 * hour));
+    vec3 own = vec3(0.54 + 0.29 * up + 0.45 * key * key);
+    float share = uSelfLit * (0.45 + 0.55 * hour);
+#if !defined(REG2_LOW)
+    if (person && uModern > 0.5)
+    {
+      // Turn 1140: the key is the sun, where there is one: from its side, in its colour, and gone in the shade. A person used
+      // to look the same at nine, at noon and at five. Light goes some way through skin before it comes out, the red
+      // furthest: the edge of the shadow on a face is soft and warm.
+      float sunny = smoothstep(0.10, 0.45, uSunStrength) * (1.0 - uNight);
+      vec3 wrap = uMatKind < -0.5 ? vec3(0.42, 0.24, 0.17) : vec3(0.12);
+      vec3 lay = max((vec3(dot(n, uSunDir)) + wrap) / (vec3(1.0) + wrap), vec3(0.0));
+      vec3 day = vec3(0.42 + 0.27 * up) * vec3(0.97, 0.99, 1.04) + uSunColour * lay * (0.72 * gSunReach);
+      own = mix(own, day, sunny);
+      share *= mix(0.92, 0.85, sunny);
+    }
+#endif
+    lit = mix(lit, albedo * tint * keep * own, share);
+#if !defined(REG2_LOW)
+    if (gHoldGlint) { lit = SceneAddGlint(lit, gGlint); }
+#endif
   }
 // A ringing phone's handset, a lit lamp lens, the taxi's roof sign: the surfaces that light themselves. The draw
 // loop hands uGlow to the material and zero to the rest of the model.

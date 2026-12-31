@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the fill rule over map files and writes one fill file per map.
+"""Runs the fill rule over map files and writes its answer, one CSV per map: <out>/<map>.csv.
 
-    autofill.py [<map.gmp> ...] [--data DIR] [--assets DIR]
+    autofill.py --out DIR [<map.gmp> ...] [--data DIR]
 
-Without file arguments every *.gmp in the data folder is scanned. Each map gets its own file:
-<data>/facefills_<map>.csv, plus a copy in <assets>/facefills/<map>.csv (the repo copy the build ships into
-<runtime>/assets). The map (.gmp) and style (.sty) files are never written.
+Without file arguments every *.gmp in the data folder is scanned. The game has the same rule built in
+(port/3D/face_fill.cpp) and needs none of these files; they are for comparing the two: run the game with
+REG2_3D_FILLDUMP=<file.csv> and compare the columns up to `kind`. The map (.gmp) and style (.sty) files are never written.
 
 The rule is mapeditor3d.auto_fill: the faces the top-down picture never draws but the 3D view shows — the air that
 can be seen from under the open sky is closed on every side with the walls, ceilings and ground the map leaves out.
@@ -26,7 +26,7 @@ def default_data_dir():
     return os.path.join(_gamedata.game_dir(), "data")
 
 
-def scan(gmp, out_paths, alphas=None):
+def scan(gmp, out, alphas=None):
     name = os.path.splitext(os.path.basename(gmp))[0]
     folder = os.path.dirname(os.path.abspath(gmp))
     alphas = alphas if alphas is not None else {}
@@ -39,8 +39,7 @@ def scan(gmp, out_paths, alphas=None):
         alphas[style] = ed.style_alpha(folder, style)
     m = ed.MapData(gmp)
     edits = ed.auto_fill(m, alphas.get(style))
-    for out in out_paths:
-        ed.write_edits(out, edits)
+    ed.write_edits(out, edits)
     counts = {}
     for e in edits:
         counts[e["kind"]] = counts.get(e["kind"], 0) + 1
@@ -53,18 +52,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("maps", nargs="*", help="map .gmp files (default: every *.gmp in the data folder)")
     parser.add_argument("--data", default=None, help="game data folder (default: per-user reG2 data)")
-    parser.add_argument("--assets", default=None, help="assets folder for the shipped copy (default: <repo>/assets)")
+    parser.add_argument("--out", required=True, help="folder for the CSV files")
     args = parser.parse_args(argv)
     data = args.data or default_data_dir()
-    assets = args.assets or os.path.join(os.path.dirname(os.path.dirname(HERE)), "assets")
     maps = args.maps or sorted(glob.glob(os.path.join(data, "*.gmp")))
     total = 0
     alphas = {}
     for gmp in maps:
         name = os.path.splitext(os.path.basename(gmp))[0]
-        outs = [os.path.join(os.path.dirname(os.path.abspath(gmp)), "facefills_%s.csv" % name),
-                os.path.join(assets, "facefills", "%s.csv" % name)]
-        total += scan(gmp, outs, alphas)[1]
+        total += scan(gmp, os.path.join(args.out, "%s.csv" % name), alphas)[1]
     print("%d maps, %d faces" % (len(maps), total))
     return 0
 

@@ -161,40 +161,41 @@ void Flames(f32 x, f32 y, f32 z, f32 spread, f32 level, f64 seconds, u32 seed, s
 
 void FlameJet(f32 x, f32 y, f32 z, const f32 dir[3], f32 t, u32 seed)
 {
-    // At the nozzle a thin burning spray, further out rolling fire that climbs with its own heat.
-    if (t < 0.45f)
+    // A thin burning jet that holds together most of the way (turn 1146: as narrow as the top-down picture's), and only at its end
+    // rolls up into fire that climbs with its own heat.
+    if (t < 1.0f)
     {
-        const f32 angle = PortParticles::AngleAlong(dir[0], dir[1], dir[2], NULL);
+        const f32 at[3] = {x, y, z};
         f32 share = 1.0f;
-        PortParticles::AngleAlong(dir[0], dir[1], dir[2], &share);
-        Quad q = Make(PortParticles::kStream, x, y, z, 0.10f + 0.26f * share, 0.05f + 0.20f * t, angle);
+        const f32 angle = PortParticles::AngleAlong(dir[0], dir[1], dir[2], &share, at);
+        Quad q = Make(PortParticles::kStream, x, y, z, 0.10f + 0.24f * share, 0.030f + 0.095f * t, angle);
         q.mAdditive = true;
-        const f32 a = 0.75f * (1.0f - Smooth(0.15f, 0.45f, t));
+        const f32 a = 0.75f * (1.0f - 0.75f * Smooth(0.35f, 1.0f, t));
         Send(q, 1.0f, 0.62f + 0.25f * (1.0f - t), 0.22f + 0.35f * (1.0f - Smooth(0.0f, 0.2f, t)), a);
     }
-    const f32 a = Rnd(seed, 1) * kTwoPi, off = 0.10f * t * Rnd(seed, 2);
-    const f32 up = 0.16f * t * t;
-    const f32 size = (0.07f + 0.50f * powf(t, 0.8f)) * (0.80f + 0.40f * Rnd(seed, 3));
+    const f32 a = Rnd(seed, 1) * kTwoPi, off = 0.035f * t * Rnd(seed, 2);
+    const f32 up = 0.07f * t * t * t;
+    const f32 size = (0.030f + 0.11f * t + 0.12f * t * t * t) * (0.80f + 0.40f * Rnd(seed, 3));
     const f32 age = Clamp01(0.95f * t + (Rnd(seed, 4) - 0.5f) * 0.14f);
     const Quad ball = Make(Frame(PortParticles::kFireball, PortParticles::kFireballFrames, age), x + cosf(a) * off,
                            y + sinf(a) * off, z + up + off * 0.5f, size, size, Rnd(seed, 5) * kTwoPi + 1.6f * t);
     SendFire(ball, 1.9f - 0.8f * t, 0.85f * Smooth(0.0f, 0.10f, t) * (1.0f - Smooth(0.78f, 1.02f, t)));
-    if (kFine && t > 0.30f && Rnd(seed, 6) < 0.5f)
+    if (kFine && t > 0.55f && Rnd(seed, 6) < 0.35f)
     {
         // Tongues licking up out of the stream.
-        Tongue(x, y, z + up - 0.02f, 0.14f + 0.24f * t, Clamp01((t - 0.30f) / 0.70f), 0.70f, seed);
+        Tongue(x, y, z + up - 0.02f, 0.08f + 0.13f * t, Clamp01((t - 0.55f) / 0.45f), 0.70f, seed);
     }
-    if (t > 0.55f && Rnd(seed, 7) < 0.4f)
+    if (t > 0.70f && Rnd(seed, 7) < 0.35f)
     {
-        const f32 u = (t - 0.55f) / 0.45f;
-        const Quad smoke = Make(PortParticles::kBillow + static_cast<s32>(seed >> 30), x, y, z + up + 0.10f + 0.20f * u,
-                                0.30f + 0.30f * u, 0.30f + 0.30f * u, (Rnd(seed, 8) - 0.5f) * 1.2f);
+        const f32 u = (t - 0.70f) / 0.30f;
+        const Quad smoke = Make(PortParticles::kBillow + static_cast<s32>(seed >> 30), x, y, z + up + 0.06f + 0.16f * u,
+                                0.18f + 0.20f * u, 0.18f + 0.20f * u, (Rnd(seed, 8) - 0.5f) * 1.2f);
         Send(smoke, 0.24f, 0.22f, 0.21f, 0.30f * Smooth(0.0f, 0.3f, u) * (1.0f - u));
     }
     if (Rnd(seed, 9) < 0.30f)
     {
         // Burning drops that fall out of it.
-        const f32 side = (Rnd(seed, 10) - 0.5f) * 0.5f * t;
+        const f32 side = (Rnd(seed, 10) - 0.5f) * 0.2f * t;
         const f32 fall = 0.10f * t - 0.32f * t * t;
         Streak(x - dir[1] * side, y + dir[0] * side, z + fall, dir[0], dir[1], dir[2] - 0.5f * t, 0.07f, 0.022f, 1.0f, 0.70f,
                0.28f, 0.95f * (1.0f - t));
@@ -241,7 +242,7 @@ void WaterJet(f32 x, f32 y, f32 z, const f32 dir[3], f32 ground, f32 t, u32 seed
     }
 }
 
-void Splash(f32 x, f32 y, f32 z, f32 t, u32 seed)
+void Splash(f32 x, f32 y, f32 z, f32 ground, f32 t, u32 seed)
 {
     const f32 arc = 4.0f * t * (1.0f - t);
     const f32 high = 0.16f + 0.22f * Rnd(seed, 1);
@@ -265,22 +266,29 @@ void Splash(f32 x, f32 y, f32 z, f32 t, u32 seed)
     if (Rnd(seed, 6) < 0.25f)
     {
         const f32 ring = 0.18f + 0.60f * t;
-        Quad q = Make(9, x, y, z + 0.02f, ring, ring, 0.0f);
+        Quad q = Make(9, x, y, ground + 0.02f, ring, ring, 0.0f);
         q.mFlat = true;
         q.mAdditive = true;
         Send(q, 0.55f, 0.62f, 0.68f, 0.45f * (1.0f - t));
     }
 }
 
+f32 ShockRadius(f32 power, f32 age)
+{
+    // Fast at first, then braked by the air.
+    return power * (0.35f + 5.2f * (1.0f - expf(-age * 3.4f)));
+}
+
 void BlastWave(f32 x, f32 y, f32 z, f32 power, f32 age, bool dust, u32 seed)
 {
-    if (age < 0.30f)
+    if (age < 0.40f)
     {
-        const f32 u = age / 0.30f, ring = power * (0.6f + 4.6f * (1.0f - (1.0f - u) * (1.0f - u)));
+        // On the road under the front (ShockRadius); the shell over it is the post pass's.
+        const f32 u = age / 0.40f, ring = 2.0f * ShockRadius(power, age);
         Quad q = Make(9, x, y, z + 0.03f, ring, ring, 0.0f);
         q.mFlat = true;
         q.mAdditive = true;
-        Send(q, 1.0f, 0.78f, 0.52f, 0.45f * (1.0f - u));
+        Send(q, 1.0f, 0.78f, 0.52f, 0.38f * (1.0f - u));
     }
     if (dust && age < 1.5f)
     {

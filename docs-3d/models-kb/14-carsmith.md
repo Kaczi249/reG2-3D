@@ -372,6 +372,13 @@ the taxi's partition and meter, the limousines' lounge, the ambulance's ward, th
   `fit` or `taller` stretches the car: use them around any new stretch.
 - `driver=(seat, wheel, size)` (turn 1094, the Schmidt): the driver's seat and the wheel in cells from the middle, and the wheel's
   size, for a cabin whose door leaves his arm no room. Eye, dashboard and pedals follow; the chairs stay.
+- **The back of a truck's cab** (`interior.back_wall`) is one wall from side to side and floor to roof, round the rear window if there is one:
+  the linings of the sides and of the tail do not meet, and a wall that ends short of them leaves a black slit. A cab with its load
+  right behind it takes `BLIND` (`trucks.py`): no rear window. What stands on the load must not reach through the cab's roof (`hotdog`'s `bun`).
+- **Under the rear window** `interior.upstand` closes the space between the shelf and the pane; a car with a bed or a soft top gets it from the floor
+  up. The lining of the slope stops short there, and the bare inside of the boot stood black under the glass.
+- **The floor ends at the bumpers**: the body's end walls stop about .05 over the pan, `Car._apron` carries them down to it, and the pan ends
+  along the apron's foot. `arch_liner` reaches out to the body all round the arch, or one looks past the wheel into the cabin.
 - `cabincheck.py` flags a gap in the rim (`GAP`, degrees), an oval one (`OVAL`) and one too near the body (`ROOM`).
 - **The cabin is rebuilt with the body, every time**: `furnish` places everything from the hull the car was just drawn
   with (`Room`: floor, belt, `half(z, y)` from `G` and `R`), so a wall that leans differently or a wider roof moves lining,

@@ -41,6 +41,26 @@ def dome(car, x0, half, z0, z1, height):
     car.m.grid("car_paint", top, uv=car.sheet("hood", top.reshape(-1, 3)).reshape(15, 11, 2), flip=_down(top))
 
 
+def roof_panel(car, half, z0, z1, height):
+    """The middle of the roof, pressed up by a step: level on top, its four edges short and round."""
+    pts, _ = grid_on(car, 0, half, z0, z1, 40, 40)
+    k = np.array([0, 1, 2, 3, 5, 9, 14, 20, 26, 31, 35, 37, 38, 39, 40])
+    pts = pts[k][:, k]
+    edge = lambda x: smoothstep(0, .011, x)
+    rise = height * edge(half - np.abs(pts[..., 0])) * edge(np.minimum(pts[..., 2] - pts[:1, :, 2], pts[-1:, :, 2] - pts[..., 2]))
+    top = pts + UP * (rise - .0008)[..., None]
+    car.m.grid("car_paint", top, uv=car.sheet("roof", top.reshape(-1, 3)).reshape(len(k), len(k), 2), flip=_down(top))
+
+
+def roof_lamps(car, x, z, up, r=.0085):
+    """Two small lamps on the front of the roof, `up` above its sheet, looking ahead and a little up."""
+    for s in (1, -1):
+        p, _ = car.hull.top_y(s * x, z)
+        had = car.m.counts()
+        P.lamp(car.m, p + UP * (up + r * .75), unit(P.FWD + UP * .45), r, shell="car_chrome", depth=.6)
+        car.m.whole(had)
+
+
 def nose_badge(car, share):
     """A round badge between the two halves of a grille, at `share` of the height."""
     hit = car.hull.front(0, share * car.st["H"])
@@ -422,6 +442,12 @@ def add(car):
     for x, w, a, b, up in st.get("domes", ()):      # columns, half width, rows
         for s in (1, -1):
             dome(car, s * x * cx, w * cx, z(a), z(b), up)
+    if st.get("roof_panel"):        # half width, rows, height
+        w, a, b, up = st["roof_panel"]
+        roof_panel(car, w * cx, z(a), z(b), up)
+    if st.get("roof_lamps"):        # column, row
+        x, a = st["roof_lamps"]
+        roof_lamps(car, x * cx, z(a), st["roof_panel"][3] if st.get("roof_panel") else 0)
     if st.get("nose_badge"):
         nose_badge(car, st["nose_badge"])
     if st.get("mascot_z"):

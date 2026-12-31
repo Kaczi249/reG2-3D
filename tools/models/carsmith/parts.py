@@ -100,11 +100,11 @@ def wheel(m, x, y, z, side, r, w, kind="cap", sides=24):
 
 
 def arch_liner(m, side, x_out, x_in, y, z, r, y0, n=14):
-    """The dark drum over a tyre: open towards the road, closed inboard."""
+    """The dark drum over a tyre: open towards the road, closed inboard. `x_out`: where it ends, a number or f(y, z)."""
     a = np.linspace(np.arcsin(np.clip((y0 - y) / r, -1, 1)), np.pi - np.arcsin(np.clip((y0 - y) / r, -1, 1)), n)
     ring = np.stack([np.zeros(n), y + np.sin(a) * r, z + np.cos(a) * r], 1)
     A, B = ring.copy(), ring.copy()
-    A[:, 0], B[:, 0] = side * x_out, side * x_in
+    A[:, 0], B[:, 0] = side * (x_out(ring[:, 1], ring[:, 2]) if callable(x_out) else x_out), side * x_in
     nn = np.stack([np.zeros(n), -np.sin(a), -np.cos(a)], 1)
     m.grid("car_trim", np.stack([A, B], 1), np.stack([nn, nn], 1))
     m.poly("car_trim", B, (side, 0, 0))

@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""reG2-3D — edytor mapy 3D: samodzielna aplikacja okienkowa (PySide6 + OpenGL), bez serwera i przeglądarki.
+"""reG2-3D — 3D map editor: a standalone window application (PySide6 + OpenGL), no server and no browser.
 
-Uruchomienie:
+Usage:
 
     python3 tools/editor3d/mapeditor3d.py
     python3 tools/editor3d/mapeditor3d.py --map ste
-    python3 tools/editor3d/mapeditor3d.py --map bil --data "<folder gry>" --edits /tmp/bil_edits.csv
+    python3 tools/editor3d/mapeditor3d.py --map bil --data "<game folder>" --edits /tmp/bil_edits.csv
 
-Mapa czytana jest wprost z `<data>/<map>.gmp` (bez gry): bloki, słowa ścian, strzałki i typy skosu. Kafle pochodzą z
-jednego atlasu 2048x2048 (32 kolumny po 64 px), który gra robi raz poleceniem REG2_3D_TILEATLAS i który aplikacja
-cache'uje pod `<cache>/reg2-3d-editor3d/<styl>/atlas.png` (styl bierze z `<map>.sty` albo z opisów `.mmp`).
+The map is read straight from `<data>/<map>.gmp` (without the game): blocks, face words, arrows and slope types. Tiles come
+from one 2048x2048 atlas (32 columns of 64 px), which the game makes once with REG2_3D_TILEATLAS and the application
+caches under `<cache>/reg2-3d-editor3d/<style>/atlas.png` (the style is taken from `<map>.sty` or the `.mmp` descriptions).
 
-Edycje (malowane ściany) trzymane są w pliku `<data>/edits3d_<map>.csv` — tak, jak czyta je gra
-(port/3D/world3d_bake.cpp): wiersz `x,y,level,side,tile,word`. `side`: 0 lewa (-x), 1 prawa (+x), 2 górna (-y),
-3 dolna (+y), 4 wieko, 5 spód wieka (most płaski widziany z dołu), 6 ukośna ściana bloku diagonalnego; `word` to
-całe 16-bitowe słowo ściany (kafel 0..9, wall 0x400, bullet 0x800, flat 0x1000, lustro/obrót 0xE000).
+Edits (painted faces) are kept in `<data>/facefills_<map>.csv`, the way the game reads them
+(port/3D/world3d_bake.cpp): a row `x,y,level,side,tile,word`. `side`: 0 left (-x), 1 right (+x), 2 top (-y),
+3 bottom (+y), 4 lid, 5 underside of the lid (a flat bridge seen from below), 6 the slanted face of a diagonal block;
+`word` is the whole 16-bit face word (tile 0..9, wall 0x400, bullet 0x800, flat 0x1000, mirror/rotation 0xE000).
 
-Edytor jest też modułem „Świat” wspólnego narzędzia sdk/sdk.py (poza repozytorium) (`embedded=True`): tam otwiera również poziomy z
-generatora (`open_level`). `Plik -> Model viewer` otwiera przeglądarkę modeli z tego samego SDK.
+The editor is also the "World" module of the shared tool sdk/sdk.py (outside the repository) (`embedded=True`): there it also
+opens levels from the generator (`open_level`). `File -> Model viewer` opens the model browser of the same SDK.
 
-Cała robota jest tam, gdzie kamera top-down (obraz 2D gry) nic nie widzi: ściany z kaflem 0, spody wiek i wszystko
-pod wiekiem wyższego poziomu (`topdown_sees`, reguła z Source/MapRenderer.cpp). Panel „Braki” liczy te ściany, których
-widok 3D nie ma czym pokryć (`gap_faces`), `N` prowadzi po nich, `Uzupełnij…` maluje je kaflem z podpowiedzi, a `H`
-i `G` pokazują w widoku tylko to, czego top-down nie widzi / tylko same braki.
+All the work is where the top-down camera (the game's 2D picture) sees nothing: faces with tile 0, undersides of lids and
+everything under the lid of a higher level (`topdown_sees`, the rule from Source/MapRenderer.cpp). The "Gaps" panel counts the
+faces the 3D view has nothing to cover with (`gap_faces`), `N` steps through them, `Fill…` paints them with the suggested tile,
+and `H` and `G` show only what top-down does not see / only the gaps.
 """
 
 import os
@@ -60,6 +60,7 @@ GL_DEPTH_TEST = 0x0B71
 GL_BLEND = 0x0BE2
 GL_SRC_ALPHA = 0x0302
 GL_ONE_MINUS_SRC_ALPHA = 0x0303
+GL_LINES = 0x0001
 GL_TRIANGLES = 0x0004
 GL_FLOAT = 0x1406
 GL_UNSIGNED_INT = 0x1405
@@ -71,8 +72,8 @@ BIT_WALL = 0x400
 BIT_BULLET = 0x800
 BIT_FLAT = 0x1000
 SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM, SIDE_LID, SIDE_UNDER, SIDE_DIAG = range(7)
-SIDE_NAMES = ["lewa (-x)", "prawa (+x)", "górna (-y)", "dolna (+y)", "wieko (góra)", "spód wieka (dół)",
-              "ukośna (diagonal)"]
+SIDE_NAMES = ["left (-x)", "right (+x)", "top (-y)", "bottom (+y)", "lid (top)", "underside of lid (bottom)",
+              "diagonal"]
 SIDE_SHORT = ["left", "right", "top", "bottom", "lid", "under", "diag"]
 NEIGHBOUR = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 ATLAS_SIZE = 2048
@@ -105,16 +106,16 @@ PARTIAL_SHAPES = {
     0xF4: (0.375, 0.625, 0.375, 0.625),  # centre
 }
 FLAGS_DIAG_LID = [0x05, 0x0D, 0x25, 0x2D, 0x45, 0x4D, 0x65, 0x6D]  # MapRenderer::kDiagonalLidFlags
-# Wieko bloku diagonalnego to pół komórki (MapRenderer::draw_lid, sDiagonalLidType 0/1/3/2): trójkąt narożników
-# (0=(x,y) 1=(x+1,y) 2=(x+1,y+1) 3=(x,y+1)) i tabela flag, którą gra przy tym ustawia.
+# The lid of a diagonal block is half a cell (MapRenderer::draw_lid, sDiagonalLidType 0/1/3/2): a triangle of corners
+# (0=(x,y) 1=(x+1,y) 2=(x+1,y+1) 3=(x,y+1)) and the flag table the game sets for it.
 DIAG_LIDS = {
     0xB4: ((1, 2, 3), "right"), 0xB8: ((0, 2, 3), "lid"),
     0xBC: ((0, 1, 2), "lid"), 0xC0: ((3, 0, 1), "left"),
     0xC4: ((1, 2, 3), "right"), 0xC8: ((0, 2, 3), "lid"),
     0xCC: ((0, 1, 2), "lid"), 0xD0: ((3, 0, 1), "left"),
 }
-# Czworostronne diagonale (0xC4..0xD0 z wiekiem != 1023): ukośny trójkąt z kaflem boku (Draw4SidedDiagonal*):
-# (narożnik x, narożnik y, czy szczyt) trzy wierzchołki i bok, z którego idzie kafel.
+# Four-sided diagonals (0xC4..0xD0 with lid != 1023): a slanted triangle with the side's tile (Draw4SidedDiagonal*):
+# three vertices (corner x, corner y, is it the apex) and the side the tile comes from.
 FOUR_SIDED_DIAG = {
     0xC4: (((1, 0, True), (0, 0, False), (0, 1, True)), "left"),
     0xC8: (((1, 1, True), (1, 0, False), (0, 0, True)), "right"),
@@ -124,7 +125,7 @@ FOUR_SIDED_DIAG = {
 
 
 def tri4_uvs(mode, verts=((0.0, 0.0), (32.0, 63.5), (63.5, 0.0))):
-    """UV trójkąta czworostronnej diagonali po obrocie/lustrze (MapRenderer::TransformTriangleUVs)."""
+    """UV of a four-sided diagonal's triangle after rotation/mirror (MapRenderer::TransformTriangleUVs)."""
     out = [list(p) for p in verts]
     for v in out:
         if mode == 1:
@@ -169,15 +170,15 @@ def tri4_uvs(mode, verts=((0.0, 0.0), (32.0, 63.5), (63.5, 0.0))):
 
 
 def ramp_corner_heights(info):
-    """Wysokość powierzchni skosu w narożnikach komórki (0=(x,y), 1=(x+1,y), 2=(x+1,y+1), 3=(x,y+1)) w piętrach."""
+    """Height of the slope surface at the cell corners (0=(x,y), 1=(x+1,y), 2=(x+1,y+1), 3=(x,y+1)) in storeys."""
     d, lo, hi = info
-    if d == 1:      # północ: wysoko na y=0
+    if d == 1:      # north: high at y=0
         return hi, hi, lo, lo
-    if d == 2:      # południe: wysoko na y=1
+    if d == 2:      # south: high at y=1
         return lo, lo, hi, hi
-    if d == 3:      # zachód: wysoko na x=0
+    if d == 3:      # west: high at x=0
         return hi, lo, lo, hi
-    return lo, hi, hi, lo  # wschód: wysoko na x=1
+    return lo, hi, hi, lo  # east: high at x=1
 
 
 def ramp_face_corners(slope, x, y, level, side):
@@ -216,7 +217,7 @@ def under_corners(slope, x, y, level):
 
 
 def partial_face_corners(x, y, level, side, px0, px1, py0, py1):
-    """Ściana prostokąta bloku częściowego (DrawPartialBlock*): krawędź prostokąta od z=level do z=level+1."""
+    """A wall of a partial block's rectangle (DrawPartialBlock*): the rectangle's edge from z=level to z=level+1."""
     fx0, fx1, fy0, fy1 = x + px0, x + px1, y + py0, y + py1
     z0, z1 = float(level), float(level) + 1.0
     if side == SIDE_LEFT:
@@ -242,21 +243,21 @@ DIAGONAL_TOPS = {
 }
 
 
-# Trójstronne diagonale (slope 0xC4..0xD0): w słowie wieka stoi wtedy kafel 1023 (dummy) i gra rysuje trójkąt
-# szczytu kaflem ściany bocznej (MapRenderer::Draw3SidedDiagonal*: draw_triangle z gBlockLeft / gBlockRight).
-# Kształt -> (róg szczytu w tablicy face_corners(SIDE_LID), bok z kaflem).
+# Three-sided diagonals (slope 0xC4..0xD0): the lid word then holds tile 1023 (dummy) and the game draws the top
+# triangle with the tile of a side wall (MapRenderer::Draw3SidedDiagonal*: draw_triangle with gBlockLeft / gBlockRight).
+# Shape -> (corner of the apex in the array of face_corners(SIDE_LID), side with the tile).
 THREE_SIDED_TOPS = {
-    0xC4: ((2, 3, 1), "left"),    # UP_LEFT:    szczyt (x+1, y+1), dół (x, y+1), (x+1, y)
-    0xC8: ((3, 0, 2), "right"),   # UP_RIGHT:   szczyt (x, y+1), dół (x, y), (x+1, y+1)
-    0xCC: ((1, 2, 0), "left"),    # DOWN_LEFT:  szczyt (x+1, y), dół (x+1, y+1), (x, y)
-    0xD0: ((0, 1, 3), "right"),   # DOWN_RIGHT: szczyt (x, y), dół (x+1, y), (x, y+1)
+    0xC4: ((2, 3, 1), "left"),    # UP_LEFT:    apex (x+1, y+1), base (x, y+1), (x+1, y)
+    0xC8: ((3, 0, 2), "right"),   # UP_RIGHT:   apex (x, y+1), base (x, y), (x+1, y+1)
+    0xCC: ((1, 2, 0), "left"),    # DOWN_LEFT:  apex (x+1, y), base (x+1, y+1), (x, y)
+    0xD0: ((0, 1, 3), "right"),   # DOWN_RIGHT: apex (x, y), base (x+1, y), (x, y+1)
 }
-# UV trójkąta trójstronnego (szczyt 1, dwa rogi dołu) — TransformTriangleUVsThreeSided z MapRenderer.cpp.
+# UV of a three-sided triangle (apex 1, two base corners) — TransformTriangleUVsThreeSided from MapRenderer.cpp.
 THREE_SIDED_UVS = ([(32.0, 0.0), (63.5, 63.5), (0.0, 63.5)])
 
 
 def tri3_uvs(mode, verts):
-    """UV trójkąta trójstronnego po obrocie/lustrze (word >> 13, 8 przypadków z MapRenderer::draw_triangle)."""
+    """UV of a three-sided triangle after rotation/mirror (word >> 13, 8 cases of MapRenderer::draw_triangle)."""
     out = [list(p) for p in verts]
 
     def flip_u(v):
@@ -266,7 +267,7 @@ def tri3_uvs(mode, verts):
             v[0] = 0.0
 
     for v in out:
-        if mode == 1:      # 0x2000 lustro
+        if mode == 1:      # 0x2000 mirror
             flip_u(v)
         elif mode == 2:    # 0x4000
             if v[0] == 0.0:
@@ -405,17 +406,18 @@ def diag_word(block, shape):
 
 
 # =====================================================================================================================
-#  Dane mapy, atlas kafli, spawn, plik edycji
+#  Map data, tile atlas, spawn, edits file
 # =====================================================================================================================
 
 
 class MapData:
-    """Bloki jednego .gmp: słowa ścian, strzałki, skos + indeks (poziom, y, x) -> numer bloku."""
+    """Blocks of one .gmp: face words, arrows, slope + an index (level, y, x) -> block number."""
 
-    def __init__(self, path):
+    def __init__(self, path, mapfile=None):
+        """`mapfile`: the map when it is in memory already; `path` then only names it."""
         self.path = path
         self.name = os.path.splitext(os.path.basename(path))[0]
-        mapfile = MapFile.read(path)
+        mapfile = mapfile or MapFile.read(path)
         self.bx, self.by, self.bl = [], [], []
         self.lid, self.left, self.right, self.top, self.bottom = [], [], [], [], []
         self.arrows, self.slope = [], []
@@ -432,6 +434,7 @@ class MapData:
                 self.bottom.append(bottom)
                 self.arrows.append(arrows)
                 self.slope.append(slope)
+        self.zones = list(mapfile.zones)  # (type, x, y, w, h, name)
         self.count = len(self.bx)
         self.index = np.full(8 * 65536, -1, dtype=np.int32)
         for i in range(self.count):
@@ -444,6 +447,14 @@ class MapData:
         if x < 0 or y < 0 or level < 0 or x > 255 or y > 255 or level > 7:
             return -1
         return int(self.index[(level << 16) | (y << 8) | x])
+
+    def blocks_in(self, areas):
+        """The block numbers in squares of 32 x 32 cells, {(y >> 5, x >> 5)}; None is the whole map."""
+        if areas is None:
+            return range(self.count)
+        cells = self.index.reshape(8, 256, 256)
+        found = [cells[:, cy * 32:cy * 32 + 32, cx * 32:cx * 32 + 32].ravel() for cy, cx in areas]
+        return [i for part in found for i in part.tolist() if i >= 0]
 
     def word(self, i, side):
         if side == SIDE_LEFT:
@@ -477,7 +488,7 @@ class MapData:
         return (self.lid[i] | self.left[i] | self.right[i] | self.top[i] | self.bottom[i]) & TILE_MASK == 0
 
     def common_lid_tile(self):
-        """Najczęstszy kafel wieka (dach / jezdnia): ostatnia deska ratunku dla połaci bez własnej tekstury."""
+        """The most common lid tile (roof / road): the last resort for a surface without a texture of its own."""
         if self._common_lid is None:
             arr = np.asarray(self.lid, dtype=np.uint16) & TILE_MASK
             counts = np.bincount(arr[arr != 0], minlength=1024) if arr.size else np.zeros(1024, dtype=np.int32)
@@ -485,7 +496,7 @@ class MapData:
         return self._common_lid
 
     def common_wall_tile(self):
-        """Najczęstszy kafel ścienny mapy: ostatnia deska ratunku dla ściany bez własnej tekstury."""
+        """The map's most common wall tile: the last resort for a wall without a texture of its own."""
         if self._common_wall is None:
             votes = np.zeros(1024, dtype=np.int32)
             for words in (self.left, self.right, self.top, self.bottom):
@@ -507,7 +518,7 @@ def cache_dir():
 
 
 def find_file(folder, name):
-    """Plik w `folder` bez względu na wielkość liter (data miesza .scr i .SCR)."""
+    """A file in `folder` regardless of letter case (data mixes .scr and .SCR)."""
     if not name:
         return None
     path = os.path.join(folder, name)
@@ -531,10 +542,12 @@ def list_maps(folder):
 
 
 def map_descriptors(folder):
-    """mapa -> {style, script} z opisów .mmp, które gra trzyma dla swoich map wieloosobowych."""
+    """map -> {style, script} as the game pairs them: the levels and bonus levels of the .seq file, then the .mmp of the
+    multiplayer maps."""
     table = {}
     try:
-        names = sorted(n for n in os.listdir(folder) if n.lower().endswith(".mmp"))
+        names = sorted((n for n in os.listdir(folder) if n.lower().endswith((".seq", ".mmp"))),
+                       key=lambda n: (n.lower().endswith(".mmp"), n))
     except OSError:
         return table
     for name in names:
@@ -542,22 +555,23 @@ def map_descriptors(folder):
             text = open(os.path.join(folder, name), "r", encoding="latin1", errors="replace").read()
         except OSError:
             continue
-        gmp = re.search(r"(?mi)^\s*GMPFile\s*=\s*(\S+)", text)
-        sty = re.search(r"(?mi)^\s*STYFile\s*=\s*(\S+)", text)
-        scr = re.search(r"(?mi)^\s*SCRFile\s*=\s*(\S+)", text)
-        if not gmp or not sty:
-            continue
-        key = os.path.splitext(gmp.group(1))[0].lower()
-        entry = table.setdefault(key, {"style": None, "script": None})
-        if entry["style"] is None:
-            entry["style"] = os.path.splitext(sty.group(1))[0]
-        if entry["script"] is None and scr:
-            entry["script"] = scr.group(1)
+        for level in re.split(r"(?mi)^\s*MainOrBonus\s*=", text):  # a .seq holds many levels, a .mmp one
+            gmp = re.search(r"(?mi)^\s*GMPFile\s*=\s*(\S+)", level)
+            sty = re.search(r"(?mi)^\s*STYFile\s*=\s*(\S+)", level)
+            scr = re.search(r"(?mi)^\s*SCRFile\s*=\s*(\S+)", level)
+            if not gmp or not sty:
+                continue
+            key = os.path.splitext(gmp.group(1))[0].lower()
+            entry = table.setdefault(key, {"style": None, "script": None})
+            if entry["style"] is None:
+                entry["style"] = os.path.splitext(sty.group(1))[0]
+            if entry["script"] is None and scr:
+                entry["script"] = scr.group(1)
     return table
 
 
 def resolve_map(folder, map_name):
-    """-> (style, script): .sty i .scr mapy (własne pliki mapy najpierw, potem opis .mmp)."""
+    """-> (style, script): the map's .sty and .scr (the map's own files first, then the .seq or .mmp description)."""
     style = map_name if find_file(folder, map_name + ".sty") else None
     script = find_file(folder, map_name + ".scr")
     if style is None or script is None:
@@ -572,16 +586,16 @@ def resolve_map(folder, map_name):
                 style = guess
                 break
     if style is None:
-        raise RuntimeError("brak stylu .sty dla mapy %s w %s" % (map_name, folder))
+        raise RuntimeError("no .sty style for map %s in %s" % (map_name, folder))
     return style, script
 
 
-SCRIPT_POINTERS = 6000  # u16 mBasePointers[6000] na początku .scr (Source/ScriptManager.cpp)
-SCRIPT_PLAYER_PED = 5   # SCRCMD_PLAYER_PED: punkt startu gracza (Source/ScriptThread.hpp: SCR_PLAYER_PED)
+SCRIPT_POINTERS = 6000  # u16 mBasePointers[6000] at the start of the .scr (Source/ScriptManager.cpp)
+SCRIPT_PLAYER_PED = 5   # SCRCMD_PLAYER_PED: the player's spawn point (Source/ScriptThread.hpp: SCR_PLAYER_PED)
 
 
 def read_spawns(script_path):
-    """Punkty startu (PLAYER_PED) z pliku .scr: x, y, z w komórkach (+ rotacja); Fix16 gry ma 14 bitów ułamka."""
+    """Spawn points (PLAYER_PED) from a .scr file: x, y, z in cells (+ rotation); the game's Fix16 has 14 fraction bits."""
     if not script_path or not os.path.exists(script_path):
         return []
     data = open(script_path, "rb").read()
@@ -635,10 +649,10 @@ def registry_template(game_root):
 
 
 def sty_chunks(path):
-    """Chunki pliku .sty: {tag: bajty} — nagłówek GBST + s16 wersja, potem 4-bajtowy tag i u32 rozmiar."""
+    """Chunks of a .sty file: {tag: bytes} — a GBST header + s16 version, then a 4-byte tag and a u32 size."""
     data = open(path, "rb").read()
     if data[:4] != b"GBST":
-        raise RuntimeError("%s: to nie jest plik STY (%r)" % (path, data[:4]))
+        raise RuntimeError("%s: not an STY file (%r)" % (path, data[:4]))
     out = {}
     pos = 6
     while pos + 8 <= len(data):
@@ -650,16 +664,16 @@ def sty_chunks(path):
 
 
 def atlas_from_sty(sty_path):
-    """Atlas 32×32 kafli 64 px zbudowany wprost z pliku .sty — bez gry i bez zrzutów.
+    """An atlas of 32×32 tiles of 64 px built straight from the .sty file — without the game and without dumps.
 
-    Układ (ten sam co w zrzucie gry i w kunerd/arrie, adzierzanowski/gta2-map-editor):
-    - TILE to strony 256×256 bajtów, strona = 4×4 kafle 64×64, kafel `t` leży na stronie `t // 16`,
-    - PALX[t] to numer palety kolorów, PPAL to strony po 64 palety × 256 kolorów: kolor `c` palety `p` leży
-      pod offsetem 4·(c·64 + p % 64) strony p // 64 (BGRA), indeks 0 = przezroczysty.
-    Zwraca numpy (ATLAS_SIZE, ATLAS_SIZE, 4) RGBA."""
+    Layout (the same as in the game's dump and in kunerd/arrie, adzierzanowski/gta2-map-editor):
+    - TILE is pages of 256×256 bytes, a page = 4×4 tiles of 64×64, tile `t` is on page `t // 16`,
+    - PALX[t] is the number of the colour palette, PPAL is pages of 64 palettes × 256 colours: colour `c` of palette `p` is
+      at offset 4·(c·64 + p % 64) of page p // 64 (BGRA), index 0 = transparent.
+    Returns numpy (ATLAS_SIZE, ATLAS_SIZE, 4) RGBA."""
     chunks = sty_chunks(sty_path)
     if b"TILE" not in chunks or b"PPAL" not in chunks or b"PALX" not in chunks:
-        raise RuntimeError("%s: brak chunków TILE/PPAL/PALX" % sty_path)
+        raise RuntimeError("%s: no TILE/PPAL/PALX chunks" % sty_path)
     tile = np.frombuffer(chunks[b"TILE"], dtype=np.uint8)
     ppal = np.frombuffer(chunks[b"PPAL"], dtype=np.uint8)
     palx = np.frombuffer(chunks[b"PALX"], dtype="<u2")
@@ -692,11 +706,11 @@ def atlas_from_sty(sty_path):
 
 
 def dump_atlas_with_game(style, dump_map, script, game_root, out_rgba, log_func=print):
-    """Robi jeden ukryty bake z REG2_3D_TILEATLAS w tymczasowym folderze gry (styl = `style`)."""
+    """Runs one hidden bake with REG2_3D_TILEATLAS in a temporary game folder (style = `style`)."""
     binary = game_binary()
     template = registry_template(game_root)
     if not binary or not template:
-        return "brak buildu gry albo rejestru do zrzutu atlasu"
+        return "no game build or registry for the atlas dump"
     registry = re.sub(r"(?m)^mapname\s*=.*$", "mapname = sz:%s.gmp" % dump_map, template)
     registry = re.sub(r"(?m)^scriptname\s*=.*$",
                       "scriptname = sz:%s" % (os.path.basename(script) if script else (dump_map + ".scr")), registry)
@@ -740,15 +754,15 @@ def dump_atlas_with_game(style, dump_map, script, game_root, out_rgba, log_func=
                 tail = "".join(open(log_path).readlines()[-6:])
             except OSError:
                 pass
-            return "zrzut atlasu nie powstał; log:\n" + tail
+            return "the atlas dump was not created; log:\n" + tail
         return None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=False, log_func=print):
-    """-> ścieżka cache'owanego PNG atlasu kafli danego stylu. Atlas składany jest wprost z pliku .sty
-    (`atlas_from_sty`); gra robi zrzut tylko wtedy, gdy w .sty nie ma chunków TILE/PPAL/PALX."""
+    """-> path of the cached PNG with the tile atlas of a style. The atlas is put together straight from the .sty file
+    (`atlas_from_sty`); the game makes a dump only when the .sty has no TILE/PPAL/PALX chunks."""
     folder = os.path.join(cache_dir(), style)
     png = os.path.join(folder, "atlas.png")
     if os.path.exists(png) and not rebuild:
@@ -761,7 +775,7 @@ def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=Fals
             Image.fromarray(atlas_from_sty(sty_path), "RGBA").save(png)
             return png
         except Exception as error:
-            log_func("atlas z %s nie wyszedł (%s) — zrzut grą" % (os.path.basename(sty_path), error))
+            log_func("atlas from %s failed (%s) — dumping with the game" % (os.path.basename(sty_path), error))
 
     raw = os.path.join(folder, "atlas_%d.rgba" % os.getpid())
     error = dump_atlas_with_game(style, dump_map, script, game_root, raw, log_func)
@@ -770,18 +784,20 @@ def ensure_atlas(style, dump_map, script, game_root, sty_path=None, rebuild=Fals
     data = np.fromfile(raw, dtype=np.uint8)
     if data.size != ATLAS_SIZE * ATLAS_SIZE * 4:
         os.remove(raw)
-        raise RuntimeError("zrzut atlasu ma %d bajtów, oczekiwano %d" % (data.size, ATLAS_SIZE * ATLAS_SIZE * 4))
+        raise RuntimeError("the atlas dump has %d bytes, expected %d" % (data.size, ATLAS_SIZE * ATLAS_SIZE * 4))
     Image.fromarray(data.reshape(ATLAS_SIZE, ATLAS_SIZE, 4), "RGBA").save(png)
     os.remove(raw)
     return png
 
 
-# The fill data (Turn 662): a plain English CSV read at runtime by the game (port/3D/world3d_bake.cpp), so a fix
-# is an edit to the data file and needs no rebuild. One row per face to paint:
+# The fill data (Turn 662): the game paints the faces a map leaves out by itself (port/3D/face_fill.cpp, the same rule
+# as auto_fill below), and lays the corrections of data/facefills_<map>.csv over them: a plain English CSV read at
+# runtime (port/3D/world3d_bake.cpp), so a fix needs no rebuild. One row per face to paint; tile 0 takes the rule's face
+# away; a row whose source is `rule` (older files hold the whole answer of the rule) is left out by the game:
 #   x,y,level,face,tile,rotation,flip,slope,kind,source,shade
 # face: left|right|top|bottom|lid|underside|diagonal; tile: 1..1023 in the map's .sty; rotation: 0..3 quarter turns
-# of the tile; flip: 0|1 mirror; slope: flat|ramp (ramp = the face follows a ramp block's gradient slope); kind and
-# source are notes for analysis and are ignored by the game's loader; shade: 0..7 = the game's face-shade group of
+# of the tile; flip: 0|1 mirror; slope: flat|ramp (ramp = the face follows a ramp block's gradient slope); kind is a
+# note for analysis and is ignored by the game's loader; shade: 0..7 = the game's face-shade group of
 # the map face the tile was taken from (MapRenderer::set_shading_lev as FaceShadeGroups orders it: 0 the -x wall,
 # 1 +x, 2 +y, 3 -y, 4 the lid), blank = the 3D takes the shade from the face's normal. Older files
 # (x,y,level,side,tile,word) still read.
@@ -889,12 +905,12 @@ def write_edits(path, edits):
 
 
 # =====================================================================================================================
-#  Geometria widoku (ułamki kafli -> atlas) i warstwy
+#  View geometry (tile fractions -> atlas) and layers
 # =====================================================================================================================
 
 
 def has_room_below(m, i):
-    """Czy pod wiekiem bloku jest wolna przestrzeń (spód widoczny z dołu: most płaski, wiadukt, korytarz)."""
+    """Is there free space under the block's lid (an underside seen from below: flat bridge, overpass, corridor)."""
     level = m.bl[i]
     if level <= 0:
         return False
@@ -905,12 +921,12 @@ def has_room_below(m, i):
         return False
     sb = m.slope[b] & 0xFC
     if sb != 0 and sb != 0xFC:
-        return False  # skos na niższym poziomie zajmuje tę przestrzeń
+        return False  # a slope on the lower level takes up this space
     return True
 
 
 def face_visible(m, i, side, opts):
-    """Czy ściana jest w ogóle widoczna w widoku (do rysowania i do wskazywania)."""
+    """Is the face visible in the view at all (for drawing and for picking)."""
     if opts.get("hidden_only") and topdown_sees(m, i, side):
         return False
     if opts.get("gaps_only"):
@@ -932,7 +948,7 @@ def face_visible(m, i, side, opts):
     if side == SIDE_DIAG:
         return shape == "diag" and (m.slope[i] & 0xFC) in (0xB4, 0xB8, 0xBC, 0xC0)
     if shape == "diag" and diag_side_face(m.slope[i] & 0xFC, side):
-        pass  # pionowa ściana boku bloku diagonalnego rysowana jak zwykła ściana
+        pass  # a vertical side wall of a diagonal block is drawn like a normal wall
     elif shape != "flat":
         return False
     w = m.word(i, side)
@@ -949,9 +965,51 @@ def face_visible(m, i, side, opts):
     return m.cell_is_air(nx, ny, m.bl[i])
 
 
+def traffic_signals(m):
+    """The signals the game hangs over the arms of every traffic light zone when it starts the map (TrafficLight::Init); they are
+    objects and not blocks, so the map itself does not show them. Returns [(low corner, high corner, colour), ...]."""
+    out = []
+
+    def ground(x, y):
+        """The storey of the street at the cell, or None where there is no street."""
+        for level in range(7, -1, -1):
+            i = m.block_at(x, y, level) if 0 <= x < 256 and 0 <= y < 256 else -1
+            if i >= 0 and m.slope[i] & 3 == 1 and m.lid[i] & TILE_MASK:
+                return level
+        return None
+    for kind, x, y, w, h, _ in m.zones:
+        level = ground(x, y) if kind == 2 else None
+        if level is None:
+            continue
+        z = level + 3.0
+        red, green = (1.0, 0.12, 0.08), (0.1, 0.95, 0.3)
+        for cell, cx, cy, dx, dy, colour in (((x - 1, y + h - 1), x - 1, y + h // 2, -1, 0, red), ((x + w, y), x + w + 1, y + h // 2, 1, 0, red),
+                                             ((x, y - 1), x + w // 2, y - 1, 0, -1, green), ((x + w - 1, y + h), x + w // 2, y + h + 1, 0, 1, green)):
+            if ground(*cell) != level:
+                continue
+            a, b = (0.12, 0.2) if dx else (0.2, 0.12)
+            out.append(((cx - a, cy - b, z - 0.35), (cx + a, cy + b, z + 0.35), (0.12, 0.13, 0.14)))
+            fx, fy = cx + dx * 0.14, cy + dy * 0.14  # the lens, towards the traffic that comes in
+            a, b = (0.03, 0.11) if dx else (0.11, 0.03)
+            out.append(((fx - a, fy - b, z - 0.11), (fx + a, fy + b, z + 0.11), colour))
+    return out
+
+
+def thin_word(m, i, side):
+    """A thin block (a post, a railing, a beam) has two pictures on one plane: when one of two opposite walls is `flat`, the
+    other's stands on the flat one's plane (MapRenderer::DrawGradientSlope* and its like). -> the word that has to be drawn
+    there as well, seen from behind; None: this wall itself is not where the map says; 0: an ordinary wall."""
+    own, other = m.word(i, side), m.word(i, side ^ 1)
+    if not own & TILE_MASK or not other & TILE_MASK:
+        return 0
+    if own & BIT_FLAT:
+        return other
+    return None if other & BIT_FLAT else 0
+
+
 def topdown_lid_above(m, i):
-    """Poziom najbliższego wieka z kaflem nad blokiem (-1, gdy żadnego): obraz 2D rysuje poziomy od dołu w górę,
-    więc wieko wyższego poziomu zasłania wszystko pod sobą."""
+    """Level of the nearest lid with a tile above the block (-1 if none): the 2D picture draws levels from the bottom up,
+    so the lid of a higher level covers everything under it."""
     x, y = m.bx[i], m.by[i]
     for lv in range(m.bl[i] + 1, 8):
         j = m.block_at(x, y, lv)
@@ -961,8 +1019,8 @@ def topdown_lid_above(m, i):
 
 
 def topdown_sees(m, i, side):
-    """Czy kamera top-down (obraz 2D gry) widzi tę ścianę. Nie widzi: spodu wieka (renderer 2D nigdy go nie rysuje),
-    ściany z kaflem 0 (GetTile(0) == 0) i niczego pod wiekiem wyższego poziomu w tej samej kolumnie."""
+    """Does the top-down camera (the game's 2D picture) see this face. It does not see: the underside of a lid (the 2D
+    renderer never draws it), a face with tile 0 (GetTile(0) == 0) and anything under a higher lid in the same column."""
     if side == SIDE_UNDER:
         return False
     if side == SIDE_LID:
@@ -980,8 +1038,8 @@ def topdown_sees(m, i, side):
 
 
 def under_open_below(m, i):
-    """Spód widać z dołu, gdy pod wiekiem jest powietrze, a niżej w tej samej kolumnie podłoga (wieko): most,
-    wiadukt, galeria nad ulicą. Bryła z murami pod spodem to wnętrze budynku — stamtąd spodu nie widać."""
+    """The underside is seen from below when there is air under the lid and a floor (lid) lower in the same column: a bridge,
+    an overpass, a gallery over a street. A solid with walls under it is a building's inside: no underside seen from there."""
     x, y = m.bx[i], m.by[i]
     for lv in range(m.bl[i] - 1, -1, -1):
         j = m.block_at(x, y, lv)
@@ -1029,25 +1087,26 @@ def _real_tile(tile, fallback):
 
 
 def style_alpha(folder, style):
-    """Kanał alfa atlasu kafli stylu (32×32 kafli 64 px) albo None, gdy nie ma z czego go zrobić: które kafle mają
-    przezroczyste piksele (płot, kabel, roślina), a które pokrywają cały kwadrat."""
-    png = os.path.join(cache_dir(), style, "atlas.png")
+    """Alpha channel of the style's tile atlas (32×32 tiles of 64 px), or None when there is nothing to make it from: which
+    tiles have transparent pixels (a fence, a cable, a plant) and which cover the whole square."""
+    # The style itself first: an atlas taken from the running game also shows the doors its scripts have put into it.
+    sty = find_file(folder, style + ".sty")
+    if sty:
+        try:
+            return atlas_from_sty(sty)[..., 3]
+        except Exception:
+            pass
     try:
         from PIL import Image
 
-        if os.path.exists(png):
-            return np.array(Image.open(png).convert("RGBA"))[..., 3]
-        sty = find_file(folder, style + ".sty")
-        if sty:
-            return atlas_from_sty(sty)[..., 3]
+        return np.array(Image.open(os.path.join(cache_dir(), style, "atlas.png")).convert("RGBA"))[..., 3]
     except Exception:
-        pass
-    return None
+        return None
 
 
 def tile_cutout(alpha, tile):
-    """Czy kafel ma choć jeden przezroczysty piksel: taki kafel nie jest pełną teksturą, więc jego kwadrat owego
-    spodu nie pokryje (byłby pełną płytą tam, gdzie mapa rysuje tylko pręty czy liście)."""
+    """Does the tile have at least one transparent pixel: such a tile is not a full texture, so its square will not cover
+    that underside (it would be a full slab where the map draws only bars or leaves)."""
     if alpha is None:
         return False
     x0 = (tile % ATLAS_COLS) * TILE_PX
@@ -1056,13 +1115,13 @@ def tile_cutout(alpha, tile):
 
 
 def solid_lid(m, i, alpha):
-    """Wieko, przez które nie widać: kafel bez przezroczystych pikseli i nie z tych szkieletowych (BIT_FLAT: krata,
-    kabel nad ulicą)."""
+    """A lid that cannot be seen through: a tile without transparent pixels, not a skeleton one (BIT_FLAT: a grate,
+    a cable over a street), nor one of 992..1023, which the game gives to script doors (the map paints nothing with them)."""
     if i < 0:
         return False
     lid = m.lid[i]
     tile = lid & TILE_MASK
-    return tile != 0 and not lid & BIT_FLAT and not tile_cutout(alpha, tile)
+    return 0 < tile < 992 and not lid & BIT_FLAT and not tile_cutout(alpha, tile)
 
 
 def nearest_solid_lid(m, level, alpha):
@@ -1277,7 +1336,8 @@ def deck_ceiling_above(m, i, alpha):
 def under_deck_floors(m, alpha, filled, depth=3):
     """The ground under a deck that the flood cannot reach: an empty cube (no lid, no wall art of its own) whose
     storey above is a flat deck ceiling and whose slope carries no street arrows, so `hidden_faces` never steps into
-    it. A group of them gets its ground along its rim only: the cells within `depth` steps of a painted floor or of a
+    it. With something painted lower in its column it gets none: over a street or the sea it would be a slab in mid-air
+    (mike1m's bridges). A group of them gets its ground along its rim only: the cells within `depth` steps of a painted floor or of a
     cell the flood already floored (lorne2e's empty storey under the whole country stays at its edges). The tile is
     the floor beside it (`floor_lid_tile`)."""
     todo = {}
@@ -1289,6 +1349,10 @@ def under_deck_floors(m, alpha, filled, depth=3):
             continue
         if any((m.word(i, sd) & TILE_MASK) != 0 for sd in range(4)):
             continue
+        if any(j >= 0 and block_shape(m.slope[j]) != "part" and
+               ((m.lid[j] & TILE_MASK) != 0 or block_shape(m.slope[j]) == "diag")
+               for j in (m.block_at(x, y, low) for low in range(level))):
+            continue  # painted ground lower down
         if deck_ceiling_above(m, i, alpha):
             todo[(x, y, level)] = i
     rim = {}
@@ -1314,6 +1378,8 @@ def under_deck_floors(m, alpha, filled, depth=3):
 
 def auto_fill(m, alpha=None):
     """The fill set: `hidden_faces` in the map's own tiles.
+    The game does the same when it loads a map (port/3D/face_fill.cpp): a change here belongs there too, and
+    autofill.py writes this answer to compare the game's with (REG2_3D_FILLDUMP).
     - `gap:wall`: the side of a house, a pier or a tunnel under a deck, in the tile of the same facade;
     - `gap:ceiling`: the underside of a deck, a roof or the storey above, in the deck's own tile;
     - `bridge:road`: the road, the rails, the water or the grass that goes on under a deck — and the ground of an
@@ -1338,7 +1404,7 @@ def auto_fill(m, alpha=None):
 
 
 def face_map_word(m, i, side):
-    """Słowo ściany prosto z mapy (bez edycji): wieko i jego spód to `m.lid`, ukos to słowo przekątnej."""
+    """A face's word straight from the map (no edits): a lid and its underside are `m.lid`, a diagonal the diagonal's word."""
     if side in (SIDE_LID, SIDE_UNDER):
         return m.lid[i]
     if side == SIDE_DIAG:
@@ -1348,8 +1414,8 @@ def face_map_word(m, i, side):
 
 
 def fill_region(m, hit, opts=None, limit=4000):
-    """Kubełek: ściany w jednej płaszczyźnie, przylegające do wskazanej i z tym samym kaflem mapy — rząd ścian
-    wzdłuż ściany albo cała połać wieka / spodu. Zwraca (lista trafień, czy przycięte limitem)."""
+    """Bucket: faces in one plane, adjoining the picked one and with the same map tile — a row of walls along
+    a wall or a whole surface of a lid / underside. Returns (list of hits, was it cut by the limit)."""
     opts = opts or GAP_OPTS
     x, y, level, side = hit
     i = m.block_at(x, y, level)
@@ -1384,21 +1450,21 @@ def fill_region(m, hit, opts=None, limit=4000):
 
 
 GAP_KINDS = ("wall", "under", "diag", "lid")
-GAP_NAMES = {"wall": "ściana", "under": "spód", "diag": "ukos", "lid": "wieko"}
+GAP_NAMES = {"wall": "wall", "under": "underside", "diag": "diagonal", "lid": "lid"}
 GAP_OPTS = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "hidden_only": False}
 FACE_NORMALS = {SIDE_LEFT: (-1.0, 0.0, 0.0), SIDE_RIGHT: (1.0, 0.0, 0.0), SIDE_TOP: (0.0, -1.0, 0.0),
                 SIDE_BOTTOM: (0.0, 1.0, 0.0), SIDE_LID: (0.0, 0.0, 1.0), SIDE_UNDER: (0.0, 0.0, -1.0)}
 
 
 def face_has_art(e):
-    """Czy edycja rzeczywiście coś maluje (kafel > 0)."""
+    """Does the edit really paint something (tile > 0)."""
     return e is not None and (e["word"] & TILE_MASK) != 0
 
 
 def gap_faces(m, edits=None):
-    """Lista robocza edytora: ściany, których top-down nie widzi (albo rysuje jako nic), a widok 3D je pokazuje
-    i nie mają tekstury. Tylko tutaj wolno malować — obraz 2D gry i tak tych ścian nie pokazuje.
-    Zwraca [(hit, rodzaj)] z rodzajami z GAP_KINDS."""
+    """The editor's work list: faces that top-down does not see (or draws as nothing), that the 3D view shows and that
+    have no texture. Painting is allowed only here — the game's 2D picture does not show these faces anyway.
+    Returns [(hit, kind)] with kinds from GAP_KINDS."""
     edits = edits or {}
     out = []
     for i in range(m.count):
@@ -1437,8 +1503,9 @@ def _uv_atlas(tile, cu, cv):
     return ((tx + cu) * inv, (ty + cv) * inv)
 
 
-def build_mesh(m, opts):
-    """Trojkaty mapy: zwraca {klucz chunka: numpy float32 (n, 5) [x,y,z,u,v]} (po 6 wierzchołków na ścianę)."""
+def build_mesh(m, opts, areas=None):
+    """Triangles of the map: returns {chunk key: numpy float32 (n, 5) [x,y,z,u,v]} (6 vertices per face). `areas`: only those
+    squares, see MapData.blocks_in."""
     buffers = {}
 
     def buf(level, x, y):
@@ -1456,7 +1523,9 @@ def build_mesh(m, opts):
                   p1[0], p1[1], p1[2], u1[0], u1[1],
                   p2[0], p2[1], p2[2], u2[0], u2[1]))
 
-    for i in range(m.count):
+    # A lid without a tile, such as the middle of a lamp post, is nothing in the game: only the views of what is missing show it.
+    untextured = any(opts.get(mode) for mode in ("empty", "hidden_only", "gaps_only", "checker"))
+    for i in m.blocks_in(areas):
         x, y, level = m.bx[i], m.by[i], m.bl[i]
         slope = m.slope[i]
         shape = block_shape(slope)
@@ -1475,28 +1544,37 @@ def build_mesh(m, opts):
                     continue
                 w = m.word(i, side)
                 tile = w & TILE_MASK
+                back = 0 if untextured else thin_word(m, i, side)
+                if back is None:
+                    continue
                 c = face_corners(x, y, level, side)
                 uv = face_tile_uv(side, w)
                 b = buf(level, x, y)
+                if back:
+                    dx, dy = NEIGHBOUR[side]  # a hair inside, so that the two do not fight
+                    d = face_corners(x + dx * 0.99, y + dy * 0.99, level, side ^ 1)
+                    e = face_tile_uv(side ^ 1, back | BIT_FLAT)
+                    tri(b, d[0], d[1], d[2], e[0], e[1], e[2], back & TILE_MASK)
+                    tri(b, d[0], d[2], d[3], e[0], e[2], e[3], back & TILE_MASK)
                 tri(b, c[0], c[1], c[2], uv[0], uv[1], uv[2], tile)
                 tri(b, c[0], c[2], c[3], uv[0], uv[2], uv[3], tile)
-            if face_visible(m, i, SIDE_UNDER, opts):
+            if face_visible(m, i, SIDE_UNDER, opts) and ((m.lid[i] & TILE_MASK) != 0 or untextured):
                 w = m.lid[i]
                 tile = w & TILE_MASK
                 c = face_corners(x, y, level, SIDE_UNDER)
                 uv = face_tile_uv(SIDE_LID, w)
                 b = buf(level, x, y)
-                # odwrócona kolejność: spód patrzy w dół
+                # reversed order: the underside faces down
                 tri(b, c[0], c[2], c[1], uv[0], uv[2], uv[1], tile)
                 tri(b, c[0], c[3], c[2], uv[0], uv[3], uv[2], tile)
         elif shape == "ramp":
-            # Skos: górna połać to quad między wysokościami narożników (gGmpSlopes), a boki to trapezy od z=level
-            # do powierzchni skosu (MapRenderer::DrawGradientSlope* → DrawLeftSide/RightSide/TopSide/Bottom).
+            # Slope: the top surface is a quad between the corner heights (gGmpSlopes), the sides are trapezoids from z=level
+            # to the slope surface (MapRenderer::DrawGradientSlope* → DrawLeftSide/RightSide/TopSide/Bottom).
             info = slope_info(slope) or (1, 0.0, 1.0)
             hs = ramp_corner_heights(info)
             base = float(level)
             b = buf(level, x, y)
-            if face_visible(m, i, SIDE_LID, opts):
+            if face_visible(m, i, SIDE_LID, opts) and ((m.lid[i] & TILE_MASK) != 0 or untextured):
                 w = m.lid[i]
                 tile = w & TILE_MASK
                 c = [[float(x), float(y), base + hs[0]], [float(x + 1), float(y), base + hs[1]],
@@ -1531,7 +1609,7 @@ def build_mesh(m, opts):
             tile = w & TILE_MASK
             b = buf(level, x, y)
             if sb in THREE_SIDED_TOPS and tile == 1023:
-                # trójstronna diagonal: wieko to dummy 1023, szczyt idzie kaflem ściany bocznej (Draw3SidedDiagonal*)
+                # three-sided diagonal: the lid is the dummy 1023, the top gets the side wall's tile (Draw3SidedDiagonal*)
                 corners3, src = THREE_SIDED_TOPS[sb]
                 sw = m.left[i] if src == "left" else m.right[i]
                 if face_visible(m, i, SIDE_LID, opts) and (sw & TILE_MASK) != 0:
@@ -1559,7 +1637,7 @@ def build_mesh(m, opts):
                         tri(b, dc[0], dc[1], dc[2], duv[0], duv[1], duv[2], dt)
                         tri(b, dc[0], dc[2], dc[3], duv[0], duv[2], duv[3], dt)
                 elif sb in FOUR_SIDED_DIAG:
-                    # czworostronna diagonal: ukośny trójkąt kaflem boku (Draw4SidedDiagonal*)
+                    # four-sided diagonal: a slanted triangle with the side's tile (Draw4SidedDiagonal*)
                     (pts, src) = FOUR_SIDED_DIAG[sb]
                     sw = m.left[i] if src == "left" else m.right[i]
                     if (sw & TILE_MASK) != 0:
@@ -1577,10 +1655,10 @@ def build_mesh(m, opts):
                 suv = face_tile_uv(side, sw)
                 tri(b, sc[0], sc[1], sc[2], suv[0], suv[1], suv[2], st)
                 tri(b, sc[0], sc[2], sc[3], suv[0], suv[2], suv[3], st)
-        else:  # partial: prostokąt w komórce + jego cztery ściany (DrawPartialBlock*)
+        else:  # partial: a rectangle in the cell + its four walls (DrawPartialBlock*)
             px0, px1, py0, py1 = PARTIAL_SHAPES.get(sb, (0.0, 1.0, 0.0, 1.0))
             b = buf(level, x, y)
-            if face_visible(m, i, SIDE_LID, opts):
+            if face_visible(m, i, SIDE_LID, opts) and ((m.lid[i] & TILE_MASK) != 0 or untextured):
                 w = m.lid[i]
                 tile = w & TILE_MASK
                 full = face_tile_uv(SIDE_LID, w)
@@ -1588,7 +1666,7 @@ def build_mesh(m, opts):
                      [x + px1, y + py1, level + 1.0], [x + px0, y + py1, level + 1.0]]
                 uv = []
                 for fx, fy in ((px0, py0), (px1, py0), (px1, py1), (px0, py1)):
-                    # dwuliniowo w kwadracie kafla (kolejność narożników jak w face_tile_uv)
+                    # bilinear in the tile square (corner order as in face_tile_uv)
                     u = ((1 - fx) * (1 - fy) * full[0][0] + fx * (1 - fy) * full[1][0] + fx * fy * full[2][0] +
                          (1 - fx) * fy * full[3][0])
                     v = ((1 - fx) * (1 - fy) * full[0][1] + fx * (1 - fy) * full[1][1] + fx * fy * full[2][1] +
@@ -1610,9 +1688,9 @@ def build_mesh(m, opts):
 
 
 def load_tridump(path):
-    """Siatka prosto z gry (REG2_3D_TRIDUMP=<csv>): bez żadnych reguł kształtów — to są trójkąty, które
-    narysował sam MapRenderer. Kolumny: 3×(x,y,z), 3×(u,v w pikselach kafla), normalna, tile, alpha, bake, shade.
-    Zwraca numpy float32 (n, 5): [x, y, z, u atlasu, v atlasu]."""
+    """The mesh straight from the game (REG2_3D_TRIDUMP=<csv>): no shape rules at all — these are the triangles
+    MapRenderer itself drew. Columns: 3×(x,y,z), 3×(u,v in tile pixels), normal, tile, alpha, bake, shade.
+    Returns numpy float32 (n, 5): [x, y, z, atlas u, atlas v]."""
     rows = np.loadtxt(path, delimiter=",", skiprows=1, usecols=(0, 1, 2, 3, 4, 5, 6, 7, 8,
                                                                 9, 10, 11, 12, 13, 14, 18), dtype=np.float64)
     if rows.ndim == 1:
@@ -1629,7 +1707,7 @@ def load_tridump(path):
 
 
 def game_mesh_chunks(verts):
-    """Dzieli trójkąty z load_tridump na chunki (poziom, y>>5, x>>5) — ten sam układ, co build_mesh."""
+    """Splits the triangles of load_tridump into chunks (level, y>>5, x>>5) — the same layout as build_mesh."""
     if verts is None or verts.shape[0] == 0:
         return {}
     tri = verts.reshape(-1, 3, 5)
@@ -1654,8 +1732,10 @@ def diag_word_block(m, i, shape):
     return m.left[i] if shape in (0xB4, 0xBC) else m.right[i]
 
 
-def build_edit_layer(m, edits, opts=None):
-    """Trojkaty edycji (nałożone 0.02 od ściany, żeby nie walczyły z mapą): {klucz: numpy (n,5)}."""
+def build_edit_layer(m, edits, opts=None, areas=None):
+    """Triangles of the edits (laid 0.02 off the face so they do not fight with the map): {key: numpy (n,5)}. `areas`: only
+    those squares, see MapData.blocks_in; `opts["gone"]`: cells whose block was taken away, with what was painted on it."""
+    gone = (opts or {}).get("gone") or ()
     buffers = {}
 
     def buf(level, x, y):
@@ -1673,6 +1753,8 @@ def build_edit_layer(m, edits, opts=None):
                   p2[0], p2[1], p2[2], u2[0], u2[1]))
 
     for (x, y, level, side), e in edits.items():
+        if (areas is not None and (y >> 5, x >> 5) not in areas) or (x, y, level) in gone:
+            continue
         i = m.block_at(x, y, level)
         if i < 0 and side != SIDE_UNDER:
             continue  # a fill on a storey the map leaves empty: only its underside plane (the lid from below)
@@ -1731,7 +1813,7 @@ def build_edit_layer(m, edits, opts=None):
 
 
 # =====================================================================================================================
-#  Widok OpenGL: kamera, rysowanie, wskazywanie ścian
+#  OpenGL view: camera, drawing, picking faces
 # =====================================================================================================================
 
 VERT_SRC = """#version 330 core
@@ -1773,7 +1855,7 @@ void main() { outColor = uColor; }"""
 
 
 def frustum_planes(cam, fwd, right, up, fov_deg, aspect, near, far):
-    """Sześć płaszczyzn widoku (normalna, d): punkt p jest w środku, gdy dot(n, p) + d >= 0."""
+    """The six view planes (normal, d): a point p is inside when dot(n, p) + d >= 0."""
     th = math.tan(math.radians(fov_deg) * 0.5)
     tx = th * aspect
     f, r, u = np.asarray(fwd, float), np.asarray(right, float), np.asarray(up, float)
@@ -1790,7 +1872,7 @@ def frustum_planes(cam, fwd, right, up, fov_deg, aspect, near, far):
 
 
 def aabb_outside(bmin, bmax, planes):
-    """Czy prostopadłościan jest cały za którąś płaszczyzną widoku (do odsiewania chunków)."""
+    """Is the box entirely behind one of the view planes (to cull chunks)."""
     for n, d in planes:
         x = bmax[0] if n[0] > 0.0 else bmin[0]
         y = bmax[1] if n[1] > 0.0 else bmin[1]
@@ -1801,8 +1883,8 @@ def aabb_outside(bmin, bmax, planes):
 
 
 def set_uniform(prog, name, *values):
-    """setUniformValue po lokacji: PySide6 nie przyjmuje nazwy jako str, a pojedynczego floata/int trzeba
-    podać przez setUniformValue1f/1i (przeciążenie template'owe po cichu nic nie ustawia)."""
+    """setUniformValue by location: PySide6 does not take the name as str, and a single float/int has to be
+    passed through setUniformValue1f/1i (the template overload silently sets nothing)."""
     loc = prog.uniformLocation(name.encode() if isinstance(name, str) else name)
     if loc < 0:
         return
@@ -1825,7 +1907,7 @@ def set_uniform(prog, name, *values):
 
 
 def make_program(vs, fs, attrs):
-    """Program shaderow Qt: atrybuty pod podanymi lokacjami (aPos 0, aUv 1, aNrm 1...)."""
+    """A Qt shader program: attributes at the given locations (aPos 0, aUv 1, aNrm 1...)."""
     prog = QtOpenGL.QOpenGLShaderProgram()
     if not prog.addShaderFromSourceCode(QtOpenGL.QOpenGLShader.ShaderTypeBit.Vertex, vs):
         raise RuntimeError("vertex: " + prog.log())
@@ -1859,8 +1941,18 @@ def mat_look_at(eye, target, up):
                      -np.dot(r, eye), -np.dot(u, eye), -np.dot(f, eye), 1], dtype=np.float32)
 
 
+def box_geometry(low, high, gap=0.03):
+    """A box a little larger than its corners say -> (triangles of its sides, lines of its edges)."""
+    (x0, y0, z0), (x1, y1, z1) = [v - gap for v in low], [v + gap for v in high]
+    c = [(x, y, z) for z in (z0, z1) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    sides = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    edges = [(k, (k + 1) % 4) for k in range(4)] + [(4 + k, 4 + (k + 1) % 4) for k in range(4)] + [(k, k + 4) for k in range(4)]
+    return (np.asarray([c[s[k]] for s in sides for k in (0, 1, 2, 0, 2, 3)], dtype=np.float32),
+            np.asarray([c[k] for e in edges for k in e], dtype=np.float32))
+
+
 class MapView(QOpenGLWidget):
-    """Widok mapy: swobodna kamera, wskazywanie ścian (DDA), podświetlenie zaznaczenia i punktów startu."""
+    """The map view: free camera, face picking (DDA), highlight of the selection and of the spawn points."""
 
     picked = QtCore.Signal(object)
     _gl_logged = False
@@ -1871,7 +1963,7 @@ class MapView(QOpenGLWidget):
         self.setMinimumSize(480, 320)
         self.map = None
         self.opts = {"levels": [True] * 8, "empty": False, "xray": False, "under": True, "fog": True,
-                     "hidden_only": False, "gaps_only": False, "gap_set": None, "marks": True, "checker": False,
+                     "hidden_only": False, "gaps_only": False, "gap_set": None, "checker": False,
                      "speed": 14.0, "far": 220.0, "fov": 75.0, "gamma": 1.0}
         self.edits = {}
         self.chunks = []
@@ -1879,8 +1971,10 @@ class MapView(QOpenGLWidget):
         self.atlas_image = None
         self._atlas_dirty = False
         self._pending = False
+        self._areas = None  # the squares to build anew, None = all of them
+        self.boxes = []  # what a tool marks: ((x0, y0, z0), (x1, y1, z1), (red, green, blue), how solid 0..1)
         self.spawns = []
-        self.marks = []
+        self.signals = []  # the traffic signals the game adds, see traffic_signals
         self.game_mesh = None
         self.tex = None
         self.vao = None
@@ -1900,13 +1994,13 @@ class MapView(QOpenGLWidget):
         self._last_tick = QtCore.QElapsedTimer()
         self._last_tick.start()
 
-    # -- kamera ------------------------------------------------------------------------------------------------------
+    # -- camera --------------------------------------------------------------------------------------------------------
 
     def basis(self):
         cp, sp = math.cos(self.pitch), math.sin(self.pitch)
         cy, sy = math.cos(self.yaw), math.sin(self.yaw)
         fwd = np.array([sy * cp, cy * cp, sp])
-        right = np.array([cy, -sy, 0.0])
+        right = np.array([-cy, sy, 0.0])  # y runs south, so with z up east is to the left of somebody who looks along it
         up = np.array([-sy * sp, -cy * sp, cp])
         return fwd, right, up
 
@@ -1927,7 +2021,7 @@ class MapView(QOpenGLWidget):
         d = d / (np.linalg.norm(d) or 1.0)
         return self.cam.copy(), d
 
-    # -- dane --------------------------------------------------------------------------------------------------------
+    # -- data ----------------------------------------------------------------------------------------------------------
 
     def set_atlas_image(self, image):
         self.atlas_image = image
@@ -1938,17 +2032,33 @@ class MapView(QOpenGLWidget):
         self.map = m
         self.edits = edits
         self.spawns = spawns
+        self.signals = traffic_signals(m)
         self.rebuild()
 
-    def rebuild(self):
-        """Nowa geometria do wgrania na kartę; wgrywana w paintGL, gdzie kontekst GL jest na pewno ważny."""
+    def rebuild(self, areas=None):
+        """New geometry to upload to the card; uploaded in paintGL, where the GL context is certain to be valid. `areas`: only
+        those squares of the map changed, see MapData.blocks_in."""
         if self.map is None:
             return
+        if areas is None or not self._pending:
+            self._areas = areas if areas is None else set(areas)
+        elif self._areas is not None:
+            self._areas |= areas
         self._pending = True
         self.update()
 
     def _do_rebuild(self):
         self._pending = False
+        areas, self._areas = self._areas, None
+        if areas is not None and self.game_mesh is None:
+            def split(chunks):
+                stale = [c for c in chunks if (int(c[7][1]) >> 5, int(c[7][0]) >> 5) in areas]
+                for chunk in stale:
+                    chunk[0].destroy()
+                return [c for c in chunks if c not in stale]
+            self.chunks = split(self.chunks) + self._upload(build_mesh(self.map, self.opts, areas))
+            self.edit_chunks = split(self.edit_chunks) + self._upload(build_edit_layer(self.map, self.edits, self.opts, areas))
+            return
         for chunk in self.chunks + self.edit_chunks:
             chunk[0].destroy()
         self.chunks = []
@@ -1970,16 +2080,16 @@ class MapView(QOpenGLWidget):
             buf.allocate(arr.tobytes(), arr.nbytes)
             buf.release()
             x0, y0 = float(cx * 32), float(cy * 32)
-            # (bufor, liczba wierzchołków, poziom, środek xyz, promień, AABB min, AABB max)
+            # (buffer, vertex count, level, centre xyz, radius, AABB min, AABB max)
             out.append((buf, arr.shape[0], level, x0 + 16.0, y0 + 16.0, float(level) + 0.5, 23.0,
                         (x0, y0, float(level) - 0.05), (x0 + 32.0, y0 + 32.0, float(level) + 1.05)))
         return out
 
-    # -- GL ----------------------------------------------------------------------------------------------------------
+    # -- GL ------------------------------------------------------------------------------------------------------------
 
     @staticmethod
     def _log_gl(handle):
-        """Jedna linia do logu: czy widok leci na karcie graficznej, czy na programowym rastrze."""
+        """One line to the log: does the view run on the graphics card or on a software rasteriser."""
         try:
             from OpenGL import GL as _GL
             vendor = _GL.glGetString(_GL.GL_VENDOR)
@@ -1996,9 +2106,9 @@ class MapView(QOpenGLWidget):
         if not MapView._gl_logged:
             MapView._gl_logged = True
             self._log_gl(self)
-        # Qt woła initializeGL ponownie, gdy wymieni kontekst GL (pierwsze pokazanie okna, przeniesienie widgetu).
-        # Obiekty z poprzedniego kontekstu są wtedy martwe: atlas, geometria i VAO muszą powstać od nowa,
-        # inaczej próbkowanie tekstury daje czerń.
+        # Qt calls initializeGL again when it replaces the GL context (first show of the window, moving the widget).
+        # Objects of the previous context are dead then: atlas, geometry and VAO have to be made anew,
+        # otherwise sampling the texture gives black.
         self.prog = make_program(VERT_SRC, FRAG_SRC, [("aPos", 0), ("aUv", 1)])
         self.prog_solid = make_program(SOLID_VERT_SRC, SOLID_FRAG_SRC, [("aPos", 0)])
         self.tex = None
@@ -2014,8 +2124,8 @@ class MapView(QOpenGLWidget):
             self.context().aboutToBeDestroyed.connect(self.release_gl)
 
     def release_gl(self):
-        """Zwalnia obiekty GL, zanim kontekst zniknie (inaczej sprzątanie przy zamykaniu okna sięga do martwego
-        kontekstu i wywala program)."""
+        """Frees the GL objects before the context goes away (otherwise the cleanup on closing the window reaches into
+        a dead context and crashes the program)."""
         try:
             self.makeCurrent()
         except Exception:
@@ -2066,8 +2176,8 @@ class MapView(QOpenGLWidget):
             return
         img = img.convertedTo(QtGui.QImage.Format_RGBA8888).copy()
         if self.opts.get("checker", False):
-            # kafel 0 (puste słowo) = różowa szachownica: widać ściany bez kafla w mapie (bez tego są przezroczyste,
-            # tak jak w obrazie 2D gry — i tak wyglądały w wersji web)
+            # tile 0 (empty word) = pink checkerboard: shows faces without a tile in the map (otherwise they are transparent,
+            # as in the game's 2D picture — and that is how they looked in the web version)
             painter = QtGui.QPainter(img)
             for yy in range(0, TILE_PX, 8):
                 for xx in range(0, TILE_PX, 8):
@@ -2084,6 +2194,7 @@ class MapView(QOpenGLWidget):
     def _matrices(self, w, h, eye_override=None, target_override=None):
         fwd, _right, up = self.basis()
         proj = QtGui.QMatrix4x4()
+        proj.scale(-1.0, 1.0, 1.0)  # the map's axes are left-handed: without it every sign reads backwards
         proj.perspective(self.opts["fov"], max(1, w) / max(1, h), 0.05, max(self.opts["far"] * 2.0, 400.0))
         view = QtGui.QMatrix4x4()
         eye = eye_override if eye_override is not None else self.cam
@@ -2150,7 +2261,7 @@ class MapView(QOpenGLWidget):
                 continue
             self._draw_buffer(prog, chunk[0], chunk[1])
 
-        # --- zaznaczenie i punkty startu ---
+        # --- selection and spawn points ---
         ps = self.prog_solid
         ps.bind()
         set_uniform(ps, "uViewProj", mvp)
@@ -2162,12 +2273,6 @@ class MapView(QOpenGLWidget):
                 continue
             set_uniform(ps, "uColor", 1.0, 0.72, 0.25, 0.45)
             self._draw_extra(ps, np.asarray(pts, dtype=np.float32).reshape(6, 3))
-        if self.opts.get("marks") and self.marks:
-            # bez testu głębi: znacznik braku ma być widać także przez bryłę, za którą jest
-            f.glDisable(GL_DEPTH_TEST)
-            set_uniform(ps, "uColor", 0.15, 1.0, 0.55, 0.85)
-            self._draw_extra(ps, self._mark_geometry(self.marks))
-            f.glEnable(GL_DEPTH_TEST)
         for sx, sy, sz in self.spawns:
             set_uniform(ps, "uColor", 1.0, 0.25, 0.85, 0.9)
             pts = []
@@ -2176,6 +2281,22 @@ class MapView(QOpenGLWidget):
                         (sx + b[0], sy + b[1], sz + 4.0), (sx + b[0], sy + b[1], sz + 4.0),
                         (sx + a[0], sy + a[1], sz + 4.0), (sx + a[0], sy + a[1], sz)]
             self._draw_extra(ps, np.asarray(pts, dtype=np.float32))
+        for low, high, colour in self.signals:
+            set_uniform(ps, "uColor", *colour, 1.0)
+            self._draw_extra(ps, box_geometry(low, high)[0])
+        for low, high, colour, solid in self.boxes:
+            sides, edges = box_geometry(low, high)
+            if solid:
+                f.glDepthMask(False)
+                set_uniform(ps, "uColor", *colour, solid)
+                self._draw_extra(ps, sides)
+                f.glDepthMask(True)
+            set_uniform(ps, "uColor", *colour, 1.0)
+            self._draw_extra(ps, edges, GL_LINES)
+            f.glDisable(GL_DEPTH_TEST)  # and faintly what stands behind something
+            set_uniform(ps, "uColor", *colour, 0.25)
+            self._draw_extra(ps, edges, GL_LINES)
+            f.glEnable(GL_DEPTH_TEST)
         f.glDisable(GL_BLEND)
 
         self.drawn_faces = drawn
@@ -2186,17 +2307,6 @@ class MapView(QOpenGLWidget):
             self._frames = 0
             self._last_tick.restart()
 
-    @staticmethod
-    def _mark_geometry(centres, size=0.42, thick=0.07):
-        """Dwa prostopadłe krzyżyki na każdym punkcie — znacznik widać z każdej strony."""
-        pts = []
-        for c in centres:
-            x, y, z = float(c[0]), float(c[1]), float(c[2])
-            for quad in (((x - size, y, z), (x - size, y, z + thick), (x + size, y, z + thick), (x + size, y, z)),
-                         ((x, y - size, z), (x, y - size, z + thick), (x, y + size, z + thick), (x, y + size, z))):
-                pts += [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
-        return np.asarray(pts, dtype=np.float32)
-
     def _draw_buffer(self, prog, buf, n):
         buf.bind()
         prog.enableAttributeArray(0)
@@ -2206,13 +2316,13 @@ class MapView(QOpenGLWidget):
         self.context().functions().glDrawArrays(GL_TRIANGLES, 0, n)
         buf.release()
 
-    def _draw_extra(self, prog, arr):
+    def _draw_extra(self, prog, arr, kind=GL_TRIANGLES):
         self.extra_buf.bind()
         self.extra_buf.allocate(arr.tobytes(), arr.nbytes)
         prog.enableAttributeArray(0)
         prog.setAttributeBuffer(0, GL_FLOAT, 0, 3, 12)
         prog.disableAttributeArray(1)
-        self.context().functions().glDrawArrays(GL_TRIANGLES, 0, arr.shape[0])
+        self.context().functions().glDrawArrays(kind, 0, arr.shape[0])
         self.extra_buf.release()
 
     def _sel_quad(self, sel):
@@ -2245,7 +2355,7 @@ class MapView(QOpenGLWidget):
         c = [[p[0] + off[0], p[1] + off[1], p[2] + off[2]] for p in c]
         return [c[0], c[1], c[2], c[0], c[2], c[3]]
 
-    # -- wejście -----------------------------------------------------------------------------------------------------
+    # -- input ---------------------------------------------------------------------------------------------------------
 
     def keyPressEvent(self, ev):
         self.keys.add(ev.key())
@@ -2291,7 +2401,7 @@ class MapView(QOpenGLWidget):
             if abs(dx) + abs(dy) > 0.0:
                 self._moved += abs(dx) + abs(dy)
             if self._moved > 4.0:
-                self.yaw -= dx * 0.005
+                self.yaw += dx * 0.005
                 self.pitch = max(-1.55, min(1.55, self.pitch - dy * 0.005))
                 self.update()
 
@@ -2311,7 +2421,7 @@ class MapView(QOpenGLWidget):
             self.cam[2] += (ev.angleDelta().y() / 120.0) * max(0.6, self.opts["speed"] * 0.2)
         self.update()
 
-    # -- wskazywanie (DDA po komórkach) ------------------------------------------------------------------------------
+    # -- picking (DDA over cells) --------------------------------------------------------------------------------------
 
     def pick_at(self, px, py):
         if self.map is None:
@@ -2335,7 +2445,7 @@ class MapView(QOpenGLWidget):
                 return None
             if side == SIDE_LID and (m.lid[i] & TILE_MASK) == 0 and not m.cell_is_air(bx, by, bz) \
                     and not self.opts.get("hidden_only") and not self.opts.get("gaps_only"):
-                return (bx, by, bz, side)   # wieko bez kafla: niewidoczne w 2D, ale da się w nie kliknąć
+                return (bx, by, bz, side)   # a lid without a tile: invisible in 2D, but it can be clicked
             if not face_visible(m, i, side, self.opts):
                 return None
             return (bx, by, bz, side)
@@ -2378,11 +2488,11 @@ class MapView(QOpenGLWidget):
 
 
 # =====================================================================================================================
-#  Model viewer (GLB z assets/models) — osobna opcja w menu Plik
+#  Model viewer (GLB from assets/models) — a separate entry in the File menu
 # =====================================================================================================================
 
 # =====================================================================================================================
-#  Paleta kafli i okno edytora
+#  Tile palette and the editor window
 # =====================================================================================================================
 
 
@@ -2463,7 +2573,7 @@ class PaletteWidget(QtWidgets.QWidget):
 
 
 def mode_rotate(mode):
-    """Obrót kafla o ćwierć obrotu (bity 14-15 słowa; bit 13 to lustro)."""
+    """Rotates a tile by a quarter turn (bits 14-15 of the word; bit 13 is the mirror)."""
     return (mode & 1) | ((((mode >> 1) + 1) % 4) << 1)
 
 
@@ -2495,7 +2605,7 @@ def nearest_lid_tiles(m, level):
 
 
 def suggestion_ceiling(m, hit):
-    """Kafel z sufitu nad wskazaną ścianą: (kafel, tryb, opis) albo None."""
+    """A tile from the ceiling above the picked face: (tile, mode, description) or None."""
     x, y, level, side = hit
     if side in (SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM):
         nx, ny = x + NEIGHBOUR[side][0], y + NEIGHBOUR[side][1]
@@ -2503,26 +2613,26 @@ def suggestion_ceiling(m, hit):
     elif side == SIDE_DIAG:
         cands = [(x, y, level + 1), (x, y, level)]
     elif side == SIDE_UNDER:
-        cands = [(x, y, level)]  # spód bierze kafel własnego wieka
+        cands = [(x, y, level)]  # an underside takes the tile of its own lid
     else:
         cands = [(x, y, level + 1), (x, y, level - 1)]
     for cx, cy, lv in cands:
         i = m.block_at(cx, cy, lv)
         if i >= 0 and (m.lid[i] & TILE_MASK) != 0:
             w = m.lid[i]
-            return w & TILE_MASK, (w >> 13) & 7, "sufit %d,%d,%d" % (cx, cy, lv)
+            return w & TILE_MASK, (w >> 13) & 7, "ceiling %d,%d,%d" % (cx, cy, lv)
     return None
 
 
 def suggestion_smart(m, hit):
-    """Inteligentne dostawianie: inna ściana tego bloku, potem sąsiad z drugiej strony, potem sufit, na końcu
-    najczęstszy kafel ścienny mapy. Zwraca (kafel, tryb, opis)."""
+    """Smart fill-in: another wall of this block, then the neighbour on the other side, then the ceiling, last
+    the map's most common wall tile. Returns (tile, mode, description)."""
     x, y, level, side = hit
     i = m.block_at(x, y, level)
     if side in (SIDE_LID, SIDE_UNDER):
-        # połać: własne wieko, potem wieka sąsiadów z tej samej płaszczyzny (to ta sama połać)
+        # a surface: its own lid, then the lids of neighbours in the same plane (it is the same surface)
         if i >= 0 and (m.lid[i] & TILE_MASK) != 0:
-            return m.lid[i] & TILE_MASK, (m.lid[i] >> 13) & 7, "wieko tego bloku"
+            return m.lid[i] & TILE_MASK, (m.lid[i] >> 13) & 7, "lid of this block"
         votes = {}
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             j = m.block_at(x + dx, y + dy, level)
@@ -2531,7 +2641,7 @@ def suggestion_smart(m, hit):
                 votes[key] = votes.get(key, 0) + 1
         if votes:
             best = max(votes, key=lambda k: votes[k])
-            return best[0], best[1], "sąsiednie wieko tej samej płaszczyzny"
+            return best[0], best[1], "neighbouring lid in the same plane"
         votes = {}
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2),
                        (3, 0), (-3, 0), (0, 3), (0, -3)):
@@ -2541,21 +2651,21 @@ def suggestion_smart(m, hit):
                 votes[key] = votes.get(key, 0) + 1
         if votes:
             best = max(votes, key=lambda k: votes[k])
-            return best[0], best[1], "wieko z okolicy (2 kratki)"
+            return best[0], best[1], "nearby lid (2 cells)"
         near = nearest_lid_tiles(m, level).get((x, y), 0)
         if near:
-            return near, 0, "najbliższe pomalowane wieko na tym poziomie"
-        return m.common_lid_tile(), 0, "najczęstszy kafel wieka w mapie"
+            return near, 0, "nearest painted lid on this level"
+        return m.common_lid_tile(), 0, "most common lid tile of the map"
     if i >= 0:
         for other in range(4):
             w = m.word(i, other)
             if (w & (BIT_WALL | BIT_BULLET)) != 0 and (w & TILE_MASK) != 0 and other != side:
-                return w & TILE_MASK, (w >> 13) & 7, "inna ściana tego bloku"
+                return w & TILE_MASK, (w >> 13) & 7, "another wall of this block"
         if (m.lid[i] & TILE_MASK) != 0:
             w = m.lid[i]
-            return w & TILE_MASK, (w >> 13) & 7, "wieko tego bloku"
+            return w & TILE_MASK, (w >> 13) & 7, "lid of this block"
     if side in (SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM):
-        # najpierw ta sama fasada: ściana w tym samym rzędzie (do 8 kratek w obie strony)
+        # the same facade first: a wall in the same row (up to 8 cells either way)
         steps = ((0, 1), (0, -1)) if side in (SIDE_LEFT, SIDE_RIGHT) else ((1, 0), (-1, 0))
         for dist in range(1, 9):
             for dx, dy in steps:
@@ -2563,22 +2673,23 @@ def suggestion_smart(m, hit):
                 if j >= 0:
                     w = m.word(j, side)
                     if (w & TILE_MASK) != 0:
-                        return w & TILE_MASK, (w >> 13) & 7, "ściana obok w tym samym rzędzie"
+                        return w & TILE_MASK, (w >> 13) & 7, "nearby wall in the same row"
     if side in (SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM):
         nx, ny = x + NEIGHBOUR[side][0], y + NEIGHBOUR[side][1]
         j = m.block_at(nx, ny, level)
         if j >= 0:
             w = m.word(j, side ^ 1)
             if (w & TILE_MASK) != 0:
-                return w & TILE_MASK, (w >> 13) & 7, "sąsiad %d,%d" % (nx, ny)
+                return w & TILE_MASK, (w >> 13) & 7, "neighbour %d,%d" % (nx, ny)
     c = suggestion_ceiling(m, hit)
     if c is not None:
         return c
-    return m.common_wall_tile(), 0, "najczęstszy kafel ścienny mapy"
+    return m.common_wall_tile(), 0, "most common wall tile of the map"
 
 
 class EditorWindow(QtWidgets.QMainWindow):
-    models_wanted = QtCore.Signal()  # „Model viewer” w edytorze osadzonym w SDK
+    models_wanted = QtCore.Signal()  # "Model viewer" in the editor embedded in the SDK
+    opened = QtCore.Signal()  # another map is shown
 
     def __init__(self, args, embedded=False):
         super().__init__()
@@ -2590,13 +2701,14 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.map_name = args.map or ("bil" if "bil" in self.maps else (self.maps[0] if self.maps else None))
         self.map = None
         self.edits = {}
+        self.rule = {}
         self.edits_path = None
         self.selection = []
         self.undo_stack = []
         self.redo_stack = []
         self.clipboard = None
         self.eyedropper = False
-        self.tile_src = "paleta"
+        self.tile_src = "palette"  # where the tile came from: goes into the edits file
         self.spawn_points = []
         self._tick_count = 0
         self.gaps = []
@@ -2604,6 +2716,13 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.gap_counts = {k: 0 for k in GAP_KINDS}
         self.gap_rows = []
         self._gap_cam = np.zeros(3)
+        # Another panel that works on the same view, such as the SDK's block editor. While `tool.active()` it gets the clicks,
+        # `tool.picked(hit, add)`, and the keys, `tool.command(name)`: undo, redo, copy, paste, apply, remove, eyedropper, find.
+        self.tool = None
+        self._settle = QtCore.QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(700)
+        self._settle.timeout.connect(self.settle)
 
         self.view = MapView(self)
         self.setCentralWidget(self.view)
@@ -2629,26 +2748,26 @@ class EditorWindow(QtWidgets.QMainWindow):
         self._clock.start()
 
         if embedded:
-            pass  # mapę wybiera SDK
+            pass  # the SDK chooses the map
         elif self.map_name:
             self.open_map(self.map_name)
         else:
-            self.msg("Brak plików .gmp w %s" % self.data_dir)
+            self.msg("No .gmp files in %s" % self.data_dir)
 
-    # -- menu --------------------------------------------------------------------------------------------------------
+    # -- menu ----------------------------------------------------------------------------------------------------------
 
     def _build_menu(self):
         bar = self.menuBar()
-        m_file = bar.addMenu("Plik")
-        act = m_file.addAction("Otwórz mapę…")
+        m_file = bar.addMenu("File")
+        act = m_file.addAction("Open map…")
         act.setShortcut(QtGui.QKeySequence("Ctrl+O"))
         act.triggered.connect(self.choose_map)
-        self.act_save = m_file.addAction("Zapisz edycje")
+        self.act_save = m_file.addAction("Save edits")
         self.act_save.setShortcut(QtGui.QKeySequence("Ctrl+S"))
         self.act_save.triggered.connect(lambda: self.save_edits(True))
-        act = m_file.addAction("Wczytaj edycje z pliku")
+        act = m_file.addAction("Load edits from file")
         act.triggered.connect(self.reload_edits)
-        act = m_file.addAction("Eksportuj raport (JSON)…")
+        act = m_file.addAction("Export report (JSON)…")
         act.triggered.connect(self.export_report)
         m_file.addSeparator()
         act = m_file.addAction("Model viewer…")
@@ -2656,151 +2775,146 @@ class EditorWindow(QtWidgets.QMainWindow):
         act.triggered.connect(self.open_model_viewer)
         if not self.embedded:
             m_file.addSeparator()
-            act = m_file.addAction("Koniec")
+            act = m_file.addAction("Quit")
             act.setShortcut(QtGui.QKeySequence("Ctrl+Q"))
             act.triggered.connect(self.close)
 
-        m_edit = bar.addMenu("Edycja")
-        act = m_edit.addAction("Cofnij")
+        m_edit = bar.addMenu("Edit")
+        act = m_edit.addAction("Undo")
         act.setShortcut(QtGui.QKeySequence("Ctrl+Z"))
         act.triggered.connect(self.undo)
-        act = m_edit.addAction("Ponów")
+        act = m_edit.addAction("Redo")
         act.setShortcut(QtGui.QKeySequence("Ctrl+Y"))
         act.triggered.connect(self.redo)
         m_edit.addSeparator()
-        act = m_edit.addAction("Zastosuj kafel")
+        act = m_edit.addAction("Apply tile")
         act.setShortcut(QtGui.QKeySequence("Return"))
         act.triggered.connect(self.apply_to_selection)
-        act = m_edit.addAction("Usuń edycję")
+        act = m_edit.addAction("Remove edit")
         act.setShortcut(QtGui.QKeySequence("Delete"))
         act.triggered.connect(self.remove_from_selection)
-        act = m_edit.addAction("Obróć kafel o 90°")
+        act = m_edit.addAction("Rotate tile by 90°")
         act.setShortcut(QtGui.QKeySequence("R"))
         act.triggered.connect(lambda: self.transform_selection("rotate"))
-        act = m_edit.addAction("Lustro")
+        act = m_edit.addAction("Mirror")
         act.setShortcut(QtGui.QKeySequence("L"))
         act.triggered.connect(lambda: self.transform_selection("mirror"))
         m_edit.addSeparator()
-        act = m_edit.addAction("Kopiuj kafel")
+        act = m_edit.addAction("Copy tile")
         act.setShortcut(QtGui.QKeySequence("Ctrl+C"))
         act.triggered.connect(self.copy_tile)
-        act = m_edit.addAction("Wklej kafel")
+        act = m_edit.addAction("Paste tile")
         act.setShortcut(QtGui.QKeySequence("Ctrl+V"))
         act.triggered.connect(self.paste_tile)
         m_edit.addSeparator()
-        act = m_edit.addAction("Kroplomierz: weź kafel z mapy (I)")
+        act = m_edit.addAction("Eyedropper: take a tile from the map (I)")
         act.setShortcut(QtGui.QKeySequence("I"))
         act.triggered.connect(lambda: self.set_eyedropper(True))
         m_edit.addSeparator()
-        act = m_edit.addAction("Kubełek: powiel na ścianę / połać")
+        act = m_edit.addAction("Bucket fill: repeat over the wall / surface")
         act.setShortcut(QtGui.QKeySequence("B"))
         act.triggered.connect(self.bucket_fill)
-        act = m_edit.addAction("Kafel inteligentnie")
+        act = m_edit.addAction("Smart tile")
         act.setShortcut(QtGui.QKeySequence("Z"))
         act.triggered.connect(self.tile_smart)
-        act = m_edit.addAction("Kafel z sufitu")
+        act = m_edit.addAction("Tile from ceiling")
         act.setShortcut(QtGui.QKeySequence("C"))
         act.triggered.connect(self.tile_from_ceiling)
         m_edit.addSeparator()
-        act = m_edit.addAction("Następny brak (top-down nie widzi)")
+        act = m_edit.addAction("Next gap (not seen by top-down)")
         act.setShortcut(QtGui.QKeySequence("N"))
         act.triggered.connect(lambda: self.gap_next(1))
-        act = m_edit.addAction("Uzupełnij braki (top-down nie widzi)…")
+        act = m_edit.addAction("Fill gaps (not seen by top-down)…")
         act.triggered.connect(self.gap_fill)
-        act = m_edit.addAction("Policz braki jeszcze raz")
+        act = m_edit.addAction("Recount gaps")
         act.triggered.connect(self.refresh_gaps)
         m_edit.addSeparator()
-        act = m_edit.addAction("Uzupełnij puste ściany kolizji (inteligentnie)…")
+        act = m_edit.addAction("Fill empty collision walls (smart)…")
         act.triggered.connect(self.auto_fill_collision_walls)
-        act = m_edit.addAction("Wyczyść wszystkie edycje…")
+        act = m_edit.addAction("Clear all edits…")
         act.triggered.connect(self.clear_edits)
 
-        m_view = bar.addMenu("Widok")
+        m_view = bar.addMenu("View")
         self.level_actions = []
-        sub = m_view.addMenu("Poziomy")
+        sub = m_view.addMenu("Levels")
         for lv in range(8):
-            a = sub.addAction("Poziom %d" % lv)
+            a = sub.addAction("Level %d" % lv)
             a.setCheckable(True)
             a.setChecked(True)
             a.setShortcut(QtGui.QKeySequence(str(lv + 1)))
             a.triggered.connect(lambda _=False, l=lv: self.toggle_level(l))
             self.level_actions.append(a)
         m_view.addSeparator()
-        for label, yaw, pitch in (("Izometryczny", 0.78, -0.62), ("Z góry", 0.0, -1.55), ("Poziom ulicy", 0.0, -0.05)):
+        for label, yaw, pitch in (("Isometric", 0.78, -0.62), ("From above", math.pi, -1.55), ("Street level", 0.0, -0.05)):
             a = m_view.addAction(label)
             a.triggered.connect(lambda _=False, y=yaw, p=pitch: self.set_view(y, p))
-        act = m_view.addAction("Do punktu startu")
+        act = m_view.addAction("Go to spawn point")
         act.triggered.connect(self.goto_spawn)
-        act = m_view.addAction("Do wskazanej ściany")
+        act = m_view.addAction("Go to picked face")
         act.setShortcut(QtGui.QKeySequence("F"))
         act.triggered.connect(self.goto_pick)
         m_view.addSeparator()
-        self.act_empty = m_view.addAction("Tylko ściany bez tekstury")
+        self.act_empty = m_view.addAction("Only faces without texture")
         self.act_empty.setCheckable(True)
         self.act_empty.triggered.connect(self.options_changed)
-        self.act_xray = m_view.addAction("X-ray (ściany wewnątrz brył)")
+        self.act_xray = m_view.addAction("X-ray (faces inside solids)")
         self.act_xray.setCheckable(True)
         self.act_xray.triggered.connect(self.options_changed)
-        self.act_under = m_view.addAction("Spody wiek (mosty z dołu)")
+        self.act_under = m_view.addAction("Undersides of lids (bridges from below)")
         self.act_under.setCheckable(True)
         self.act_under.setChecked(True)
         self.act_under.triggered.connect(self.options_changed)
-        self.act_hidden = m_view.addAction("Tylko to, czego top-down nie widzi")
+        self.act_hidden = m_view.addAction("Only what top-down does not see")
         self.act_hidden.setCheckable(True)
         self.act_hidden.setShortcut(QtGui.QKeySequence("H"))
         self.act_hidden.triggered.connect(self.options_changed)
-        self.act_gaps = m_view.addAction("Tylko braki (niewidoczne bez tekstury)")
+        self.act_gaps = m_view.addAction("Only gaps (unseen, without texture)")
         self.act_gaps.setCheckable(True)
         self.act_gaps.setShortcut(QtGui.QKeySequence("G"))
         self.act_gaps.triggered.connect(self.options_changed)
-        self.act_checker = m_view.addAction("Szachownica na ścianach bez kafla (braki)")
+        self.act_checker = m_view.addAction("Checkerboard on faces without a tile (gaps)")
         self.act_checker.setCheckable(True)
         self.act_checker.setChecked(False)
         self.act_checker.setShortcut(QtGui.QKeySequence("T"))
         self.act_checker.triggered.connect(self.options_changed)
-        self.act_marks = m_view.addAction("Znaczniki braków w widoku")
-        self.act_marks.setCheckable(True)
-        self.act_marks.setChecked(True)
-        self.act_marks.setShortcut(QtGui.QKeySequence("M"))
-        self.act_marks.triggered.connect(self.options_changed)
-        self.act_fog = m_view.addAction("Mgła")
+        self.act_fog = m_view.addAction("Fog")
         self.act_fog.setCheckable(True)
         self.act_fog.setChecked(True)
         self.act_fog.triggered.connect(self.options_changed)
 
-        m_opts = bar.addMenu("Opcje")
-        act = m_opts.addAction("Ustawienia widoku…")
+        m_opts = bar.addMenu("Options")
+        act = m_opts.addAction("View settings…")
         act.triggered.connect(self.edit_options)
 
-        m_help = bar.addMenu("Pomoc")
-        act = m_help.addAction("Skróty klawiszowe")
+        m_help = bar.addMenu("Help")
+        act = m_help.addAction("Keyboard shortcuts")
         act.triggered.connect(self.show_shortcuts)
-        act = m_help.addAction("O edytorze")
+        act = m_help.addAction("About the editor")
         act.triggered.connect(self.show_about)
 
-    # -- panel boczny ------------------------------------------------------------------------------------------------
+    # -- side panel ----------------------------------------------------------------------------------------------------
 
     def _build_panel(self):
-        dock = QtWidgets.QDockWidget("Edycja", self)
+        dock = self.paint_dock = QtWidgets.QDockWidget("Edit", self)
         dock.setAllowedAreas(QtCore.Qt.RightDockWidgetArea | QtCore.Qt.LeftDockWidgetArea)
         dock.setMinimumWidth(330)
         panel = QtWidgets.QWidget(dock)
         lay = QtWidgets.QVBoxLayout(panel)
         lay.setContentsMargins(6, 6, 6, 6)
 
-        self.info = QtWidgets.QLabel("Kliknij w mapę, żeby wskazać ścianę (Shift+klik = zaznaczenie wielokrotne).")
+        self.info = QtWidgets.QLabel("Click the map to pick a face (Shift+click = multiple selection).")
         self.info.setWordWrap(True)
         self.info.setMinimumHeight(104)
         self.info.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
         lay.addWidget(self.info)
 
         row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("Kafel"))
+        row.addWidget(QtWidgets.QLabel("Tile"))
         self.tile_spin = QtWidgets.QSpinBox()
         self.tile_spin.setRange(0, 1023)
         self.tile_spin.setValue(1)
         row.addWidget(self.tile_spin)
-        row.addWidget(QtWidgets.QLabel("Obrót"))
+        row.addWidget(QtWidgets.QLabel("Rotation"))
         self.mode_combo = QtWidgets.QComboBox()
         for m in range(8):
             self.mode_combo.addItem(str(m), m)
@@ -2816,15 +2930,15 @@ class EditorWindow(QtWidgets.QMainWindow):
         lay.addLayout(row)
 
         grid = QtWidgets.QGridLayout()
-        self.btn_apply = QtWidgets.QPushButton("Zastosuj")
-        self.btn_remove = QtWidgets.QPushButton("Usuń edycję")
-        self.btn_ceil = QtWidgets.QPushButton("Z sufitu")
-        self.btn_smart = QtWidgets.QPushButton("Inteligentnie")
-        self.btn_rot = QtWidgets.QPushButton("Obróć 90°")
-        self.btn_mirror = QtWidgets.QPushButton("Lustro")
-        self.btn_copy = QtWidgets.QPushButton("Kopiuj")
-        self.btn_paste = QtWidgets.QPushButton("Wklej")
-        self.btn_eyedrop = QtWidgets.QPushButton("Kroplomierz: weź z mapy")
+        self.btn_apply = QtWidgets.QPushButton("Apply")
+        self.btn_remove = QtWidgets.QPushButton("Remove edit")
+        self.btn_ceil = QtWidgets.QPushButton("From ceiling")
+        self.btn_smart = QtWidgets.QPushButton("Smart")
+        self.btn_rot = QtWidgets.QPushButton("Rotate 90°")
+        self.btn_mirror = QtWidgets.QPushButton("Mirror")
+        self.btn_copy = QtWidgets.QPushButton("Copy")
+        self.btn_paste = QtWidgets.QPushButton("Paste")
+        self.btn_eyedrop = QtWidgets.QPushButton("Eyedropper: take from map")
         self.btn_eyedrop.setCheckable(True)
         for i, b in enumerate((self.btn_apply, self.btn_remove, self.btn_ceil, self.btn_smart, self.btn_rot,
                                self.btn_mirror, self.btn_copy, self.btn_paste)):
@@ -2841,30 +2955,30 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.btn_paste.clicked.connect(self.paste_tile)
         self.btn_eyedrop.toggled.connect(self.set_eyedropper)
 
-        lay.addWidget(QtWidgets.QLabel("Zaznaczenie"))
+        lay.addWidget(QtWidgets.QLabel("Selection"))
         self.sel_list = QtWidgets.QListWidget()
         self.sel_list.setMaximumHeight(110)
         self.sel_list.itemClicked.connect(self._selection_clicked)
         lay.addWidget(self.sel_list)
 
-        lay.addWidget(QtWidgets.QLabel("Edycje mapy"))
+        lay.addWidget(QtWidgets.QLabel("Map edits"))
         self.edit_list = QtWidgets.QListWidget()
         self.edit_list.setMaximumHeight(130)
         self.edit_list.itemClicked.connect(self._edit_clicked)
         lay.addWidget(self.edit_list)
 
-        lay.addWidget(QtWidgets.QLabel("Braki — to, czego top-down nie widzi"))
+        lay.addWidget(QtWidgets.QLabel("Gaps — what top-down does not see"))
         self.gap_label = QtWidgets.QLabel("—")
         self.gap_label.setWordWrap(True)
         lay.addWidget(self.gap_label)
         gap_row = QtWidgets.QHBoxLayout()
-        self.btn_gap_next = QtWidgets.QPushButton("Następny brak (N)")
-        self.btn_gap_fill = QtWidgets.QPushButton("Uzupełnij…")
+        self.btn_gap_next = QtWidgets.QPushButton("Next gap (N)")
+        self.btn_gap_fill = QtWidgets.QPushButton("Fill…")
         gap_row.addWidget(self.btn_gap_next)
         gap_row.addWidget(self.btn_gap_fill)
         lay.addLayout(gap_row)
         self.gap_kind = QtWidgets.QComboBox()
-        for label, kind in (("wszystkie braki", None), ("ściany", "wall"), ("spody", "under"), ("ukosy", "diag")):
+        for label, kind in (("all gaps", None), ("walls", "wall"), ("undersides", "under"), ("diagonals", "diag")):
             self.gap_kind.addItem(label, kind)
         self.gap_kind.currentIndexChanged.connect(lambda _i: self.refresh_gap_list())
         lay.addWidget(self.gap_kind)
@@ -2875,7 +2989,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.btn_gap_next.clicked.connect(lambda: self.gap_next(1))
         self.btn_gap_fill.clicked.connect(self.gap_fill)
 
-        lay.addWidget(QtWidgets.QLabel("Ostatnie kafle"))
+        lay.addWidget(QtWidgets.QLabel("Recent tiles"))
         self.recent_list = QtWidgets.QListWidget()
         self.recent_list.setViewMode(QtWidgets.QListWidget.IconMode)
         self.recent_list.setFlow(QtWidgets.QListWidget.LeftToRight)
@@ -2887,9 +3001,9 @@ class EditorWindow(QtWidgets.QMainWindow):
         lay.addWidget(self.recent_list)
 
         pal_hdr = QtWidgets.QHBoxLayout()
-        pal_hdr.addWidget(QtWidgets.QLabel("Paleta kafli"))
+        pal_hdr.addWidget(QtWidgets.QLabel("Tile palette"))
         self.palette_search = QtWidgets.QLineEdit()
-        self.palette_search.setPlaceholderText("numer kafla…")
+        self.palette_search.setPlaceholderText("tile number…")
         self.palette_search.setMaximumWidth(120)
         pal_hdr.addWidget(self.palette_search)
         lay.addLayout(pal_hdr)
@@ -2910,50 +3024,55 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
         scroll.setMinimumWidth(340)
 
-    # -- otwieranie mapy ---------------------------------------------------------------------------------------------
+    # -- opening a map -------------------------------------------------------------------------------------------------
 
     def choose_map(self):
-        name, ok = QtWidgets.QInputDialog.getItem(self, "Otwórz mapę", "Mapa:", self.maps,
+        name, ok = QtWidgets.QInputDialog.getItem(self, "Open map", "Map:", self.maps,
                                                   self.maps.index(self.map_name) if self.map_name in self.maps else 0,
                                                   False)
         if ok and name:
             self.open_map(name)
 
     def open_map(self, name):
-        """Mapa z danych gry."""
+        """A map from the game data."""
         try:
             style, script = resolve_map(self.data_dir, name)
         except Exception as error:
-            QtWidgets.QMessageBox.critical(self, "Nie udało się otworzyć mapy", str(error))
+            QtWidgets.QMessageBox.critical(self, "Could not open the map", str(error))
             return False
         edits = self.args.edits if (self.args.edits and name == (self.args.map or self.map_name)) \
             else os.path.join(self.data_dir, "facefills_%s.csv" % name)
         return self.open_level(name, find_file(self.data_dir, name + ".gmp"), style, script, edits,
                                getattr(self.args, "mesh", None) or find_file(self.data_dir, "mesh3d_%s.csv" % name))
 
-    def open_level(self, name, gmp, style, script, edits_path, mesh_path=None):
-        """Mapa z dowolnego miejsca, w stylu z danych gry; malowane ściany trafiają do `edits_path`. -> czy się udało"""
+    def open_level(self, name, gmp, style, script, edits_path, mesh_path=None, mapfile=None):
+        """A map from anywhere, in a style from the game data; painted faces go to `edits_path`. `mapfile`: the map as it is
+        now, when that is not what the file says. -> did it work"""
         try:
             sty_path = find_file(self.data_dir, style + ".sty")
             atlas = ensure_atlas(style, name, script, self.game_root, sty_path=sty_path,
                                  rebuild=self.args.rebuild_atlas, log_func=lambda *_a: None)
-            m = MapData(gmp)
+            m = MapData(gmp, mapfile)
         except Exception as error:
-            QtWidgets.QMessageBox.critical(self, "Nie udało się otworzyć mapy", str(error))
+            QtWidgets.QMessageBox.critical(self, "Could not open the map", str(error))
             return False
+        self._settle.stop()
         self.map = m
         self.map_name = name
+        self.style = style
+        self.view.opts["gone"] = None
+        self.view.boxes = []
         self.spawn_points = read_spawns(script)
         self.edits_path = edits_path
-        self.edits = {}
-        for e in read_edits(self.edits_path):
-            self.edits[(e["x"], e["y"], e["level"], e["side"])] = e
+        self.rule = {(e["x"], e["y"], e["level"], e["side"]): e
+                     for e in auto_fill(m, style_alpha(self.data_dir, style))}
+        self.load_edits()
         self.selection = []
         self.undo_stack = []
         self.redo_stack = []
         img = QtGui.QImage(atlas)
         if img.isNull():
-            QtWidgets.QMessageBox.critical(self, "Atlas kafli", "Nie udało się wczytać %s" % atlas)
+            QtWidgets.QMessageBox.critical(self, "Tile atlas", "Could not load %s" % atlas)
             return False
         self.view.set_atlas_image(img)
         self.palette.set_image(img)
@@ -2968,11 +3087,11 @@ class EditorWindow(QtWidgets.QMainWindow):
                 self.view.game_mesh = self._mesh_verts
             except Exception as error:
                 self.view.game_mesh = None
-                self.msg("Siatka z gry się nie wczytała (%s) — geometria z edytora" % error)
+                self.msg("The mesh from the game did not load (%s) — using the editor's geometry" % error)
         else:
             self.view.game_mesh = None
         self.view.set_map(self.map, self.edits, self.resolve_spawns())
-        self.setWindowTitle("reG2-3D — edytor mapy: %s" % name)
+        self.setWindowTitle("reG2-3D — map editor: %s" % name)
         self.act_under.setChecked(self.view.opts["under"])
         self.act_empty.setChecked(self.view.opts["empty"])
         self.act_xray.setChecked(self.view.opts["xray"])
@@ -2980,15 +3099,48 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.refresh_edit_list()
         self.refresh_selection()
         self.refresh_gaps()
-        self.status_map.setText("%s · styl %s · %s bloków · edycje: %s" % (name, style, m.count, self.edits_path))
-        self.msg("Wczytano %s: %d bloków, %d edycji, %d punktów startu, %d braków, geometria: %s" %
+        self.status_map.setText("%s · style %s · %s blocks · edits: %s" % (name, style, m.count, self.edits_path))
+        self.msg("Loaded %s: %d blocks, %d edits, %d spawn points, %d gaps, geometry: %s" %
                  (name, m.count, len(self.edits), len(self.spawn_points), len(self.gaps),
-                  ("z gry (%s)" % os.path.basename(self.mesh_path)) if self.view.game_mesh is not None
-                  else "edytora (kształty)"))
+                  ("from the game (%s)" % os.path.basename(self.mesh_path)) if self.view.game_mesh is not None
+                  else "from the editor (shapes)"))
+        self.opened.emit()
         return True
 
+    def show_blocks(self, mapfile, cells, gone=None):
+        """The blocks of `cells` {(x, y)} are others now: draws them at once, and soon after what the whole map is needed for.
+        `gone`: the cells (x, y, level) that lost their block."""
+        self.map = self.view.map = MapData(self.map.path, mapfile)
+        self.view.opts["gone"] = gone
+        touched = {(x + dx, y + dy) for x, y in cells for dx, dy in ((0, 0), *NEIGHBOUR)}
+        self.view.rebuild({(y >> 5, x >> 5) for x, y in touched if 0 <= x < 256 and 0 <= y < 256})
+        self.selection = [hit for hit in self.selection if self.map.block_at(*hit[:3]) >= 0]
+        self.view.selection = list(self.selection)
+        self._settle.start()
+
+    def settle(self):
+        """After `show_blocks`: the faces the game's rule paints, the gaps, the spawn points on the ground of now."""
+        self._settle.stop()
+        if self.map is None:
+            return
+        self.rule = {(e["x"], e["y"], e["level"], e["side"]): e
+                     for e in auto_fill(self.map, style_alpha(self.data_dir, self.style))}
+        self.load_edits()
+        self.undo_stack, self.redo_stack = [], []  # they hold the faces of the map before
+        self.view.edits = self.edits
+        self.view.spawns = self.resolve_spawns()
+        self.view.signals = traffic_signals(self.map)
+        self.refresh_edit_list()
+        self.refresh_selection()
+        self.refresh_gaps()
+        self.view.rebuild()
+
+    def to_tool(self, command):
+        """Whether another panel took the command, see `tool`."""
+        return self.tool is not None and self.tool.active() and self.tool.command(command) is not False
+
     def resolve_spawns(self):
-        """Punkty startu z .scr jako pozycje w komórkach; z 'ziemia' (duże z) brany jest grunt z mapy."""
+        """Spawn points from the .scr as positions in cells; a 'ground' z (large) takes the ground from the map."""
         out = []
         if self.map is None:
             return out
@@ -3006,23 +3158,26 @@ class EditorWindow(QtWidgets.QMainWindow):
             out.append((s["x"], s["y"], z))
         return out
 
-    # -- wskazywanie i edycje ----------------------------------------------------------------------------------------
+    # -- picking and edits ---------------------------------------------------------------------------------------------
 
     def on_picked(self, payload):
         hit, add = payload
+        if self.tool is not None and self.tool.active():
+            self.tool.picked(hit, add)
+            return
         if self.eyedropper:
             self.set_eyedropper(False)
             if hit is not None:
                 w = self.current_word(hit)
                 tile = w & TILE_MASK
                 if tile:
-                    self.tile_src = "kroplomierz"
+                    self.tile_src = "picked"
                     self.tile_spin.setValue(tile)
                     self.mode_combo.setCurrentIndex((w >> 13) & 7)
                     self.palette.set_selected(tile)
-                    self.msg("Kroplomierz: kafel %d (tryb %d) z %s" % (tile, (w >> 13) & 7, self._hit_text(hit)))
+                    self.msg("Eyedropper: tile %d (mode %d) from %s" % (tile, (w >> 13) & 7, self._hit_text(hit)))
                 else:
-                    self.msg("Ta ściana nie ma kafla w mapie")
+                    self.msg("This face has no tile in the map")
             return
         if hit is None:
             if not add:
@@ -3062,7 +3217,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         for hit in self.selection:
             self.sel_list.addItem(self._hit_text(hit))
         if not self.selection:
-            self.info.setText("Kliknij w mapę, żeby wskazać ścianę (Shift+klik = zaznaczenie wielokrotne).")
+            self.info.setText("Click the map to pick a face (Shift+click = multiple selection).")
             return
         hit = self.selection[-1]
         x, y, level, side = hit
@@ -3070,18 +3225,18 @@ class EditorWindow(QtWidgets.QMainWindow):
         w = self.current_word(hit)
         e = self.edits.get(hit)
         shape = block_shape(self.map.slope[i]) if i >= 0 else "?"
-        lines = ["komórka  x %d  y %d  poziom %d" % (x, y, level),
-                 "ściana   %s" % SIDE_NAMES[side],
-                 "słowo    0x%04x  kafel %d  tryb %d" % (w, w & TILE_MASK, (w >> 13) & 7),
-                 "flagi    wall %d  bullet %d  flat %d" % (1 if w & BIT_WALL else 0, 1 if w & BIT_BULLET else 0,
+        lines = ["cell     x %d  y %d  level %d" % (x, y, level),
+                 "face     %s" % SIDE_NAMES[side],
+                 "word     0x%04x  tile %d  mode %d" % (w, w & TILE_MASK, (w >> 13) & 7),
+                 "flags    wall %d  bullet %d  flat %d" % (1 if w & BIT_WALL else 0, 1 if w & BIT_BULLET else 0,
                                                           1 if w & BIT_FLAT else 0),
-                 "kształt  %s (0x%02x)" % (shape, self.map.slope[i] if i >= 0 else 0),
-                 ("EDYCJA   kafel %d  0x%04x" % (e["tile"], e["word"])) if e else "brak edycji"]
+                 "shape    %s (0x%02x)" % (shape, self.map.slope[i] if i >= 0 else 0),
+                 ("EDIT     tile %d  0x%04x" % (e["tile"], e["word"])) if e else "no edit"]
         if i >= 0:
-            lines.append("top-down %s" % ("WIDZI tę ścianę (2D się zmieni)" if topdown_sees(self.map, i, side)
-                                          else "nie widzi — tu można malować"))
+            lines.append("top-down %s" % ("SEES this face (2D will change)" if topdown_sees(self.map, i, side)
+                                          else "does not see it — safe to paint"))
         if len(self.selection) > 1:
-            lines.insert(0, "zaznaczono %d ścian (ostatnia:)" % len(self.selection))
+            lines.insert(0, "%d faces selected (last:)" % len(self.selection))
         self.info.setText("\n".join(lines))
         self.tile_spin.setValue(w & TILE_MASK)
         self.mode_combo.setCurrentIndex((w >> 13) & 7)
@@ -3102,8 +3257,8 @@ class EditorWindow(QtWidgets.QMainWindow):
         return word
 
     def make_edit(self, hit, word, src):
-        """Rekord edycji z pełnym opisem ściany (plik do analizy): co, gdzie, jaki kafel, obrót, flagi, słowo mapy
-        przed edycją i skąd kafel przyszedł."""
+        """An edit record with a full description of the face (a file for analysis): what, where, which tile, rotation, flags,
+        the map's word before the edit and where the tile came from."""
         x, y, level, side = hit
         i = self.map.block_at(x, y, level) if self.map is not None else -1
         mapword = face_map_word(self.map, i, side) if i >= 0 else 0
@@ -3145,8 +3300,10 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.prune_gaps()
 
     def apply_to_selection(self):
+        if self.to_tool("apply"):
+            return
         if not self.selection:
-            self.msg("Najpierw wskaż ścianę")
+            self.msg("Pick a face first")
             return
         word = self.word_from_inputs()
         self._push_undo()
@@ -3159,23 +3316,23 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.edits[hit] = self.make_edit(hit, word, self.tile_src)
         self.after_edits()
         self.note_tile(word & TILE_MASK)
-        msg = "Nałożono kafel %d na %d ścian" % (word & TILE_MASK, len(self.selection))
+        msg = "Applied tile %d to %d faces" % (word & TILE_MASK, len(self.selection))
         if seen:
-            msg += " — uwaga: %d z nich widać w top-down (obraz 2D się zmieni)" % seen
+            msg += " — note: %d of them are visible in top-down (the 2D picture will change)" % seen
         self.msg(msg)
 
     def vis_opts(self):
-        """Opcje widoku bez filtrów H/G: do liczenia sąsiedztwa (kubełek) i podpowiedzi."""
+        """View options without the H/G filters: for working out adjacency (bucket) and suggestions."""
         o = dict(self.view.opts)
         o["hidden_only"] = False
         o["gaps_only"] = False
         return o
 
     def bucket_fill(self):
-        """Kubełek: ten sam kafel na całej płaszczyźnie przylegającej do wskazanej ściany (rząd ścian, połać wieka
-        albo spodu). Jedno Ctrl+Z cofa całość."""
+        """Bucket: the same tile over the whole plane adjoining the picked face (a row of walls, the surface of a lid
+        or an underside). One Ctrl+Z undoes it all."""
         if not self.selection:
-            self.msg("Najpierw wskaż ścianę")
+            self.msg("Pick a face first")
             return
         hit = self.selection[-1]
         region, cut = fill_region(self.map, hit, self.vis_opts())
@@ -3184,7 +3341,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             return
         if len(region) > 200:
             reply = QtWidgets.QMessageBox.question(
-                self, "Kubełek", "Ta płaszczyzna ma %d ścian. Pomalować wszystkie kaflem %d?" %
+                self, "Bucket fill", "This plane has %d faces. Paint them all with tile %d?" %
                 (len(region), self.tile_spin.value()))
             if reply != QtWidgets.QMessageBox.Yes:
                 return
@@ -3194,11 +3351,11 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.edits[(hx, hy, hl, hs)] = self.make_edit((hx, hy, hl, hs), word, "bucket")
         self.after_edits()
         self.note_tile(word & TILE_MASK)
-        self.msg("Kubełek: kafel %d na %d ścian%s" % (word & TILE_MASK, len(region),
-                                                     " (przycięte do %d)" % len(region) if cut else ""))
+        self.msg("Bucket fill: tile %d on %d faces%s" % (word & TILE_MASK, len(region),
+                                                     " (cut to %d)" % len(region) if cut else ""))
 
     def note_tile(self, tile):
-        """Pasek ostatnio używanych kafli nad paletą."""
+        """The strip of recently used tiles above the palette."""
         if tile <= 0:
             return
         if tile in self.recent:
@@ -3216,19 +3373,21 @@ class EditorWindow(QtWidgets.QMainWindow):
                 continue
             crop = img.copy((t % ATLAS_COLS) * TILE_PX, (t // ATLAS_COLS) * TILE_PX, TILE_PX, TILE_PX)
             item = QtWidgets.QListWidgetItem(QtGui.QIcon(QtGui.QPixmap.fromImage(crop)), str(t))
-            item.setToolTip("kafel %d" % t)
+            item.setToolTip("tile %d" % t)
             self.recent_list.addItem(item)
 
     def _recent_clicked(self, item):
         row = self.recent_list.row(item)
         if 0 <= row < len(self.recent):
             tile = self.recent[row]
-            self.tile_src = "paleta"
+            self.tile_src = "palette"
             self.tile_spin.setValue(tile)
             self.palette.set_selected(tile)
-            self.msg("Kafel %d" % tile)
+            self.msg("Tile %d" % tile)
 
     def remove_from_selection(self):
+        if self.to_tool("remove"):
+            return
         if not self.selection:
             return
         self._push_undo()
@@ -3253,42 +3412,46 @@ class EditorWindow(QtWidgets.QMainWindow):
 
     def tile_from_ceiling(self):
         if not self.selection:
-            self.msg("Najpierw wskaż ścianę")
+            self.msg("Pick a face first")
             return
         hit = self.selection[-1]
         got = suggestion_ceiling(self.map, hit)
         if got is None:
-            self.msg("Nie znalazłem sufitu z kaflem nad tą ścianą")
+            self.msg("No ceiling with a tile found above this face")
             return
         tile, mode, where = got
-        self.tile_src = "sufit"
+        self.tile_src = "ceiling"
         self.tile_spin.setValue(tile)
         self.mode_combo.setCurrentIndex(mode)
         self.palette.set_selected(tile)
         self.note_tile(tile)
-        self.msg("Sufit: kafel %d (tryb %d) z %s" % (tile, mode, where))
+        self.msg("Ceiling: tile %d (mode %d) from %s" % (tile, mode, where))
 
     def tile_smart(self):
         if not self.selection:
-            self.msg("Najpierw wskaż ścianę")
+            self.msg("Pick a face first")
             return
         hit = self.selection[-1]
         tile, mode, where = suggestion_smart(self.map, hit)
-        self.tile_src = "inteligentnie"
+        self.tile_src = "smart"
         self.tile_spin.setValue(tile)
         self.mode_combo.setCurrentIndex(mode)
         self.palette.set_selected(tile)
         self.note_tile(tile)
-        self.msg("Inteligentnie: kafel %d (tryb %d) — %s" % (tile, mode, where))
+        self.msg("Smart: tile %d (mode %d) — %s" % (tile, mode, where))
 
     def copy_tile(self):
+        if self.to_tool("copy"):
+            return
         if not self.selection:
             return
         w = self.current_word(self.selection[-1])
         self.clipboard = w
-        self.msg("Skopiowano 0x%04x (kafel %d, tryb %d)" % (w, w & TILE_MASK, (w >> 13) & 7))
+        self.msg("Copied 0x%04x (tile %d, mode %d)" % (w, w & TILE_MASK, (w >> 13) & 7))
 
     def paste_tile(self):
+        if self.to_tool("paste"):
+            return
         if self.clipboard is None or not self.selection:
             return
         w = self.clipboard
@@ -3297,15 +3460,17 @@ class EditorWindow(QtWidgets.QMainWindow):
             x, y, level, side = hit
             self.edits[hit] = self.make_edit(hit, w, "clipboard")
         self.after_edits()
-        self.msg("Wklejono na %d ścian" % len(self.selection))
+        self.msg("Pasted on %d faces" % len(self.selection))
 
     def set_eyedropper(self, on):
+        if on and self.to_tool("eyedropper"):
+            return
         self.eyedropper = bool(on)
         if self.btn_eyedrop.isChecked() != self.eyedropper:
             self.btn_eyedrop.setChecked(self.eyedropper)
 
     def auto_fill_collision_walls(self):
-        """Wszystkie płaskie ściany z kolizją i bez kafla dostają kafel z inteligentnego dostawiania."""
+        """Every flat wall with collision and no tile gets a tile from the smart fill-in."""
         m = self.map
         if m is None:
             return
@@ -3328,11 +3493,11 @@ class EditorWindow(QtWidgets.QMainWindow):
                     continue
                 todo.append((hit, w))
         if not todo:
-            QtWidgets.QMessageBox.information(self, "Puste ściany kolizji", "Brak ścian kolizji bez kafla.")
+            QtWidgets.QMessageBox.information(self, "Empty collision walls", "No collision walls without a tile.")
             return
         reply = QtWidgets.QMessageBox.question(
-            self, "Uzupełnij puste ściany kolizji",
-            "Znaleziono %d ścian z kolizją i bez kafla.\nDodać dla nich edycje (kafel z inteligentnego dostawiania)?" %
+            self, "Fill empty collision walls",
+            "Found %d walls with collision and without a tile.\nAdd edits for them (tile from the smart suggestion)?" %
             len(todo))
         if reply != QtWidgets.QMessageBox.Yes:
             return
@@ -3343,21 +3508,21 @@ class EditorWindow(QtWidgets.QMainWindow):
                 continue
             word = (w & ~(TILE_MASK | 0xE000)) | tile | (mode << 13)
             x, y, level, side = hit
-            self.edits[hit] = self.make_edit(hit, word, "auto:podpowiedz")
+            self.edits[hit] = self.make_edit(hit, word, "auto:hint")
         self.after_edits(True)
-        self.msg("Uzupełniono %d ścian" % len(todo))
+        self.msg("Filled %d walls" % len(todo))
 
-    # -- braki: to, czego top-down nie widzi ---------------------------------------------------------
+    # -- gaps: what top-down does not see ------------------------------------------------------------------------------
 
     def refresh_gaps(self):
-        """Pełny skan mapy: ściany widoczne w 3D, których obraz 2D nie rysuje i które nie mają tekstury."""
+        """A full scan of the map: faces visible in 3D that the 2D picture does not draw and that have no texture."""
         if self.map is None:
             return
         self.gaps = gap_faces(self.map, self.edits)
         self._gaps_changed()
 
     def prune_gaps(self):
-        """Po pojedynczej edycji lista zmienia się tylko na tej ścianie — bez skanowania całej mapy."""
+        """After a single edit the list changes only at that face — no scan of the whole map."""
         if not self.gaps:
             return
         kept = [(hit, kind) for hit, kind in self.gaps if not face_has_art(self.edits.get(hit))]
@@ -3370,18 +3535,18 @@ class EditorWindow(QtWidgets.QMainWindow):
         for _hit, kind in self.gaps:
             counts[kind] += 1
         self.gap_counts = counts
-        self.gap_label.setText("braki razem %d: ściany %d · spody %d · ukosy %d" %
+        self.gap_label.setText("gaps in total %d: walls %d · undersides %d · diagonals %d" %
                                (len(self.gaps), counts["wall"], counts["under"], counts["diag"]))
-        self.status_gaps.setText("braki %d (ściany %d · spody %d · ukosy %d)" %
+        self.status_gaps.setText("gaps %d (walls %d · undersides %d · diagonals %d)" %
                                  (len(self.gaps), counts["wall"], counts["under"], counts["diag"]))
-        self.btn_gap_next.setText("Następny brak (%d)" % len(self.gaps))
+        self.btn_gap_next.setText("Next gap (%d)" % len(self.gaps))
         self.view.opts["gap_set"] = {hit for hit, _k in self.gaps}
         if self.view.opts.get("gaps_only"):
             self.view.rebuild()
         self.refresh_gap_list()
 
     def refresh_gap_list(self):
-        """Lista braków od najbliższego kamerze — to, wokół czego właśnie latasz."""
+        """The gap list from the nearest to the camera — what you are flying around right now."""
         cam = self.view.cam
         if not self.gaps:
             self.gap_rows = []
@@ -3392,14 +3557,13 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.gap_rows = sorted(rows, key=lambda g: (g[0][0] + 0.5 - cam[0]) ** 2 + (g[0][1] + 0.5 - cam[1]) ** 2
                                + (g[0][2] + 0.5 - cam[2]) ** 2)[:200]
         self._gap_cam = cam.copy()
-        self.view.marks = [self.face_centre(hit) for hit, _kind in self.gap_rows]
         self.gap_list.clear()
         for hit, kind in self.gap_rows:
             self.gap_list.addItem("%s · %s" % (GAP_NAMES[kind], self._hit_text(hit)))
 
     @staticmethod
     def face_centre(hit, lift=0.08):
-        """Środek ściany odsunięty o `lift` od jej płaszczyzny (do znacznika i do kamery)."""
+        """The centre of a face moved `lift` off its plane (for the camera)."""
         x, y, level, side = hit
         c = np.array([x + 0.5, y + 0.5, level + 0.5], dtype=float)
         if side == SIDE_LID:
@@ -3421,13 +3585,13 @@ class EditorWindow(QtWidgets.QMainWindow):
 
     def gap_next(self, delta=1):
         if not self.gaps:
-            self.msg("Brak braków — top-down nie widzi żadnej ściany bez tekstury")
+            self.msg("No gaps — every face that top-down does not see has a texture")
             return
         if not self.gap_rows or float(np.linalg.norm(self._gap_cam - self.view.cam)) > 6.0:
             self.refresh_gap_list()
         rows = self.gap_rows
         if not rows:
-            self.msg("Brak braków tego rodzaju")
+            self.msg("No gaps of this kind")
             return
         hits = [h for h, _k in rows]
         row = 0
@@ -3438,10 +3602,10 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.refresh_selection()
         self.gap_list.setCurrentRow(row)
         self.goto_hit(hit)
-        self.msg("Brak: %s" % self._hit_text(hit))
+        self.msg("Gap: %s" % self._hit_text(hit))
 
     def goto_hit(self, hit, dist=7.0):
-        """Kamera przed wskazaną ścianę (patrzy na nią z jej strony zewnętrznej)."""
+        """The camera in front of the picked face (looking at it from its outer side)."""
         x, y, level, side = hit
         centre = self.face_centre(hit)
         n = FACE_NORMALS.get(side)
@@ -3455,18 +3619,18 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.update()
 
     def gap_fill(self):
-        """Uzupełnia brakujące ściany (tylko te, których top-down nie widzi) kaflem z podpowiedzi."""
+        """Fills the missing faces (only those top-down does not see) with the suggested tile."""
         if not self.gaps:
-            self.msg("Brak braków do uzupełnienia")
+            self.msg("No gaps to fill")
             return
         counts = self.gap_counts
         dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Uzupełnij braki")
+        dlg.setWindowTitle("Fill gaps")
         lay = QtWidgets.QVBoxLayout(dlg)
         info = QtWidgets.QLabel(
-            "Tylko ściany, których top-down nie rysuje — obraz 2D mapy się nie zmienia.\n"
-            "Kafle: ściana i ukos z podpowiedzi (inna ściana bloku / sąsiad / sufit / najczęstszy kafel mapy),\n"
-            "spód — kafel wieka tego bloku. Wszystko cofa jedno Ctrl+Z.")
+            "Only faces that top-down does not draw — the map's 2D picture does not change.\n"
+            "Tiles: wall and diagonal as suggested (another wall / neighbour / ceiling / the map's most common tile),\n"
+            "underside — the tile of the block's lid. One Ctrl+Z undoes it all.")
         info.setWordWrap(True)
         lay.addWidget(info)
         boxes = {}
@@ -3487,7 +3651,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.apply_gaps(chosen)
 
     def apply_gaps(self, kinds):
-        """Wstawia edycje dla braków podanych rodzajów (jeden krok cofania). Zwraca liczbę ścian."""
+        """Adds edits for the gaps of the given kinds (one undo step). Returns the number of faces."""
         todo = [(hit, kind) for hit, kind in self.gaps if kind in kinds]
         if not todo:
             return 0
@@ -3500,9 +3664,9 @@ class EditorWindow(QtWidgets.QMainWindow):
                 continue
             if kind == "under" and (self.map.lid[i] & TILE_MASK) != 0:
                 word = self.map.lid[i]
-                src = "braki:wieko"
+                src = "gaps:lid"
             else:
-                src = "braki:podpowiedz"
+                src = "gaps:hint"
                 tile, mode, _where = suggestion_smart(self.map, hit)
                 if not tile:
                     continue
@@ -3511,20 +3675,22 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.edits[hit] = self.make_edit(hit, word, src)
             done += 1
         self.after_edits(True)
-        self.msg("Uzupełniono %d braków (%s)" % (done, ", ".join(GAP_NAMES[k] for k in GAP_KINDS if k in kinds)))
+        self.msg("Filled %d gaps (%s)" % (done, ", ".join(GAP_NAMES[k] for k in GAP_KINDS if k in kinds)))
         return done
 
     def clear_edits(self):
         if not self.edits:
             return
-        if QtWidgets.QMessageBox.question(self, "Wyczyść edycje", "Usunąć wszystkie edycje tej mapy?") \
+        if QtWidgets.QMessageBox.question(self, "Clear edits", "Remove all edits of this map?") \
                 != QtWidgets.QMessageBox.Yes:
             return
         self._push_undo()
-        self.edits = {}
+        self.edits = {hit: dict(e) for hit, e in self.rule.items()}
         self.after_edits(True)
 
     def undo(self):
+        if self.to_tool("undo"):
+            return
         if not self.undo_stack:
             return
         self.redo_stack.append({k: dict(v) for k, v in self.edits.items()})
@@ -3532,33 +3698,51 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.after_edits(True)
 
     def redo(self):
+        if self.to_tool("redo"):
+            return
         if not self.redo_stack:
             return
         self.undo_stack.append({k: dict(v) for k, v in self.edits.items()})
         self.edits = self.redo_stack.pop()
         self.after_edits(True)
 
+    def load_edits(self):
+        """The faces as the game paints them: the rule's, with the file's corrections over them."""
+        self.edits = {hit: dict(e) for hit, e in self.rule.items()}
+        for e in read_edits(self.edits_path):
+            hit = (e["x"], e["y"], e["level"], e["side"])
+            if e["src"] == "rule":
+                continue
+            if e["tile"]:
+                self.edits[hit] = e
+            else:
+                self.edits.pop(hit, None)
+
+    def corrections(self):
+        """What the file holds: the faces painted here, and with tile 0 the rule's faces taken away."""
+        rows = [e for e in self.edits.values() if e.get("src") != "rule"]
+        return rows + [dict(e, tile=0, word=0, src="hand") for hit, e in self.rule.items() if hit not in self.edits]
+
     def save_edits(self, announce):
         if self.edits_path is None:
             return
         try:
-            write_edits(self.edits_path, list(self.edits.values()))
+            rows = self.corrections()
+            write_edits(self.edits_path, rows)
             if announce:
-                self.msg("Zapisano %d edycji -> %s" % (len(self.edits), self.edits_path))
+                self.msg("Saved %d corrections -> %s" % (len(rows), self.edits_path))
         except Exception as error:
-            self.msg("Błąd zapisu: %s" % error)
+            self.msg("Save error: %s" % error)
 
     def reload_edits(self):
         if self.edits_path is None:
             return
-        self.edits = {}
-        for e in read_edits(self.edits_path):
-            self.edits[(e["x"], e["y"], e["level"], e["side"])] = e
+        self.load_edits()
         self.after_edits(True)
-        self.msg("Wczytano %d edycji z %s" % (len(self.edits), self.edits_path))
+        self.msg("Loaded %d edits from %s" % (len(self.edits), self.edits_path))
 
     def export_report(self):
-        path, _f = QtWidgets.QFileDialog.getSaveFileName(self, "Eksport raportu", "edits3d_%s_report.json" % self.map_name,
+        path, _f = QtWidgets.QFileDialog.getSaveFileName(self, "Export report", "edits3d_%s_report.json" % self.map_name,
                                                           "JSON (*.json)")
         if not path:
             return
@@ -3577,7 +3761,7 @@ class EditorWindow(QtWidgets.QMainWindow):
                          "stamp": e.get("stamp", "")})
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"map": self.map_name, "edits": rows}, handle, indent=1)
-        self.msg("Raport: %d edycji -> %s" % (len(rows), path))
+        self.msg("Report: %d edits -> %s" % (len(rows), path))
 
     def current_map_word(self, i, side):
         if side in (SIDE_LID, SIDE_UNDER):
@@ -3591,7 +3775,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.edit_list.clear()
         for hit in sorted(self.edits.keys(), key=lambda h: (h[2], h[1], h[0], h[3])):
             e = self.edits[hit]
-            self.edit_list.addItem("%d,%d lvl %d %s · kafel %d · %04x" %
+            self.edit_list.addItem("%d,%d lvl %d %s · tile %d · %04x" %
                                    (hit[0], hit[1], hit[2], SIDE_SHORT[hit[3]], e["tile"], e["word"]))
 
     def _selection_clicked(self, item):
@@ -3610,7 +3794,7 @@ class EditorWindow(QtWidgets.QMainWindow):
 
     def _palette_chosen(self, tile):
         self.tile_spin.setValue(tile)
-        self.tile_src = "paleta"
+        self.tile_src = "palette"
         self.note_tile(tile)
 
     def _palette_search(self):
@@ -3623,7 +3807,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.palette.set_selected(t)
             self.palette_scroll.verticalScrollBar().setValue((t // self.palette.cols) * self.palette.row_height() - 30)
 
-    # -- widok -------------------------------------------------------------------------------------------------------
+    # -- view ----------------------------------------------------------------------------------------------------------
 
     def toggle_level(self, lv):
         self.view.opts["levels"][lv] = self.level_actions[lv].isChecked()
@@ -3636,7 +3820,7 @@ class EditorWindow(QtWidgets.QMainWindow):
 
     def goto_spawn(self):
         if not self.view.spawns:
-            self.msg("Ta mapa nie ma punktu startu w .scr")
+            self.msg("This map has no spawn point in its .scr")
             return
         sx, sy, sz = self.view.spawns[0]
         self.view.cam = np.array([sx - 8.0, sy - 12.0, sz + 6.0])
@@ -3645,6 +3829,8 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.update()
 
     def goto_pick(self):
+        if self.to_tool("find"):
+            return
         if not self.selection:
             return
         x, y, level, side = self.selection[-1]
@@ -3658,7 +3844,6 @@ class EditorWindow(QtWidgets.QMainWindow):
         self.view.opts["under"] = self.act_under.isChecked()
         self.view.opts["fog"] = self.act_fog.isChecked()
         self.view.opts["hidden_only"] = self.act_hidden.isChecked()
-        self.view.opts["marks"] = self.act_marks.isChecked()
         if self.view.opts.get("checker", False) != self.act_checker.isChecked():
             self.view.opts["checker"] = self.act_checker.isChecked()
             self.view._atlas_dirty = True
@@ -3669,7 +3854,7 @@ class EditorWindow(QtWidgets.QMainWindow):
 
     def edit_options(self):
         dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Ustawienia widoku")
+        dlg.setWindowTitle("View settings")
         form = QtWidgets.QFormLayout(dlg)
         sp_speed = QtWidgets.QDoubleSpinBox()
         sp_speed.setRange(1.0, 80.0)
@@ -3684,10 +3869,10 @@ class EditorWindow(QtWidgets.QMainWindow):
         sp_gamma.setRange(0.4, 2.5)
         sp_gamma.setSingleStep(0.05)
         sp_gamma.setValue(self.view.opts["gamma"])
-        form.addRow("Prędkość kamery", sp_speed)
-        form.addRow("Zasięg", sp_far)
+        form.addRow("Camera speed", sp_speed)
+        form.addRow("View distance", sp_far)
         form.addRow("FOV", sp_fov)
-        form.addRow("Jasność", sp_gamma)
+        form.addRow("Brightness", sp_gamma)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
@@ -3704,9 +3889,9 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.models_wanted.emit()
             return
         if not os.path.isdir(os.path.join(ROOT, "sdk")):  # the SDK is not part of the repository
-            QtWidgets.QMessageBox.information(self, "Modele", (
-                "Podgląd modeli w oknie jest częścią SDK, którego tu nie ma.\n"
-                "Podgląd w przeglądarce: python3 tools/models/modelviewer.py"))
+            QtWidgets.QMessageBox.information(self, "Models", (
+                "The model viewer window is part of the SDK, which is not here.\n"
+                "Viewer in the browser: python3 tools/models/modelviewer.py"))
             return
         sys.path.insert(0, os.path.join(ROOT, "sdk"))
         from workspaces.models import ModelsPanel  # sdk
@@ -3720,28 +3905,28 @@ class EditorWindow(QtWidgets.QMainWindow):
         self._model_dialog = dlg
 
     def show_shortcuts(self):
-        QtWidgets.QMessageBox.information(self, "Skróty", (
-            "W/A/S/D lub strzałki — lot, Shift — szybciej, E/Q — góra/dół, kółko — wysokość\n"
-            "(Shift+kółko — prędkość)\n"
-            "LPM przeciąganie — obrót kamery, LPM klik — wskazanie ściany, Shift+LPM — zaznaczenie wielokrotne\n"
-            "I — kroplomierz (weź kafel z mapy), R — obróć 90°, L — lustro, Enter — zastosuj,\n"
-            "Shift+Enter — zastosuj i idź do następnego braku, Z — kafel inteligentnie, C — kafel z sufitu,\n"
-            "B — kubełek (ten kafel na całą ścianę / połać), M — znaczniki braków, T — szachownica na brakach,\n"
-            "Del — usuń edycję, F — podejdź do ściany, Ctrl+C / Ctrl+V — kopiuj / wklej,\n"
-            "N / Shift+N — następny / poprzedni brak, H — tylko to, czego top-down nie widzi, G — tylko braki,\n"
-            "1..8 — poziomy, Ctrl+Z / Ctrl+Y — cofnij / ponów, Ctrl+S — zapisz, Ctrl+O — mapa, Ctrl+M — model viewer"))
+        QtWidgets.QMessageBox.information(self, "Shortcuts", (
+            "W/A/S/D or arrows — fly, Shift — faster, E/Q — up/down, wheel — height\n"
+            "(Shift+wheel — speed)\n"
+            "LMB drag — turn the camera, LMB click — pick a face, Shift+LMB — multiple selection\n"
+            "I — eyedropper (take a tile from the map), R — rotate 90°, L — mirror, Enter — apply,\n"
+            "Shift+Enter — apply and go to the next gap, Z — smart tile, C — tile from ceiling,\n"
+            "B — bucket fill (this tile over the whole wall / surface), T — checkerboard on gaps,\n"
+            "Del — remove edit, F — go to the face, Ctrl+C / Ctrl+V — copy / paste,\n"
+            "N / Shift+N — next / previous gap, H — only what top-down does not see, G — only gaps,\n"
+            "1..8 — levels, Ctrl+Z / Ctrl+Y — undo / redo, Ctrl+S — save, Ctrl+O — map, Ctrl+M — model viewer"))
 
     def show_about(self):
-        QtWidgets.QMessageBox.information(self, "O edytorze", (
-            "reG2-3D — edytor mapy 3D (aplikacja samodzielna, PySide6 + OpenGL).\n\n"
-            "Mapa czytana z <data>/<map>.gmp; kafle z atlasu zrobionego grą (REG2_3D_TILEATLAS).\n"
+        QtWidgets.QMessageBox.information(self, "About the editor", (
+            "reG2-3D — 3D map editor (standalone application, PySide6 + OpenGL).\n\n"
+            "The map is read from <data>/<map>.gmp; tiles from the atlas made by the game (REG2_3D_TILEATLAS).\n"
             "Fill data: <data>/facefills_<map>.csv (x,y,level,face,tile,rotation,flip,slope,kind,source) — the map and style files never change;\n"
-            "te same wpisy czyta bake gry w port/3D/world3d_bake.cpp.\n\n"
-            "Cała robota jest tam, gdzie kamera top-down nic nie widzi: ściany z kaflem 0 (obraz 2D rysuje tylko\n"
-            "kafle != 0), spody wiek (obraz 2D nigdy ich nie rysuje) i to, co zasłania wieko wyższego poziomu.\n"
-            "Panel „Braki” liczy te ściany i prowadzi po nich (N), a H pokazuje w widoku tylko je."))
+            "the game's bake reads the same rows in port/3D/world3d_bake.cpp.\n\n"
+            "All the work is where the top-down camera sees nothing: faces with tile 0 (the 2D picture draws only\n"
+            "tiles != 0), undersides of lids (the 2D picture never draws them) and what the lid of a higher level covers.\n"
+            "The \"Gaps\" panel counts these faces and steps through them (N), and H shows only them in the view."))
 
-    # -- pętla -------------------------------------------------------------------------------------------------------
+    # -- loop ----------------------------------------------------------------------------------------------------------
 
     def _tick(self):
         dt = min(0.1, self._clock.restart() / 1000.0)
@@ -3753,7 +3938,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             self.status_cam.setText("x %.1f y %.1f z %.1f · yaw %.2f · pitch %.2f" %
                                     (cam[0], cam[1], cam[2], self.view.yaw, self.view.pitch))
             faces = getattr(self.view, "drawn_faces", 0)
-            self.status_count.setText("%s ścian" % str(int(faces)).replace(",", " "))
+            self.status_count.setText("%s faces" % str(int(faces)).replace(",", " "))
             self.status_fps.setText("%.0f fps" % getattr(self.view, "fps", 0.0))
         self._tick_count += 1
 
@@ -3790,9 +3975,6 @@ class EditorWindow(QtWidgets.QMainWindow):
         elif ev.key() == QtCore.Qt.Key_G:
             self.act_gaps.setChecked(not self.act_gaps.isChecked())
             self.options_changed()
-        elif ev.key() == QtCore.Qt.Key_M:
-            self.act_marks.setChecked(not self.act_marks.isChecked())
-            self.options_changed()
         elif ev.key() == QtCore.Qt.Key_T:
             self.act_checker.setChecked(not self.act_checker.isChecked())
             self.options_changed()
@@ -3808,18 +3990,18 @@ class EditorWindow(QtWidgets.QMainWindow):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--map", default=None, help="nazwa mapy bez rozszerzenia (bil, ste, wil, ...)")
-    parser.add_argument("--data", default=None, help="folder gry (albo jego data); domyślnie per-user reG2")
-    parser.add_argument("--edits", default=None, help="plik wypelnień (domyślnie <data>/facefills_<map>.csv)")
-    parser.add_argument("--rebuild-atlas", action="store_true", help="zrób atlas kafli jeszcze raz grą")
+    parser.add_argument("--map", default=None, help="map name without extension (bil, ste, wil, ...)")
+    parser.add_argument("--data", default=None, help="game folder (or its data); default: the per-user reG2")
+    parser.add_argument("--edits", default=None, help="fill file (default <data>/facefills_<map>.csv)")
+    parser.add_argument("--rebuild-atlas", action="store_true", help="make the tile atlas again with the game")
     parser.add_argument("--mesh", default=None,
-                        help="siatka z gry (REG2_3D_TRIDUMP=<csv>): zamiast liczyć kształty w edytorze, rysuj to, "
-                             "co narysował MapRenderer; domyślnie <data>/mesh3d_<mapa>.csv, gdy leży obok mapy")
+                        help="mesh from the game (REG2_3D_TRIDUMP=<csv>): instead of working out shapes in the editor, draw "
+                             "what MapRenderer drew; default <data>/mesh3d_<map>.csv when it lies next to the map")
     args = parser.parse_args(argv)
 
-    QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseDesktopOpenGL)  # karta graficzna, nie kąt/software
+    QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseDesktopOpenGL)  # the graphics card, not ANGLE/software
     app = QtWidgets.QApplication(sys.argv[:1])
-    app.setApplicationName("reG2-3D edytor mapy")
+    app.setApplicationName("reG2-3D map editor")
     fmt = QtGui.QSurfaceFormat()
     fmt.setVersion(3, 3)
     fmt.setProfile(QtGui.QSurfaceFormat.CoreProfile)

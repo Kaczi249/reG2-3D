@@ -320,8 +320,25 @@ enum Holster
 Holster HolsterAt(const Vec& hand, const Pose& head, float bodyYaw);
 // The magazines hang all round the belt: a hand anywhere about the waist finds one, on either side.
 bool AtBelt(const Vec& hand, const Pose& head, float bodyYaw);
-// Where a gun's magazine goes in, from the fist that holds it: `aim` the turn whose -z the barrel follows. Metres.
-Vec MagazineWell(const Pose& aim, bool longGun);
+// Where a gun takes its magazine, as its model has it (tools/models/propsmith/weapons.py): metres from the controller in the
+// fist, -z along the barrel, at the size a hand has the gun (OwnScale in models3d_draw.cpp).
+struct MagazineWell
+{
+    Vec mMouth;           // the middle of the opening
+    Vec mWay;             // the way the magazine goes in
+    float mHangs = 0.0f;  // how far one that is in stands out
+    float mTip = 0.0f;    // from the hand that brings one to its upper end
+    bool mTurned = false; // it only goes in the right way up
+};
+const MagazineWell& WellOf(int weaponType);
+const float kWellReach = 0.055f; // the magazine's end this near to the opening goes in
+const float kWellGuide = 0.110f; // and from here on it is drawn towards it
+const float kWellPull = 0.095f;  // a hand this near to the one that is in takes hold of it
+// The end of the magazine in a hand, and the way from it to the opening of the gun held with `gun`. `thumb`, `fingers`: the
+// ways of the hand that brings it. False for one that is not held the way it goes in.
+bool ToWell(const Pose& gun, int weaponType, const Vec& hand, const Vec& thumb, const Vec& fingers, Vec* pWay);
+// How far a hand is from the magazine that is in the gun.
+float FromMagazine(const Pose& gun, int weaponType, const Vec& hand);
 
 // A blow: the hand came faster than a reach does, going away from the body, and was slower just before.
 class Swing

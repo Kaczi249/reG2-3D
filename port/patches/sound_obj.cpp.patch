@@ -1,9 +1,24 @@
 sound_obj::HandlePedVoiceEvent() gave an Elvis impersonator his random line whether he was alive or not (upstream's
 issue 170). A dead one is silent now, and does not run the lines' shared wait down for the living.
 
+sound_obj::LoadStyle() kept the last frame's sample requests. The menu's sound for PLAY fades out over the next frames, and
+the first one of the level asked for its samples 8 and 9 of the city's bank: a crackle at full volume.
+
 --- a/Source/sound_obj.cpp
 +++ b/Source/sound_obj.cpp
-@@ -6144,7 +6144,7 @@
+@@ -3822,6 +3822,11 @@
+ #if defined(GTA2_PORT)
+         // Port: the channels stop first, as they play from the memory the new bank is read into.
+         ClearActivateSamples();
++        // Port: and what the last frame asked for is forgotten: it names the old bank's samples.
++        mnActiveSampleQueue = mnActiveSampleQueue != 1;
++        ClearRequestedQueue();
++        mnActiveSampleQueue = mnActiveSampleQueue != 1;
++        ClearRequestedQueue();
+         // Port: the bank's load in the log, for a game without sound to tell why
+         const char_type* pName = GetFileName(pStyleName);
+         const bool bLoaded = gSampManager.LoadWavSdtData(pName);
+@@ -6144,7 +6149,7 @@
          }
  
          s32 occupation = pPed->get_occupation();

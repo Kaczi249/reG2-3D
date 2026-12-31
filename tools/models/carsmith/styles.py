@@ -19,6 +19,10 @@ should not stand where the game lights them (lamps.json); 0 = where the family p
 cone = (row where the cabin starts to narrow towards the back, how full the curve is, half width of its tip), or None.
 cone_rows = ((row, half width), ...) of the cone's foot where one curve does not follow the sprite.
 driver = (his seat, the wheel: cells from the middle, the wheel's size) where the doors leave his arm no room, or None.
+even = half width (art columns) of a side that runs straight from the front wing to the tail, whatever steps the sprite takes, or None.
+lamps_in = (column, radius, height): a second lamp on either side, nearer the middle, besides those of `lamps`.
+roof_panel = (half width in columns, row, row, height): the middle of the roof pressed up by a step. roof_lamps = (column, row): two small lamps on it.
+gutter = the moulding over the side windows; a door much narrower than its cab leaves only a sliver of it.
 fair = how strongly the roof is straightened, ease = the curves of bonnet, wings and boot (cells; hull._faired, _ease), 0 = as drawn.
 ridge = height of the soft spine pressed into the bonnet (half of it in the boot), cells.
 bars, mouth_size, bumper_size, tail_size = how much heavier than drawn: grille bars and frame, the opening of a grille
@@ -51,7 +55,7 @@ BASE = dict(
     # plan
     roof_wf=None, roof_from=None, ws_dome=False, true_cut=False, roof_wr=None, cab_wr=None, straight=(.95, .90, .97), boot_w=None, boot_wt=None, nose_curve=1.0, tail_curve=1.0, tail_from_sprite=True,
     tumble_exp=1.15, glass_lean=.95, wall_bulge=.002, hood_exp=2.6, roof_exp=3.2, bow_exp=2.0, foot_crease=.10, cowl_crease=True, roof_fill=0,
-    fair=.022, ease=.045,
+    fair=.022, ease=.045, even=None, gutter=True, lamps_in=None,
     # ends
     nose_in=.024, nose_d=.034, nose_exp=.58, nose_c=.27, nose_tuck=.05, nose_lean=.05, end_reach=.16,
     tail_in=.024, tail_d=.034, tail_exp=.58, tail_c=.28, tail_tuck=.05, tail_lean=.05,
@@ -228,12 +232,15 @@ CARS = {
     86: car("van", (34, 41, 3), None, 35, 31.5, (21, 31), H=.61, fold=True, nose_h=.50, cowl_h=.55, belt_h=.485, belt_r=.485, valley_r=.485, valley_c=.50, fend_f=.48, fend_m=.475, fend_r=.475, fend_tail=.475, split_front=.010, pillar=.020, panes=.23, rows=(9, 2, 10, 9), head_h=.985, rear_h=.985, wheel=.090, tyre=.054, rim="truck",
             grille=MOUTH(.08, .20, .42, 7), lamps=("round", .020, .34, .84), tail_glass=(.16, .56, .84, .010), hatches=((84, 9), (146, 9)), rail=.034,
             hood_crown=.08, roof_crown=.10, roof_exp=3.6, extras=("hatches",), bumper=("car_bumper", .13, .030, .016), step=.024, emblem=(95, 135, 22)),
-    41: car("fifties", (30, 36, 6), (60.5, 63.5, 0), 26, 20, (17, 24), H=.37, boot_h=.62, tail_h=.62, boot_crown=0, valley_r=.60, fend_r=.60, fend_m=.60, fend_tail=.60, boot_w=26, boot_wt=26,
+    41: car("fifties", (30, 36, 6), (60.5, 63.5, 0), 26, 20, (17, 24), H=.37, boot_h=.61, tail_h=.61, boot_crown=0, valley_r=.61, fend_r=.60, fend_m=.60, fend_tail=.60, boot_w=26, boot_wt=26,
+            # (a work truck: a flat roof, a side that runs straight, a tailgate level with the walls of the bed)
+            even=33, head_h=.990, rear_h=.990, roof_peak=.5, roof_crown=.025, roof_exp=4.5, roof_round=.007, rear_round=.012, rear_flat=0, straight=(.98, .98, 1.0),
             split_front=.006, grille=MOUTH(.09, .34, .50, 5), bed=(70, 118.5, 26), hood_crown=.08, rim="steel", tails=("bar", .010, .45, .88, .020), quarter=False,
             glass_frame="car_trim", tail_exp=.42, tail_d=.018, tail_curve=.3, tail_c=.22, bumper=("car_chrome", .21, .026, .013), extras=("bed",)),
-    69: car("bubble", (12.5, 17.5, 3), (49, 52, 0), 25.5, 21, (14, 24), H=.36, boot_h=.58, tail_h=.58, boot_crown=0, valley_r=.56, fend_r=.56, fend_tail=.56, boot_w=25, boot_wt=25, split_front=.006,
+    69: car("bubble", (12.5, 17.5, 3), (49, 52, 0), 25.5, 21, (14, 24), H=.36, boot_h=.575, tail_h=.575, boot_crown=0, valley_r=.575, fend_f=.555, fend_m=.565, fend_r=.565, fend_tail=.565, boot_w=25, boot_wt=25, split_front=.006,
+            even=31.5, head_h=.990, rear_h=.990, roof_peak=.5, roof_crown=.025, roof_exp=4.5, roof_round=.007, rear_round=.012, rear_flat=0, straight=(.98, .98, 1.0), belt_r=.58, valley_c=.555, fend_round=.030,
             grille=None, bed=(57, 99, 24), rim="steel", quarter=False, belt_h=.58, tails=("bar", .009, .42, .88, .018), glass_frame="car_trim", tail_exp=.42, tail_d=.018, tail_curve=.3,
-            tail_c=.22, lamps=("round", .017, .46, .70), extras=("bed",), ws_band=(.10, .06), side_sill=.030, rail=.030, kit=("hinges", "cap", "cowl", "board"), nose_h=.50, cowl_h=.58, wheel=.062, base_round=0),
+            tail_c=.22, lamps=("round", .016, .47, .84), lamp_x=21.5, lamps_in=(10.5, .0115, .43), roof_panel=(17, 20, 47.5, .009), roof_lamps=(13, 23.5), emblem=(27, 46, 14), extras=("bed",), ws_band=(.10, .06), side_sill=.030, rail=.020, nose_in=.036, nose_curve=.32, gutter=False, kit=("hinges", "cap", "cowl", "board"), nose_h=.50, cowl_h=.58, wheel=.062, base_round=0),
     76: car("fifties", (53, 61, 6), (176, 183, 2), 23, 18, (13, 22), H=.335, wreck=True, wheel_rows=(28, 186), step=.028, hood_crown=.07),
     72: car("van", (13.5, 20, 7), None, 35, 31, (31, 35), H=.50, wreck=True, wheel_rows=(36, 214), panes=.17, wheel=.092, tyre=.055, step=.034, rail=.04, tail_glass=(.20, .60, .86, -1)),
     34.5: None,

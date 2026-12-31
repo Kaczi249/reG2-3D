@@ -71,6 +71,8 @@ static bool TouchShown()
 #include "Gang.hpp"
 // reG2-3D (turn 843): the brief's HUD and the text table, for the API's `brief` test command
 #include "Hud.hpp"
+#include "Draw.hpp"
+#include "ExplodingScore_100.hpp"
 #include "TextTable.hpp"
 // reG2-3D (turn 858): the level's trains, for the API's `trains` test command and the ride camera
 #include "PublicTransport.hpp"
@@ -102,6 +104,7 @@ static bool TouchShown()
 #include "SpriteGrid.hpp"
 #include "ped_graphic_type.hpp"
 #include "Char_Pool.hpp"
+#include "debug.hpp"
 #include "../src/modmenu.hpp"
 #include "winmain.hpp"
 #include "registry.hpp"
@@ -353,6 +356,10 @@ float sBonnet;            // 0 the chase boom .. 1 the bonnet view (turn 625)
 float sPitch = kDefaultPitch;
 // reG2-3D (turn 779): the aim camera's blend (0 the normal view .. 1 aiming), see PollAimCam and BuildCamera.
 float sAimCam;
+// First person: how far the gun is up before the eye (0..1, PollAimCam), the weapon whose sights those are, and what the
+// player's body had in its hand when it was last drawn (-1 nothing).
+float sSights;
+int sSightsGun = -1, sOwnGun = -1;
 float sTouchSide; // turn 1095: how far the eye is over the shoulder for the touch controls' reticle, in cells
 // The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
 // to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
@@ -2038,8 +2045,8 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
                 sun.mSky.mY + (duskSky.mY - sun.mSky.mY) * warmMix,
                 sun.mSky.mZ + (duskSky.mZ - sun.mSky.mZ) * warmMix};
 
-    // The direction: the sun while it is the light, the moon at night, blended by the same weight so the shadow
-    // never flips. Neither of them goes under, and the sun does not sink to the horizon either: at 18:00 — where the
+    // The direction: the sun while it is the light, the moon at night. Neither of them goes under, and the sun does
+    // not sink to the horizon either: at 18:00 — where the
     // game's clock starts — an elevation of 0.10 put a whole street in the shade of its own buildings and the picture
     // at half the brightness of the top-down view (tools/audit_colour.py). 0.78 is the lowest elevation the sun is
     // held at: tools/suncheck.py showed that under 0.35 a street between ordinary blocks has no sunlit patch at all
@@ -2052,15 +2059,19 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
         return value < 0.02f ? 0.02f : (value > 0.9f ? 0.9f : value);
     }();
     PortPass3D::Vec3 sunHeld = sunDir;
+    // Turn 1137: held there, every shadow from three in the afternoon on was as long as the next. The held height still
+    // sinks a little with the sun: a shadow is 0.8 of its caster at noon, 1.3 at three and 1.7 at six.
+    static const bool sSunZFixed = getenv("REG2_3D_SUNZ") != nullptr;
+    const float held = sSunZFixed ? sMinSunZ : fminf(0.50f + 0.12f * fmaxf(sunHeld.mZ - 0.20f, 0.0f) / 0.42f, sMinSunZ);
     if (sunHeld.mZ < sMinSunZ)
     {
         const float flat = sqrtf(sunHeld.mX * sunHeld.mX + sunHeld.mY * sunHeld.mY);
         if (flat > 1e-4f)
         {
-            const float k = sqrtf(1.0f - sMinSunZ * sMinSunZ) / flat;
+            const float k = sqrtf(1.0f - held * held) / flat;
             sunHeld.mX *= k;
             sunHeld.mY *= k;
-            sunHeld.mZ = sMinSunZ;
+            sunHeld.mZ = held;
         }
     }
     // The moon rides opposite the sun and its own height follows the night: low at dusk and dawn, highest at
@@ -2086,11 +2097,13 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     // moon than at midday — the intensity and the shadow's weight both follow the sun's height and the hour.
     const float elevNorm = sunElevation <= 0.20f ? 0.0f : (sunElevation >= 0.78f ? 1.0f : (sunElevation - 0.20f) / 0.58f);
     const float sunStrength = 0.60f + 0.40f * elevNorm;
-    const float moonStrength = 0.50f + 0.10f * moonRise;
-    sun.mStrength = moonStrength + (sunStrength - moonStrength) * day;
-    sun.mToSun = {moonDir.mX + (sunHeld.mX - moonDir.mX) * day,
-                  moonDir.mY + (sunHeld.mY - moonDir.mY) * day,
-                  moonDir.mZ + (sunHeld.mZ - moonDir.mZ) * day};
+    // Turn 1137: 0.60-0.76. The shadows' edges are sharp at their casters now, and a body's shadow is to be seen.
+    const float moonStrength = 0.60f + 0.16f * moonRise;
+    // Turn 1137: the sun hands over to the moon at one moment, with neither of them casting a shadow round it. They stand
+    // opposite each other, and the blend of the two went straight overhead: at seven in the evening nothing had a shadow.
+    const float apart = fminf(fabsf(day - 0.5f) / 0.18f, 1.0f);
+    sun.mStrength = (moonStrength + (sunStrength - moonStrength) * day) * apart * apart * (3.0f - 2.0f * apart);
+    sun.mToSun = day >= 0.5f ? sunHeld : moonDir;
     const float toSunLen = sqrtf(sun.mToSun.mX * sun.mToSun.mX + sun.mToSun.mY * sun.mToSun.mY +
                                  sun.mToSun.mZ * sun.mToSun.mZ);
     if (toSunLen > 1e-4f)
@@ -3415,7 +3428,20 @@ float EyeTanHalfFov()
     // against 60, so the gun is a smaller part of the picture and more of the street is in it.
     // REG2_3D_FPFOV=<degrees> sets it.
     static const float sEyeFov = getenv("REG2_3D_FPFOV") ? static_cast<float>(atof(getenv("REG2_3D_FPFOV"))) : 72.0f;
-    return tanf(sEyeFov * 0.5f * 3.14159265f / 180.0f);
+    const float wide = tanf(sEyeFov * 0.5f * 3.14159265f / 180.0f);
+    const float lens = sSights > 0.0f && !sInVehicle ? PortModels3DDraw::SightLens(sSightsGun) : 0.0f;
+    if (lens <= 0.0f)
+    {
+        return wide;
+    }
+    const float k = sSights * sSights * (3.0f - 2.0f * sSights);
+    return wide + (tanf(lens * 0.5f * 3.14159265f / 180.0f) - wide) * k;
+}
+
+// Through the sights the picture is larger, and the same move of the hand turns the view by the same part of it.
+float LookScale()
+{
+    return sSights > 0.0f ? EyeTanHalfFov() / tanf(36.0f * 3.14159265f / 180.0f) : 1.0f;
 }
 
 bool FootView()
@@ -3633,9 +3659,17 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
             if (PortModels3DDraw::EyeHeadOffset(fresh))
             {
                 const float k = sEyeHeadReady ? 1.0f - expf(-sWalkDt / 0.05f) : 1.0f;
+                // Of the head's own rocking with the steps the eye takes a part: a run's whole 8 cm, twice a stride, is more
+                // than anybody sees of it, and with a gun held before the eyes the street and the gun went up and down.
+                // sMean is the head without the steps: a crouch, a lean and the way he turns come through whole.
+                static float sMean[3];
+                const float slow = sEyeHeadReady ? 1.0f - expf(-sWalkDt / 0.30f) : 1.0f;
+                const float rock = 1.0f - 0.62f * sFpHandsFull;
                 for (int i = 0; i < 3; i++)
                 {
-                    sEyeHeadEased[i] += (fresh[i] + sFpBodyAt[i] - sEyeHeadEased[i]) * k;
+                    sMean[i] += (fresh[i] - sMean[i]) * slow;
+                    const float to = sMean[i] + (fresh[i] - sMean[i]) * rock;
+                    sEyeHeadEased[i] += (to + sFpBodyAt[i] - sEyeHeadEased[i]) * k;
                 }
                 sEyeHeadReady = true;
             }
@@ -3961,6 +3995,19 @@ void BuildCamera(PortPass3D::Vec3 focus, PortPass3D::Camera* pCamera, float aspe
 // else 0; stiff both ways (kAimCamIn / kAimCamOut), so the view snaps to the shoulder without swimming.
 static void PollAimCam()
 {
+    // First person: AIM brings the gun up before the eye. A change of weapon takes the one down before the other comes up.
+    const bool sights = EyeViewNow() && !sInVehicle && !PortVR::Running() && !OwnBoardingNow() && sOwnGun >= 0 &&
+                        (port_AimHeld() || getenv("REG2_3D_FORCEAIM") != nullptr) && TppAiming() && PortModels3DDraw::SightLens(sOwnGun) > 0.0f;
+    if (sSights <= 0.0f)
+    {
+        sSightsGun = sOwnGun;
+    }
+    const bool raise = sights && sSightsGun == sOwnGun;
+    sSights = Clamp01(sSights + (raise ? sWalkDt / 0.20f : -sWalkDt / 0.15f));
+    if (!EyeViewNow())
+    {
+        sSights = 0.0f;
+    }
     if (sEyeDiveDir > 0)
     {
         return; // first person aims all the time (TppAiming): no step over the shoulder on the way into the head
@@ -4068,10 +4115,10 @@ void PollMouse(SDL_Window* pWindow)
             }
             else
             {
-                sYaw -= mx * kPadYaw * frames;
+                sYaw -= mx * kPadYaw * frames * LookScale();
             }
             // reG2-3D: INVERT Y turns the pad's pitch round (not the mouse's, nor a finger's drag)
-            sPitch -= (PortSettings::InvertY() ? -my : my) * kPadPitch * frames;
+            sPitch -= (PortSettings::InvertY() ? -my : my) * kPadPitch * frames * LookScale();
         }
     }
     if (dx == 0.0f && dy == 0.0f)
@@ -4097,9 +4144,9 @@ void PollMouse(SDL_Window* pWindow)
     {
         // A positive yaw turns the view to the left in this handedness (see BuildCamera), so dragging the mouse to
         // the right lowers it.
-        sYaw -= dx * kMouseYaw;
+        sYaw -= dx * kMouseYaw * LookScale();
     }
-    sPitch -= dy * kMousePitch;
+    sPitch -= dy * kMousePitch * LookScale();
     sPitch = sPitch < kMinPitch ? kMinPitch : (sPitch > kMaxPitch ? kMaxPitch : sPitch);
     while (sYaw > 6.28318530718f)
     {
@@ -6095,9 +6142,10 @@ void DressHero(int blockBase, int remap, unsigned int outfit, float out[11][3])
 {
     if (blockBase == 158 && remap == 25)
     {
-        out[2][0] = 0.92f;
-        out[2][1] = 0.72f;
-        out[2][2] = 0.60f;
+        // Weathered, as the concept art has him: lighter and pinker he looked like a wax figure.
+        out[2][0] = 0.86f;
+        out[2][1] = 0.655f;
+        out[2][2] = 0.535f;
         if ((outfit & PortModels3DDraw::kPedJacket) != 0u)
         {
             out[0][0] = 0.80f;
@@ -6959,6 +7007,11 @@ bool TppAiming()
     return port_AimHeld() || getenv("REG2_3D_FORCEAIM") != nullptr || (sEyeView && !sTopDownAudit && !sTopDownGamePose);
 }
 
+bool ThroughSights()
+{
+    return sSights > 0.35f && EyeViewNow();
+}
+
 bool TopDown3D()
 {
     return sTopDown3D;
@@ -7176,6 +7229,257 @@ bool ProjectToHud(const PortPass3D::Camera& camera, const float* pWorld, float* 
     return true;
 }
 } // namespace
+
+// Turn 1145: the points of a deed fly up from where it was done. The game's own (ExplodingScorePool) live half a second and are
+// placed by the top-down camera, so in the 3D view they were left out; here each one starts a flight of its own: it pops up
+// over the place, climbs, and at the end its digits fly apart as the original's do.
+// Turn 1146: they are figures standing in the street, not on the HUD: over the body or the car they were given for, going where
+// it goes, as large as the distance makes them, and hidden by what stands before them.
+namespace
+{
+struct FlyingScore
+{
+    f64 mBorn;
+    float mX, mY, mZ;
+    s32 mScore;
+    s16 mPalette;
+    // Whose points they are: the slot in its pool and its sprite, which tells it from a later one in the same slot. mX, mY, mZ
+    // follow it for as long as it is there.
+    const Ped* mPed;
+    const Car* mCar;
+    const Sprite* mSprite;
+    float mOver; // how far over its feet they start
+};
+constexpr float kFlyLife = 1.35f;
+FlyingScore sFlying[8];
+int sFlyingCount;
+
+// The body or the car the points were given at: the game notes only the place.
+void ScoreOwner(FlyingScore* pScore)
+{
+    float best = 0.30f;
+    for (const Ped* pPed = gPedPool ? gPedPool->mPool.GetFirstUsed() : nullptr; pPed; pPed = pPed->mpNext)
+    {
+        const Sprite* pSprite = pPed->mGameObject && !pPed->get_car() ? pPed->mGameObject->mSpritePtr : nullptr;
+        const float off = pSprite ? hypotf(ToF(pSprite->mXy.x) - pScore->mX, ToF(pSprite->mXy.y) - pScore->mY) : 1e9f;
+        if (off < best && fabsf(ToF(pSprite->mZpos) - pScore->mZ) < 0.6f)
+        {
+            best = off;
+            pScore->mPed = pPed;
+            pScore->mSprite = pSprite;
+        }
+    }
+    for (const Car* pCar = gCar_BC_Pool ? gCar_BC_Pool->GetFirstCar_420E50() : nullptr; pCar; pCar = pCar->mpNext)
+    {
+        const Sprite* pSprite = pCar->mCarSprite;
+        const float off = pSprite ? hypotf(ToF(pSprite->mXy.x) - pScore->mX, ToF(pSprite->mXy.y) - pScore->mY) : 1e9f;
+        if (off < best && fabsf(ToF(pSprite->mZpos) - pScore->mZ) < 0.6f)
+        {
+            best = off;
+            pScore->mPed = nullptr;
+            pScore->mCar = pCar;
+            pScore->mSprite = pSprite;
+        }
+    }
+    pScore->mOver = 0.48f;
+    const PortModels3D::Model* pModel =
+        pScore->mCar ? PortModels3D::Get(PortModels3D::FindCar(pScore->mCar->mCarInfoIdx)) : nullptr;
+    for (size_t i = 0; pModel && i < pModel->mMeshes.size(); i++)
+    {
+        pScore->mOver = fmaxf(pScore->mOver, pModel->mMeshes[i].mMax[1] + 0.12f);
+    }
+}
+
+// Where its owner is now.
+void FollowOwner(FlyingScore* pScore)
+{
+    const Sprite* pSprite = nullptr;
+    for (const Ped* pPed = pScore->mPed && gPedPool ? gPedPool->mPool.GetFirstUsed() : nullptr; pPed; pPed = pPed->mpNext)
+    {
+        if (pPed == pScore->mPed)
+        {
+            pSprite = pPed->mGameObject ? pPed->mGameObject->mSpritePtr : nullptr;
+            break;
+        }
+    }
+    for (const Car* pCar = pScore->mCar && gCar_BC_Pool ? gCar_BC_Pool->GetFirstCar_420E50() : nullptr; pCar; pCar = pCar->mpNext)
+    {
+        if (pCar == pScore->mCar)
+        {
+            pSprite = pCar->mCarSprite;
+            break;
+        }
+    }
+    if (!pSprite || pSprite != pScore->mSprite || hypotf(ToF(pSprite->mXy.x) - pScore->mX, ToF(pSprite->mXy.y) - pScore->mY) > 1.5f)
+    {
+        pScore->mPed = nullptr; // gone: they stay where it was
+        pScore->mCar = nullptr;
+        return;
+    }
+    pScore->mX = ToF(pSprite->mXy.x);
+    pScore->mY = ToF(pSprite->mXy.y);
+    pScore->mZ = ToF(pSprite->mZpos);
+}
+
+// The game's own figure 0..9 in the player's colour as an effect's picture. Its art is some fifteen pixels high: enlarged with
+// an outline that stays clean from near. False: no art.
+bool ScoreDigit(int digit, s16 palette, int* pSlot, float* pAspect)
+{
+    constexpr int kGrow = 6;
+    static const void* sArt[10];
+    static s16 sPalette[10];
+    static float sAspect[10];
+    const STexture* pArt = gTextureCache_15D8->GetSpriteTexture(sprite_types_enum::user_6, static_cast<u16>(digit + 163),
+                                                                palette_types_enum::user_remaps_7, palette);
+    if (!pArt || !pArt->field_14_original_pixel_data_ptr || !pArt->field_18_pPaltData || pArt->field_E_width <= 0 || pArt->field_10_height <= 0)
+    {
+        return false;
+    }
+    if (sArt[digit] != pArt || sPalette[digit] != palette)
+    {
+        sArt[digit] = pArt;
+        sPalette[digit] = palette;
+        const int width = pArt->field_E_width, height = pArt->field_10_height;
+        const int w = (width + 2) * kGrow, h = (height + 2) * kGrow;
+        std::vector<unsigned int> pixels(static_cast<size_t>(w) * static_cast<size_t>(h));
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                const float u = (static_cast<float>(x) + 0.5f) / kGrow - 1.5f, v = (static_cast<float>(y) + 0.5f) / kGrow - 1.5f;
+                const int x0 = static_cast<int>(floorf(u)), y0 = static_cast<int>(floorf(v));
+                float sum[4] = {};
+                for (int k = 0; k < 4; k++)
+                {
+                    const int px = x0 + (k & 1), py = y0 + (k >> 1);
+                    const unsigned int c = px >= 0 && py >= 0 && px < width && py < height ? SpritePixel(pArt, px, py) : 0u;
+                    const float share = ((k & 1) ? u - x0 : 1.0f - u + x0) * ((k >> 1) ? v - y0 : 1.0f - v + y0) *
+                                        static_cast<float>(c >> 24) / 255.0f;
+                    sum[0] += share * static_cast<float>(c & 255u);
+                    sum[1] += share * static_cast<float>((c >> 8) & 255u);
+                    sum[2] += share * static_cast<float>((c >> 16) & 255u);
+                    sum[3] += share;
+                }
+                const float solid = fmaxf(0.0f, fminf(1.0f, (sum[3] - 0.38f) / 0.24f));
+                unsigned int out = static_cast<unsigned int>(solid * 255.0f + 0.5f) << 24;
+                for (int k = 0; k < 3 && sum[3] > 1e-3f; k++)
+                {
+                    out |= static_cast<unsigned int>(fminf(255.0f, sum[k] / sum[3] + 0.5f)) << (8 * k);
+                }
+                pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = out;
+            }
+        }
+        PortModels3DDraw::SetEffectDigit(digit, pixels.data(), w, h);
+        sAspect[digit] = static_cast<float>(w) / static_cast<float>(h);
+    }
+    *pSlot = PortModels3DDraw::SetEffectDigit(digit, nullptr, 0, 0);
+    *pAspect = sAspect[digit];
+    return true;
+}
+
+void CollectScores(f64 now)
+{
+    // The game's three, by their place in the pool: one is new when its countdown has gone up.
+    static const ExplodingScore* sKnown[3];
+    static s32 sCounter[3];
+    const ExplodingScore* live[3] = {};
+    s32 counters[3] = {};
+    int n = 0;
+    for (const ExplodingScore* p = gExplodingScorePool->mPool.GetFirstUsed(); p && n < 3; p = p->mpNext)
+    {
+        bool known = false;
+        for (int i = 0; i < 3; i++)
+        {
+            known = known || (sKnown[i] == p && p->mExplodeCounter <= sCounter[i]);
+        }
+        live[n] = p;
+        counters[n++] = p->mExplodeCounter;
+        if (known)
+        {
+            continue;
+        }
+        const float x = ToF(p->mX), y = ToF(p->mY);
+        int kept = 0;
+        for (int i = 0; i < sFlyingCount; i++)
+        {
+            // One just before it at the same place makes room.
+            FlyingScore& other = sFlying[i];
+            if (now - other.mBorn < 0.6 && hypotf(other.mX - x, other.mY - y) < 1.0f)
+            {
+                other.mOver += 0.17f;
+            }
+            if (i > 0 || sFlyingCount < 8)
+            {
+                sFlying[kept++] = other;
+            }
+        }
+        s32 score = 0;
+        for (int i = p->mHighestDigitIdx; i >= 0 && i < 9; i--)
+        {
+            score = score * 10 + p->mDigits[i];
+        }
+        FlyingScore& added = sFlying[kept++];
+        added = {now, x, y, ToF(p->mZ), score, p->mPalette, nullptr, nullptr, nullptr, 0.0f};
+        ScoreOwner(&added);
+        sFlyingCount = kept;
+    }
+    memcpy(sKnown, live, sizeof(sKnown));
+    memcpy(sCounter, counters, sizeof(sCounter));
+}
+} // namespace
+
+// The points in the air, as effects of this frame's scene.
+void EmitScores()
+{
+    if (!gExplodingScorePool || !gTextureCache_15D8 || bExplodingScoresOff)
+    {
+        return;
+    }
+    const f64 now = PortFrameLoop::WorldSeconds();
+    CollectScores(now);
+    const PortPass3D::Camera camera = PortPass3D::GetCamera();
+    int kept = 0;
+    for (int i = 0; i < sFlyingCount; i++)
+    {
+        FlyingScore s = sFlying[i];
+        const float age = static_cast<float>(now - s.mBorn);
+        if (age < 0.0f || age >= kFlyLife)
+        {
+            continue; // over, or of the game before this one
+        }
+        FollowOwner(&s);
+        sFlying[kept++] = s;
+        const float dx = s.mX - camera.mEye.mX, dy = s.mY - camera.mEye.mY, dz = s.mZ + s.mOver - camera.mEye.mZ;
+        // From 2.5 cells it is a third of a body high. Nearer it does not fill the picture and further off it can still be read:
+        // half of what the distance does to its size is taken back.
+        const float size = 0.14f * sqrtf(fmaxf(0.2f, sqrtf(dx * dx + dy * dy + dz * dz) / 2.5f));
+        const float at[3] = {s.mX, s.mY, s.mZ + s.mOver + 1.7f * size * (1.0f - expf(-2.2f * age))};
+        // It pops up a little too large and settles; over the last third it bursts.
+        const float pop = age < 0.10f ? 0.3f + 9.0f * age : 1.0f + 0.2f * expf(-(age - 0.10f) * 14.0f);
+        const float burst = fmaxf(0.0f, (age - 0.90f) / (kFlyLife - 0.90f));
+        const float high = size * pop * (1.0f + 0.9f * burst * burst);
+        const float apart = 0.80f * high * (1.0f + 0.6f * burst * burst);
+        const float colour[4] = {1.0f, 1.0f, 1.0f, (1.0f - burst) * (1.0f - burst * 0.4f)};
+        char digits[12];
+        const int count = snprintf(digits, sizeof(digits), "%d", s.mScore);
+        for (int d = 0; d < count; d++)
+        {
+            int slot = 0;
+            float aspect = 1.0f;
+            if (!ScoreDigit(digits[d] - '0', s.mPalette, &slot, &aspect))
+            {
+                continue;
+            }
+            const float place = static_cast<float>(d) - 0.5f * static_cast<float>(count - 1);
+            const float side = place * apart, up = 0.8f * high * burst * burst * cosf(place * 0.9f);
+            PortModels3DDraw::AddEffect(slot, at[0] + camera.mRight.mX * side + camera.mUp.mX * up,
+                                        at[1] + camera.mRight.mY * side + camera.mUp.mY * up,
+                                        at[2] + camera.mRight.mZ * side + camera.mUp.mZ * up, high * aspect, high, 0.0f, colour, false,
+                                        false, false, true, true);
+        }
+    }
+    sFlyingCount = kept;
+}
 
 // The model the crosshair rests on, for the HUD's little picture of it above the radar. Every model the 3D view
 // draws this frame — a car, a static prop (the phone booth, a traffic light, a pickup, a shrub, the roadblock, the
@@ -9301,6 +9605,22 @@ bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
     return true;
 }
 
+// Turn 1145: the street under a place in the air: the top of the first block below it. The game's water climbs as it flies, and
+// what splashed on "its" height hung over the road.
+static float StreetUnder(float x, float y, float z)
+{
+    for (s32 at = static_cast<s32>(floorf(z + 0.02f)) - 1; gMap_0x370 && at >= 0 && at < 8; at--)
+    {
+        const gmp_block_info* pBlock = gMap_0x370->GetBlock(static_cast<s32>(floorf(x)), static_cast<s32>(floorf(y)), at);
+        if (pBlock && !IS_AIR_TYPE(pBlock->mSlopeType))
+        {
+            const float top = static_cast<float>(at + 1);
+            return PortWorldBake::RoadCell(static_cast<int>(floorf(x)), static_cast<int>(floorf(y)), at) ? top - PortWorldBake::KerbDrop() : top;
+        }
+    }
+    return z;
+}
+
 // Turn 1021: the fire and water among them as effects of several quads (port/src/effect_looks.cpp) at the place and age
 // ParticleQuadForSprite works out. False for the rest (the flashes), which stay the one quad.
 bool EmitParticleLook(Sprite* p, const PortParticles::Quad& q)
@@ -9335,14 +9655,19 @@ bool EmitParticleLook(Sprite* p, const PortParticles::Quad& q)
     }
     if (slot == 3)
     {
-        const float ground = SpriteZ(p);
+        float ground = SpriteZ(p);
         if (frame >= 132)
         {
-            PortEffectLooks::Splash(q.mX, q.mY, ground, (frame - 132) / 14.0f, seed);
+            PortEffectLooks::Splash(q.mX, q.mY, ground, sTppOn ? StreetUnder(q.mX, q.mY, ground) : ground, (frame - 132) / 14.0f, seed);
             return true;
         }
         // The jet: in the 3D view an arc from the cannon on the roof down to the road (ParticleQuadForSprite).
         const Particle_4C* pPart = ParticleOf(p);
+        if (sTppOn)
+        {
+            // From the height of the car that throws it: the particle itself climbs a step at a time.
+            ground = StreetUnder(q.mX, q.mY, pPart && pPart->mpSprite ? fminf(SpriteZ(pPart->mpSprite) + 0.1f, ground) : ground);
+        }
         float t = (frame - 111) / 15.0f;
         if (pPart && frame > 114 && pPart->mTimer == 0)
         {
@@ -10666,15 +10991,37 @@ bool HideSprite(void* pSprite)
                 const float oy = flameY - ToF(pShooter->mXy.y);
                 const float along = ox * fwdX + oy * fwdY - kFlameStreamLead;
                 const float side = ox * rgtX + oy * rgtY;
-                flameX = muzzle[0] + barrel[0] * along + barrel[1] * side;
-                flameY = muzzle[1] + barrel[1] * along - barrel[0] * side;
+                // Turn 1146: along the way its own flight has, up and down as well (Particle_4C.cpp.patch), in a narrow jet.
+                const Particle_4C* pPuff = ParticleOf(p);
+                const bool aimed = pPuff && (pPuff->mUnused34 == 1 || pPuff->mUnused34 == 3);
+                const float climb = aimed ? ToF(pPuff->mAdditionalSpeed.z) : 0.0f;
+                const float level = hypotf(barrel[0], barrel[1]);
+                barrel[0] = level > 0.05f ? barrel[0] / level : fwdX;
+                barrel[1] = level > 0.05f ? barrel[1] / level : fwdY;
+                float aim[3], hitZ = 0.0f;
+                if (aimed && TppShotAim(aim, &hitZ))
+                {
+                    // From the gun at his side over to the point the crosshair is on.
+                    const float toX = aim[0] - muzzle[0], toY = aim[1] - muzzle[1], far = hypotf(toX, toY);
+                    if (far > 0.12f && toX * barrel[0] + toY * barrel[1] > 0.7f * far)
+                    {
+                        barrel[0] = toX / far;
+                        barrel[1] = toY / far;
+                    }
+                }
+                flameX = muzzle[0] + barrel[0] * along + barrel[1] * side * 0.5f;
+                flameY = muzzle[1] + barrel[1] * along - barrel[0] * side * 0.5f;
+                const float floor = SpriteZ(p) + 0.05f;
+                muzzle[2] = fmaxf(muzzle[2] + climb * fmaxf(along, 0.0f), floor);
                 // AddFlame stands a card's bottom on the height it is given: half the card below the muzzle puts the
                 // jet on the barrel's line, and the clamp keeps the lowest card's foot off the road.
                 flameZ = fmaxf(muzzle[2] - hh * 0.5f, SpriteZ(p) + 0.02f);
                 flameOnGun = true;
                 flameMid = muzzle[2];
-                flameDir[0] = barrel[0];
-                flameDir[1] = barrel[1];
+                const float way = muzzle[2] > floor ? climb : 0.0f, length = sqrtf(1.0f + way * way);
+                flameDir[0] = barrel[0] / length;
+                flameDir[1] = barrel[1] / length;
+                flameDir[2] = way / length;
                 if (getenv("REG2_3D_FLAMEDBG"))
                 {
                     static int sDbg;
@@ -11561,6 +11908,10 @@ bool HideSprite(void* pSprite)
                     {
                         PortVRPlay::PoseOf(pPed, &motion);
                     }
+                    if (isPlayer)
+                    {
+                        sOwnGun = weaponModel;
+                    }
                     const float feetScale = look.mScale * (isPlayer ? kPlayerScale : 1.0f);
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x) + fpX + place.mAt[0], ToF(p->mXy.y) + fpY + place.mAt[1], jumpZ + fpZ + place.mAt[2],
                                              feetScale + (kRiderScale - feetScale) * place.mSit, bodyAngle, look.mColours,
@@ -11578,6 +11929,12 @@ bool HideSprite(void* pSprite)
                     {
                         // Looking up and down, the arms and what they hold go with the look.
                         PortModels3DDraw::SetLastEyeTilt(sFpTilt);
+                        if (!PortVR::Running() && !OwnBoardingNow())
+                        {
+                            const float off[3] = {fpX + place.mAt[0], fpY + place.mAt[1], fpZ + place.mAt[2]};
+                            PortModels3DDraw::SetLastEyeHold(sFpHandsFull, off);
+                            PortModels3DDraw::SetLastSights(weaponModel == sSightsGun ? sSights : 0.0f);
+                        }
                     }
                     else if (isPlayer && !sTopDown3D)
                     {
@@ -13104,6 +13461,46 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             }
             const bool given = pPed->AddWeaponWithAmmo(kind, static_cast<char_type>(ammo));
             snprintf(pReply, static_cast<size_t>(replySize), "ok weapon %d %d", kind, given ? 1 : 0);
+            return;
+        }
+    }
+    if (strcmp(pCommand, "ammo") == 0 && pPlayer)
+    {
+        // The weapons he has and their rounds.
+        int at = snprintf(pReply, static_cast<size_t>(replySize), "ok ammo in hand %d:", static_cast<int>(pPlayer->mCurrWeaponIdx));
+        for (int i = 0; i < 28 && at < replySize - 16; i++)
+        {
+            const Weapon* pWeapon = pPlayer->mWeapons[i];
+            if (pWeapon && pWeapon->HasAmmo())
+            {
+                at += snprintf(pReply + at, static_cast<size_t>(replySize - at), " %d=%d", i, pWeapon->is_infinite_ammo() ? -1 : pWeapon->get_ammo());
+            }
+        }
+        return;
+    }
+    {
+        // Turn 1145: `score 1000 <ahead>`: the game's popup of points that many cells before the camera (0: given for
+        // the player himself or his car), `blast <ahead>`: a car's explosion there.
+        int points = 0;
+        float ahead = 2.0f;
+        const bool score = sscanf(pCommand, "score %i %f", &points, &ahead) >= 1;
+        if (score || sscanf(pCommand, "blast %f", &ahead) == 1)
+        {
+            const PortPass3D::Camera camera = PortPass3D::GetCamera();
+            const float flat = fmaxf(hypotf(camera.mFwd.mX, camera.mFwd.mY), 0.01f);
+            const bool own = ahead == 0.0f && pSprite;
+            const float x = own ? ToF(pSprite->mXy.x) : camera.mEye.mX + camera.mFwd.mX / flat * ahead;
+            const float y = own ? ToF(pSprite->mXy.y) : camera.mEye.mY + camera.mFwd.mY / flat * ahead;
+            const float z = pSprite ? ToF(pSprite->mZpos) : camera.mEye.mZ;
+            if (score && gExplodingScorePool)
+            {
+                gExplodingScorePool->PushScore(Fix16(x), Fix16(y), Fix16(z), static_cast<u32>(points));
+            }
+            else if (!score)
+            {
+                gObject_5C->CreateExplosion(Fix16(x), Fix16(y), Fix16(z), Ang16(0), explosion_type::large_20, 0);
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "ok %s %.2f %.2f %.2f", score ? "score" : "blast", x, y, z);
             return;
         }
     }
@@ -15520,6 +15917,7 @@ void PresentTpp()
                     PortModels3DDraw::Count());
         }
     }
+    EmitScores();
     if (getenv("REG2_3D_TESTFX"))
     {
         // Six sample effect quads in front of the camera: smoke, fire, spark, water, flash, spent casing.
@@ -15554,6 +15952,8 @@ void PresentTpp()
         const bool testCabin = getenv("REG2_3D_TESTCABIN") != nullptr;
         const float testX = testCabin ? focus.mX : focus.mX + camera.mFwd.mX * sTestDist;
         const float testY = testCabin ? focus.mY + 2.0f : focus.mY + camera.mFwd.mY * sTestDist;
+        // REG2_3D_TESTUP=<cells>: a test body lifted, to have its hands in the middle of the picture.
+        const float testUp = getenv("REG2_3D_TESTUP") ? static_cast<float>(atof(getenv("REG2_3D_TESTUP"))) : 0.0f;
         const PortModels3D::Model* pTestModel = PortModels3D::Get(test);
         if (pTestModel && (pTestModel->mKind == 4 || pTestModel->mKind == 5))
         {
@@ -15734,7 +16134,7 @@ void PresentTpp()
             // raised to the aim) on the test body.
             const float testWeapon =
                 getenv("REG2_3D_TESTWEAPON") ? static_cast<float>(atof(getenv("REG2_3D_TESTWEAPON"))) : 0.0f;
-            const float testAttack = getenv("REG2_3D_TESTATTACK") ? 1.0f : 0.0f;
+            const float testAttack = getenv("REG2_3D_TESTATTACK") && atoi(getenv("REG2_3D_TESTATTACK")) ? 1.0f : 0.0f;
             // REG2_3D_TESTHAIR=<0..9>: which of the ped model's hair styles the test body wears;
             // REG2_3D_TESTBEARD=<0..4> and REG2_3D_TESTFACE=<0..8> pick its beard and face shape.
             const int testHair = getenv("REG2_3D_TESTHAIR") ? atoi(getenv("REG2_3D_TESTHAIR")) : 0;
@@ -15742,7 +16142,7 @@ void PresentTpp()
             const int testFace = getenv("REG2_3D_TESTFACE") ? atoi(getenv("REG2_3D_TESTFACE")) : 0;
             // REG2_3D_TESTREST=1: the test body's carried gun in the rest hold (turn 790) — the lower, relaxed pose the
             // player's body takes when he is not aiming.
-            const float testRest = getenv("REG2_3D_TESTREST") ? 1.0f : 0.0f;
+            const float testRest = getenv("REG2_3D_TESTREST") && atoi(getenv("REG2_3D_TESTREST")) ? 1.0f : 0.0f;
             // REG2_3D_TESTLOOK=<radians>: the test body's head turned by that world yaw (turn 797's glance).
             const float testLook = getenv("REG2_3D_TESTLOOK") ? static_cast<float>(atof(getenv("REG2_3D_TESTLOOK")))
                                                               : 0.0f;
@@ -15807,7 +16207,7 @@ void PresentTpp()
                 sscanf(pClip, "%d,%f,%d", &clip.mClip, &clip.mAt, &mirror);
                 clip.mWeight = 1.0f;
                 clip.mMirror = mirror != 0;
-                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f + testUp, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          0.0f, 0.0f, 0.0f, 0.0f, testHair, testBeard, testFace, -1.0f, 0.0f, testOutfit);
                 PortModels3DDraw::SetLastPedClip(clip, true);
             }
@@ -15819,7 +16219,7 @@ void PresentTpp()
                 // walking one.
                 float testRun = 0.0f;
                 sscanf(pWalk, "%*[^,],%f", &testRun);
-                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f + testUp, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
                                          testAttack, testHair, testBeard, testFace, testPunch, testRecoil, testOutfit, testSmoke,
                                          testRun, testWeaponModel, 0.0f, testGuard, pTestSource,
@@ -15829,7 +16229,7 @@ void PresentTpp()
             {
                 // The pose in the air: 0..1 through the game's jump frames, and REG2_3D_TESTVAULT=1 for the jump over
                 // a vehicle instead of a plain one.
-                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f + testUp, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          static_cast<float>(atof(pJump)), getenv("REG2_3D_TESTVAULT") != nullptr,
                                          testWeapon, testAttack, testHair, testBeard, testFace, testPunch, testRecoil,
                                          testOutfit,
@@ -15838,7 +16238,7 @@ void PresentTpp()
             }
             else
             {
-                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f + testUp, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          0.0f, false, testWeapon, testAttack, testHair, testBeard, testFace,
                                          testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0.0f,
                                          testGuard, pTestSource, testRest, testLook);

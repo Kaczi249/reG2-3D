@@ -333,6 +333,39 @@ static void TestMagazine()
     CHECK(none.CanFire(manual));
 }
 
+static void TestWell()
+{
+    const Pose gun = {{0.2f, -0.3f, -0.4f}, {}};
+    const Vec up = {0.0f, 1.0f, 0.0f}, ahead = {0.0f, 0.0f, -1.0f};
+    const int guns[] = {0, 1, 2, 6, 8, 9, 10};
+    for (int weapon : guns)
+    {
+        const MagazineWell& well = WellOf(weapon);
+        const Vec mouth = Add(gun.mAt, well.mMouth);
+        CHECK(MagazineSize(weapon) > 0 && fabsf(Length(well.mWay) - 1.0f) < 0.01f);
+        // A hand that has the magazine right under the opening reaches it, one a hand's breadth further down does not.
+        Vec way;
+        const Vec under = Sub(mouth, Scale(well.mWay, well.mTip));
+        CHECK(ToWell(gun, weapon, under, well.mWay, ahead, &way) && Length(way) < 0.02f);
+        CHECK(ToWell(gun, weapon, Sub(under, Scale(up, 0.08f)), well.mWay, ahead, &way) && Length(way) > kWellReach);
+        // Beside the fist that holds the gun is not at its opening any more.
+        CHECK(!ToWell(gun, weapon, Add(gun.mAt, {-0.12f, 0.0f, 0.02f}), up, ahead, &way) || Length(way) > kWellReach);
+        // Upside down it does not go in, where that tells.
+        CHECK(ToWell(gun, weapon, under, Scale(up, -1.0f), ahead, &way) != well.mTurned);
+        // The one that is in is taken by the part that stands out.
+        CHECK(FromMagazine(gun, weapon, Sub(mouth, Scale(well.mWay, 0.5f * well.mHangs))) < 0.001f);
+        CHECK(FromMagazine(gun, weapon, Sub(mouth, Scale(well.mWay, well.mHangs + 0.12f))) > kWellPull);
+    }
+    CHECK(kWellReach < kWellGuide);
+    // It goes with the gun: turned a quarter to the left the well is on the other axis.
+    Vec way;
+    const Pose turned = {{}, YawTurn(1.5707963f)};
+    const Vec at = Turn(turned.mTurn, WellOf(1).mMouth);
+    CHECK(ToWell(turned, 1, Sub(at, {0.0f, WellOf(1).mTip, 0.0f}), up, Turn(turned.mTurn, ahead), &way) && Length(way) < 0.02f);
+    // Nothing goes into a fist.
+    CHECK(WellOf(-1).mTip == 0.0f && WellOf(5).mHangs == 0.0f);
+}
+
 static void TestBody()
 {
     const Pose head = {{0.3f, 0.1f, -0.2f}, {}};
@@ -652,8 +685,37 @@ static void TestWave()
     CHECK(Waves(0.30f, 0.4f, true, 6.0f) == 0);   // nor a hand that wanders about
 }
 
+// The arm before the player's own eyes (PortVRArm::SolveLoose): the bones keep their lengths and the joints their limits, wherever the
+// gun has the hand and however it is turned.
+static void TestLooseArm()
+{
+    using namespace PortVRArm;
+    for (int i = 0; i < 400; i++)
+    {
+        const float a = 0.37f * static_cast<float>(i), b = 0.61f * static_cast<float>(i), c = 0.83f * static_cast<float>(i);
+        Arm arm;
+        arm.mRight = (i & 1) != 0;
+        arm.mShoulder = {arm.mRight ? -0.047f : 0.047f, 0.31f, 0.0f};
+        arm.mWrist = {0.04f * sinf(a), 0.30f + 0.03f * sinf(b), -0.08f + 0.04f * sinf(c)};
+        arm.mUpper = 0.068f;
+        arm.mFore = 0.055f;
+        const PortVRArm::V3 axis = PortVRArm::Unit({sinf(a), cosf(b), sinf(c)});
+        arm.mHand = {About({1, 0, 0}, axis, a), About({0, 1, 0}, axis, a), About({0, 0, 1}, axis, a)};
+        const PortVRArm::V3 way = {arm.mRight ? -0.34f : 0.34f, -0.52f, 0.78f};
+        const Solved s = SolveLoose(arm, way, 0.62f);
+        CHECK(Near(PortVRArm::Length(s.mElbow - arm.mWrist), arm.mFore, 1e-4f) && Near(PortVRArm::Length(s.mShoulder - s.mElbow), arm.mUpper, 1e-4f));
+        CHECK(s.mBend <= 0.6201f && acosf(fminf(1.0f, PortVRArm::Dot(s.mFore.y, arm.mHand.y))) <= 0.63f);
+        CHECK(fabsf(s.mTwist) <= 1.06f);
+        CHECK(Near(PortVRArm::Dot(s.mFore.x, s.mFore.y), 0.0f) && Near(PortVRArm::Dot(s.mUpper.x, s.mUpper.y), 0.0f));
+        // It folds forwards, as Solve's does: the forearm before the upper arm.
+        CHECK(PortVRArm::Dot(s.mFore.y * -1.0f, s.mUpper.z) < 1e-3f);
+        CHECK(PortVRArm::Dot(PortVRArm::Cross(s.mFore.x, s.mFore.y), s.mFore.z) > 0.999f);
+    }
+}
+
 int main()
 {
+    TestLooseArm();
     TestCarry();
     TestTouch();
     TestPoses();
@@ -661,6 +723,7 @@ int main()
     TestSteerFeel();
     TestBrake();
     TestMagazine();
+    TestWell();
     TestArm();
     TestBody();
     TestThrow();

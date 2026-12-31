@@ -65,19 +65,12 @@ log). The numbering is the original one: other entries refer to these numbers.
     out of step or is empty (`Read failure in file: test\replay.rep`). (2) How far a trigger or the stick is pushed in a
     vehicle is not recorded either: a drive with ANALOGUE pedals or steering is played with full ones. SPRINT, JUMP ASSIST
     and MODERN handling are in the recordings since turn 1086.
-50. **OPEN — the jump's animation after the sprites** (asked for by the owner on 2026-12-31): the 3D body's jump is to reproduce
-    the original's jump sprites. Today its eight keys are poses written in `pedclips.py` (`Jump`); see "The jump" in
-    [models-kb/06-peds.md](models-kb/06-peds.md).
-51. **OPEN — the hero's face, on both character models** (asked for by the owner on 2026-12-31): CLASSIC (face 8, hair 9) and NEW
-    (face 9, hair 10); `build_ped.py`, `DressHero` in `frame3d.cpp`.
-52. **OPEN — more work on the skeletal animations and the fit of the hands** (asked for by the owner on 2026-12-31). Known from turn
-    1133: from the driver's eyes the fingers lie beside the wheel's rim and do not clearly close round it (`HoldWheel`), and there is a
-    small gap between the driver's back and the seat. Not looked at yet on the new skeleton: VR, the gait on ramps.
-53. **OPEN — smoother walking with a weapon in first person (FPP)** (asked for by the owner on 2026-12-31).
+52. **Partly open — the skeletal animations in a real headset** (the hands and the seat are done, turn 1134): the new bodies' hands on the wheel and on a weapon were
+    looked at only with a pretended headset on OpenGL, and up and down ramps only the player's own walk was looked at.
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
-1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41.
+1–5, 7–10, 12–14, 16–17, 19–20, 23–24, 27–30, 32–34, 39, 41, 50, 51, 53 (turn 1134).
 
 Closed on 2026-12-29: **42** (occlusion culling) — off by default now, `REG2_3D_OCCLUSION=1` brings it back. Since turn
 1000 there are 180 occluder boxes on bil, not 1 086; four street views lost 0-6 % of their batches, up to 14 draws
@@ -4146,3 +4139,230 @@ renderer's eye pictures with the pretended headset stand still in the dump, so V
 carried over from the man's. Sex, figure and height come from a hash of the person (`FigureOf`); gangs, agents, army, SWAT, Elvis and the player are always men.
 **Left.** Seen from the driver's eyes the fingers lie beside the rim of the wheel and do not clearly close round it (`HoldWheel`, not changed).
 There is a small gap between the driver's back and the seat.
+
+## Turn 1134 — The jump, the hero's faces, hands on the wheel, a steady gun in first person
+
+- **Date:** 2026-12-31
+- **Area:** peds | models (peds)
+- **Files:** `tools/models/pedclips.py`, `tools/models/blender/build_ped.py`, `assets/models/peds/ped_158.glb`, `port/3D/ped_clips.hpp`, `port/3D/models3d_draw.*`, `port/3D/frame3d.cpp`
+- **Verified:** `pedclips.py --check`: worst 1.3 px; hidden games on OpenGL and Vulkan: a jump, both faces from three sides, the hands on the wheel from the driver's eyes, the walk
+  with a weapon measured, a shot's recoil, a ramp; a pretended headset on OpenGL, on foot and in a car. **Not tried:** a real headset, a phone. The driver's back against
+  the seat was measured on 66 cars.
+
+**Asked for by the owner:** open items 50–53.
+**The jump (50)** is solved from the hero's own sprites (16..23): off the right foot, a long stride through the air, down on the right foot.
+**The faces (51)** are nearer to `reference/hero-3d-target.png`: lids and brows lower, deeper folds, a trace of stubble, lines under the eyes, a darker skin.
+**In a car (52)** the fingers close round the rim: the flat view's hands take the grip that VR's had (`FitOf`). The driver's back stands within about a hundredth of a cell of the
+seat where it was up to four hundredths inside it, and the driver of a far wheel no longer sits twisted.
+**In first person (53)** the eye took the whole rocking of the head and the hands the whole rocking of the body. With a weapon the eye takes 38 % of it, the arms hang on the
+camera and a third of the hand's own rocking is left. Pistol, walking: the hand moves through 70 mm in height (219 before), its speed changes by 24 mm/s from picture to
+picture (2495 before). The recoil and the change of weapons pass through unsmoothed.
+
+## Turn 1135 — Temporal anti-aliasing, and a smaller 3D picture brought to full size by it
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/shader/{taa,taa.frag,post.frag}.glsl`, `port/3D/vulkan3d/{taa.comp,join.comp,post_frame}.glsl`, `port/3D/vk3d_taa.inl`, `port/3D/vk3d.*`, `port/3D/pass3d.*`,
+  `port/3D/models3d_draw.*` (`MovingBoxes`), `port/cmake3d.cmake`
+- **Verified:** hidden games on OpenGL and Vulkan (RX 9070 XT, Radeon 610M): standing and running, first person, a cabin, night, PATH TRACING, scales 1, 0.75, 0.6 and 0.5; four pictures
+  of a still view compared for flicker; brightness with and without it within 0.5/255. **Not run:** a phone, Windows, the Vulkan validation layers.
+
+**Now** see "Temporal anti-aliasing" in `REFERENCE-3D.md`; numbers in `RENDER-PERF.md`.
+**Two traps.** Whatever reads the depth behind the history flickers at every outline, because the depth moves with the jitter: the light gather is laid over the picture ahead of the
+history (`join.comp.glsl`), and the depth of field takes the nearest depth around the pixel (`uResolved`).
+
+## Turn 1136 — No crackle and no punch at the start, hands that hold their guns, magazines with a place to go
+
+- **Date:** 2026-12-31
+- **Area:** audio | input | peds | VR | models (weapons)
+- **Files:** `port/compat/src/miles.cpp`, `port/patches/sound_obj.cpp.patch`, `port/src/{loading,punch}.cpp`, `port/src/loading.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`,
+  `port/vr/vr_logic.*`, `port/vr/vr_play.cpp`, `port/tests/test_vr.cpp`, `tools/models/propsmith/weapons.py`, `assets/models/weapons/`
+- **Verified:** the mixed sound recorded through the menu and into the level, before and after; a click and Ctrl during loading; all eight guns in third and first person, four bodies, OpenGL and
+  Vulkan; five guns reloaded with a pretended headset, photographed from the side; 11 of 11 tests. **Not tried:** a real headset, a phone, Windows, a listener's ear.
+
+**The crackle.** The menu's PLAY sound was still in the queue when the level's sound bank came, so the level began with samples 8 and 9 of the city at nearly full volume. The queues are now
+emptied when the bank changes. The seam of long loops is smoothed over 10 ms, and the sound fades out when loading starts instead of being cut.
+**The punch.** The click or key that started the game was still held when the level began. Whatever but a direction is pressed while loading now counts only once it has been let go.
+**The hands** and **the magazines**: see "The same hands in the flat views" and "Where a magazine goes in" in `REFERENCE-3D.md`.
+**Switches.** `GTA2_SOUND_LOG=3` logs late and slow sound buffers; `GTA2_SOUND_MUTE=1` opens the real device and plays silence.
+**Left.** The launcher takes a rocket and then shows a magazine. In VR the left hand of a two-handed hold still lies under the barrel, not round the magazine.
+
+## Turn 1137 — Shadows by the width and the distance of their light; steps and relief that reach far up a ramp
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/shader/core.glsl`, `port/3D/shader/lighting.glsl`, `port/3D/shader/world_frag_main.glsl`, `port/3D/pass3d.cpp`, `port/3D/frame3d.cpp`
+- **Verified:** hidden games before and after, Vulkan and OpenGL: 7, 9, 12, 15, 17, 18.5, 19.3, 22 and 1 o'clock, fair and overcast; lamps at night; a car close by; the
+  ramp at 225,63–70 by day and night. `check_shaders`: all sound on the four profiles. A creeping camera over the steps: as steady as before (12.61 and 12.62).
+  **Not looked at:** a phone, VR, the picture of PATH TRACING.
+
+**Asked for by the owner:** the density, brightness, position and softness of shadows by the source of light and the hour; the relief and parallax to reach further,
+at least on steps.
+**Now** see "Shadows by the width of their light" and "Steps and relief far off" in `REFERENCE-3D.md`.
+**Cost** (GPU, the stage "world and sky", before and after): RX 9070 XT 0.50 to 0.60 ms at the ramp, 0.69 to 0.81 in a street, 1.06 to 1.35 there at night;
+Radeon 610M (HIGH, scale 0.75) 13.9 to 15.0, 18.2 to 19.6 and 27.2 to 29.1 ms.
+
+## Turn 1138 — The faces a top-down map leaves out are found by the game, on any map
+
+- **Date:** 2026-12-31
+- **Area:** renderer | tools
+- **Files:** `port/3D/face_fill.{cpp,hpp}`, `port/3D/world3d_bake.cpp`, `port/tests/test_face_fill.cpp`, `port/{CMakeLists.txt,cmake3d.cmake,stage_assets.cmake}`,
+  `port/android/app/build.gradle.kts`, `tools/editor3d/{mapeditor3d,autofill}.py`, `tools/testmap/make_archipelago.py`; `assets/facefills/` is gone
+- **Verified:** all 17 maps started hidden: the game's faces are row for row those of the Python rule with the map's true style. Pictures of 15 maps without fills, with the old
+  sheets where they differed, and with the rule. A map of `make_archipelago.py`, which the game knows nothing of: 2 552 faces. A CSV that removes, changes and adds a face.
+  **Not tried:** a map from the community, a phone, Windows, the map editor's window.
+
+**Asked for by the owner:** the undersides and walls without a CSV per map, so that maps by the community have them too.
+**Now** see "`port/3D/world3d_bake.cpp` (turn 629" and `REG2_3D_EDITS` in `REFERENCE-3D.md`.
+**The sheets were wrong.** Those of lorne2e, mike1e, mike1m and mike1h were made with bil's style: the tool did not read `test1.seq`, where the bonus levels' styles are. The one
+of ste came from an atlas of the running game, where a script's door had taken the empty tile 1023.
+**Changed in the rule.** No floor under a deck when something is painted lower in the column (499 slabs in mid-air on ten maps), none by the tiles 992 to 1023.
+**Left.** A missing wall can get a tile with holes when the facade beside it has one: 300 of mike1h's 535 walls are lattice, bil has 108 such. As before this turn.
+One start of wil-multi ended in the graphics driver (`amdgpu: command stream overflowed`), after the level was built; five more starts did not.
+
+## Turn 1139 — The hero's two faces: European features
+
+- **Date:** 2026-12-31
+- **Area:** models (peds)
+- **Files:** `tools/models/blender/facemesh.py`, `tools/models/blender/build_ped.py`, `assets/models/peds/ped_158.glb`
+- **Verified:** renders of faces 8 and 9 from the front, 35 and 90 degrees before and after; the same three views in hidden games on OpenGL and
+  Vulkan. Mesh compared with the one before: the skin, lips and brows of the street faces 0 to 7 are the same; the shared dark glasses moved by up to
+  0.25 mm and the Krishna mark by 0.09 mm. **Not looked at:** VR, a phone, the hero in a mask or in glasses.
+
+**Asked for by the owner:** the CLASSIC and the NEW hero looked Asian; they are to look European.
+**Cause.** Narrow lids with a raised outer corner, wide cheekbones, a flat midface and a low root of the nose.
+**Now.** Three new traits, `root`, `orbit` and `turned` (`06-peds.md`), and new values for faces 8 and 9: a higher, narrower nose, deeper eyes
+with a visible lid crease, more open lids, a level eye, narrower cheekbones. CLASSIC keeps the scowl and the square jaw, NEW the calm face.
+**Fixed on the way.** The eyeball came through the flat iris disc as a white patch under the pupil; the disc has a second ring now
+(`eye_disc`). Only `ped_158.glb` was rebuilt; the other pedestrian models get it at their next build.
+**Release.** In the packages of turn 1138.
+
+## Turn 1140 — Tiles and models take the light as materials: glints, sky, sun on people
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/shader/core.glsl`, `port/3D/shader/lighting.glsl`, `port/3D/shader/models.frag.glsl`, `port/3D/shader/world_frag_main.glsl`
+- **Verified:** hidden games before and after on Vulkan: two streets, a wall close by, the hero near and far and a car, at 9, 12, 17 and 22 o'clock; OpenGL, rain and
+  PATH TRACING at 9, 17 and 23. `check_shaders`: all sound on the four profiles. A creeping camera where nothing drives past: 13.0 and 13.3 on low-sun
+  paving, 0.54 and 0.53 under lamps (after and before). A pistol in the first person at 12, 17 and 22.
+  **Not looked at:** a phone, VR, the other weapons and the pickups close by.
+
+**Asked for by the owner:** textures and models should catch the light more naturally and realistically.
+**Found.** A pedestrian looked the same at nine, at noon and at five: 62 % of their light came from a fixed side, in the shade as well. The glints were Blinn-Phong
+without a Fresnel, added as screen colour. In the shade a wall's relief was nearly gone, as the sky's light knew only up and down.
+**Now** see "How surfaces take the light" in `REFERENCE-3D.md`.
+**Cost** (GPU, "world and sky", before and after, by day and under lamps): RX 9070 XT 0.82 to 0.81 and 1.49 to 1.57 ms (the runs under lamps
+differ by 0.1 ms among themselves); Radeon 610M (HIGH, scale 0.75) 19.7 to 20.4 and 32.6 to 32.8 ms. Two runs of each on the final build.
+
+## Turn 1141 — Car interiors: closed truck cabs, no floor under the bumpers
+
+- **Date:** 2026-12-31
+- **Area:** models
+- **Files:** `tools/models/carsmith/car.py`, `interior.py`, `parts.py`, `trucks.py`, `assets/models/cars`
+- **Verified:** the whole fleet rebuilt; every model seen from the driver's eye and from behind and in front, by material; `cabincheck.py` and
+  `carcheck.py` flag nothing, `pixelcheck.py` 0.56 % missing and 0.62 % extra; four cars built damaged. Hidden game on Vulkan with PATH TRACING,
+  full turns at three pitches: Hot Dog Van, Wellard and Pickup before and after; Fire Truck, Land Roamer and Furore GT after.
+  **Not looked at:** VR, a phone.
+
+**Asked for by the owner:** a black blob on the window of the Hot Dog Van when the camera turns in first person (the head model?), and floors that stick
+out at the rear bumpers.
+**Found.** Not the head: the picture is the same without the driver's body. The bun on the roof came through the cab's ceiling (23-26, 85); the two rear
+windows looked at the dark front wall of the load, and black slits stood at both rear corners (4, 7, 17, 21, 23-27, 52, 85; the slits in 58 and 63 too).
+In most other cars a black gap stood under the rear window, between the pane and the shelf (worst in 1, 22, 30, 31, 41, 69, 71, 82).
+The floors: the body's end walls stop above the pan, so pan and carpet looked out under the bumpers in most cars.
+**Now** see "The back of a truck's cab", "Under the rear window" and "The floor ends at the bumpers" in `14-carsmith.md`. Cars 41 and 69 (flat roofs and straight sides, another
+session's work of the same day) are in this release with both changes.
+**Release.** New `assets.pak` in `release-linux` and new car models in the APKs; the program is that of turn 1140.
+
+## Turn 1142 — Pickup and U-Jerk Truck: flat roofs, straight bodies
+
+- **Date:** 2026-12-31
+- **Area:** models
+- **Files:** `tools/models/carsmith/styles.py`, `hull.py`, `belly.py`, `car.py`, `assets/models/cars/car_041.glb`, `car_069.glb`
+- **Verified:** both models from eight sides, whole and with all damage done; a hidden game on Vulkan, behind the car and from above.
+  `cabincheck.py` flags nothing. 16 other cars built with and without the change: byte-identical. `pixelcheck.py`, before and after: pixels
+  missing 66 and 56, extra 39 and 131 of 3745 (the straight sides cover the notches of the sprite's edge).
+  From the driver's eye both cabins are as before.
+  **Not looked at:** VR, a phone.
+
+**Asked for by the owner:** flatten the roofs of the two cars and even out their bodies.
+**Found.** The roofs were domes (crown 0.10 and 0.13 of the height). The sides followed the steps of the sprite's edge: the U-Jerk Truck's went
+in by two pixels beside the bed. The tailgate stood above the walls of the bed, the bumpers were pressed into the notches between lamps and guards, and
+two dark floor plates stood ahead of the U-Jerk Truck's bumper.
+**Now.** New style field `even` (half width of a straight side): the outline is straight between its two ends (`Outline2D.straighten`), and
+`footprint.fit` and `belly.ease` press onto that line. Crown 0.025, windscreen and rear window heads at 0.99 of the height, tailgate level with the
+walls. `gutter=False` leaves out the moulding over a side window.
+
+## Turn 1143 — U-Jerk Truck: the raised roof, two headlamps a side and the lamps on the roof
+
+- **Date:** 2026-12-31
+- **Area:** models
+- **Files:** `tools/models/carsmith/styles.py`, `extras.py`, `car.py`, `assets/models/cars/car_069.glb`
+- **Verified:** seven views of the model, whole, and two with all damage done; a hidden game on Vulkan by day and by night with the engine running: all
+  six lamps light up and the beam starts ahead of the bumper. `cabincheck.py` and `carcheck.py` flag nothing. Ten other cars built with and
+  without the change to `lamps_front`: byte-identical. **Not looked at:** VR, a phone, one smashed lamp in the game.
+
+**Asked for by the owner:** the sprite draws a slight bulge on the roof and double lights.
+**Found.** The sprite has a panel 34 columns wide between two dark lines on the roof, with two white spots at its front, exactly where the game's own roof
+patch lies (`lamps.json`), and four lamps on the nose: large ones at column 21, small ones at column 11. The model had one lamp a side.
+**Now.** Three style fields: `roof_panel` (the middle of the roof pressed up, 0.009 cells here), `roof_lamps` and `lamps_in` (a second, smaller lamp a side).
+The roof lamps are of the headlamps' material: they light with the headlights, and a smashed headlight darkens the one on its side.
+**Afterwards.** The wall under the rear window (turn 1141) came out through the metal as a dark spike behind the doors of the U-Jerk Truck. `interior.shelf` now
+builds it row by row as wide as the shell for the cars with a bed or a canvas (22, 30, 41, 69). The body under the new roof and lamps is that of turn 1142: its
+sides stay within 0.13 px of a straight line.
+
+## Turn 1144 — First person: AIM looks through the sights of the gun; new sights and details on the gun models
+
+- **Date:** 2026-12-31
+- **Area:** weapons, input, models
+- **Files:** `tools/models/propsmith/weapons.py`, `assets/models/weapons`, `assets/models/objects/obj_200..210, 218`, `port/3D/models3d_draw.cpp/.hpp`,
+  `port/3D/frame3d.cpp/.hpp`, `port/src/twin_stick.cpp`
+- **Verified:** hidden games on Vulkan with all eight guns at the hip and through their sights at 12; the flamethrower and the silenced SMG on OpenGL at 22; the pistol,
+  the shotgun and the SMG with a look up and down and a shot at 12, 17 and 22; the pistol and both SMGs walking (AIM on the right mouse button and on the pad's LT), a change of
+  weapon while aiming, and the view from behind. **Not looked at:** VR, a phone, the steering of the zoomed view by hand.
+
+**Asked for by the owner:** better weapon models with better sights, to aim through them with the right mouse button in first person.
+**Now.** See "Through the sights" in `REFERENCE-3D.md` and "Sights" in `models-kb/07-weapons-and-pickups.md`. The reticle is hidden while the gun is up. Shots go where
+they went before: to the middle of the picture. The view from behind keeps its aim camera and its reticle.
+**Afterwards.** The silenced SMG had a reflex sight at first; the owner wants the plain SMG's sights on it, so both are drawn by `smg_body` and share one entry in `SightsOf`.
+
+## Turn 1145 — The fire truck's water, a shock wave and flying points in the 3D view, a straight wrist under the pump
+
+- **Date:** 2026-12-31
+- **Area:** effects, shaders, weapons, HUD
+- **Files:** `port/3D/shader/lighting.glsl`, `models_sprite.frag.glsl`, `post.frag.glsl`, `port/3D/vulkan3d/post_frame.glsl`, `port/3D/pass3d.cpp/.hpp`,
+  `port/3D/frame3d.cpp/.hpp`, `port/3D/models3d_draw.cpp`, `port/src/blastextras.cpp/.hpp`, `port/src/effect_looks.cpp/.hpp`, `port/patches/Game.cpp.patch`
+- **Verified:** hidden games on Vulkan and OpenGL: the fire truck's jet from the driver's eyes at 23; a blast and a popup of 1500 points on foot at 13 and 23, from behind and in
+  first person; the points of a real kill; the shotgun and the flamethrower at the hip, through the sights, walking and firing. **Not looked at:** VR, a phone, several blasts at once, the grip from the front.
+
+**Asked for by the owner:** the water of the fire truck looks wrong (the panes?), a shock wave in 3D and flying points, and the unnaturally bent hand on the shotgun and the flamethrower.
+**Found.** Not the panes. `Shade` turns a normal towards the eye, and a quad of smoke or spray has one that points up: below the horizon it was lit as the street is, above it as
+an underside, four times darker, with a straight line between them. All smoke and dust had it. The jet's height followed the game's particle, which climbs as it flies, so its splash
+rings hung over the road. The points were switched off in the 3D view, for they are placed with the top-down camera. The left wrist was bent by 51 degrees at the hip and by 109 through the sights.
+**Now.** See "Shock waves, flying points and lit spray (turn 1145)" in `REFERENCE-3D.md`. The wrist: 16 degrees at the hip, 25 through the sights.
+**Afterwards.** The owner still saw a bent hand and wanted the points in the street and not on the HUD: both were redone in turn 1146, and `Game.cpp.patch` is gone.
+
+## Turn 1146 — Points that fly over the body or the car, flames up and down in a narrow jet, a natural grip, no cut weapons
+
+- **Date:** 2026-12-31
+- **Area:** effects, weapons, mod menu
+- **Files:** `port/3D/frame3d.cpp/.hpp`, `port/3D/models3d_draw.cpp/.hpp`, `port/src/shot3d.cpp/.hpp`, `port/src/effect_looks.cpp`, `port/src/particles.cpp/.hpp`,
+  `port/src/modmenu.cpp`, `port/patches/Particle_4C.cpp.patch`
+- **Verified:** hidden games on Vulkan at 13 and OpenGL at 22 and 23: points ahead, over the walking player, over his moving car and for cars he hit; the flamethrower level, up and down in first person and from behind;
+  the shotgun's and the flamethrower's grip at the hip, through the sights, up, down and walking (Vulkan); INFINITE AMMO on, off and on again with a cut weapon in hand. **Not looked at:** VR, a phone, a flame hitting somebody on another level, a network game.
+
+**Asked for by the owner:** the hand on the shotgun and the flamethrower is still bent; the points belong to the ped or the vehicle in 3D and not to the HUD; the flamethrower should fire up and down, in a condensed narrow stream as in the
+top-down view; INFINITE AMMO also gives the cut weapons, the letters K L M N O.
+**Now.** See "Points in the street, aimed flames, the grip under a pump (turn 1146)" in `REFERENCE-3D.md`.
+**Afterwards (turn 1147).** The arms were still wrong: the grip fix of this turn moved the shoulder instead of posing the bones. Replaced in turn 1147.
+
+## Turn 1147 — Arms on a gun are posed by their bones, as a human's
+
+- **Date:** 2026-12-31
+- **Area:** weapons, skeleton
+- **Files:** `port/vr/vr_arm.hpp`, `port/3D/models3d_draw.cpp`, `port/tests/test_vr.cpp`
+- **Verified:** hidden games on Vulkan: pistol, SMG, shocker, shotgun, flamethrower and the pair of pistols in first person at the hip, up, down, walking and through the sights; the first five and the rocket launcher
+  from four sides, carried and aimed; the shotgun and the flamethrower on OpenGL too. **Not looked at:** VR, a phone, women's bodies and other builds with these guns.
+
+**Asked for by the owner:** the hands on the flamethrower and the shotgun are still broken; work with the bones alone instead of twisting the model, make new ones if they are wrong; they must be and work as a human's.
+**Now.** See "Arms on a gun, by their bones (turn 1147)" in `REFERENCE-3D.md`.

@@ -24,6 +24,11 @@ void Finish();
 // game's own frame (the loading picture's flips come before), and the mixer held since Begin goes on with it.
 void AfterFlip();
 
+// reG2-3D (turn 1136): the local player's input word, once a step. A click or a key pressed while the level loads belongs
+// to the loading picture: it used to wait in the keyboard's queue, and the first step made a punch of it. A control other
+// than the four directions counts again once it has been let go in the game.
+u32 InputWord(u32 inputs);
+
 // True from Begin to Finish: the frames drawn then are the loading screen, not the game's, so the top-down lighting
 // pass must stay out of them (its level bake needs the booted map, and Begin's frame is drawn before BootGame).
 bool Active();

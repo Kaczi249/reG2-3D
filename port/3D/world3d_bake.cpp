@@ -12,8 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include "block_face.hpp"
-#include "asset_pack.hpp"
-#include "../compat/src/port_platform.hpp" // port_ApkAsset
+#include "face_fill.hpp"
 
 // Turn 295: the game's per-face tile shade (MapRenderer::set_shading_lev) — the top-down view's own face colours,
 // read here where MapRenderer.hpp is already the first include.
@@ -56,7 +55,7 @@ bool FaceShadeGroups(float pGroups[8])
 
 namespace PortWorldBake
 {
-// Turn 680: the fill records as loaded (facefills_<map>.csv), keyed by block face, so the coordinates HUD can say
+// Turn 680: the fill records as painted (face_fill.hpp, facefills_<map>.csv), keyed by block face, so the coordinates HUD can say
 // which record painted the face under the reticle and with what tile, rotation and flip.
 struct FillRecord
 {
@@ -501,7 +500,7 @@ bool IsWaterLid(u16 lid)
                         sWaterNumbers.end());
 }
 
-// A row of the map editor's fill data (the end of Bake), kept for the bakes of a part of the level.
+// A face the bake paints of its own (the end of Bake), kept for the bakes of a part of the level.
 struct FillRow
 {
     unsigned char mX, mY, mLevel, mSide;
@@ -563,8 +562,8 @@ bool ChangedAreas(int shift, std::vector<int>* pAreas, std::vector<int>* pColumn
 // gap fills, per-cell paving, the fallback floor, tree models) was removed in turn 629; what is missing in 3D is now
 // measured in the map editor (tools/editor3d) from the map data itself.
 //
-// The one thing the bake adds is a face a person painted in that editor: `data/edits3d_<map>.csv` (or the file
-// REG2_3D_EDITS names), one row per face `x,y,level,side,tile,word`. Those triangles are marked as the bake's own
+// The one thing the bake adds are the faces the map leaves out because nobody sees them from above (face_fill.hpp),
+// and those a person painted in that editor (`data/facefills_<map>.csv`). Those triangles are marked as the bake's own
 // (SetCaptureFromBake), so the top-down view never shows them (world3d.cpp leaves bake batches out of it).
 //
 // With `pAreas` only those areas are baked (ChangedAreas), by the same steps: the walk goes over their cells and the ring
@@ -1722,117 +1721,98 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
             }
         }
     }
-    // Turn 662: the map editor's fill data (tools/editor3d) — a plain English CSV read at runtime, so a fix is an
-    // edit to the data file and needs no rebuild. One row per face to paint, columns by name, any order:
-    //   x,y,level,face,tile,rotation,flip,slope,kind,source
+    // Turn 1138: the faces the map leaves out are found here, from the level's own blocks (face_fill.hpp), so every map
+    // has them. Up to then they were read from one CSV per map, made beforehand by the same rule.
+    // Corrections by hand lie over them: data/facefills_<map>.csv (written by tools/editor3d), a plain English CSV read
+    // at runtime, one row per face to paint, columns by name, any order:
+    //   x,y,level,face,tile,rotation,flip,slope,kind,source,shade
     // `face` is left|right|top|bottom|lid|underside|diagonal (0..6 also read); `tile` the 1..1023 tile of the
-    // map's style; `rotation` 0..3 quarter turns and `flip` 0/1 mirror the tile (the face word's mode bits);
-    // `slope` is flat (the cell's storey) or ramp (the face follows the block's gradient slope — only on a ramp
-    // block). `kind` and `source` are notes for analysis and are ignored here. Files looked for: data/facefills_
-    // <map>.csv, then assets/facefills/<map>.csv, then the older positional data/edits3d_<map>.csv
-    // (x,y,level,side,tile,word). REG2_3D_EDITS=<path> reads another file, REG2_3D_EDITS=0 turns the pass off.
-    // The face is drawn over the map's own by 0.02 along its normal and marked as the bake's own, so the top-down
-    // view (the game's own picture) never shows it. No file, no faces — nothing is added.
-    char editPath[512] = "";
+    // map's style, 0 takes the rule's face away; `rotation` 0..3 quarter turns and `flip` 0/1 mirror the tile (the face
+    // word's mode bits); `slope` is flat (the cell's storey) or ramp (the face follows the block's gradient slope — only
+    // on a ramp block). `kind` is a note. A row whose `source` is `rule` is what the rule wrote into the older files and
+    // is left out: the rule's own answer may be a newer one. Without that file the older positional
+    // data/edits3d_<map>.csv (x,y,level,side,tile,word) is read. REG2_3D_EDITS=<path> paints that file alone, every
+    // row of it and without the rule, REG2_3D_EDITS=0 turns the pass off. REG2_3D_FILLDUMP=<path> writes what is
+    // painted as such a CSV.
+    // The face is marked as the bake's own, so the top-down view (the game's own picture) never shows it.
     const char* pEditsEnv = getenv("REG2_3D_EDITS");
-    const bool editsOff = pEditsEnv != NULL && strcmp(pEditsEnv, "0") == 0;
     int skipped = 0;
     if (whole)
     {
         sFillRows.clear();
-        // A file of the asset pack: the pack's stream, and where the file starts and ends in it.
-        FILE* pPacked = NULL;
-        long packStart = 0;
-        long packEnd = -1;
-        std::string packName;
-        if (!editsOff)
+        sFillRecords.clear();
+        const bool only = pEditsEnv != NULL && pEditsEnv[0] != '\0'; // the file named there, or nothing
+        int byRule = 0, byHand = 0;
+        std::map<unsigned int, std::pair<FillRow, std::string>> rows; // by FillKey: level, y, x, side
+        const Uint64 started = SDL_GetTicksNS();
+        if (!only)
         {
-            if (pEditsEnv && pEditsEnv[0] != '\0')
+            std::vector<PortFaceFill::Block> blocks(PortFaceFill::Index(0, 0, PortFaceFill::kLevels));
+            for (int level = 0; level < PortFaceFill::kLevels; level++)
             {
-                snprintf(editPath, sizeof(editPath), "%s", pEditsEnv);
+                for (int y = 0; y < PortFaceFill::kSize; y++)
+                {
+                    for (int x = 0; x < PortFaceFill::kSize; x++)
+                    {
+                        if (const gmp_block_info* pBlock = gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y),
+                                                                                      static_cast<u8>(level)))
+                        {
+                            blocks[PortFaceFill::Index(x, y, level)] = {
+                                {pBlock->mLeft, pBlock->mRight, pBlock->mTop, pBlock->mBottom, pBlock->mLid},
+                                pBlock->mArrows, pBlock->mSlopeType, true};
+                        }
+                    }
+                }
             }
-            else
+            const auto cutOut = [&](int tile) {
+                const STexture* pTile = resolveTile(static_cast<u16>(tile));
+                return !pTile || tileCutOut(pTile);
+            };
+            for (const PortFaceFill::Fill& fill : PortFaceFill::ComputeFaceFills(blocks, cutOut))
             {
-                // The map being played; the registry's debug `mapname` is only set when a level is started without the menu.
-                std::string base(gGameSession.GetMapName());
-                const size_t slash = base.find_last_of("\\/");
-                if (slash != std::string::npos)
+                rows[FillKey(fill.mX, fill.mY, fill.mLevel, fill.mSide)] = {
+                    {fill.mX, fill.mY, fill.mLevel, fill.mSide, fill.mWord, fill.mRamp,
+                     fill.mShade < 0 ? PortWorld3D::kBakeShadeFromNormal : -static_cast<float>(fill.mShade + 1)},
+                    PortFaceFill::KindName(fill.mKind)};
+            }
+            byRule = static_cast<int>(rows.size());
+        }
+        const float ruleMs = static_cast<float>(SDL_GetTicksNS() - started) / 1e6f;
+        // The map being played; the registry's debug `mapname` is only set when a level is started without the menu.
+        std::string base(gGameSession.GetMapName());
+        base = base.substr(base.find_last_of("\\/") + 1); // npos + 1 is 0
+        base = base.substr(0, base.rfind('.'));
+        std::string editPath;
+        FILE* pEdits = NULL;
+        if (only)
+        {
+            editPath = pEditsEnv;
+            pEdits = editPath != "0" ? fopen(editPath.c_str(), "rb") : NULL;
+            if (!pEdits && editPath != "0")
+            {
+                fprintf(stderr, "[render3d] map fills: cannot read %s\n", pEditsEnv);
+            }
+        }
+        else if (!base.empty())
+        {
+            for (const char* pStart : {"data/facefills_", "data/edits3d_"})
+            {
+                if (!pEdits)
                 {
-                    base = base.substr(slash + 1);
-                }
-                const size_t dot = base.rfind('.');
-                if (dot != std::string::npos)
-                {
-                    base = base.substr(0, dot);
-                }
-                if (!base.empty())
-                {
-                    // The data folder first (a per-map fix there wins), then the copy that ships next to the
-                    // binary (assets/facefills/<map>.csv), then the older positional edits3d_<map>.csv.
-                    char probes[4][512];
-                    int probeCount = 0;
-                    snprintf(probes[probeCount++], sizeof(probes[0]), "data/facefills_%s.csv", base.c_str());
-                    packName = "facefills/" + base + ".csv";
-                    if (const char* pBasePath = SDL_GetBasePath())
-                    {
-                        snprintf(probes[probeCount++], sizeof(probes[0]), "%sassets/facefills/%s.csv", pBasePath,
-                                 base.c_str());
-                    }
-                    snprintf(probes[probeCount++], sizeof(probes[0]), "assets/facefills/%s.csv", base.c_str());
-                    snprintf(probes[probeCount++], sizeof(probes[0]), "data/edits3d_%s.csv", base.c_str());
-                    for (int c = 0; c < probeCount && editPath[0] == '\0'; c++)
-                    {
-                        // After the data folder's own file: the asset pack beside the binary (asset_pack.hpp).
-                        long packSize = 0;
-                        if (c == 1 && (pPacked = PortAssetPack::OpenStdio(packName.c_str(), &packStart, &packSize)) != NULL)
-                        {
-                            packEnd = packStart + packSize;
-                            break;
-                        }
-                        FILE* pProbe = fopen(probes[c], "rb");
-                        if (pProbe)
-                        {
-                            fclose(pProbe);
-                            snprintf(editPath, sizeof(editPath), "%s", probes[c]);
-                        }
-                    }
-                    // Turn 1031: in the APK the file is no file; it is copied out first.
-                    if (!pPacked && editPath[0] == '\0' && !port_ApkAsset(("facefills/" + base + ".csv").c_str(), editPath,
-                                                               sizeof(editPath)))
-                    {
-                        snprintf(editPath, sizeof(editPath), "%s", probes[0]);
-                    }
+                    editPath = pStart + base + ".csv";
+                    pEdits = fopen(editPath.c_str(), "rb");
                 }
             }
         }
-        FILE* pEdits = pPacked ? pPacked : (editPath[0] ? fopen(editPath, "rb") : NULL);
-        if (pPacked)
-        {
-            snprintf(editPath, sizeof(editPath), "%s/%s", PortAssetPack::kRoot, packName.c_str());
-        }
-        // A line of the file; in the pack the file ends before the stream does.
-        const auto readLine = [&](char* pLine, int size) -> bool {
-            if (packEnd < 0)
-            {
-                return fgets(pLine, size, pEdits) != NULL;
-            }
-            const long at = ftell(pEdits);
-            if (at < 0 || at >= packEnd || !fgets(pLine, static_cast<int>(SDL_min(static_cast<long>(size), packEnd - at + 1)), pEdits))
-            {
-                return false;
-            }
-            return true;
-        };
         if (pEdits)
         {
-            sFillRecords.clear();
             // Rows are read by column name off the header; a file whose first line is not a header is the older
             // positional form x,y,level,side,tile,word.
             int colX = 0, colY = 1, colLevel = 2, colFace = 3, colTile = 4, colWord = 5;
-            int colRotation = -1, colFlip = -1, colSlope = -1, colKind = -1, colShade = -1;
+            int colRotation = -1, colFlip = -1, colSlope = -1, colKind = -1, colSource = -1, colShade = -1;
             bool newFormat = false;
             char line[512];
-            if (readLine(line, sizeof(line)))
+            if (fgets(line, sizeof(line), pEdits))
             {
                 char headerBuf[512];
                 snprintf(headerBuf, sizeof(headerBuf), "%s", line);
@@ -1853,16 +1833,17 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
                         else if (strcmp(cols[c], "slope") == 0) colSlope = c;
                         else if (strcmp(cols[c], "word") == 0) colWord = c;
                         else if (strcmp(cols[c], "kind") == 0) colKind = c;
+                        else if (strcmp(cols[c], "source") == 0) colSource = c;
                         else if (strcmp(cols[c], "shade") == 0) colShade = c;
                     }
                     newFormat = colX >= 0 && colY >= 0 && colLevel >= 0 && colFace >= 0 && colTile >= 0;
                 }
                 if (!newFormat)
                 {
-                    fseek(pEdits, packStart, SEEK_SET);
+                    fseek(pEdits, 0, SEEK_SET);
                 }
             }
-            while (readLine(line, sizeof(line)))
+            while (fgets(line, sizeof(line), pEdits))
             {
                 char rowBuf[512];
                 snprintf(rowBuf, sizeof(rowBuf), "%s", line);
@@ -1873,20 +1854,22 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
                 {
                     continue;  // a blank line or a comment
                 }
+                if (!only && strcmp(CsvField(fields, n, colSource), "rule") == 0)
+                {
+                    continue;
+                }
                 const int x = atoi(xText);
                 const int y = atoi(CsvField(fields, n, colY));
                 const int lvl = atoi(CsvField(fields, n, colLevel));
                 const int side = FaceIndex(CsvField(fields, n, colFace));
                 const int tile = atoi(CsvField(fields, n, colTile));
-                int rotation = 0;
-                int flip = 0;
                 bool rampFaceFlag = false;
                 float shade = PortWorld3D::kBakeShadeFromNormal;
                 u16 word = 0;
                 if (newFormat)
                 {
-                    rotation = atoi(CsvField(fields, n, colRotation)) & 3;
-                    flip = atoi(CsvField(fields, n, colFlip)) != 0 ? 1 : 0;
+                    const int rotation = atoi(CsvField(fields, n, colRotation)) & 3;
+                    const int flip = atoi(CsvField(fields, n, colFlip)) != 0 ? 1 : 0;
                     rampFaceFlag = strcmp(CsvField(fields, n, colSlope), "ramp") == 0;
                     word = static_cast<u16>((tile & 0x3FF) | (flip << 13) | (rotation << 14));
                     // The face-shade group of the map face the tile came from (0..7, blank when unknown): the top-down
@@ -1902,28 +1885,53 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
                     word = static_cast<u16>(strtoul(CsvField(fields, n, colWord), NULL, 16) & 0xFFFF);
                 }
                 if (x < 0 || x > 255 || y < 0 || y > 255 || lvl < 0 || lvl > 7 || side < 0 || side > 6 ||
-                    tile <= 0 || tile > static_cast<int>(block_face::tile_idx_mask))
+                    tile < 0 || tile > static_cast<int>(block_face::tile_idx_mask))
                 {
                     skipped++;
                     continue;
                 }
+                byHand++;
+                if (tile == 0)
                 {
-                    FillRecord& rec = sFillRecords[FillKey(x, y, lvl, side)];
-                    rec.mTile = static_cast<unsigned short>(tile);
-                    rec.mRotation = static_cast<unsigned char>((word >> 14) & 3);
-                    rec.mFlip = static_cast<unsigned char>((word >> 13) & 1);
-                    snprintf(rec.mKind, sizeof(rec.mKind), "%s", CsvField(fields, n, colKind));
+                    rows.erase(FillKey(x, y, lvl, side));
+                    continue;
                 }
-                sFillRows.push_back({static_cast<unsigned char>(x), static_cast<unsigned char>(y),
-                                     static_cast<unsigned char>(lvl), static_cast<unsigned char>(side), word,
-                                     rampFaceFlag, shade});
+                rows[FillKey(x, y, lvl, side)] = {{static_cast<unsigned char>(x), static_cast<unsigned char>(y),
+                                                  static_cast<unsigned char>(lvl), static_cast<unsigned char>(side), word,
+                                                  rampFaceFlag, shade},
+                                                 CsvField(fields, n, colKind)};
             }
             fclose(pEdits);
         }
-        else if (pEditsEnv && pEditsEnv[0] != '\0' && !editsOff)
+        const char* pDump = getenv("REG2_3D_FILLDUMP");
+        FILE* pOut = pDump && pDump[0] != '\0' ? fopen(pDump, "w") : NULL;
+        if (pOut)
         {
-            fprintf(stderr, "[render3d] map edits: cannot read %s\n", editPath);
+            fprintf(pOut, "x,y,level,face,tile,rotation,flip,slope,kind,source,shade\n");
         }
+        for (const auto& [key, row] : rows)
+        {
+            const FillRow& face = row.first;
+            FillRecord& rec = sFillRecords[key];
+            rec.mTile = static_cast<unsigned short>(face.mWord & block_face::tile_idx_mask);
+            rec.mRotation = static_cast<unsigned char>((face.mWord >> 14) & 3);
+            rec.mFlip = static_cast<unsigned char>((face.mWord >> 13) & 1);
+            snprintf(rec.mKind, sizeof(rec.mKind), "%s", row.second.c_str());
+            sFillRows.push_back(face);
+            if (pOut)
+            {
+                static const char* const kFaces[7] = {"left", "right", "top", "bottom", "lid", "underside", "diagonal"};
+                const std::string shade = face.mShade >= -8.0f ? std::to_string(static_cast<int>(-face.mShade) - 1) : "";
+                fprintf(pOut, "%d,%d,%d,%s,%d,%d,%d,%s,%s,,%s\n", face.mX, face.mY, face.mLevel, kFaces[face.mSide],
+                        rec.mTile, rec.mRotation, rec.mFlip, face.mRamp ? "ramp" : "flat", rec.mKind, shade.c_str());
+            }
+        }
+        if (pOut)
+        {
+            fclose(pOut);
+        }
+        fprintf(stderr, "[render3d] map fills of %s: %d faces by the rule in %.1f ms, %d rows of %s\n", base.c_str(), byRule,
+                ruleMs, byHand, pEdits ? editPath.c_str() : "no file");
     }
     if (!sFillRows.empty())
     {
@@ -1951,7 +1959,7 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
             const bool editFlat = editShape == 0 || editShape == 0xFC;
             const bool editRamp = !editFlat && editShape < 0xB4;  // a gradient slope block
             const bool rampFace = editRamp && side <= 4 && rampFaceFlag;
-            // Turn 696: the CSV is the truth — every row is drawn as it says. The block's shape only picks the
+            // Turn 696: the row is the truth — every row is drawn as it says. The block's shape only picks the
             // corners (the ramp's slope for slope = ramp, the diagonal's for face 6, the footprint for the
             // underside), never whether the face exists: a face the file names is drawn even where the old
             // shape guard would have skipped it, so a fix is a line in the file, not a rebuild.
@@ -2205,7 +2213,7 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
         PortWorld3D::EndCapture();
         if (whole)
         {
-            fprintf(stderr, "[render3d] map edits: %d faces painted from %s (%d skipped)\n", painted, editPath, skipped);
+            fprintf(stderr, "[render3d] map fills: %d faces painted (%d skipped)\n", painted, skipped);
         }
     }
     PortWorld3D::MergeNeonTiles();

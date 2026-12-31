@@ -115,6 +115,11 @@ struct WorldParams
     // Turn 1005: the colour target in half floats (PortPass3D::HdrOn); the post pass writes the 8-bit picture.
     bool mHdr;
     float mGather[PortPass3D::kGatherRows][4];
+    // Temporal anti-aliasing (vk3d_taa.inl) ahead of the post pass, and the size it brings the picture to (0: the target's).
+    bool mWithTaa;
+    float mTaa[PortPass3D::kTaaRows][4];
+    int mOutWidth, mOutHeight;
+    bool mTaaJoin; // the light gather goes over the picture ahead of it (join.comp.glsl), not in the post pass
     // Turn 321: the finished picture goes into the shared frame (SharedFrameFor) instead of the readback buffer — the
     // GL composite imports its file descriptor as a texture. Ignored when the device cannot export one or when a PNG
     // was asked for.
@@ -175,6 +180,8 @@ bool SharedFrameWritten();
 // was pending. The frame path defers its picture shot so the next frame's composite waits here instead of the frame
 // stalling on the GPU.
 bool WaitDeferredShot();
+// The temporal anti-aliasing could not be built on this device.
+bool TaaRefused();
 // Renders the shot and reads the colour image back: to a PNG when pPngPath names one, and/or as raw RGBA8 rows
 // (top-down, the Vulkan orientation) into pPixels — the per-frame path uploads those into a GL texture.
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath,

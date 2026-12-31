@@ -1185,7 +1185,8 @@ def skull_at_widest(y):
 # The expression is the face's own too: `lids` is how far the eye is open, `tilt` how much higher its outer corner stands,
 # `droop` how far the corners of the mouth hang, `fold` the crease from the nose to the mouth, `frown` the furrows
 # between the brows, `ridge` the weight of the brow ridge and `brow` the brow itself: how much lower its inner end lies,
-# how much higher its outer one, how thick it is.
+# how much higher its outer one, how thick it is. `stubble` is the shadow of a beard shaved yesterday, `worn` the bags under
+# the eyes and the lines beside them.
 FACE_TRAITS = [
     dict(bridge=1.00, nose_w=1.00, nose_len=1.00, tip=1.00, lips=1.00, cheek=1.0, hollow=0.8, chin=1.0, mouth=0.264),
     dict(bridge=1.05, nose_w=1.16, nose_len=0.98, tip=1.02, lips=0.85, cheek=1.2, hollow=0.7, chin=1.3, mouth=0.297,
@@ -1204,14 +1205,16 @@ FACE_TRAITS = [
          lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
     # the hero (8): the glare of GTA2's cover (turn 1072): heavy brows drawn down over narrow eyes, deep folds from a
     # broad nose to a wide mouth whose corners hang
-    dict(bridge=1.22, nose_w=1.20, nose_len=1.00, tip=1.04, lips=0.76, cheek=1.6, hollow=1.0, chin=1.6, mouth=0.297,
-         lids=0.74, tilt=0.030, droop=0.80, fold=2.2, frown=1.0, ridge=1.9, brow=(0.046, 0.012, 1.30)),
+    dict(bridge=1.38, nose_w=1.04, nose_len=1.06, tip=1.08, lips=0.84, cheek=0.7, hollow=1.35, chin=1.5, mouth=0.276,
+         root=1.0, orbit=1.0, turned=0.8,
+         lids=0.92, tilt=-0.010, droop=0.45, fold=1.9, frown=0.75, ridge=1.95, brow=(0.036, -0.014, 1.45), stubble=0.25, worn=1.0),
     # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
     # a thin level mouth
-    dict(bridge=1.18, nose_w=0.98, nose_len=1.05, tip=1.02, lips=0.74, cheek=1.0, hollow=1.35, chin=1.25, mouth=0.270,
-         lids=0.80, tilt=0.004, droop=0.15, fold=0.9, frown=0.18, ridge=1.35, brow=(0.022, -0.016, 1.45)),
+    dict(bridge=1.30, nose_w=0.89, nose_len=1.07, tip=1.07, lips=0.84, cheek=0.6, hollow=1.45, chin=1.30, mouth=0.258,
+         root=1.0, orbit=0.9, turned=1.0,
+         lids=0.98, tilt=-0.010, droop=0.12, fold=1.0, frown=0.10, ridge=1.60, brow=(0.018, -0.022, 1.35), stubble=0.13, worn=0.4),
 ]
-FACE_DEFAULTS = dict(soft=0.0, lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0))
+FACE_DEFAULTS = dict(soft=0.0, root=0.0, orbit=0.0, turned=0.0, lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0), stubble=0.0, worn=0.0)
 for _t in FACE_TRAITS:
     for _k, _v in FACE_DEFAULTS.items():
         _t.setdefault(_k, _v)
@@ -1245,8 +1248,8 @@ def bell(v, c, w):
     return math.exp(-((v - c) / w) ** 2)
 
 
-def skin_shade(face_id, x, Y):
-    """The shade a crease of the face lies in (the baked one is too coarse for them): 1 is none."""
+def skin_shade(face_id, x, Y, a=0.0):
+    """The shade a crease of the face lies in (the baked one is too coarse for them): 1 is none. `a` is the ring angle."""
     t, ax = FACE_TRAITS[face_id], abs(x)
     if Y > 0.40:
         return 1.0
@@ -1262,6 +1265,15 @@ def skin_shade(face_id, x, Y):
     d += 0.05 * t["hollow"] * bell(ax, 0.50, 0.13) * bell(Y, -0.38, 0.13)
     d += 0.10 * bell(Y, -0.675, 0.035) * bell(x, 0.0, 0.17)                                        # under the lip
     d += 0.10 * max(0.0, t["droop"]) * bell(ax, t["mouth"] * 1.12, 0.035) * bell(Y, SEAM_Y - 0.075, 0.050)
+    if t["stubble"] > 0.0:
+        # the upper edge of a beard: under the nose, down round the corner of the mouth, up along the cheek to the ear
+        edge = float(np.interp(ax, (0.0, 0.22, 0.31, 0.40, 0.56, 0.70), (-0.375, -0.42, -0.51, -0.51, -0.42, -0.28)))
+        soft = 0.04 + 0.10 * step(0.18, 0.40, ax)
+        grown = (1.0 - step(edge - soft, edge + soft, Y)) * (1.0 - step(0.70, 1.18, abs(a)))
+        grown *= 1.0 - 0.75 * bell(ax, 0.0, 0.035) * bell(Y, -0.42, 0.05)          # the groove over the lip is bare
+        d += t["stubble"] * grown * (0.86 + 0.28 * _jitter(int(ax * 260) * 31 + int((Y + 2.0) * 260), 3))
+    d += 0.13 * t["worn"] * bell(ax, EYE_X, 0.13) * bell(Y, -0.085 - 0.10 * (ax - EYE_X) ** 2, 0.022)
+    d += 0.09 * t["worn"] * bell(ax, 0.50, 0.040) * (bell(Y, 0.070, 0.010) + bell(Y, 0.020, 0.010))
     return 1.0 - min(0.45, d)
 
 
@@ -1376,7 +1388,7 @@ def build_face(face_id):
         vert_weights[v] = {"Head": 1.0}
         vs.append(v)
         if abs(a) < 1.2:
-            shade_of[v] = skin_shade(face_id, points[k][0], points[k][1])
+            shade_of[v] = skin_shade(face_id, points[k][0], points[k][1], a)
             blood_of[v] = skin_blood(face_id, points[k][0], points[k][1])
         if k < len(facemesh.CREASE):
             shade_of[v] = shade_of.get(v, 1.0) * (1.0 - 0.72 * float(facemesh.CREASE[k]))
@@ -1441,10 +1453,14 @@ def ball_point(sx, x, y, lift):
 
 def eye_disc(sx, x, y, radius, lift, material, sides):
     centre = vert(ball_point(sx, x, y, lift + 0.002), "Head")
-    ring = [vert(ball_point(sx, x + radius * math.cos(2.0 * math.pi * k / sides),
-                            y + radius * math.sin(2.0 * math.pi * k / sides), lift), "Head") for k in range(sides)]
+    # two rings, or the ball comes through the flat of a disc as wide as the iris
+    inner, ring = ([vert(ball_point(sx, x + r * math.cos(2.0 * math.pi * k / sides),
+                                    y + r * math.sin(2.0 * math.pi * k / sides), lift), "Head") for k in range(sides)]
+                   for r in (0.55 * radius, radius))
     for k in range(sides):
-        face([centre, ring[k], ring[(k + 1) % sides]], material, Vector((0.0, 0.0, -1.0)))
+        j = (k + 1) % sides
+        face([centre, inner[k], inner[j]], material, Vector((0.0, 0.0, -1.0)))
+        face([inner[k], ring[k], ring[j], inner[j]], material, Vector((0.0, 0.0, -1.0)))
 
 
 for sx in (1.0, -1.0):

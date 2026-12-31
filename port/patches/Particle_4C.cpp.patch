@@ -1,9 +1,19 @@
 AIMED SHOTS (port/src/twin_stick.cpp): the flames in the air turn with the shooter, so when the mouse turns him at once the
 whole stream bends back on itself and burns around him (upstream issue #278). With the option on, each of the player's
 flames keeps the way it left the gun. They still move along with his walk, which holds the stream on the crosshair.
+With 3D SHOTS on they also fly up and down, towards the point the crosshair is on (port/src/shot3d.cpp, FlameWay), and hit what
+is there; one that has met something stays there.
 --- a/Source/Particle_4C.cpp
 +++ b/Source/Particle_4C.cpp
-@@ -1500,6 +1500,12 @@
+@@ -21,6 +21,7 @@
+ #if defined(GTA2_PORT)
+ // Port: TWIN STICK shot leads.
+ #include "../port/src/twin_stick.hpp"
++#include "../port/src/shot3d.hpp"
+ #include "../port/src/blood_effects.hpp"
+ // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's LONGER BLOOD (port/src/gore.cpp)
+ #include "../port/src/gore.hpp"
+@@ -1500,6 +1501,12 @@
      if (pChar)
      {
          vel = pChar->mpPed->GetVelocityVector();
@@ -16,3 +26,49 @@ flames keeps the way it left the gun. They still move along with his walk, which
      }
      else
      {
+@@ -1539,6 +1546,25 @@
+     {
+         Ang16::PolarToCartesian_41FC20(mpOwnSprite->mRotation, kFpPoint1_6FD2E8, dx, dy);
+     }
++#if defined(GTA2_PORT)
++    // mUnused34: 0 not asked yet, 1 it climbs, 2 it is level, 3 it has met something. mSpeed8 and mAdditionalSpeed.z hold its way.
++    if (mState == 31 && pChar)
++    {
++        if (mUnused34 == 0)
++        {
++            mUnused34 = PortShot3D::FlameWay(pChar->mpPed, mpOwnSprite, &mSpeed8.x, &mSpeed8.z, &mAdditionalSpeed.z) ? 1 : 2;
++        }
++        if (mUnused34 != 2)
++        {
++            dx = dx * mSpeed8.x;
++            dy = dy * mSpeed8.x;
++        }
++        if (mUnused34 == 1)
++        {
++            zpos = PortShot3D::FlameFloor(xpos + dx, ypos + dy, zpos, zpos + mSpeed8.z);
++        }
++    }
++#endif
+     gParticlePosX += vel.x + dx;
+     gParticlePosY += vel.y + dy;
+ 
+@@ -1566,6 +1592,9 @@
+                 if (mState == 31)
+                 {
+                     mpOwnSprite->set_xyz_lazy(xpos, ypos, zpos + kFpPoint01_6FD45C);
++#if defined(GTA2_PORT)
++                    mUnused34 = mUnused34 == 1 ? 3 : mUnused34;
++#endif
+                     if (mSubState < 10)
+                     {
+                         mSubState = 10;
+@@ -1629,6 +1658,9 @@
+     if (mpOwnSprite->CheckSpriteMovementRegion())
+     {
+         mpOwnSprite->set_xyz_lazy(xpos, ypos, zpos + kFpPoint01_6FD45C);
++#if defined(GTA2_PORT)
++        mUnused34 = mUnused34 == 1 ? 3 : mUnused34;
++#endif
+         if (mSubState < 10)
+         {
+             mSubState = 10;

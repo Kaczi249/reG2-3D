@@ -576,14 +576,15 @@ def main(argv=None):
         if os.path.isfile(path):
             with open(path, newline="", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
-                fills[n], fields = list(reader), reader.fieldnames
+                # The corrections by hand only: the game finds the rest itself (port/3D/face_fill.cpp).
+                fills[n], fields = [row for row in reader if row.get("source") != "rule"], reader.fieldnames
     world = Archipelago(maps, args.seed)
     m, sty, rows = world.build(styles, fills)
     os.makedirs(args.out, exist_ok=True)
     m.write(os.path.join(args.out, "testmap.gmp"))
     open(os.path.join(args.out, "testmap.sty"), "wb").write(sty)
     path = os.path.join(args.out, "facefills_testmap.csv")
-    if fields:
+    if rows:
         with open(path, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fields, lineterminator="\n")
             writer.writeheader()

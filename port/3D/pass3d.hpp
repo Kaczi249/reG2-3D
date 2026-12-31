@@ -495,8 +495,10 @@ void PumpModelShots();
 // cloud deck leaves visible, the god rays' gate; y: turn 921, how many heat sources follow); turn 921 added rows
 // 16..23: the heat sources of the 3D views' heat shimmer (x, y, z in cells, w the level 0..1).
 // Turn 1004: row 24 — x whether the light gather ran, yz the size of its pictures.
-constexpr int kPostFrameRows = 25;
+// Turn 1145: rows 25..32 — the blasts' shock waves, two rows each (PortBlastExtras::ShockWaves).
+constexpr int kPostFrameRows = 33;
 constexpr int kPostHeatMax = 8;
+constexpr int kPostWaveMax = 4;
 void SetPostFocus(float focusDistance);
 void GetPostFrameValues(float pRows[kPostFrameRows][4]);
 // Turn 1004: the light gather's parameters (gather.glsl): the rows uGatherMix, uGatherAir, uGatherSize and uGatherSun. False when
@@ -506,6 +508,11 @@ constexpr int kGatherRows = 4;
 // it back into the display's range runs, and never for the mirror.
 bool HdrOn();
 bool GatherValues(float pRows[kGatherRows][4]);
+// Temporal anti-aliasing and upscaling (shader/taa.glsl, which lists the rows). Runs in place of FXAA where the post pass does;
+// REG2_3D_TAA=0 or 1 decides it anywhere else. Not from above and not in a headset.
+constexpr int kTaaBoxes = 12;
+constexpr int kTaaRows = 12 + 4 * kTaaBoxes;
+bool TaaOn();
 
 void Shutdown();
 // Drops every GL object without deleting it: its context is gone (PortFrame3D::ContextLost).

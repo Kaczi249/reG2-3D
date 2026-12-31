@@ -1464,7 +1464,7 @@ toolchain must be clang: gcc does not know `-fasm-blocks` / `-fno-autolink`.
 
 **The files the game loads live in `reG2-3D/assets/`, and nothing else does (turn 1001)** — models in
 `assets/models/{cars,peds,objects,vegetation,weapons}/*.glb`, the runtime sheets `assets/atlases/{details,veg}.rgba`
-plus `audio/`, `facefills/` and `fonts/`. What the builders read lies beside them in `tools/`: the specs in
+plus `audio/` and `fonts/`. What the builders read lies beside them in `tools/`: the specs in
 `tools/specs/{cars,peds}/`, the scanned pedestrian in `tools/models/blender/src/`, the study models in
 `tools/models/hero/glb/`. `cmake --build` (`reg2_assets`, `port/stage_assets.cmake`) copies the files on its list to
 `<runtime>/assets` next to the `reG23D` binary and deletes the others there; a new kind of asset needs a line in that
@@ -2587,6 +2587,47 @@ its own shadow; white lamps keep the turn-387 0.78 (the Vulkan programs still us
 depth/penumbra of the new sampler can be inspected with the existing `REG2_3D_SHADOWVIEW=1` and
 `REG2_3D_LAMPSHADOWVIEW=1` debug views.
 
+### Shadows by the width of their light (turn 1137)
+
+Replaces the radii described above wherever the kernel has twelve taps and `textureGather` (`REG2_SHADOW_GAP`: desktops and the strong phones). The six-tap
+profile and the top-down view are as before.
+
+- **Softness.** `ShadowGap` reads seven spots of the map for what stands in the light and how far it is from the surface; the disk's radius is that distance times
+  the light's width. A shadow is sharp at a boot and soft at a roof's edge. The width: `SkyLightSpread` for the sun (0.026 at noon, 0.042 when it is low, 0.050
+  for the moon, up to 0.075 more behind closed cloud), `LampSlot::mWidth` (`uLampTanA.y`) for a lamp (0.022 cells for a headlamp, 0.022 + 0.005 per cell of reach,
+  at most 0.055, for the rest).
+- **Position.** `ShadowTapPlane` compares each of the four texels with the receiver's plane at its own middle, so the near map's bias is 0.011 cells and its lift
+  0.009 (both were 0.020): the shadow starts at the foot. Below 0.62 the sun's held height goes on sinking, to 0.50: a shadow is 0.8 of its caster at noon and
+  1.7 at six. `REG2_3D_SUNZ` still fixes it.
+- **Dusk and dawn.** The sun and the moon stand opposite each other. Their directions were blended, and the light went straight overhead: no shadows about 6 and 19
+  o'clock. Now the direction changes at one moment, and the light's strength is 0 there (`apart`, `SunForState`).
+- **Density.** The moon's strength is 0.60–0.76 (0.50–0.60 before). A cloud takes 70 % of what it took, in the 3D view: people had no shadow in fair weather. In the
+  shade the light of the day is bluer (`skyOnly`, `lighting.glsl`).
+
+### How surfaces take the light (turn 1140)
+
+MODERN LIGHTING only; the phones' lowest profile (`REG2_LOW`) and the classic look are as before. Shared by OpenGL and Vulkan.
+
+- **Glints are light.** `SceneGlint` (`core.glsl`) is the GGX lobe with Schlick's Fresnel in place of Blinn-Phong, for the sun and for every lamp. `Shade`
+  sums the glints as light in `gGlint` and `SceneAddGlint` lays them on the colour as the root of the sum of squares: a glint shows on a dark surface and
+  is lost on a white one. The `specular` that `Shade` takes is now what the surface mirrors seen straight on (0.02 to 0.08 for anything but metal), and
+  `shininess` still sets the width (`SceneAlpha`).
+- **The sky in a surface.** `SceneSheen` is Karis's fit of the whole lobe. In the world it reads `SceneEnv`, dimmed by the ambient occlusion and the sky
+  visibility, by the houses across the street (walls) and by the deck's own shade (undersides); rough tiles keep 0.20 of it. Models without varnish,
+  metal or glass get the same from a two-colour sky and street (`models.frag.glsl`).
+- **No sparkle.** What the normal turns within a pixel widens the lobe (`gNormalTurn`, set by the fragment programs).
+- **The shade has a side.** The sky's light is up to 0.34 stronger towards the sun and weaker away from it, and a relief that leans away from its wall loses up
+  to 0.60 of it, so bricks keep their shape where the sun does not reach.
+- **People stand in the sun.** Their own light (`uSelfLit`) came from a fixed side at any hour, in the shade too. By day it now comes from the sun, in its
+  colour, and goes out in a shadow. On skin the edge of the shadow is soft and red (`wrap`: light goes some way through flesh). Skin has a low gloss, cloth
+  and hair next to none; a coat, a lens or a badge with a strength of its own keeps it.
+
+### Steps and relief far off (turn 1137)
+
+A flight of steps used to give way to a bare slope where a step came under two to six pixels. Now a pixel gets the share of riser its own stretch of the flight holds
+(the exact integral, `upTo` in `world_frag_main.glsl`), so the steps melt into their mean with no change of tone, and each riser has a worn lip and a shade at its
+foot. The relief and the parallax of every tile go by both sides of a texel instead of the longer one: on a street seen aslant they reach up to 2.5 times as far.
+
 ### Quality tiers (Android since turn 277, one core since turn 1087, desktops too since turn 1089)
 
 A phone draws with the PC's code, shaders and lighting: the sun's and the lamps' shadows, the ambient occlusion, the sky
@@ -3619,7 +3660,7 @@ paving (`REG2_3D_PAVECELLS`) and the fallback floor (`REG2_3D_FALLBACKFLOOR`) �
 `port/3D/world3d_bake.cpp` (turn 629: 4273 → 1099 lines). The bake now only captures the faces the game itself
 draws (two opposite views per block), keeps the water/grass/road texture lists, the tile-number registration, the
 kerb (`REG2_3D_KERB`, default off), the hole telemetry (`sHoleBits`, `REG2_3D_DEBUGVIEW=holes`) and the dumps, and
-paints one thing of its own: the fill data in `data/facefills_<map>.csv` (or the older `data/edits3d_<map>.csv`) — the faces that are invisible in the top-down picture, written by `tools/editor3d` or by hand as rows of an English CSV (turn 673: `x,y,level,face,tile,rotation,flip,slope,kind,source`). `mapeditor3d.auto_fill` writes them by one rule (`hidden_faces`, fork PR #59, turn 735): the air that can be seen from under the open sky is closed on every side. The view spreads from the open air sideways and down, not through walls, lids and slopes and not into a house (a storey with walls of its own and no ground to stand on); a cell without painted ground below is entered only where a street, a track or a path without a tile leads in (at most twelve cells off the roads and tracks) and no collider stops people. What it borders on without a face gets one of three kinds: `gap:wall` (the side of a house, a pier or a tunnel under a deck, in the tile of the same facade: `facade_tile`), `gap:ceiling` (the underside of a deck, a roof or the storey above, in the deck's own tile, else the wall's around it: `ceiling_tile`, which also names the face-shade group of the face that tile came from (turn 780); a thin deck's lies right under its lid, as a row of the storey above) and `bridge:road` (the road, rails, water or grass that goes on under a deck: `floor_lid_tile`). A ramp block is solid from its storey bottom up to its slope, so the side where the slope reaches the storey ceiling and the storey beside it is open air is a face the map often leaves out: `hidden_faces` emits it (`ramp_side`, turn 769 — bil's tunnel 115..118 x 148 level 2 bottom, the ramp's own south face) as a `gap:wall` in the facade tile, and `deck_ceiling_above` accepts a **flat** deck only, so no ground is painted inside the wedge under a ramp. One more pass sits on top of it (turn 735): `under_deck_floors` gives the ground to an empty cube under a flat deck ceiling that the flood cannot reach (no lid, no wall art, no street arrows in its slope — lorne2e's empty storey under the whole country), along the group's rim only: within three steps of a painted floor or of a cell the flood floored. The outermost ring (x or y = 0/255) is the map's invisible barrier and is skipped; a see-through lid (the `0x1000` flat bit: a grating, planks, an overhead cable) is neither a room below nor a deck; no `gap:top` or diagonal fills. The fill data lives in two places at run time — `<game folder>/data/facefills_<map>.csv` (read first) and `<runtime>/assets/facefills/` (the `reg2_assets` copy) — so after a rule change run `tools/editor3d/autofill.py` and rebuild the `reg2_assets` target, or a run keeps reading the old `<game folder>` copy. A map with no fill file at all is drawn exactly as the game's own renderer draws it — nothing is added, no hole is closed and no log line is printed (no `map edits:` line in the log; a copy of bil.gmp renamed to a map with no file measured 349 249 triangles captured against 358 045 with its file, the difference the 4 398 rows x 2 triangles) — the lookup is by the map's file name, so a community map (or a renamed/edited stock map) needs its own `<game folder>/data/facefills_<map>.csv` or `<runtime>/assets/facefills/<map>.csv`: `tools/editor3d/autofill.py --data <folder> <map.gmp>` writes it from that map (the map's own `.sty` beside the `.gmp` gives the tile alpha — without it a see-through tile can be picked for a fill), and a stock-named map that was edited takes the shipped file meant for the original map. The map's own name comes from `gGameSession.GetMapName()` (turn 714; before that a game started from the frontend found no fill file at all — the registry's debug `mapname` only exists without the menu). Turn 649
+paints one thing of its own: the faces that are invisible in the top-down picture and that the map therefore leaves out. Since turn 1138 the game finds them itself when it bakes a level (`port/3D/face_fill.cpp`, 10 to 30 ms on a PC), from the level's blocks and the style in use, so a map made by somebody else for the top-down view has them too. `mapeditor3d.auto_fill` in `tools/editor3d` is the same rule in Python; a change belongs in both, and `autofill.py --out <dir>` against `REG2_3D_FILLDUMP` compares them. The rule (`hidden_faces`, fork PR #59, turn 735): the air that can be seen from under the open sky is closed on every side. The view spreads from the open air sideways and down, not through walls, lids and slopes and not into a house (a storey with walls of its own and no ground to stand on); a cell without painted ground below is entered only where a street, a track or a path without a tile leads in (at most twelve cells off the roads and tracks) and no collider stops people. What it borders on without a face gets one of three kinds: `gap:wall` (the side of a house, a pier or a tunnel under a deck, in the tile of the same facade: `facade_tile`), `gap:ceiling` (the underside of a deck, a roof or the storey above, in the deck's own tile, else the wall's around it: `ceiling_tile`, which also names the face-shade group of the face that tile came from (turn 780); a thin deck's lies right under its lid, as a row of the storey above) and `bridge:road` (the road, rails, water or grass that goes on under a deck: `floor_lid_tile`). A ramp block is solid from its storey bottom up to its slope, so the side where the slope reaches the storey ceiling and the storey beside it is open air is a face the map often leaves out: `hidden_faces` emits it (`ramp_side`, turn 769 — bil's tunnel 115..118 x 148 level 2 bottom, the ramp's own south face) as a `gap:wall` in the facade tile, and `deck_ceiling_above` accepts a **flat** deck only, so no ground is painted inside the wedge under a ramp. One more pass sits on top of it (turn 735): `under_deck_floors` gives the ground to an empty cube under a flat deck ceiling that the flood cannot reach (no lid, no wall art, no street arrows in its slope — lorne2e's empty storey under the whole country), along the group's rim only: within three steps of a painted floor or of a cell the flood floored. The outermost ring (x or y = 0/255) is the map's invisible barrier and is skipped; a see-through lid (the `0x1000` flat bit: a grating, planks, an overhead cable) is neither a room below nor a deck; no `gap:top` or diagonal fills. Such a cube gets no ground when something is painted lower in its column (turn 1138): over a street or the sea it was a slab in mid-air (mike1m's bridges). The tile numbers 992 to 1023 are no ground either: the game hands the free ones to the doors of its scripts, so 1023, empty in the style, is a full tile in a running ste or bil. Corrections by hand lie over the rule's faces: `<game folder>/data/facefills_<map>.csv`, written by the map editor; see `REG2_3D_EDITS`. The map's own name comes from `gGameSession.GetMapName()` (turn 714; before that a game started from the frontend found no fill file at all — the registry's debug `mapname` only exists without the menu). Turn 649
 brought back the map's trees: blocks whose faces resolve to a foliage tile (`tileIsFoliage`) are dropped from the
 world mesh and each 2×2 footprint becomes a `tree_0` model on the ground below (`SetMapTrees`; `bil` 952 blocks →
 119 trees), from above too, as no sprite stands for a tree there (`AddMapTreeModels`); `REG2_3D_FOLIAGEDBG=1` lists the
@@ -3886,7 +3927,8 @@ and the slanted quad).
 | `REG2_3D_TOPDOWNBAKE=1` | turn 612: draw the bake-added batches in the top-down 3D frame too (A/B; default: the top-down 3D frame leaves them out of the colour, reflection and shadow passes; logs `frame top-down: N of M batches are bake-added (left out)`) |
 | `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)`. **Gone since turn 629** — the bake no longer invents geometry; the tile-0 collision walls the 3D view needs are fill rows of kind `gap:wall` since turn 703 |
 | `REG2_3D_NOBAKE=1` | turn 629: hide every batch the bake added — the editor's edits too — in the 3D view and in the top-down 3D frame (read every frame, so `gameapi.py env REG2_3D_NOBAKE 1` flips it live); the classic 2D frame never had them |
-| `REG2_3D_EDITS=<file.csv>` | turn 629 / 673: read the fill data from another file than the one looked up for the map being played (`=0` turns the pass off). One fill file per map: `facefills_<map>.csv` (bil 4 398, ste 6 695, wil 6 713, all 17 maps 64 287 rows: `gap:wall` 15 907 / `gap:ceiling` 27 386 / `bridge:road` 25 194 — `tools/editor3d/autofill.py` runs the rule `mapeditor3d.auto_fill` over every `*.gmp` in the data folder; the rule is fork PR #59's `hidden_faces` plus the `under_deck_floors` rim pass, turn 735). The loader looks for `data/facefills_<map>.csv`, then `<exe dir>/assets/facefills/<map>.csv` (the copy the build ships into the release), then `assets/facefills/<map>.csv`, then the older positional `data/edits3d_<map>.csv`. `facefills` is an English CSV read by column name, any order: `x,y,level,face,tile,rotation,flip,slope,kind,source,shade` — `face` is `left|right|top|bottom|lid|underside|diagonal` (0–6 also read; 5 is the lid's underside, a bridge deck seen from below, 6 the slanted face of a diagonal wall block), `tile` 1–1023 in the map's `.sty`, `rotation` 0–3 quarter turns of the tile, `flip` 0/1 mirror, `slope` `flat` or `ramp` (the face follows a ramp block's gradient slope: the wall trapezoid from the storey bottom up to the slope surface, or the slope surface itself for the lid; the table runs from the lowest step up — `gGmpSlopes` entry 9 is level 7 at z 0..1/8, turn 769, both `mapeditor3d.slope_info` and the bake's `RampCornerHeights`), `kind`/`source` notes the loader ignores, `shade` 0–7 = the game's face-shade group of the map face the tile was taken from (0 the -x wall, 1 +x, 2 +y, 3 -y, 4 the lid …: `mapeditor3d.SIDE_GROUP`, written by `ceiling_tile` for `gap:ceiling` since turn 780), blank = the 3D derives the shade from the face's normal; the face is drawn 0.02 along its normal **only when the map already draws that face** (turn 769; a fill over a face the map leaves out stays on the plane, so no gap opens at its edge — the underside is never pushed) and marked as the bake's own, so the top-down picture never shows it; a row may name a storey the map leaves empty — the loader draws such a storey as the flat shape; logs `map edits: N of M faces painted from <file> (K skipped)` |
+| `REG2_3D_FILLDUMP=<file.csv>` | turn 1138: writes the faces the bake paints of its own, with the corrections of the CSV in them, in the format below |
+| `REG2_3D_EDITS=<file.csv>` | paints that file's faces alone, every row and without the rule of `face_fill.cpp` (`=0` paints none). Without it the rule's faces are painted and `data/facefills_<map>.csv` (else the older positional `data/edits3d_<map>.csv`) corrects them: a row replaces or adds a face, `tile` 0 takes the rule's face away, and a row whose `source` is `rule` is left out — up to turn 1137 these files held the rule's whole answer, and a copy may still lie in a game folder. `facefills` is an English CSV read by column name, any order: `x,y,level,face,tile,rotation,flip,slope,kind,source,shade` — `face` is `left|right|top|bottom|lid|underside|diagonal` (0–6 also read; 5 is the lid's underside, a bridge deck seen from below, 6 the slanted face of a diagonal wall block), `tile` 1–1023 in the map's `.sty` (0: no face), `rotation` 0–3 quarter turns of the tile, `flip` 0/1 mirror, `slope` `flat` or `ramp` (the face follows a ramp block's gradient slope: the wall trapezoid from the storey bottom up to the slope surface, or the slope surface itself for the lid; the table runs from the lowest step up — `gGmpSlopes` entry 9 is level 7 at z 0..1/8, turn 769, both `mapeditor3d.slope_info` and the bake's `RampCornerHeights`), `kind` a note the loader ignores, `shade` 0–7 = the game's face-shade group of the map face the tile was taken from (0 the -x wall, 1 +x, 2 +y, 3 -y, 4 the lid …: `mapeditor3d.SIDE_GROUP`, written by `ceiling_tile` for `gap:ceiling` since turn 780), blank = the 3D derives the shade from the face's normal; the face is drawn 0.02 along its normal **only when the map already draws that face** (turn 769; a fill over a face the map leaves out stays on the plane, so no gap opens at its edge — the underside is never pushed) and marked as the bake's own, so the top-down picture never shows it; a row may name a storey the map leaves empty — the loader draws such a storey as the flat shape; logs `map fills of <map>: N faces by the rule in T ms, M rows of <file>` and `map fills: N faces painted (K skipped)` |
 | `REG2_3D_TILEATLAS=<file.rgba>` | turn 628: dump the whole tile set as one 2048×2048 RGBA image (32×32 tiles of 64 px, tile `t` at column `t % 32`, row `t / 32`, palette index 0 transparent) — the tile atlas `tools/editor3d` draws the map with; bil 993 tiles |
 | `REG2_3D_NOCARDETAIL=1` | turn 599: cars without their tiling detail tiles (`car_paint`/`car_tyre`/`car_trim`), back to the model-space procedural patterns (A/B) |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
@@ -5469,6 +5511,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTWEAPONMODEL=<0..10>` | with `REG2_3D_TESTWEAPON`: which weapon model the test body holds — the game `weapon_type` (0 pistol, 1 smg, 2 rocket launcher, 3 shocker, 4 molotov, 5 grenade, 6 shotgun, 7 electro baton, 8 flamethrower, 9 silenced smg, 10 dual pistol) |
 | `REG2_3D_TESTMUZZLE=1` | with `REG2_3D_TESTMODEL=<ped>` and `REG2_3D_TESTWEAPONMODEL`: draws the shot flash at the muzzle the renderer records for the test body (`PedMuzzle`) — the placement a real shot takes |
 | `REG2_3D_TESTSMOKE=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: poses the test body as a smoker at that smoke value (1 = the cigarette at the lips, the cigarette visible) |
+| `REG2_3D_TESTUP=<cells>` | the test body lifted, to have its hands in the middle of a close picture |
+| `REG2_3D_NOGUNFIT=1` | hands on guns as before turn 1136, to compare |
 | `REG2_3D_TESTATTACK=1` | with `REG2_3D_TESTWEAPON`: arms stretched out to fire (what the game does in `bAttacking`) |
 | `REG2_3D_TESTPUNCH=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: punch/throw frame progress (`Punching_4`), `-1` = no punch |
 | `REG2_3D_TESTRECOIL=<0..1>` | with `REG2_3D_TESTWEAPON`: shot recoil (bends the elbows and pulls the shoulder back) |
@@ -5530,6 +5574,11 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_TONEMAP=<0\|1>` | turn 760: the highlight roll-off over the finished picture of both renderers (`PostHighlightRolloff` in `post.frag.glsl`: a hue-preserving shoulder above 0.86, 1.0 → 0.95). Default **1**, `0` leaves the old per-channel clamp. Read every frame, so the API `env` flips it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
+| `REG2_3D_TAA=<0\|1>` | turn 1135: temporal anti-aliasing off or on whatever the tier and ANTI-ALIASING say (never from above, in a headset or in the phones' low profile). Read every frame |
+| `REG2_3D_TAAFRAMES=<n>`, `REG2_3D_TAACLIP=<f>`, `REG2_3D_TAACLIPMOVE=<f>` | turn 1135: how many frames a pixel remembers (12) and how far the history may stray from the colours around the pixel, in standard deviations: at rest (1.5), in motion (1) |
+| `REG2_3D_TAAVIEW=1`, `REG2_3D_TAADBG=1` | turn 1135: tints the movers' boxes red, pixels without a history green and what hangs on the lens blue; logs every time the history is dropped |
+| `REG2_3D_FPDBG=1` | turn 1134: logs the first-person hand, gun and eye of every picture (`[fpdbg]`) |
+| `REG2_3D_FPSHOULDER=<x>,<y>,<z>` | turn 1134: how far the left shoulder is taken down in the first-person pistol hold, cells (0,0.030,0.012) |
 | `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, **0 on Android** since turn 883 — no per-frame depth blit of the 3D target, no depth sample in the effect fragments; `REG2_3D_SOFTFX=0.35` brings the fade back). Read every frame; off in the mirror pass either way |
 | `REG2_3D_MESHLOD=<cells>` | turn 883: far mesh LOD — past this distance the colour pass draws only the meshes holding at least 1/8 of the model's largest mesh (Android **20**, desktop 0 = off); `REG2_3D_MESHDBG=1` dumps each model's meshes and materials |
 | `REG2_3D_LOADTHREADS=<n>` | turn 1100: how many threads read the models (default: one per core, eight at most); `1` = one after the other |
@@ -10534,7 +10583,7 @@ games and replays stay the original's. `REG2_3D_SHOTDBG=1` logs what each shot t
   landing, a body turning on the spot steps round. The gun's kick is a spring too. None of this moves the view in VR.
 - *Feet* (`PlantFeet`): each foot stands on the ground under it, on slopes and kerbs, with the knee bent to fit (`Reach`).
 - *The left hand* (`SupportHand`): put on the gun after everything else has moved the arms. On a long gun it is where the solved holds have it; the
-  pistol's hold is set out in `SupportHold`, the left palm over the fingers of the right fist. The hand's turn is shared with the forearm (`ShareTwist`).
+  pistol's hold is set out in `SupportHold`, the left palm over the fingers of the right fist. The arm behind it is laid by `GunArm` (turn 1147).
 - *Falls* (`Tumble`, `PoseDoll`): a body knocked down or killed falls by its own weight, from the pose and at the speed it had, over the ground that is
   there, and is drawn to the place the game keeps for it. Getting up goes through a crouch. Drowning, shocks and people in cars keep their clips.
 - *Settings*: OPTIONS > EFFECTS > PEOPLE: RAGDOLL (`port_ragdoll`) and BODY PHYSICS (`port_body_physics`, the springs alone), both on, read every frame,
@@ -10636,8 +10685,17 @@ of the springs is left out.
 - *Magazines.* Only a lock on the trigger over the game's ammunition (`Magazine`): the game's own count never changes. A reload by hand: the old magazine out
   (B, the trigger of an empty gun, or the left grip on it and a pull down; a long gun wants the left trigger squeezed as well), a new one from the belt with the left grip, and into the gun (`wpn_20`..`24.glb`, `SPARE` in
   `tools/models/propsmith/weapons.py`). The belt is anywhere round the hips (`AtBelt`), and follows the body, not the head. The gun is drawn without its
-  magazine while that is out (`wpn_31`, `32`, `39.glb`), and the well takes one that is near enough (`MagazineWell`). With the magazine out, a second B loads the gun
+  magazine while that is out (the gun's number and 30: `wpn_30`, `31`, `32`, `36`, `38`, `39`, `40.glb`, `OPEN`): the wells of the pistols, the machine pistols and the
+  launcher are real shafts, the shotgun has a loading port and the flamethrower an empty cradle. With the magazine out, a second B loads the gun
   by itself, so an empty gun can always be brought back without the belt.
+- *Where a magazine goes in* (`MagazineWell`, `WellOf`, `ToWell` in `vr_logic.*`; turn 1136). Each gun has its opening, the way in and how far a magazine stands out of it, in metres
+  from the controller at the size the hand has the gun. If a gun is redrawn or its `OwnScale` changes, these numbers change with it. The upper end of the magazine in the left hand has to come within
+  5.5 cm of the opening (`kWellReach`), the right way up within 60 degrees; shells and the tank go in at any angle. From 11 cm on (`kWellGuide`) the drawn hand is brought into line with the
+  well. The magazine that is in is taken hold of within 9.5 cm of itself (`kWellPull`). Before this, 17 cm from the well or from the right fist was enough for both.
+- *The same hands in the flat views* (`FitGunHands`, `HandToGun`, `LeftOnGun` in `models3d_draw.cpp`; turn 1136), for every armed body within 7 cells of the eye. The pose says where the gun
+  is, and there it stays; the hands are fitted to it and the arms follow. The left hand closes round the magazine of a machine pistol or the launcher (`kFitWell`) or lies under
+  the pump or the tank (`kFitPump`). In first person the gun has its real size (`OwnScale`) and is held a little higher and further ahead. A fit takes tens of milliseconds the first time, so
+  it is worked out on another thread and the old hold is drawn until then (`FitOf`, `pPending`).
 - *What a hand holds* (`hand_fit.hpp`, `FitOf` in `models3d_draw.cpp`; turn 1111). `HandOf` reads the palm, the joints and the thickness of the fingers from the ped's rest
   pose. `Close` lays the thing on the palm (`ToPalm`), bends each finger until it touches (`Clearance`), looks for the thumb's place, and for a gun finds the first finger's bend
   along the guard and on the trigger. One fit is kept for each model and thing: a fist (guns, magazines), the support hand (`kFitFore`) and a bar (`kFitRim`: the steering wheel,
@@ -10771,3 +10829,72 @@ the runtime offers only that (`NeedsDesktopGl`).
 - `sh tools/vr/mock.sh <reG23D> --vr`: a pretended OpenXR runtime behind the real loader and Khronos' validation layer. The session starts, stops,
   comes back and ends; calls out of order and bindings a controller does not have are errors. `REG2_MOCK_API=es` checks the OpenGL ES path,
   which the validation layer does not know, `REG2_VR_NOLOADER=1` the path without the loader, `REG2_MOCK_NOPLUS=1` a runtime without the Touch Plus profile.
+
+## Temporal anti-aliasing (turn 1135)
+
+`shader/taa.glsl` for both renderers. Every frame the projection is moved by a part of a pixel (`TaaBegin`, `JitteredCamera` in `pass3d.cpp`: the camera's right and up lean towards its
+forward, so no shader knows of it; the sky is not moved). The pass lays the frame over the pictures before it.
+
+- **Order:** colour pass, light gather, the gather laid over the colour (`join.comp.glsl`, `JoinGather`), TAA, post pass. The post pass then runs without FXAA and sharpens a little within the
+  colours around the pixel. Whatever is added behind TAA must not trust a single depth texel (`uResolved`).
+- **Size:** the history has the frame's size, not the 3D target's, so RENDER SCALE at 75 or 50 % (or the controller's) comes out near the full picture's detail. The Vulkan shot's finished picture
+  has that size too (`WorldParams::mOutWidth`).
+- **Movers:** a place in the last frame follows from the depth and the two cameras. Cars and people are named by `MovingBoxes` (the twelve nearest that moved, a box each with its last place
+  and angle); arms and legs inside a box are left to the colour clipping. The first-person hands hang on the lens.
+- **The history is dropped** after a cut (over 3 cells, or a turn past 60 degrees), another size, or 0.4 s without a frame.
+- **Where:** where the post pass runs and ANTI-ALIASING is on. A device that refuses the program or half floats goes on without it.
+
+## The gun in first person (turn 1134)
+
+With a weapon in the hands the eye takes 38 % of the head's rocking (`BuildCamera`), and the folded body hangs on the camera instead of on its feet (`SetLastEyeHold`, `MakePose`). `SteadyHand` leaves a
+third of the hand's own rocking, smoothed over 40 ms; the recoil and a change of weapon pass through. Not in a headset and not while boarding a car.
+
+### Through the sights (turn 1144)
+
+In first person AIM (the right mouse button, LT on the pad) brings the gun up before the eye in 0.20 s and lets it down in 0.15 s (`sSights`, `PollAimCam` in `frame3d.cpp`).
+The guns with sights are those of `SightsOf` in `models3d_draw.cpp`: the pistol(s), both SMGs, the launcher, the shocker, the shotgun and the flamethrower. The baton and what is
+thrown have none, and AIM does nothing with them. Each has the place of its rear sight, the eye's distance from it and the lens (`SightLens`, 25 to 54 degrees instead of 72).
+
+- `GunAtEye` gives the place of the gun for a view. `HandToGun` moves the gun there in the pose, so the hands and the arms follow. `MakePose` then lays the drawn gun on the line of
+  sight exactly, after the body was hung on the camera.
+- The kick lifts the muzzle off the line; breath and steps move the sights by a quarter of a degree at most. The shots keep to the middle of the picture (`TppShotAim`).
+- The look is slowed by the same share as the picture is enlarged (`LookScale`), for the mouse, the stick and a finger.
+- A change of weapon takes the old gun down before the new one comes up. The reticle is hidden from a third of the way (`ThroughSights`).
+- The second of the paired pistols waits lower at the left.
+- Not in a vehicle and not in a headset, where the player raises the gun himself.
+
+### Shock waves, flying points and lit spray (turn 1145)
+
+- **Spray, smoke and dust** set `gCloudLit` before `Shade`: the normal stays up whatever side the eye is on, and every lamp counts 0.62 of what it gives a street. Flat quads keep the road's light.
+- **The jet** of the fire truck starts from the height of the car that throws it and falls on the street under it (`StreetUnder`); the rings of a splash lie there too.
+- **Shock wave.** `PortBlastExtras::ShockWaves` hands the post pass up to four fronts (`uWave`, rows 25 to 32 of the post frame: middle and radius, strength and thickness). `PostWaveOffset` bends the
+  picture at the rim of the shell and where the front runs over the road and the walls, and brightens it a little. Radius: `PortEffectLooks::ShockRadius`, 0.7 s. What stands within a cell or two of the eye
+  is left alone. The LOW profile and the tiers without a post pass have only the ring on the road. `REG2_3D_SHOCKWAVE=0` turns it off.
+- **Flying points:** see turn 1146 below.
+- **Test commands:** `score <points> <ahead>` and `blast <ahead>` (cells before the camera).
+
+### Points in the street, aimed flames, the grip under a pump (turn 1146)
+
+- **Flying points** are effects of the 3D scene, not of the HUD (`EmitScores` in `frame3d.cpp`): depth-tested figures that face the camera, in every view and in the headset. The game's popup says only where it
+  was made, so `ScoreOwner` looks for the nearest body or car within 0.3 cells, and `FollowOwner` keeps the figures over it while it exists; after that they stay where it was. They start 0.48 cells over a body's feet or
+  just over a car's roof, climb, and burst after 1.35 s. Half of what the distance does to their size is taken back, so they stay readable. The figures are the game's own art in the player's colour
+  (`ScoreDigit`), ten effect slots after `PortParticles::kNumSlots` (`PortModels3DDraw::SetEffectDigit`). `Game.cpp` needs no patch: its own drawing is off in the 3D view. The EXPLODING SCORES option switches both.
+- **Flames up and down.** With 3D SHOTS on, each flame of the player's on foot asks `PortShot3D::FlameWay` once for its way: from the muzzle to the point the crosshair is on, 68 degrees at most, as long a stream at any
+  slope. `Particle_4C.cpp.patch` moves the flame itself (`mUnused34` is its state, `mSpeed8` and `mAdditionalSpeed.z` hold the way), so what it burns is where it is seen. On the ground it runs on along it
+  (`FlameFloor`); at a wall or a car it stops climbing. Flames of other people and of cars stay level.
+- **The jet** (`PortEffectLooks::FlameJet`) is a narrow stream for its whole length and rolls up only at its end. `AngleAlong` takes the place of a quad as well: near the eye a stream runs towards the vanishing point.
+- **The left hand under a pump or a tank.** In the space of a gun +z is down; the lean of the fingers in `WorkFit` had the wrong sign and turned the palm away from the arm. The arm behind the hand is laid by
+  `GunArm` since turn 1147, see below.
+- **INFINITE AMMO** in the mod menu fills only weapons the game has (`InfiniteFor`): not the types of `PortWeaponWheel::Cut`, which are letters in the HUD, and the pair of pistols only for a player who has it. Cut types that
+  an earlier version gave are taken back, from a saved game too.
+- **Test commands:** `score <points> 0` gives points for the player himself or his car; `ammo` lists his weapons.
+
+### Arms on a gun, by their bones (turn 1147)
+
+- **One solver for every armed body.** `GunArm` (`models3d_draw.cpp`) lays the upper arm and the forearm of both arms after the hands are on the gun. It uses `PortVRArm` (`port/vr/vr_arm.hpp`), the solver of the VR
+  hands. The bones keep their lengths, the elbow folds about its own hinge on the side an elbow has, the forearm takes 55 % of the hand's turn, and the wrist bends as little as it can. The mesh is never turned by itself.
+- **Seen from outside** (`Solve`): the shoulder stays in its socket. `Arm::mGive` (0.005) and `Arm::mElastic` (0.04) say how far it comes along and how far the arm stretches; the VR hands keep their larger defaults.
+- **Before the player's own eyes** (`SolveLoose`): the gun is further out than the body's arms reach, so the shoulder, which is out of the picture, comes along. The forearm leaves the wrist towards `kWay` (one way for a
+  hand under the gun, one for a hand on a grip or about the other fist) as far as the wrist bends. The upper arm goes on to a point below and behind the shoulder, and swings so that the forearm turns by 60 degrees at most.
+- **What was wrong before:** the shoulder was moved before the bones were measured, so the left upper arm came out at 0.028 instead of 0.068 and the elbow stood in the picture; the right wrist bent by about 90 degrees at the hip.
+- **Test aid:** `REG2_VR_HANDDBG=1` prints twist, bend, shoulder, elbow and wrist of each arm. `TestLooseArm` in `test_vr.cpp` checks lengths, limits and the side of the fold.

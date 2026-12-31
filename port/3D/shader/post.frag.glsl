@@ -45,6 +45,9 @@ uniform vec4 uHeat[8];
 // GTA2_HAZE3D_DEBUG=1: the heat of the pixel as a colour ramp instead of the shimmer (the 3D twin of the 2D view's
 // GTA2_HAZE_DEBUG).
 uniform float uHeatDebug;
+// Turn 1145: the shock waves of the blasts (PortBlastExtras::ShockWaves), two rows each: the middle and the radius in cells,
+// then the strength (0: no more waves) and the thickness of the front.
+uniform vec4 uWave[8];
 // Turn 1004: the light gather (gather.glsl, blur.glsl): its two half-size pictures, their size and whether it ran.
 uniform sampler2D uGatherSurface;
 uniform sampler2D uGatherAirTex;
@@ -52,6 +55,8 @@ uniform vec2 uGatherDim;
 uniform float uGatherOn;
 // Turn 1005: the picture is in half floats and still holds what is brighter than white.
 uniform float uHdrPost;
+// The picture has been through the temporal anti-aliasing (taa.glsl), the depth has not.
+uniform float uResolved;
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -66,6 +71,46 @@ float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // the fire's base, peaks half a cell above it and thins out by two and a half cells; a pixel nearer than the fire
 // (a wall in front of it) gets none. The shimmer is a scrolling two-phase turbulence in the world — it flows
 // upward (+z) and does not swim with the camera — and moves the picture by about 3 cm at the fire's depth.
+// Turn 1145: a blast's front is a shell of dense air that runs out from it. It bends what is seen through its rim, and what it
+// passes over: the road, the walls and the cars where they stand just now that far from the middle. Returns how far off the
+// picture is read; `glow` is how much light the front adds.
+vec2 PostWaveOffset(vec2 uv, float z, out float glow)
+{
+  glow = 0.0;
+  vec2 off = vec2(0.0);
+#ifndef REG2_LOW
+  if (uWave[1].x <= 0.0) { return off; }
+  vec2 ndc = uv * 2.0 - 1.0;
+  vec3 ray = uFwd + uRight * (ndc.x * uTan.x) + uUp * (ndc.y * uTan.y); // one cell of depth long
+  float ray2 = dot(ray, ray);
+  for (int i = 0; i < 4; i++)
+  {
+    vec4 ball = uWave[i * 2];
+    vec2 front = uWave[i * 2 + 1].xy;
+    if (front.x <= 0.0) { break; }
+    vec3 mid = ball.xyz - uEye;
+    // The rim: where the line of sight grazes the shell, unless something stands nearer.
+    float graze = dot(mid, ray) / ray2;
+    vec3 out1 = ray * graze - mid;
+    float s1 = (length(out1) - ball.w) / front.y;
+    float rim = graze > 0.1 ? exp(-s1 * s1) * smoothstep(-0.15, 0.15, z - graze) * smoothstep(0.7, 2.0, graze) : 0.0;
+    // And the surface the front runs over.
+    vec3 out2 = ray * z - mid;
+    float s2 = (length(out2) - ball.w) / (front.y * 0.8);
+    float over = exp(-s2 * s2) * 0.8 * smoothstep(0.9, 2.4, z); // not the player's own back
+    bool first = rim > over;
+    vec3 away = first ? out1 : out2;
+    float depth = max(first ? graze : z, 0.4), lens = max(rim, over);
+    vec2 way = vec2(dot(away, uRight), dot(away, uUp));
+    // The dense air draws the picture outwards, most in the middle of the front.
+    float bend = lens * front.x * 0.16;
+    off -= way / max(length(way), 1e-3) * bend * vec2(0.5 / (uTan.x * depth), 0.5 / (uTan.y * depth));
+    glow += lens * front.x * (first ? 0.30 : 0.16);
+  }
+  off = clamp(off, vec2(-0.035), vec2(0.035));
+#endif
+  return off;
+}
 float HeatHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float HeatNoise(vec2 p)
 {
@@ -226,10 +271,50 @@ void PostGather(vec2 uv, float z, out vec4 surface, out vec4 air)
   surface /= sum;
   air /= sum;
 }
+vec3 PostLight(vec3 col, vec4 surface, vec4 air)
+{
+  float lum = Luma(col);
+  col *= mix(surface.a, 1.0, smoothstep(0.65, 1.0, lum));
+// Light falls on the material: it multiplies what the surface shows, so the texture keeps its contrast. What is lit
+// already has its light; a floor of its own lets a surface near black take a little too.
+  col += (col * 1.25 + 0.015) * surface.rgb * (1.0 - smoothstep(0.30, 0.85, lum));
+  return col * air.a + air.rgb;
+}
+#ifdef REG2_JOIN
+// Ahead of the temporal anti-aliasing the gather is laid over the target by itself (vulkan3d/join.comp.glsl, RunTaa in
+// pass3d.cpp) and the post pass finds it in the picture.
+vec3 PostJoined(vec3 col, float z)
+{
+  vec4 surface, air;
+  PostGather(vUv, z, surface, air);
+  return PostLight(col, surface, air);
+}
+#ifndef REG2_VK_UNIFORMS
+void main()
+{
+  oColour = vec4(PostJoined(texture(uImage, vUv).rgb, Lin(texture(uDepth, vUv).r)), 1.0);
+}
+#endif
+#else
 void main()
 {
   vec3 col = texture(uImage, vUv).rgb;
   float z = Lin(texture(uDepth, vUv).r);
+  if (uResolved > 0.5)
+  {
+// The depth moves by a part of a pixel every frame: at an outline it is now the pole, now the sky behind it, and the depth of
+// field flickered there. The nearest surface around the pixel is the same one in every frame.
+    vec2 t = 1.0 / vec2(textureSize(uDepth, 0));
+    float a = min(texture(uDepth, vUv + vec2(t.x, 0.0)).r, texture(uDepth, vUv - vec2(t.x, 0.0)).r);
+    float b = min(texture(uDepth, vUv + vec2(0.0, t.y)).r, texture(uDepth, vUv - vec2(0.0, t.y)).r);
+    float c = min(texture(uDepth, vUv + t).r, texture(uDepth, vUv - t).r);
+    float d = min(texture(uDepth, vUv + vec2(t.x, -t.y)).r, texture(uDepth, vUv + vec2(-t.x, t.y)).r);
+    z = min(z, Lin(min(min(a, b), min(c, d))));
+// What the history's filter took from the finest detail, back within the colours around the pixel: no halo beside an edge.
+    vec3 n = texture(uImage, vUv + vec2(0.0, uTexel.y)).rgb, s = texture(uImage, vUv - vec2(0.0, uTexel.y)).rgb;
+    vec3 e = texture(uImage, vUv + vec2(uTexel.x, 0.0)).rgb, w = texture(uImage, vUv - vec2(uTexel.x, 0.0)).rgb;
+    col = clamp(col + (col - 0.25 * (n + s + e + w)) * 0.5, min(col, min(min(n, s), min(e, w))), max(col, max(max(n, s), max(e, w))));
+  }
 // Turn 921: the heat shimmer over the fires, ahead of the image effects: the picture is read a little off where a
 // fire's rising air is, so the flames' own outline and everything behind it wobble without any colour change.
   {
@@ -248,6 +333,22 @@ void main()
       {
         col = texture(uImage, hq).rgb;
       }
+    }
+  }
+  {
+    float glow = 0.0;
+    vec2 waveOff = PostWaveOffset(vUv, z, glow);
+    if (glow > 0.004)
+    {
+      vec2 wq = clamp(vUv + waveOff, vec2(0.001), vec2(0.999));
+      // The two ends of the spectrum part a little in it.
+      vec2 wr = clamp(vUv + waveOff * 1.12, vec2(0.001), vec2(0.999));
+      // A body nearer than the front is not drawn a second time beside itself.
+      if (min(Lin(texture(uDepth, wq).r), Lin(texture(uDepth, wr).r)) >= min(z, 40.0) * 0.6)
+      {
+        col = vec3(texture(uImage, wr).r, texture(uImage, wq).gb);
+      }
+      col = col * (1.0 + glow) + vec3(0.10, 0.095, 0.085) * glow;
     }
   }
   if (uFxaa > 0.5) { col = PostFxaa(col); }
@@ -368,12 +469,7 @@ void main()
       oColour = vec4(clamp(view, 0.0, 1.0), 1.0);
       return;
     }
-    float lum = Luma(col);
-    col *= mix(surface.a, 1.0, smoothstep(0.65, 1.0, lum));
-// Light falls on the material: it multiplies what the surface shows, so the texture keeps its contrast. What is lit
-// already has its light; a floor of its own lets a surface near black take a little too.
-    col += (col * 1.25 + 0.015) * surface.rgb * (1.0 - smoothstep(0.30, 0.85, lum));
-    col = col * air.a + air.rgb;
+    col = PostLight(col, surface, air);
   }
 #ifdef REG2_VK_UNIFORMS
 // Global illumination (turn 682): on the Vulkan path this replaces the bloom pass — the BLOOM option's strength
@@ -487,3 +583,4 @@ void main()
   col = uHdrPost > 0.5 ? PostFilmShoulder(col) : PostHighlightRolloff(col, uTone);
   oColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
+#endif

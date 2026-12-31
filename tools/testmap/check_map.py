@@ -144,7 +144,7 @@ def check(m, mis=None, known=(frozenset(), frozenset())):
         middle = (x + w // 2, y + h // 2)
         if kind in (16, 20) and open_ground(m, *middle):
             found.append("things: zone %s at %s: %s" % (name, middle, open_ground(m, *middle)))
-        if kind == 2 and not any(c in nxt for c in ((x, y, 1), (x, y, 2), (x + w - 1, y, 1), (x + w - 1, y, 2))):
+        if kind == 2 and not any((cx, y, z) in nxt for cx in (x, x + w - 1) for z in range(1, 8)):
             found.append("signals: zone %s at (%d, %d) is not on a road" % (name, x, y))
     js = junctions(m)
     if js:

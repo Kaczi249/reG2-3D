@@ -204,6 +204,11 @@ struct Instance
     // gun follow a look upwards and stay in the picture (SetLastEyeTilt).
     float mEyeTilt = 0.0f;
     bool mOwnHands = false;     // PLAN-VR: the arms go where SetOwnBody's hands are
+    // How far (0..1) the first-person body hangs on the camera instead of standing on its feet, and where frame3d.cpp has put it
+    // off its own place (cells, the level's axes). See MakePose.
+    float mEyeHold = 0.0f;
+    float mEyeOff[3] = {0.0f, 0.0f, 0.0f};
+    float mSights = 0.0f; // how far (0..1) he has the gun up before his eye, looking through its sights (SetLastSights)
     bool mFirstPerson = false;  // the player's own body seen from its eyes: the arms take the first-person holds
     // How far his aim points up (radians): the shoulders lift the arms and the gun by it (SetLastAimPitch).
     float mAimPitch = 0.0f;
@@ -548,6 +553,16 @@ void SetBrake(int instance, float pulled);
 // The instance added last is the first-person view's own body (Instance::mNoHead).
 void SetLastNoHead();
 void SetLastEyeTilt(float pitch);
+// The same body hangs on the camera by `hold` (0..1); `off` is where it was put off its own place (Instance::mEyeHold).
+void SetLastEyeHold(float hold, const float off[3]);
+// The same body looks through the sights of the gun in its hand, 0 not at all .. 1 the eye on the line of sight.
+void SetLastSights(float share);
+// The height of the picture seen through the sights of weapon_type `weaponType`, in degrees; 0 for what has no sights.
+float SightLens(int weaponType);
+// What moved by itself since the frame before (cars, people), for the temporal anti-aliasing (shader/taa.glsl): four rows a
+// box, the nearest to `eye` first. Called once a frame, after the models were handed over. `pOnLens` gets how near the lens a
+// pixel belongs to the first-person hands (0: there are none).
+int MovingBoxes(const float eye[3], float (*pRows)[4], int maxBoxes, float* pOnLens);
 // The player behind his back: the arms and the gun he aims with point up by this angle, at what the crosshair is on.
 void SetLastAimPitch(float pitch);
 // The first-person holds' numbers (REG2_3D_FPT=<v0,v1,...>, read every frame under REG2_3D_FPLIVE): see FpTune's
@@ -618,6 +633,9 @@ void AddEffect(int slot, float x, float y, float z, float width, float height, f
 // The last effect is a streak that lies along `axis` (a unit vector in the level), `length` long seen from the side: every
 // camera that draws it works out its angle and how short it looks for itself.
 void SetLastEffectAxis(const float axis[3], float length);
+// The picture of a figure (0..9) of the flying points, as an effect of its own: gives the slot for AddEffect. Without pixels
+// only the slot.
+int SetEffectDigit(int digit, const unsigned int* pPixels, int width, int height);
 // The camera the effects' angles were made for, while other ones (a headset's eyes) draw them; null: the same.
 void EffectsMadeFor(const PortPass3D::Camera* pCamera);
 // The effect added last is a shot's flash: it is drawn at that body's gun as it is posed in this frame (PedMuzzle).

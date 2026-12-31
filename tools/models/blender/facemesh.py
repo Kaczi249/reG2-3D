@@ -84,6 +84,15 @@ def shape(t, jaw):
     ax = ax * (1.0 + (0.90 * t["nose_w"] - 1.0) * nose)      # (the base's own nose is a broad one)
     Z = Z - 0.085 * (t["bridge"] - 1.0) * bell(ax, 0.0, 0.085) * bell(Y, -0.02, 0.15) * front
     Z = Z - 0.150 * (t["tip"] - 1.0) * bell(ax, 0.0, 0.13) * bell(Y, -0.23, 0.10) * front
+    # the relief round the eyes: a high narrow root of the nose with a notch under the forehead, the orbit sunk beside it and
+    # under the brow, and a midface that turns away to the sides instead of lying flat across
+    Z = Z - 0.075 * t["root"] * bell(ax, 0.0, 0.062) * bell(Y, 0.075, 0.125) * front
+    Z = Z + 0.022 * t["root"] * bell(ax, 0.0, 0.12) * bell(Y, 0.205, 0.048) * front
+    Z = Z + 0.045 * t["orbit"] * bell(ax, 0.165, 0.050) * bell(Y, 0.125, 0.085) * front
+    Z = Z + 0.040 * t["orbit"] * bell(ax, 0.33, 0.17) * bell(Y, 0.222, 0.030) * front
+    turned = step(0.24, 0.62, ax) * step(-0.70, -0.32, Y) * (1.0 - step(-0.30, 0.16, Y)) * front
+    Z = Z + 0.060 * t["turned"] * turned
+    ax = ax * (1.0 - 0.045 * t["turned"] * turned)
     # the fold from the wing of the nose to the corner of the mouth
     fold_x = 0.205 + 0.14 * step(-0.27, -0.54, Y)
     fold = (t["fold"] - 0.6) * step(-0.62, -0.50, Y) * (1.0 - step(-0.36, -0.22, Y)) * front
