@@ -65,6 +65,15 @@ log). The numbering is the original one: other entries refer to these numbers.
     out of step or is empty (`Read failure in file: test\replay.rep`). (2) How far a trigger or the stick is pushed in a
     vehicle is not recorded either: a drive with ANALOGUE pedals or steering is played with full ones. SPRINT, JUMP ASSIST
     and MODERN handling are in the recordings since turn 1086.
+50. **OPEN — the jump's animation after the sprites** (asked for by the owner on 2026-12-31): the 3D body's jump is to reproduce
+    the original's jump sprites. Today its eight keys are poses written in `pedclips.py` (`Jump`); see "The jump" in
+    [models-kb/06-peds.md](models-kb/06-peds.md).
+51. **OPEN — the hero's face, on both character models** (asked for by the owner on 2026-12-31): CLASSIC (face 8, hair 9) and NEW
+    (face 9, hair 10); `build_ped.py`, `DressHero` in `frame3d.cpp`.
+52. **OPEN — more work on the skeletal animations and the fit of the hands** (asked for by the owner on 2026-12-31). Known from turn
+    1133: from the driver's eyes the fingers lie beside the wheel's rim and do not clearly close round it (`HoldWheel`), and there is a
+    small gap between the driver's back and the seat. Not looked at yet on the new skeleton: VR, the gait on ramps.
+53. **OPEN — smoother walking with a weapon in first person (FPP)** (asked for by the owner on 2026-12-31).
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
