@@ -323,6 +323,8 @@ s32 sSelected[kNumPages];
 bool sPauseTabsActive;
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the tab bar has the arrows; Enter hands the input to the selected tab's page.
 bool sPauseTabBar;
+// reG2-3D (turn 1127): the tab the pointer was last over, -1 none: it is lit, and opens on a click.
+s32 sPauseTabHover = -1;
 PauseTab sPauseTab = kMapTab;
 s32 sPauseSelections[kNumPauseTabs];
 PortSaves::Entry sSaves[PortSaves::kMaxSaves];
@@ -2657,6 +2659,7 @@ void Open()
     // keep their old pages.
     sPauseTabsActive = port_GameRunning();
     sPauseTabBar = port_GameRunning();
+    sPauseTabHover = -1;
     sPauseTab = kMapTab;
     PortPauseMenuGta2::ResetMapPage();
     memset(sPauseSelections, 0, sizeof(sPauseSelections));
@@ -3399,6 +3402,7 @@ Result StepPauseTab(s32 step)
     const s32 position = ModernTabPosition(sPauseTab) + (step < 0 ? kNumPauseTabs - 1 : 1);
     SelectPauseTab(kModernTabs[position % kNumPauseTabs]);
     sPauseTabBar = true;
+    sPauseTabHover = -1;
     return step < 0 ? kLowered : kRaised;
 }
 
@@ -3410,33 +3414,23 @@ Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y)
     return tab >= 0 ? ClickTab(tab) : kNothing;
 }
 
-Result HoverPauseTab(f32 scale, f32 left, f32 top)
+void HoverPauseTab(f32 scale, f32 left, f32 top)
 {
 #if defined(GTA2_PORT_SDL)
     // The page that takes the mouse itself (the MAP) has already taken this frame's moves: the pointer's place and
     // whether it moved this frame are still to be had.
-    if (!sPauseTabsActive || !sPauseTabBar || port_MouseMovedFrame() != port_FrameCount())
+    if (!sPauseTabsActive || !Modern() || port_MouseMovedFrame() != port_FrameCount())
     {
-        return kNothing;
+        return;
     }
     float frameX = 0.0f;
     float frameY = 0.0f;
     port_MousePos(&frameX, &frameY);
-    // reG2-3D (turn 1011): MENU STYLE NEW's tab row
-    const s32 tab = Modern() ? ModernTabAt((frameX - left) / scale, (frameY - top) / scale)
-                             : PortPauseMenuGta2::PauseTabAt((frameX - left) / scale, (frameY - top) / scale);
-    if (tab < 0 || tab == static_cast<s32>(sPauseTab))
-    {
-        return kNothing;
-    }
-    const PauseTab previous = sPauseTab;
-    SelectPauseTab(static_cast<PauseTab>(tab));
-    return tab < static_cast<s32>(previous) ? kLowered : kRaised;
+    sPauseTabHover = ModernTabAt((frameX - left) / scale, (frameY - top) / scale);
 #else
     (void)scale;
     (void)left;
     (void)top;
-    return kNothing;
 #endif
 }
 
@@ -3479,18 +3473,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
         const s32 hitTab = PortPauseMenuGta2::PauseTabAt(x, y);
         if (hitTab >= 0)
         {
-            if (leftClicks)
-            {
-                return ClickTab(hitTab);
-            }
-            // Pointing over the bar moves its highlight silently, as over the rows, so Enter opens the tab pointed at.
-            if (moved && sPauseTabBar && hitTab != static_cast<s32>(sPauseTab))
-            {
-                const PauseTab previous = sPauseTab;
-                SelectPauseTab(static_cast<PauseTab>(hitTab));
-                return hitTab < static_cast<s32>(previous) ? kLowered : kRaised;
-            }
-            return kNothing;
+            // reG2-3D (turn 1127): pointing at a tab opens nothing; a click does.
+            return leftClicks ? ClickTab(hitTab) : kNothing;
         }
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the layout is built before the saves tabs' hit test (its vertical offset).

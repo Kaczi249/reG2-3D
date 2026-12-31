@@ -159,31 +159,58 @@ static void TestWheel()
 
 static void TestSteerFeel()
 {
-    const float dt = 1.0f / 72.0f;
+    const float dt = 1.0f / 72.0f, lock = 2.36f, degree = 0.01745329f;
     SteerFeel feel;
-    // A hand that trembles by a degree or two steers nothing.
+    const auto settle = [&](float angle, float fast) {
+        for (int i = 0; i < 120; i++)
+        {
+            feel.Update(angle, lock, fast, dt);
+        }
+        return feel.Now();
+    };
+    // A hand that trembles by two degrees steers nothing.
     for (int i = 0; i < 72; i++)
     {
-        CHECK(feel.Update(0.015f * sinf(static_cast<float>(i)), 1.6f, dt) == 0.0f);
+        CHECK(feel.Update(2.0f * degree * sinf(static_cast<float>(i)), lock, 0.0f, dt) == 0.0f);
     }
     // A jerk to the stop: not there at once, there within half a second, and never past it.
-    CHECK(feel.Update(1.0f, 1.6f, dt) < 0.05f);
+    CHECK(feel.Update(lock, lock, 0.0f, dt) < 0.05f);
     for (int i = 0; i < 40; i++)
     {
-        CHECK(feel.Update(1.4f, 1.6f, dt) <= 1.0f);
+        CHECK(feel.Update(1.4f * lock, lock, 0.0f, dt) <= 1.0f);
     }
     CHECK(feel.Now() > 0.95f);
-    // Held a fifth of the way it steers less than a tenth, the same to both sides.
-    for (int i = 0; i < 100; i++)
+    CHECK(settle(lock, 1.0f) > 0.99f); // the whole turn at full speed too
+    // The same to both sides, gentler the faster he drives, and more with every step of the wheel.
+    const float slow = settle(30.0f * degree, 0.0f), quick = settle(30.0f * degree, 1.0f);
+    CHECK(slow > 0.08f && slow < 0.16f && quick > 0.02f && quick < slow * 0.6f);
+    CHECK(Near(settle(-30.0f * degree, 0.0f), -slow, 0.002f));
+    float was = 0.0f;
+    for (int angle = 5; angle <= 135; angle += 10)
     {
-        feel.Update(-0.2f, 1.6f, dt);
+        const float now = settle(static_cast<float>(angle) * degree, 0.5f);
+        CHECK(now > was && now - was < 0.14f);
+        was = now;
     }
-    CHECK(feel.Now() < -0.05f && feel.Now() > -0.10f);
-    for (int i = 0; i < 100; i++)
+    CHECK(settle(0.0f, 0.5f) == 0.0f);
+
+    // The push that begins a turn: until the car turns and a tenth of a second at least, then what was asked.
+    SteerPush push;
+    CHECK(push.Update(0.0f, 0.0f, true, dt) == 0.0f);
+    CHECK(push.Update(0.05f, 0.0f, true, dt) > 0.25f);
+    float most = 0.0f;
+    for (int i = 0; i < 72; i++)
     {
-        feel.Update(0.0f, 1.6f, dt);
+        most = fmaxf(most, push.Update(0.05f, 0.0f, true, dt));
     }
-    CHECK(feel.Now() == 0.0f);
+    CHECK(most > 0.45f && most <= 0.5f);
+    CHECK(push.Update(0.05f, 0.01f, true, dt) < 0.13f);
+    CHECK(push.Update(0.05f, 0.0f, true, dt) > 0.25f);  // it has stopped turning: again
+    CHECK(push.Update(-0.05f, 0.01f, true, dt) > -0.13f); // the other way, while it still turns
+    CHECK(push.Update(-0.05f, 0.0f, true, dt) < -0.25f);
+    push.Reset();
+    CHECK(push.Update(0.05f, 0.0f, false, dt) < 0.13f); // standing
+    CHECK(push.Update(1.0f, 0.0f, true, dt) == 1.0f);
 }
 
 // The arm: the rest pose's measures (assets/models/peds), the hand turned every way a hand turns.
@@ -462,6 +489,34 @@ static void TestTouch()
     CHECK(!car.Touches({0, 1.0f, 0.05f}, 0.05f)); // under it
     CHECK(!car.Touches({1.2f, 1.0f, 0.6f}, 0.05f));
     CHECK(car.Touches({1.04f, 1.0f, 0.6f}, 0.05f));
+
+    // A cabin: a floor, a dashboard that slopes, a thin door on the left. The way in is from above the seat.
+    Cage cage;
+    CHECK(cage.Empty() && cage.Free({0, 0, 0}, 0.1f));
+    const auto sheet = [&cage](const Vec& a, const Vec& b, const Vec& c, const Vec& d) {
+        cage.Add(a, b, c);
+        cage.Add(a, c, d);
+    };
+    sheet({-1, 0, -1}, {1, 0, -1}, {1, 0, 1}, {-1, 0, 1});
+    sheet({-1, 0, -0.5f}, {1, 0, -0.5f}, {1, 0.5f, -1.0f}, {-1, 0.5f, -1.0f});
+    sheet({-1, 0, -1}, {-1, 1, -1}, {-1, 1, 1}, {-1, 0, 1});
+    cage.Finish();
+    const Cage::Ball fist = {{}, 0.05f};
+    const Vec seat = {0, 0.5f, 0.3f};
+    CHECK(cage.Free(seat, 0.05f) && !cage.Free({0, 0.03f, 0.3f}, 0.05f));
+    CHECK(Near(cage.Slide(seat, {0.3f, 0.4f, 0.1f}, 0.02f, &fist, 1), {0.3f, 0.4f, 0.1f}, 1e-3f));
+    CHECK(Near(cage.Slide(seat, {0, -0.5f, 0.3f}, 0.02f, &fist, 1).y, 0.05f, 0.004f)); // on the floor
+    const Vec door = cage.Slide(seat, {-1.6f, 0.3f, 0.6f}, 0.02f, &fist, 1);
+    CHECK(Near(door.x, -0.95f, 0.004f) && Near(door.y, 0.3f, 0.02f) && Near(door.z, 0.6f, 0.02f)); // along the door
+    const Vec dash = cage.Slide(seat, {0, 0.2f, -1.0f}, 0.02f, &fist, 1);
+    CHECK(Near((dash.y + dash.z + 0.5f) * 0.70711f, 0.05f, 0.004f) && Near(dash.y, 0.385f, 0.02f)); // up the slope
+    // The fingers before the fist keep it further off.
+    const Cage::Ball open[2] = {fist, {{-0.2f, 0, 0}, 0.03f}};
+    CHECK(Near(cage.Slide(seat, {-1.6f, 0.5f, 0.3f}, 0.02f, open, 2).x, -0.77f, 0.004f));
+    // The steering wheel.
+    cage.SetDisc({0, 0.5f, 0}, {0, 0, 1}, 0.2f);
+    CHECK(Near(cage.Slide(seat, {0, 0.5f, -0.2f}, 0.02f, &fist, 1).z, 0.05f, 0.004f));
+    CHECK(Near(cage.Slide(seat, {0.4f, 0.5f, -0.2f}, 0.02f, &fist, 1), {0.4f, 0.5f, -0.2f}, 1e-3f)); // past it
 
     RoomWalk walk;
     CHECK(Length(walk.Update({0.10f, 0, 0}, false)) == 0.0f);

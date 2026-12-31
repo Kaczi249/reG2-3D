@@ -582,7 +582,7 @@ def write_glb(path, mesh):
 
 
 def dump_spec(path):
-    """The ped's numbers, for the Blender builder (tools/models/blender/build_ped.py): the rest pose and what the three
+    """The ped's numbers, for the Blender builder (tools/models/blender/build_ped.py): the rest pose and what the four
     builds change about it. No geometry — the builder makes the body from these."""
     rest = global_rest()
     spec = {
@@ -593,6 +593,7 @@ def dump_spec(path):
             {"number": 0, "build": 0, "girth": 0.95, "height_scale": 1.00},
             {"number": 158, "build": 1, "girth": 1.05, "height_scale": 0.97},
             {"number": 316, "build": 2, "girth": 1.00, "height_scale": 1.03},
+            {"number": 400, "build": 3, "girth": 0.95, "height_scale": 1.00, "sex": "female"},   # no block of the game's: port/3D picks her
         ],
         # The lift the Blender builder adds to the mesh and the rig, so the boot soles stand on y = 0 (turn 762;
         # build_ped.py and build_weapon.py PED_LIFT read the same number).

@@ -8,6 +8,39 @@ start street (44.5, 102), day hour 12 and night hour 22.
 Both GPUs on this machine were measured: the discrete RX 9070 XT (Vulkan, FULL) and the integrated Radeon 610M
 (`DRI_PRIME=1`, HIGH, render scale 0.75) on OpenGL and Vulkan.
 
+## Done in turn 1130, and what this audit had wrong
+
+Measured in a hidden window of 2560×1440 at the start street (yaw 1.57 unless said). Other programs shared the machine, so
+the GPU stage times count here and the frame periods are only a guide.
+
+| change | before | after | picture |
+|---|---|---|---|
+| Vulkan leaves the post pass out where the tier says `REG2_3D_POST=0` (610M, HIGH, scale 0.75) | post 6.41 ms | 0 | as OpenGL's HIGH: no FXAA and no other post effect |
+| PATH TRACING: bounced light for one pixel of every four a frame, `REG2_3D_PATHQUARTER=0` for all (RX, day) | rays 5.7 ms | 1.8–2.4 ms | medians differ by 0.23/255, 0.09 % of pixels > 8 |
+| PATH TRACING: the bent meshes' tree is refitted, rebuilt when the crowd changes and every 8th frame, `REG2_3D_PATHREFIT=0` to rebuild always (RX, day) | scene 2.25 ms | 0.72 ms | medians differ by 0.10/255 |
+| PATH TRACING, the whole `gather` stage (RX) | 9.5 day, 11.5 night | 5.5 day, 5.8 night | |
+| PATH TRACING finds its lamps by the slabs (`LightSlabs`) | – | not measured alone | same lamps in the same order |
+| Relief: flat branch per pixel from 5 texels a pixel on (610M, OpenGL, HIGH) | world 15.2 ms | 14.2 ms facing far walls, no gain in two other views | same within the scene's own noise |
+
+`REG2_3D_VKGPU=1` now also prints `[gpuprof] traced, scene, rays, smoothing`.
+
+Corrections to the text below:
+
+- The 5.5 ms Vulkan `post` stage on the 610M was no wait between the APIs. `pass3d.cpp` never asked `PostEnabled()` for
+  the Vulkan shot, so the whole pass was drawn at HIGH.
+- The relief's parallax walk and its shadow walk already stopped early in the distance. The 7 ms are paid by the near
+  pixels, where the relief is seen. Of them the close-up filter and grain (`close` in `world_frag_main.glsl`) take about
+  3.4 ms: about 2.4 for the grain's tilt (three noise reads), about 1.2 for `TileArtNear`. Less there means a different picture.
+- `REG2_3D_RAYS` is read every frame (`GatherValues`), and `REG2_3D_RAYS=1` already wins over `GATHERLITE`. Setting it to 1
+  changes nothing where it is the default.
+- `REG2_3D_RENDERSCALE` is read once at the start, so flipping it in a running game says nothing about the trace's cost.
+- Starting with PATH TRACING on being 10 ms slower was not seen again: 13–15 ms a frame by day before these changes.
+- The tier depends on the window: the 610M gets MEDIUM (no relief) at 2560×1440 and HIGH at 1706×960. Pin `REG2_3D_TIER` and
+  `REG2_3D_RENDERSCALE` for comparisons.
+
+Not done: temporal reuse of the gather, TAA and upscaling, the 610M's Vulkan shadows (5.4 ms against 1.4), vertex packing,
+texture compression, the quality upgrades.
+
 ## How it was measured
 
 ```

@@ -231,16 +231,63 @@ bool SteeringWheel::Update(const Vec hand[2], const bool hold[2], float radius, 
     return took;
 }
 
-float SteerFeel::Update(float wanted, float power, float dt)
+float SteerFeel::Update(float angle, float lock, float fast, float dt)
 {
-    const float push = fminf(fabsf(wanted), 1.0f);
-    const float to = push < 0.02f ? 0.0f : copysignf(powf(push, power), wanted);
-    // Eased, and from the middle to the stop in a third of a second at the soonest; back to the middle as fast as it likes.
+    const float kPlay = 0.045f; // 2.6 degrees to either side
+    if (dt <= 0.0f || lock <= kPlay)
+    {
+        return mNow;
+    }
+    const float away = fabsf(angle);
+    mTurned = away > (mTurned ? kPlay * 0.6f : kPlay);
+    const float share = Clamp((away - kPlay * 0.6f) / (lock - kPlay * 0.6f), 0.0f, 1.0f);
+    const float to = mTurned ? copysignf(powf(share, 1.35f + 0.45f * Clamp(fast, 0.0f, 1.0f)), angle) : 0.0f;
+    const float speed = fabsf(angle - mWas) / (lock * dt);
+    mWas = angle;
+    mSlow += (fminf(speed, 4.0f) - mSlow) * (1.0f - expf(-dt / 0.05f));
+    const float ease = 0.13f - 0.09f * Clamp(mSlow / 1.2f, 0.0f, 1.0f);
+    // From the middle to the stop in a third of a second at the soonest, half a second at full speed; back twice as fast.
     const bool returning = fabsf(to) < fabsf(mNow) && to * mNow >= 0.0f;
-    const float most = (returning ? 6.0f : 3.0f) * dt;
-    mNow += fmaxf(fminf((to - mNow) * (1.0f - expf(-dt / 0.06f)), most), -most);
+    const float most = (returning ? 6.0f : 3.0f - Clamp(fast, 0.0f, 1.0f)) * dt;
+    mNow += Clamp((to - mNow) * (1.0f - expf(-dt / ease)), -most, most);
     mNow = to == 0.0f && fabsf(mNow) < 0.004f ? 0.0f : mNow;
     return mNow;
+}
+
+float SteerPush::Update(float wanted, float turning, bool rolls, float dt)
+{
+    const float side = wanted > 0.0f ? 1.0f : (wanted < 0.0f ? -1.0f : 0.0f);
+    if (side == 0.0f)
+    {
+        Reset();
+        return 0.0f;
+    }
+    const bool still = fabsf(turning) < 1.0f / 256.0f;
+    if (side != mSide)
+    {
+        mPush = 0.0f;
+        mSide = side;
+    }
+    const float least = kLeast + (1.0f - kLeast) * fminf(fabsf(wanted), 1.0f);
+    if (mPush == 0.0f && still && rolls)
+    {
+        mPush = 0.26f; // what sets most cars turning; one that needs more gets it
+        mAge = 0.0f;
+    }
+    if (mPush > 0.0f)
+    {
+        mAge += dt;
+        if (still)
+        {
+            mPush = fminf(mPush + 0.8f * dt, 0.5f);
+        }
+        else if (mAge > 0.10f)
+        {
+            mPush = 0.0f;
+        }
+        mPush = rolls ? mPush : 0.0f;
+    }
+    return side * fmaxf(least, mPush);
 }
 
 void BrakeLever::Reset()
@@ -635,6 +682,225 @@ bool Relief::Touches(const Vec& at, float radius) const
         }
     }
     return false;
+}
+
+void Cage::Add(const Vec& a, const Vec& b, const Vec& c)
+{
+    mCorners.push_back(a);
+    mCorners.push_back(b);
+    mCorners.push_back(c);
+}
+
+void Cage::CellOf(const Vec& at, int out[3]) const
+{
+    const float to[3] = {(at.x - mLo.x) / mCell.x, (at.y - mLo.y) / mCell.y, (at.z - mLo.z) / mCell.z};
+    for (int i = 0; i < 3; i++)
+    {
+        out[i] = to[i] <= 0.0f ? 0 : (to[i] >= static_cast<float>(kSide) ? kSide - 1 : static_cast<int>(to[i]));
+    }
+}
+
+void Cage::Finish()
+{
+    mFirst.assign(static_cast<size_t>(kSide) * kSide * kSide + 1, 0);
+    mIn.clear();
+    if (mCorners.empty())
+    {
+        return;
+    }
+    Vec hi = mCorners[0];
+    mLo = hi;
+    for (const Vec& v : mCorners)
+    {
+        mLo = {fminf(mLo.x, v.x), fminf(mLo.y, v.y), fminf(mLo.z, v.z)};
+        hi = {fmaxf(hi.x, v.x), fmaxf(hi.y, v.y), fmaxf(hi.z, v.z)};
+    }
+    mCell = {fmaxf((hi.x - mLo.x) / kSide, 1e-5f), fmaxf((hi.y - mLo.y) / kSide, 1e-5f), fmaxf((hi.z - mLo.z) / kSide, 1e-5f)};
+    // Counted, then filled: every triangle in all the cells its box reaches.
+    const auto each = [this](auto what) {
+        for (size_t t = 0; t < mCorners.size() / 3; t++)
+        {
+            const Vec &a = mCorners[t * 3], &b = mCorners[t * 3 + 1], &c = mCorners[t * 3 + 2];
+            int lo[3], up[3];
+            CellOf({fminf(a.x, fminf(b.x, c.x)), fminf(a.y, fminf(b.y, c.y)), fminf(a.z, fminf(b.z, c.z))}, lo);
+            CellOf({fmaxf(a.x, fmaxf(b.x, c.x)), fmaxf(a.y, fmaxf(b.y, c.y)), fmaxf(a.z, fmaxf(b.z, c.z))}, up);
+            for (int x = lo[0]; x <= up[0]; x++)
+            {
+                for (int y = lo[1]; y <= up[1]; y++)
+                {
+                    for (int z = lo[2]; z <= up[2]; z++)
+                    {
+                        what(static_cast<size_t>((x * kSide + y) * kSide + z), static_cast<int>(t));
+                    }
+                }
+            }
+        }
+    };
+    each([this](size_t cell, int) { mFirst[cell + 1]++; });
+    for (size_t i = 1; i < mFirst.size(); i++)
+    {
+        mFirst[i] += mFirst[i - 1];
+    }
+    mIn.resize(static_cast<size_t>(mFirst.back()));
+    std::vector<int> next(mFirst.begin(), mFirst.end() - 1);
+    each([this, &next](size_t cell, int t) { mIn[static_cast<size_t>(next[cell]++)] = t; });
+}
+
+void Cage::SetDisc(const Vec& at, const Vec& axis, float radius)
+{
+    mDiscAt = at;
+    mDiscAxis = Unit(axis);
+    mDisc = radius;
+}
+
+namespace
+{
+// The place of a triangle nearest to `p` (Ericson, Real-Time Collision Detection, 5.1.5).
+Vec NearestOn(const Vec& p, const Vec& a, const Vec& b, const Vec& c)
+{
+    const Vec ab = Sub(b, a), ac = Sub(c, a), ap = Sub(p, a);
+    const float d1 = Dot(ab, ap), d2 = Dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f)
+    {
+        return a;
+    }
+    const Vec bp = Sub(p, b);
+    const float d3 = Dot(ab, bp), d4 = Dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3)
+    {
+        return b;
+    }
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+    {
+        return d1 - d3 > 0.0f ? Add(a, Scale(ab, d1 / (d1 - d3))) : a;
+    }
+    const Vec cp = Sub(p, c);
+    const float d5 = Dot(ab, cp), d6 = Dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6)
+    {
+        return c;
+    }
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+    {
+        return d2 - d6 > 0.0f ? Add(a, Scale(ac, d2 / (d2 - d6))) : a;
+    }
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f)
+    {
+        const float sum = (d4 - d3) + (d5 - d6);
+        return sum > 0.0f ? Add(b, Scale(Sub(c, b), (d4 - d3) / sum)) : b;
+    }
+    const float sum = va + vb + vc;
+    if (sum <= 0.0f)
+    {
+        return a;
+    }
+    return Add(a, Add(Scale(ab, vb / sum), Scale(ac, vc / sum)));
+}
+} // namespace
+
+float Cage::Depth(const Vec& at, float radius, Vec* pOut) const
+{
+    float least = radius;
+    Vec from;
+    const auto meet = [&](const Vec& place) {
+        const float away = Length(Sub(at, place));
+        if (away < least)
+        {
+            least = away;
+            from = place;
+        }
+    };
+    if (!mIn.empty())
+    {
+        int lo[3], up[3];
+        CellOf({at.x - radius, at.y - radius, at.z - radius}, lo);
+        CellOf({at.x + radius, at.y + radius, at.z + radius}, up);
+        for (int x = lo[0]; x <= up[0]; x++)
+        {
+            for (int y = lo[1]; y <= up[1]; y++)
+            {
+                for (int z = lo[2]; z <= up[2]; z++)
+                {
+                    const size_t cell = static_cast<size_t>((x * kSide + y) * kSide + z);
+                    for (int i = mFirst[cell]; i < mFirst[cell + 1]; i++)
+                    {
+                        const Vec* pTri = &mCorners[static_cast<size_t>(mIn[static_cast<size_t>(i)]) * 3];
+                        meet(NearestOn(at, pTri[0], pTri[1], pTri[2]));
+                    }
+                }
+            }
+        }
+    }
+    if (mDisc > 0.0f)
+    {
+        const Vec off = Sub(at, mDiscAt);
+        const Vec flat = Sub(off, Scale(mDiscAxis, Dot(off, mDiscAxis)));
+        const float wide = Length(flat);
+        meet(PortVR::Add(mDiscAt, wide > mDisc ? Scale(flat, mDisc / wide) : flat));
+    }
+    if (least >= radius)
+    {
+        return 0.0f;
+    }
+    if (pOut)
+    {
+        *pOut = least > 1e-7f ? Scale(Sub(at, from), 1.0f / least) : Vec{};
+    }
+    return radius - least;
+}
+
+bool Cage::Out(Vec* pAt, const Ball* pBalls, int count) const
+{
+    for (int round = 0; round < 8; round++)
+    {
+        float most = 0.0f;
+        Vec way;
+        for (int i = 0; i < count; i++)
+        {
+            Vec out;
+            const float deep = Depth(PortVR::Add(*pAt, pBalls[i].mOff), pBalls[i].mRadius, &out);
+            if (deep > most)
+            {
+                most = deep;
+                way = out;
+            }
+        }
+        if (most <= 0.0f)
+        {
+            return true;
+        }
+        if (Dot(way, way) < 0.5f)
+        {
+            return false; // its middle is on the surface: no telling which side it came from
+        }
+        *pAt = PortVR::Add(*pAt, Scale(way, most * 1.02f + 1e-6f));
+    }
+    return false;
+}
+
+Vec Cage::Slide(const Vec& from, const Vec& to, float step, const Ball* pBalls, int count) const
+{
+    Vec at = from;
+    float left = Length(Sub(to, at));
+    for (int i = 0; i < 400 && left > 1e-5f; i++)
+    {
+        Vec next = PortVR::Add(at, Scale(Sub(to, at), left > step ? step / left : 1.0f));
+        if (!Out(&next, pBalls, count))
+        {
+            break;
+        }
+        const float now = Length(Sub(to, next));
+        if (now > left - step * 0.0004f && now > 1e-5f)
+        {
+            break; // it lies against it and gets no nearer
+        }
+        at = next;
+        left = now;
+    }
+    return at;
 }
 
 // ---- the room ---------------------------------------------------------------------------------------------------------

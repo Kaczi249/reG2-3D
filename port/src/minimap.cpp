@@ -19,6 +19,7 @@
 #include "gtx_0x106C.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
+#include "weapon_wheel.hpp"
 #include "winmain.hpp"
 #include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR): after windows.h, its GL header leaves timeGetTime out of it
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's radar rotation and GPS route
@@ -705,6 +706,7 @@ void Draw()
     if (!spOwnPlace && PortVRPlay::WristHud()) // reG2-3D (PLAN-VR): on the left wrist, and first of the whole HUD
     {
         PortHudSa::DrawWrists();
+        PortWeaponWheel::DrawInSpace();
         return;
     }
 #endif

@@ -88,7 +88,7 @@ panel leaves the map and the waypoint alone (`PortMinimap::SetCityMapPanel`); a 
 2-unit frame (`kMapFrameColour` 0xC0C0C0, opaque ARGB) surrounds the whole map area (`DrawMapBase`); the map's
 navigation hints are the pause menu's bottom-right legend instead of a text column on the map page, and the held
 keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). Mouse and touch (touch taps are synthetic mouse events, the same paths): pointing over the
-tab bar moves its highlight while the bar has the input, a click on a tab opens that tab's page with the input in it
+tab bar opens nothing (MENU STYLE NEW puts a faint bar behind the tab, turn 1127), a click on a tab opens that tab's page with the input in it
 and a tab with nothing to show keeps the input on the bar; on a page a row takes the click on its letters (the row
 nearest the pointer), a slider takes a click and a drag, the wheel changes a setting, the right button goes back a
 level; on the map the pointer drags and the wheel zooms, the zoom/centre and `LEGEND` buttons are clickable and a
@@ -5674,6 +5674,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `cam <x> <y> <z>` / `cam off` | the camera looks at the cell instead of the character / returns to the character |
 | `yaw <rad>` / `pitch <rad>` / `dist <cells>` | camera orbit held every frame (overrides mouse and env) |
 | `camera auto` | gives the camera back to the game (removes `yaw`/`pitch`/`dist`) |
+| `board <model> [<door> [<driver>]]` | a car of that model beside the player, who gets into it by that door (0 left, 1 right); `driver` 1 = somebody sits at the wheel and is thrown out. `board out` = he gets out. With `GTA2_SPEED=0.15` and `REG2_3D_CLIPDBG=1` every pose can be looked at |
 | `camfree <0\|1>` | `1` = the camera can pass through walls (no pull-in) |
 | `topdown <on\|off> [dist]` | audit camera: straight down at the character, north up; with `dist` exactly vertical |
 | `hour <h>` | hour of the day/night cycle that the lighting computes from (also top-down) |
@@ -10577,6 +10578,11 @@ card that the runtime names (`PortVk3D::SetHeadset`). Its shot of each eye is co
 (`PortVkModels::NextEye`). `SetShade`'s dark and the tints of `SetHurt` and `SetMood` are a layer over the eyes there (`MakeShade`). The HUD, the menus and the wrists are OpenGL's with either renderer:
 they reach a Vulkan session in textures whose memory both share (`GL_EXT_memory_object_win32`). Linux and Android keep to OpenGL in the headset.
 
+**The pause blurs the level** (turn 1131). While the menu is open, each eye's finished picture is halved up to `kEyeBlurSteps` = 4 times and drawn up again step
+by step, eased over 0.18 s (`BlurEye` in `xr_session.cpp`, `BlurPicture` in `vk3d.cpp`). The level still follows the head; the menu, the beam and its dot are
+sheets of their own and stay sharp. OpenGL ES copies a multisampled frame only to the very same place, so `CopyToChain` copies from the frame's corner and cuts
+the rectangle out in its shader.
+
 **Under Proton only VULKAN reaches the headset.** Its OpenXR (wineopenxr) passes Vulkan and Direct3D sessions on and does not translate an OpenGL one. With
 OPENGL chosen the game plays on the window and the log says so; VULKAN chosen in the menu opens the session at once. Wine lists Windows programs only, so
 `StartedFromHeadset` reads Linux's processes from `Z:/proc` there. OpenVR is not used. `tools/vr/mock_proton.sh` runs the game under Proton with the pretended
@@ -10619,7 +10625,10 @@ of the springs is left out.
 - *One gun* (`Carry`, `CarryStep`, `HangGun`; turn 1104). The weapon wheel picks the weapon; it hangs on the back or at the right hip (HOLSTER) and is
   seen there. The right grip behind the shoulder or at the hip draws it and puts it away, X does the same at once. While
   it hangs the player is unarmed in the game as well (his current weapon is none), so the fists strike. The open wheel is pointed with the
-  stick or by moving the hand 10 cm. WEAPONS CARRIED, ALL ON THE BODY is the way of turn 1101: pistols at the right hip, long guns over the right shoulder,
+  stick or by moving the hand 10 cm. It hangs in the room (`PlacePie`, turn 1131), 34 cm wide, 17 cm over the hand and 8 cm beyond it, 0.42 to 0.70 m from the
+  eyes and at most 28 degrees from where the player looks, and stays where it opened; a yellow dot shows where the hand points. It is a sheet of its own
+  (`PortVR::TakePie`), drawn before the rest of the HUD (`PortWeaponWheel::DrawInSpace`). From behind and above it is on the HUD ahead. The headset never gets
+  the dimming that the window has behind it: on the HUD's sheet it was a dark rectangle. WEAPONS CARRIED, ALL ON THE BODY is the way of turn 1101: pistols at the right hip, long guns over the right shoulder,
   what is thrown on the chest, the baton at the left hip. A network game always uses that one.
 - *Both hands on the gun* (turn 1107). The left grip at the barrel of a long gun steadies it and the barrel follows both hands. The left grip within 16 cm of the
   right fist closes round a pistol: the aim stays the right hand's. The drawn left hand lies on the gun as in the other views, however the controller
@@ -10647,6 +10656,12 @@ of the springs is left out.
   them (`SlideTo`) and buzzes once at the touch. Cars and props are tested against a 40 x 40 height grid of their model (`Relief`), not against a
   box. A barrel in a wall pushes the gun back; more than 0.28 m of it and the gun does not fire. The head cannot be put into a wall either
   (`HeadOut`). None of this moves the game's own objects.
+- *Solid things in the seat* (turn 1127; `Cage` in `vr_logic.*`, `StoppedInside` in `vr_play.cpp`, `CageOf` in `frame3d.cpp`). In a vehicle the hand is stopped by the triangles
+  of the cabin's own model: dashboard, doors, roof, panes, seats, floor. A fist and, before it, the fingers as far as they are open are two balls that go a short step at a time
+  and are pushed out of what they meet, in the car's own space, so the car's motion does not drag them. The steering wheel is a disc. The lever and the parts of a turret are not
+  solid; the tank's windows are shut by a ring of sheets, as its glass is not drawn. The way begins under the driver's chin (`Cabin::mFree`), a place that is free in all models.
+  What a hand works (rim, horn, lever, radio, door handle, gunner's handle) goes by the controller's own place, so nothing gets out of reach. The forearm is not solid.
+  `VR COLLISION` switches both kinds off. `REG2_VR_DEBUG` prints how deep a hand is in the cabin.
 - *Throwing* (turn 1115; `Throwing` in `vr_logic.*`, `HoldThrown`, `ThrowFrom`, `ThrowAs` and `Fly` in `vr_play.cpp`). The trigger, or the grip, holds the grenade or the
   bottle; it flies as either is let go. The way is the mean of the swing's fast part in the last 0.17 s, for a finger opens late, with a little lift; the speed is the swing's peak
   times 2.1, 6 to 18 m/s, and his own walk is added. A hand slower than 1.7 m/s throws nothing and keeps it. A short pull (under 0.35 s) without a swing lobs it at 9 m/s where the hand
@@ -10658,9 +10673,12 @@ of the springs is left out.
 - *Things to touch.* The grip within 0.28 cells (1.2 m) of a pickup, a ringing phone or a secret token takes it, through the object's own
   `HandleImpact`, as walking into it does; the hand buzzes when one is in reach. A quick swing of the empty hand or the baton strikes with the game's own punch.
 - *Cars.* A grip at a car's door gets in: the game's own boarding, darkened for the climb into the seat. Inside, a hand that grips the rim turns
-  the wheel, one or both (`SteeringWheel`); let go, it runs back in 0.2 s. WHEEL TURN (90 to 270 degrees, 135 to begin with; turn 1116) is how far it goes each way. `SteerFeel` makes the
-  steering from it: little near the middle (the power 1.6 of the way; 1.4 for the stick), eased over 0.06 s and never faster than from the middle to the lock in a third of a second. `Drive`
-  adds the least that the ORIGINAL handling answers to (0.18), growing from nothing at the middle; MODERN needs none. A hand laid on the hub sounds the horn. A finger on the radio takes the next station,
+  the wheel, one or both (`SteeringWheel`); let go, it runs back in 0.2 s. WHEEL TURN (90 to 270 degrees, 135 to begin with; turn 1116) is how far it goes each way.
+  The turn is measured on a wheel that follows the drawn one slowly (`StillWheel`; turn 1128), as the car's rocking on its springs moved the rim 3 to 5 degrees under a still hand. `SteerFeel` makes
+  the steering from it: 2.6 degrees of play, then the power 1.35 of the way in a slow car and 1.8 in a fast one, a slow hand smoothed over 0.13 s and a quick one over 0.04 s, and from the middle to the
+  lock in a third of a second at the soonest, half a second at full speed. The ORIGINAL handling drops a turn under 1/256 radian a step, so a straight car ignores a fifth of the steering and then
+  turns by 30 degrees a second at once; once it turns it follows 0.07 as well. `SteerPush` therefore gives 0.26 or more for about a tenth of a second as a turn begins, then what the hand asks. MODERN needs none.
+  The left stick is steered as a pad's (dead zone 0.2, straight, from 0.6 of the turn with ORIGINAL). A hand laid on the hub sounds the horn. A finger on the radio takes the next station,
   a grip there opens the dial. The handbrake's lever is taken by its grip
   (either hand, within 12 cm) and pulled: it follows the hand, ticks at each of its six notches, brakes from 40 % of its way and falls back when let go
   (`BrakeLever` in `vr_logic.cpp`, `PullLever` in `vr_play.cpp`; turn 1112). The other hand keeps the wheel meanwhile. The B button moves the lever too. The handle beside the seat (`InCabin`: the hand 0.27 m or more to the door's side, below the head, off the rim) gets out as soon as it is gripped; a tick tells that the hand is there (turn 1124).

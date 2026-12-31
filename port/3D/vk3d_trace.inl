@@ -5,6 +5,9 @@
 #if defined(REG2_VK_RAYS)
 struct TraceScene
 {
+    std::vector<std::pair<const void*, unsigned int>> mCrowd; // the meshes mBent was built of, in order, and their sizes
+    bool mKept = false;              // mBent may be refitted
+    int mRefits = 0, mRefitted = 0;
     // The shader's Stuff: one mesh of a car or a person, std430.
     struct Stuff
     {
@@ -183,7 +186,8 @@ struct TraceScene
     static VkAccelerationStructureBuildSizesInfoKHR SizeOf(VkAccelerationStructureBuildGeometryInfoKHR* pBuild,
                                                            VkAccelerationStructureTypeKHR type, bool fast,
                                                            const std::vector<VkAccelerationStructureGeometryKHR>& geometry,
-                                                           const std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges)
+                                                           const std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges,
+                                                           bool keeps = false)
     {
         std::vector<uint32_t> counts(ranges.size());
         for (size_t i = 0; i < ranges.size(); i++)
@@ -195,6 +199,7 @@ struct TraceScene
         pBuild->type = type;
         pBuild->flags = fast ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
                              : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        pBuild->flags |= keeps ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0u;
         pBuild->mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         pBuild->geometryCount = static_cast<uint32_t>(geometry.size());
         pBuild->pGeometries = &geometry[0];
@@ -214,12 +219,13 @@ struct TraceScene
     bool Build(VkCommandBuffer cmd, Structure* pOut, RayScene::Buffer* pScratch, VkDeviceSize* pScratchBytes,
                VkAccelerationStructureTypeKHR type, bool fast,
                const std::vector<VkAccelerationStructureGeometryKHR>& geometry,
-               const std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges)
+               const std::vector<VkAccelerationStructureBuildRangeInfoKHR>& ranges, bool keeps = false, bool refit = false)
     {
         VkAccelerationStructureBuildGeometryInfoKHR build;
-        const VkAccelerationStructureBuildSizesInfoKHR sizes = SizeOf(&build, type, fast, geometry, ranges);
+        const VkAccelerationStructureBuildSizesInfoKHR sizes = SizeOf(&build, type, fast, geometry, ranges, keeps);
         if (!pOut->mHandle || pOut->mBytes < sizes.accelerationStructureSize)
         {
+            refit = false;
             sVk.vkDeviceWaitIdle(sDevice);
             Free(pOut);
             const VkDeviceSize bytes = sizes.accelerationStructureSize + (fast ? sizes.accelerationStructureSize / 2 : 0);
@@ -239,7 +245,12 @@ struct TraceScene
             }
             pOut->mBytes = bytes;
         }
-        if (!Grow(pScratch, pScratchBytes, sizes.buildScratchSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
+        if (refit)
+        {
+            build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+            build.srcAccelerationStructure = pOut->mHandle;
+        }
+        if (!Grow(pScratch, pScratchBytes, std::max(sizes.buildScratchSize, sizes.updateScratchSize), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
         {
             return false;
         }
@@ -821,8 +832,23 @@ struct TraceScene
             sVk.vkCmdEndRenderPass(cmd);
             RayScene::Barrier(cmd, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, builds | compute,
                               VK_ACCESS_SHADER_READ_BIT);
+            // Turn 1130: the same meshes in the same order as last frame only moved, so their tree is fitted to where they are
+            // now; it is built anew when the crowd changes and every eighth frame, or it would grow loose.
+            std::vector<std::pair<const void*, unsigned int>> crowd(bent.size() * 2);
+            for (size_t i = 0; i < bent.size(); i++)
+            {
+                crowd[i * 2] = {bent[i].mMesh, bent[i].mMesh->mIndexCount};
+                crowd[i * 2 + 1] = {bent[i].mMesh, bent[i].mMesh->mVertexCount};
+            }
+            const char* pRefit = getenv("REG2_3D_PATHREFIT");
+            const bool keeps = !(pRefit && *pRefit && atoi(pRefit) == 0);
+            const bool refit = keeps && mKept && crowd == mCrowd && ++mRefits < 8;
+            mKept = keeps;
+            mCrowd.swap(crowd);
+            mRefits = refit ? mRefits : 0;
+            mRefitted += refit ? 1 : 0;
             if (!Build(cmd, &mBent, &mBentScratch, &mBentScratchBytes, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, true,
-                       geometry, ranges))
+                       geometry, ranges, keeps, refit))
             {
                 return false;
             }
@@ -857,7 +883,8 @@ struct TraceScene
         static int sSaid;
         if (getenv("REG2_3D_VKGPU") && sSaid++ % 60 == 0)
         {
-            fprintf(stderr, "[vk3d] traced scene: %zu draws, %zu instances, %zu new meshes, %zu bent (%u triangles), %zu MB of meshes\n",
+            fprintf(stderr, "[vk3d] traced scene: %d refits, ", std::exchange(mRefitted, 0));
+            fprintf(stderr, "%zu draws, %zu instances, %zu new meshes, %zu bent (%u triangles), %zu MB of meshes\n",
                     draws.size(), instances.size(), newBuilds.size(), bent.size(), bentTriangles, mChunks.size() * (kChunk >> 20));
         }
         return true;
@@ -1036,6 +1063,10 @@ struct TracePass
                       VK_IMAGE_LAYOUT_GENERAL, drawn, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, compute,
                       VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         const int now = static_cast<int>(mFrames & 1u);
+        auto stamp = [&](uint32_t index) {
+            if (sGpuTimeOn && sGpuPool) { sVk.vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, sGpuPool, index); }
+        };
+        stamp(8);
         const VkImageLayout readable = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkDescriptorImageInfo images[kBindings] = {};
         images[1] = in.mDepth;
@@ -1095,18 +1126,34 @@ struct TracePass
         rows.mPast[2][3] = static_cast<float>(mHeight);
         rows.mPast[3][3] = pLook ? static_cast<float>(atoi(pLook)) : 0.0f;
         sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mLayout, 0, 1, &mSet, 0, nullptr);
+        // Turn 1130: the light from round the corner by a quarter of the pixels a frame, a different one each time; the sun's
+        // and the lamps' shadows and the mirrors stay everyone's own. REG2_3D_PATHQUARTER=0 traces them all, as before.
+        const char* pQuarter = getenv("REG2_3D_PATHQUARTER");
+        const bool quarter = !(pQuarter && *pQuarter && atoi(pQuarter) == 0);
+        const uint32_t mask = rows.mWhat[3];
+        rows.mWhat[3] = mask | (quarter ? 64u : 0u);
         for (int step = -1; step <= 6; step++)
         {
             if (step <= 0) { sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[step + 1]); }
             if (step >= 0)
             {
                 rows.mWhat[0] = mFrames == 0 ? 1u : 0u; // nothing gathered yet
+                rows.mWhat[1] = quarter ? 1u : 0u;
                 rows.mWhat[3] = static_cast<uint32_t>(step);
             }
             sVk.vkCmdPushConstants(cmd, mLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(rows), &rows);
             sVk.vkCmdDispatch(cmd, (mWidth + 7) / 8, (mHeight + 7) / 8, 1);
             RayScene::Barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            if (step == -1 && quarter)
+            {
+                rows.mWhat[3] = mask | 32u;
+                sVk.vkCmdPushConstants(cmd, mLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(rows), &rows);
+                sVk.vkCmdDispatch(cmd, (mWidth / 2 + 8) / 8, (mHeight / 2 + 8) / 8, 1);
+                RayScene::Barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            }
+            if (step == -1) { stamp(9); }
         }
+        stamp(10);
         CmdTransition(cmd, in.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_GENERAL, readable, compute,
                       VK_ACCESS_SHADER_WRITE_BIT, compute | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         // This camera is the next frame's past: the right and up rows over the half extents of the view.

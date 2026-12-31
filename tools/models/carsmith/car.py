@@ -68,7 +68,8 @@ class Car(object):
     # -- cuts --------------------------------------------------------------
     def shell(self):
         st, o = self.st, self.o
-        st["door_marks"] = sorted({d[k] for d in self.doors for k in ("z0", "z1")} | {(d["z0"] + d["z1"]) / 2 for d in self.doors if d["fold"]})
+        # (the end of a leaf that runs out to a point is a curve, which only touches that station: drawn along it, it frayed)
+        st["door_marks"] = sorted({d[k] for d in self.doors for k in ("z0", "z1") if k == "z0" or not d.get("taper")} | {(d["z0"] + d["z1"]) / 2 for d in self.doors if d["fold"]})
         for d in self.doors:        # doors that share a post meet in one straight line
             for k, q in (("z0", "z1"), ("z1", "z0")):
                 d["post_" + k] = any(e is not d and e["side"] == d["side"] and abs(e[q] - d[k]) < .003 for e in self.doors)
@@ -111,14 +112,16 @@ class Car(object):
             on = (h.zs >= st["zc"]) & (h.zs <= st["zh"] + 1e-6)
             e = np.concatenate([h.surface.p[on, h.k_edge], h.surface.p[np.where(on)[0][-1], h.k_edge:h.m]])
             low, e = e[0], e[(e[:, 1] > e[0, 1] + .02) & (e[:, 0] > st["gull"]["x"])]
-            pillar = low[2] + .012, float(np.max((e[:, 2] - low[2]) / (e[:, 1] - low[1]))), low[1]
+            pillar = low[2] + .012, float(np.max((e[:, 2] - low[2]) / (e[:, 1] - low[1]))), low[1], float(e[:, 2].max()) + .014
 
         def leaf(d, p, i, j):
             """A gull-wing leaf: side, window and half the roof in one piece, from the sill up to the hinge."""
             z = zst(i)
             lim = [p[:, 2] - d["z0"], d["z1"] - p[:, 2], p[:, 1] - sill_y, np.abs(p[:, 0]) - d["gull"]["x"]]
             if d["gull"].get("whole"):      # its front edge is one straight line up the pillar, clear of the windscreen
-                lim.append((p[:, 2] - pillar[0] - pillar[1] * np.maximum(p[:, 1] - pillar[2], 0)) / np.hypot(1, pillar[1]))
+                # ... and over the roof it runs straight across, beside the head of the screen, as the sprite's bar does
+                up = (p[:, 2] - pillar[0] - pillar[1] * np.maximum(p[:, 1] - pillar[2], 0)) / np.hypot(1, pillar[1])
+                lim.append(-rmin(.045, -up, pillar[3] - p[:, 2]))
             else:
                 lim.append((h.E(z) - st["rail"] * .30 - p[:, 1]) * cosE(z) + 6 * np.maximum(p[:, 2] - st["zh"] - .004, 0))
             if d["taper"]:
@@ -147,7 +150,7 @@ class Car(object):
             return f
         dm = h.mask((FLANK, DECK, WALL), (HOOD, SCREEN, ROOF, REAR, BOOT))
         if st["gull"]:
-            dm |= h.mask((TOP,), (ROOF, REAR))
+            dm |= h.mask((TOP,), (ROOF, REAR) + ((SCREEN,) if st["gull"].get("whole") else ()))   # (its front edge passes the corner of the screen's head)
         if not self.doors:
             dm[:] = False
         regions += [Region(door, dm), Region(lambda p, i, j: door(p, i, j) - GAP, dm)]
@@ -176,7 +179,7 @@ class Car(object):
             if rear and not st.get("rs_vee"):
                 half, tall = self._rear_light(za, zb, margins[2])
             flat = 0
-            if not rear:
+            if not rear and not st["ws_dome"]:
                 q = zb - (band[1] + margins[1] / Ls) * (zb - za)
                 x, y = h._section(np.array([q]))
                 flat = float(np.interp(.80 * h.R(q), x[0, h.k_edge:][::-1], y[0, h.k_edge:][::-1]))
@@ -258,7 +261,7 @@ class Car(object):
             if s[1]:
                 return "door" if s[2] else None
             return "paint"
-        polys, lines = h.surface.trim(regions, label)
+        polys, lines = h.surface.trim(regions, label, true=st["true_cut"])
         self.polys, self.lines = polys, lines
         self._skin(polys)
         self._edges(lines, gi)

@@ -49,6 +49,12 @@ vec3 TraceRay(vec2 px)
     vec2 ndc = (px + 0.5) / vec2(tr.mPastRight.w, tr.mPastUp.w) * 2.0 - 1.0;
     return uFwd + uRight * (ndc.x * uTanHalf * uAspect) - uUp * (ndc.y * uTanHalf);
 }
+// Which pixel of each two by two has its bounced light traced in this frame: all four in four frames, across first.
+ivec2 TraceOfFour(uint frame)
+{
+    uint i = frame & 3u;
+    return ivec2(int(i == 1u || i == 2u), int(i == 1u || i == 3u));
+}
 float TraceLum(vec3 c) { return dot(c, vec3(0.30, 0.59, 0.11)); }
 // The level's light taken apart, squared: Shade gives a flat face in the sun the level's ambient and one in its shadow a
 // share of it. That share is the sky's, the rest the sun's own.

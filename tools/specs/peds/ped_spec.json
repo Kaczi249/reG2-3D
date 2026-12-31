@@ -422,6 +422,13 @@
    "build": 2,
    "girth": 1.0,
    "height_scale": 1.03
+  },
+  {
+   "number": 400,
+   "build": 3,
+   "girth": 0.95,
+   "height_scale": 1.0,
+   "sex": "female"
   }
  ],
  "ground_lift": 0.0196

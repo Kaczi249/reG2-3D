@@ -31,6 +31,13 @@ struct Cabin
     // (0 in a vehicle without one).
     float mBrakePin[3] = {}, mBrakeGrip[3] = {}, mBrakePulled[3] = {};
     float mBrakeTurn = 0.0f;
+    float mCar[3] = {}; // the car's own place
+    // What the hands touch in there, null in a vehicle without a cabin: the model's own measure (x the car's left, y up, z to
+    // the back) with its up and its back in the level, its scale, and a place before the seat that is free in it.
+    const PortVR::Cage* mCage = nullptr;
+    float mTop[3] = {}, mBack[3] = {};
+    float mScale = 1.0f;
+    float mFree[3] = {};
 };
 // What a place is inside of (Scene::mSolid).
 enum Solid
@@ -146,6 +153,8 @@ float WristLook(int hand);
 bool ReadsWatch();
 // The headset draws the wrists' HUD in place of the usual HUD's numbers.
 bool WristHud();
+// Where the hand or the stick points in the open weapon wheel, -1..1 from its middle, y down. False near the middle.
+bool PiePointer(float out[2]);
 // A movie or the credits are on: any button and either trigger ends them.
 bool Skips();
 #else
@@ -179,6 +188,7 @@ struct GunState
 inline GunState Gun() { return GunState(); }
 inline float WristLook(int) { return 0.0f; }
 inline bool WristHud() { return false; }
+inline bool PiePointer(float*) { return false; }
 inline bool Skips() { return false; }
 #endif
 } // namespace PortVRPlay

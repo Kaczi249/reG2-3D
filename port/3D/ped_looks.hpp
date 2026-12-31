@@ -27,6 +27,21 @@ struct Look
     const char* mFace = nullptr;
 };
 
+// How many in a hundred of a look's bodies are women. The game knows none: its three blocks are men, and the gangs, the special
+// agents, the army and the SWAT of the concept art are too, as is the player. The rest of the town is as mixed as a town is.
+inline int WomenIn(int blockBase, int remap)
+{
+    if (blockBase == 316)
+    {
+        return remap >= 0 && remap <= 3 ? 25 : 0;
+    }
+    if (remap == 7 || remap == 16 || (remap >= 18 && remap <= 21) || remap == 26 || (remap >= 31 && remap <= 51))
+    {
+        return 48; // scientists, medics, the street's dummies, the undressed ones
+    }
+    return remap == 15 || remap == 17 || remap == 22 ? 25 : 0; // car thieves, muggers, prisoners
+}
+
 // `heroJacket`: the player's CHARACTER option (PortSettings::HeroJacket): NEW, the jacket; CLASSIC, the vest.
 inline Look Of(int blockBase, int remap, bool heroJacket = false)
 {

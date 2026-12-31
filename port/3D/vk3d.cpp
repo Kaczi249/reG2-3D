@@ -184,7 +184,7 @@ float sMaxAnisotropy = 1.0f;
 // readback copy), printed per shot by REG2_3D_VULKANFRAMEDBG. The CPU-side "gpu" time of the shot log is the wait
 // for everything the shot submitted, so this is the only way to tell the colour pass from the shadow passes from
 // the post pass. Off unless the switch is set; the pool is created with the device and destroyed with it.
-const int kGpuStamps = 8;
+const int kGpuStamps = 11; // 8..10 (turn 1130): inside PATH TRACING, after its scene, its rays and its smoothing
 // The stage names of the stamps (the order the shot writes them in, see WorldShotBody).
 VkQueryPool sGpuPool = VK_NULL_HANDLE;
 bool sGpuTimeOn = false;
@@ -3023,6 +3023,14 @@ struct WorldObjects
     VkImage mPostColour = VK_NULL_HANDLE;
     GpuMemory mPostMemory = VK_NULL_HANDLE;
     VkImageView mPostView = VK_NULL_HANDLE;
+    // The headset's picture behind the open menu, at a half to a sixteenth of its size (BlurPicture); made when first asked for.
+    struct BlurStep
+    {
+        VkImage mImage = VK_NULL_HANDLE;
+        GpuMemory mMemory = VK_NULL_HANDLE;
+        VkImageView mView = VK_NULL_HANDLE;
+    };
+    BlurStep mBlur[PortPass3D::kEyeBlurSteps];
     VkRenderPass mPostRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mPostFramebuffer = VK_NULL_HANDLE;
     VkDescriptorPool mPostPool = VK_NULL_HANDLE;
@@ -3141,6 +3149,12 @@ struct WorldObjects
         if (mPostView) { sVk.vkDestroyImageView(sDevice, mPostView, nullptr); }
         if (mPostColour) { sVk.vkDestroyImage(sDevice, mPostColour, nullptr); }
         if (mPostMemory) { FreeMemory(mPostMemory); }
+        for (BlurStep& step : mBlur)
+        {
+            if (step.mView) { sVk.vkDestroyImageView(sDevice, step.mView, nullptr); }
+            if (step.mImage) { sVk.vkDestroyImage(sDevice, step.mImage, nullptr); }
+            if (step.mMemory) { FreeMemory(step.mMemory); }
+        }
         if (mModelPipeline) { sVk.vkDestroyPipeline(sDevice, mModelPipeline, nullptr); }
         if (mModelVert) { sVk.vkDestroyShaderModule(sDevice, mModelVert, nullptr); }
         if (mModelFrag) { sVk.vkDestroyShaderModule(sDevice, mModelFrag, nullptr); }
@@ -3804,6 +3818,58 @@ VkPipeline BuildPostPipeline(VkRenderPass renderPass, VkPipelineLayout layout, V
     }
     return pipeline;
 }
+// The headset's picture behind the open menu: halved `steps` times and brought up again step by step, smoothed at each
+// (BlurEye in xr_session.cpp is OpenGL's). `picture` comes and goes as a transfer source.
+void BlurPicture(WorldObjects& o, VkImage picture, int width, int height, int steps)
+{
+    steps = steps > PortPass3D::kEyeBlurSteps ? PortPass3D::kEyeBlurSteps : steps;
+    for (int i = 0; i < PortPass3D::kEyeBlurSteps; i++)
+    {
+        WorldObjects::BlurStep& step = o.mBlur[i];
+        if (!step.mImage &&
+            !CreateImage(static_cast<unsigned int>(PortPass3D::EyeBlurSide(width, i + 1)), static_cast<unsigned int>(PortPass3D::EyeBlurSide(height, i + 1)),
+                         VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT, &step.mImage, &step.mMemory, &step.mView))
+        {
+            static bool sTold;
+            if (!sTold)
+            {
+                Log("no pictures for the blur behind the menu");
+            }
+            sTold = true;
+            return;
+        }
+        if (!step.mView)
+        {
+            return; // it failed before
+        }
+    }
+    const auto image = [&](int i) { return i ? o.mBlur[i - 1].mImage : picture; };
+    const auto draw = [&](int from, int to, bool fresh)
+    {
+        CmdTransition(o.mCommands, image(to), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_ACCESS_TRANSFER_WRITE_BIT);
+        VkImageBlit blit = {};
+        blit.srcSubresource.aspectMask = blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
+        blit.srcOffsets[1] = {PortPass3D::EyeBlurSide(width, from), PortPass3D::EyeBlurSide(height, from), 1};
+        blit.dstOffsets[1] = {PortPass3D::EyeBlurSide(width, to), PortPass3D::EyeBlurSide(height, to), 1};
+        sVk.vkCmdBlitImage(o.mCommands, image(from), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image(to), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
+                           VK_FILTER_LINEAR);
+        CmdTransition(o.mCommands, image(to), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    };
+    for (int i = 0; i < steps; i++)
+    {
+        draw(i, i + 1, true);
+    }
+    for (int i = steps; i > 0; i--)
+    {
+        draw(i, i - 1, false);
+    }
+}
+
 } // namespace
 
 // Turn 315: one vertex/index buffer pair per (model, mesh), uploaded once and kept with the device. The captured
@@ -4030,6 +4096,20 @@ void NoteStageTimes()
     }
     static double sSum[6];
     static int sShots;
+    // Turn 1130: what the gather's stage holds under PATH TRACING. Stamps a plain shot never writes: "not ready" then.
+    static double sTraceSum[4];
+    unsigned long long inside[3] = {};
+    if (sVk.vkGetQueryPoolResults(sDevice, sGpuPool, 8, 3, sizeof(inside), inside, sizeof(inside[0]), VK_QUERY_RESULT_64_BIT) ==
+            VK_SUCCESS &&
+        inside[0] >= at[3] && inside[2] >= inside[1] && inside[1] >= inside[0])
+    {
+        const unsigned long long edge[4] = {at[3], inside[0], inside[1], inside[2]};
+        for (int i = 0; i < 3; i++)
+        {
+            sTraceSum[i] += static_cast<double>(edge[i + 1] - edge[i]) * static_cast<double>(sGpuPeriodNs) * 1e-6;
+        }
+        sTraceSum[3] += 1.0;
+    }
     const int from[6] = {0, 1, 2, 3, 6, 4}, to[6] = {1, 2, 3, 6, 4, 5};
     for (int i = 0; i < 6; i++)
     {
@@ -4038,6 +4118,12 @@ void NoteStageTimes()
     const char* pEvery = getenv("REG2_3D_PROFFRAMES");
     if (++sShots >= (pEvery && atoi(pEvery) > 0 ? atoi(pEvery) : 120))
     {
+        if (sTraceSum[3] > 0.0)
+        {
+            fprintf(stderr, "[gpuprof] traced, scene %.2f, rays %.2f, smoothing %.2f\n", sTraceSum[0] / sTraceSum[3],
+                    sTraceSum[1] / sTraceSum[3], sTraceSum[2] / sTraceSum[3]);
+            for (double& value : sTraceSum) { value = 0.0; }
+        }
         fprintf(stderr, "[gpuprof] vulkan, shadows %.2f, world and sky %.2f, models %.2f, gather %.2f, post %.2f, copy %.2f\n",
                 sSum[0] / sShots, sSum[1] / sShots, sSum[2] / sShots, sSum[3] / sShots, sSum[4] / sShots, sSum[5] / sShots);
         for (double& value : sSum) { value = 0.0; }
@@ -5106,7 +5192,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (!reuse)
         {
             if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R8G8B8A8_UNORM,
-                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                 (params.mEye > 0 ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0u), // BlurPicture
                              VK_IMAGE_ASPECT_COLOR_BIT, &o.mPostColour, &o.mPostMemory, &o.mPostView))
             {
                 Log("post target failed");
@@ -8043,6 +8130,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (wantEye)
         {
+            if (params.mEyeBlur > 0 && params.mWithPost)
+            {
+                BlurPicture(o, readImage, width, height, params.mEyeBlur);
+            }
             CopyPicture(o.mCommands, readImage, params.mEyeImage, width, height, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);

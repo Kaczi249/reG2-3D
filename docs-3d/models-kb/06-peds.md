@@ -99,20 +99,21 @@ everything else is keyed on the name:
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
 - **The undressed body** (`ped_mannequin`, turn 1103; a shop dummy until then): the NEKKID cheat's look (remap 26, `kPedMannequin`), also
   what a mission puts on the street. A man in short trunks, without anatomical detail.
-  - `dummy_body()` is one surface from the jaw to the ankles: a distance field of trunk, throat, arms and legs melted together, cut and
-    laid on the rest pose by the tailor's own tools (`tailor.Cloth`, `lay_out`). `muscles()` is what the flesh adds to it: chest,
-    collarbones, belly, shoulder blades, spine, and the bulges of the limbs in their own rest pose.
-  - The turn of the arms is spread over 36 mm, or the armpit folds over itself. What the turns still pinch (armpits, crotch) and the
-    corner at the top of the arm are eased out among the neighbours.
-  - The trunks (`ped_mannequin_brief`, no colour slot: the file's dark cloth) are cut from the same field 1.5 mm out. There is no body
-    under them, so nothing comes through in a stride.
+  - `bare_body()` lays a real man's body on the figure: `body_base.npz` holds Blender Studio's "Body Male - Realistic" (Human Base Meshes
+    1.4.1, CC0), posed with the arms down and cut at the neck and the wrists; `save_body_base.py` makes it from the bundle, `bodymesh.py`
+    fits it to the build's girth and height. It replaced a melted distance field with modelled feet. Its points are already in their
+    final place (`SETTLED`), so `figure()` leaves them alone.
+  - The same arms and legs are the skin under a short sleeve (`ped_skin_arm`), under shorts (`ped_skin_leg`) and beside the gilet
+    (`ped_gilet_skin`), cut a little inside the cloth. Do not let them run further up: the build with the short thigh came through its shorts.
+  - The trunks (`ped_mannequin_brief`, no colour slot: the file's dark cloth) are cloth relaxed over that body, with a waistband and
+    turned edges. There is no skin under them, so nothing comes through in a stride.
   - The head, the hair, the beard, the neck and the hands are the ped's own: `PedPartOf` does not hide them under `kPedMannequin`. The
     throat and the wrists sink into that skin, so no edge shows. The skin colour is set in `DressHero`.
-  - The bare feet (`bare_foot()`) are a surface of their own: heel, instep, ankle bones and toes, run into the shin 12 mm above the joint.
+  - `mend()` drops the faces without an area and turns the ones wound the wrong way, over the whole ped, at the end of the build.
 
 Key builders inside `build_ped.py`: `body`, `loft`, `hood`, `box`, `sphere`, `trouser_shell`, `thigh_radius`,
 `torso_section`, `CRANIUM`, `FACE_TRAITS`, `facemesh.shape`, `facemesh.on_skull`, `build_face`, `build_cranium`, `build_beard`,
-`skull_at`, `hair_cap`, `hair_strand`, `scalp`, `scalp_roots`, `hairline`, `hairline_curve`, `seam`, `front_patch`,
+`skull_at`, `bare_body`, `hair_mass`, `hair_cap`, `hair_strand`, `scalp`, `scalp_roots`, `hairline`, `hairline_curve`, `seam`, `front_patch`,
 `bake_shade`, `helmet`, `belt_ring`, `tailored_top`, `vest_ring`, `vest_band`, `shoulder_strap`, `beater`, `sphere`, … and the
 hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` loft.
 
@@ -130,6 +131,10 @@ hands (`handmesh.fit`, `hand_faces`), `shoe` (5-station, 12-side loft), `sole` l
   falls, the drop, lying, drowning) as pixel positions of the head, hands and feet read off the 158 frames of a block,
   and solves the rig's joints for them (worst error 1.3 px, 1 px = 1/64 cell). `frame3d.cpp` `PedClipUpdate` maps the
   game's animation state and frame counter to a place in a clip, so the pace is the original's.
+  Getting in, getting out and being thrown out go through `port/3D/boarding.inl` (turn 1132): the place in the clip and the body's
+  spot come from the game's frame, tick and the share of a tick (`PortInterp::DrawTime`), between the spots of
+  `CarDoorAlignmentSolver` and the model's own seat. A key with `yaw=+H` is turned to the body's right, to the car at a left-hand door.
+  After a change of the rig run `pedclips.py --write --check`.
   `DriveFar`, `DriveNear` and `Ride` are people in cars (`seated`): the first two are a grid of wheel positions that `AddRider`
   blends for each car, see 14-carsmith.md.
   `Initial_18` is a standing body (sprite 0), not the pulled-out one (state 8, sprite 36).
@@ -161,6 +166,36 @@ lies on something still lies on it. Heights, the neck and the head stay.
 - The coats are lifted 1.4 mm on the shoulders (`_COATS`), or a white shirt shows through a dark suit in specks.
 - Stitches are left out of the baked shade's rays (`STITCHES`): they drew black dashes on the cloth beside them.
 
+## 2e. The skeleton, the woman and the figures (2026-12-31)
+
+**The skeleton is the body's own.** The limbs' joints are `bodymesh.JOINTS`, the joints of the scanned body, and no longer the wardrobe's
+(`rig()` in `build_ped.py`; `figure_joint` still moves the hands and the clavicles). Against the old rig: shoulders 5.5 mm further in, hips 4 mm
+higher, the ankle at the ankle (y .0266, it was at mid-shin, .0332), the toe joint in the sole, the spine 1-5 mm behind the middle. `p()` is still
+the rest pose the garments are cut round: cut with `p()`, weigh and hang with `rig()`.
+
+**`ped_400.glb` is a woman** (build 3 of `ped_spec.json`, `"sex": "female"`). The man and the woman of the Human Base Meshes are one mesh in
+two shapes, so `body_base.npz` holds both (`points`, `points_f`). The build makes the man, and the block "the woman" carries every vertex over
+by the way the skin next to it goes (`bodymesh.Carry`): any new garment fits her without work. Then the clothes are taken in to her
+(`bodymesh.Skin.drawn_in`), the head (.95) and the hands (.93) follow in one piece, the joints go the same way. No beards, hero faces, hero cuts or gilet
+in the file. The undressed look wears a sports top.
+
+**The caps of the sleeves** are drawn in to the deltoid for both (they stood off like puffed sleeves). The bare arm (`ped_skin_arm`) is only
+drawn under short, rolled or no sleeves: an elbow came through the long ones.
+
+**Who is a woman** is `PortPedLooks::WomenIn` (about half of the street, medics and scientists; a quarter of the police, muggers, car thieves
+and prisoners; no gangs, agents, army, SWAT or player). `FigureOf` in `frame3d.cpp` picks sex, figure and height (±3 %) from the person's own
+address (`PersonKey`), so he or she is the same on foot, at the wheel and thrown out of the car.
+
+**The figures** are `kPhysiques` in `models3d_draw.cpp`: average, lean, athletic, stocky, heavy, for both sexes, made at run time by the
+girth of the bones (`ShapeBody`; the rednecks' and the Krishnas' builds are in the same table). A figure is part of `PoseKey`.
+
+**What reads the skeleton:** `LegsOf` (leg lengths for the gait), `WeaponIntoHand` (the gun to the hand on all three axes; `kWeaponHand` is the
+hand the weapon files were made for), `HoldRig` (the arms the two-handed holds were solved on: the left hand's place on the gun is read there
+and every body brings its own arm to it). After a change of the rig run `pedclips.py --write --check` and `pedholds.py`.
+
+Test switches: `REG2_3D_WOMEN=<percent>`, `REG2_3D_PHYSIQUE=<0..4>` for the whole town, `REG2_3D_TESTPEDMODEL=400` and
+`REG2_3D_TESTPHYSIQUE=<0..4>` for the test body.
+
 ## 2d. The head and the neck (turn 1107)
 
 - **Neck**: one table (`_neck`, five rows) and one function, `neck_radius(a, y)`, which adds the two cords from behind the ear to the collar bone,
@@ -187,6 +222,9 @@ lies on something still lies on it. Heights, the neck and the head stay.
   t747).
 - **`deltoid()`** (the bare arm under the hero's gilet only) **is a quarter turn** of radius 0.018 about a centre 0.018 inboard/below the joint — an exact homothetic
   copy of the skin tube; a 30° corner folded the sleeve inside the skin (t743: visible shoulder skin 59/99 px → 0).
+- **Lamp shadows on a body** (`gRoundBody`, `ShadowLampSlot` in `core.glsl`): where a surface runs along the lamp's light the shadow
+  map's bias grew past the whole body, and bands of lamp light lay under the chest and down the arms. For a ped the normal now says what
+  is in its own shade; the map gives the shadows of other things.
 - **Hair caps clear the skull**: the cranium's last rings shrink fast; `hair_cap` rows are eased
   (`ty = 1 − (1 − t)^1.25`, `kk` with its own `t^1.4`) so the cap's chords never cut inside the dome (t885: hair 1
   skin above hair +0.79 mm / 21 cells → −0.40 mm / 0). `hair_cap` tucks a ring under its hairline (`k` 0.985).
@@ -204,9 +242,12 @@ lies on something still lies on it. Heights, the neck and the head stay.
   ring; a strip of the cranium runs on inside it (in `STITCHES`, so that it takes no shade).
 - **Beards, masks and the balaclava are the face's own faces again** (`lay_on_face`), raised by a depth and cut exactly along the
   outline (`inside` above 0). Keep the outline function linear there: clamping it gives teeth.
-- **Hair** is a thin cap (its edge is the hairline) under locks (`hair_strand`) that follow a combing direction over
-  the scalp. `edge`/`over` stop a lock at the hairline (a fringe must not reach the eyes), `hang` lets it fall free,
-  `ear` lifts it over the ear, `under` is the first segment with an underside (a lock lying on the head needs none).
+- **Hair**: the full cuts (0, 1, 8, 10) are `hair_mass`: one surface from the hairline to the crown. `volume(q)` is its depth over the
+  scalp, `flow(q)` the combing direction, and each lock is a rounded ridge along the flow, drawn into the height; the highest one wins,
+  so two locks meet in a groove. `ragged(a)` says where the edge hangs in points (nape, fringe) and where the hair is combed off the
+  forehead. Below `fall` it leaves the scalp and hangs, closed on the inside by `tuck` rows. Loose blades on a cap, as before, read as scales.
+  The close cuts (5, 9) are still a thin cap under small locks (`hair_strand`): `edge`/`over` stop a lock at the hairline,
+  `under` is the first segment with an underside (a lock lying on the head needs none).
 - **Collars** are one function, `turned_collar`: a stand, a fold and a leaf dropped by rays onto the garment under it
   (`over(materials)`), so it follows the shoulder. Pass everything the leaf can lie on, the T-shirt in the open throat too.
 - **Ribbing** is `rib_band` (hems, cuffs, crew necks), stitching is `seam` / `ring_seam` / `hem_line` / `back_seam`, and the edge of a
@@ -297,7 +338,7 @@ lies on something still lies on it. Heights, the neck and the head stay.
 ```sh
 # the spec (rig numbers only)
 python3 tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json
-# the three builds
+# the four builds (0 civilian, 1 character, 2 cop, 3 woman)
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
     tools/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0      # 158 → 1, 316 → 2
 python3 tools/models/pedslim.py --peds       # then thin them and add the far lists; run it once per build

@@ -34,6 +34,8 @@ bool Cut(int weapon);
 bool Enabled();
 // With the HUD, over the rest of it: the pie.
 void Draw();
+// PLAN-VR: from the headset's eyes the pie hangs in the room beside the hand. Before the HUD; Draw leaves it out then.
+void DrawInSpace();
 // A level starts (a new player): the wheel is closed.
 void Start();
 // With the game (PortEffects::EndGame).

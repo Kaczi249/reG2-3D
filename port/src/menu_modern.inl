@@ -818,6 +818,12 @@ void ModernDrawTabs()
             PortMenuShell::Fill(tabX[i] - 8, PortMenuShell::kTabsRuleY - 1.5f, tabX[i] + widths[i] + 8, PortMenuShell::kTabsRuleY + 1.0f,
                                 PortMenuShell::kRed);
         }
+        else if (kModernTabs[i] == sPauseTabHover)
+        {
+            // Under the pointer: a fainter bar, as nothing opens before the click (turn 1127).
+            PortMenuShell::Fill(tabX[i] - 8, PortMenuShell::kTabsY - 4, tabX[i] + widths[i] + 8, PortMenuShell::kTabsRuleY, PortMenuShell::kLine,
+                                0.06f);
+        }
         const f32 width = TextAt(pLabel, 0, 0, MenuFont(), selected, false, false);
         Text(pLabel, tabX[i] + (widths[i] - width) / 2, textY, MenuFont(), selected);
     }
@@ -1185,20 +1191,11 @@ Result ModernMouse(f32 scale, f32 left, f32 top)
     if (sPauseTabsActive)
     {
         const s32 hitTab = ModernTabAt(x, y);
+        sPauseTabHover = moved ? hitTab : sPauseTabHover;
         if (hitTab >= 0)
         {
-            if (leftClicks)
-            {
-                return ClickTab(hitTab);
-            }
-            // Pointing over the row moves its highlight silently while it has the input.
-            if (moved && sPauseTabBar && hitTab != static_cast<s32>(sPauseTab))
-            {
-                const s32 before = ModernTabPosition(sPauseTab);
-                SelectPauseTab(static_cast<PauseTab>(hitTab));
-                return ModernTabPosition(sPauseTab) < before ? kLowered : kRaised;
-            }
-            return kNothing;
+            // Pointing lights a tab (ModernDrawTabs); a click opens it (turn 1127).
+            return leftClicks ? ClickTab(hitTab) : kNothing;
         }
     }
     TextScaleScope body(kBodyScale);

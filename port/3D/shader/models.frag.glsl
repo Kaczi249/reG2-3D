@@ -787,6 +787,7 @@ void main()
     shine = 0.0;
   }
   if (uGlass < -0.5) { gHeadlampShare = 0.18; }
+  if (uSelfLit > 0.001) { gRoundBody = 1.0; }
   if (uModern > 0.5)
   {
     if (uSkyOpen.x > 0.0)
@@ -926,7 +927,7 @@ void main()
     vec3 tint = mix(vec3(1.0), uAmbientLight / max(hour, 0.02), 0.6 * (1.0 - hour));
 // A little is left at night (half of the brightness, half the share), so a dark suit still parts from a dark wall.
     float keep = pow(hour, 0.45);
-    lit = mix(lit, albedo * tint * keep * (0.62 + 0.26 * up + 0.36 * key * key), uSelfLit * (0.45 + 0.55 * hour));
+    lit = mix(lit, albedo * tint * keep * (0.54 + 0.29 * up + 0.45 * key * key), uSelfLit * (0.45 + 0.55 * hour));
   }
 // A ringing phone's handset, a lit lamp lens, the taxi's roof sign: the surfaces that light themselves. The draw
 // loop hands uGlow to the material and zero to the rest of the model.

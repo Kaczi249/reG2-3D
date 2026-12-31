@@ -1101,7 +1101,7 @@ void Draw()
         PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
         const bool back = PortPauseMenuGta2::DrawMapBase(scale, left, menuTop);
         UseFrontendStyle(false);
-        Apply(PortMenu::HoverPauseTab(scale, left, menuTop));
+        PortMenu::HoverPauseTab(scale, left, menuTop);
         UseGameStyle();
         // reG2-3D (docs-3d/UPSTREAM-3D.md): a click outside the map toggles the legend or opens the tab it is on, with
         // the click's sound; the tabs are measured in the frontend's style, as when they are drawn.

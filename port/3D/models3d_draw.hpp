@@ -90,6 +90,17 @@ struct PedClipPlay
     float mAt = 0.0f;
     int mFrom = -1;
     float mFromAt = 0.0f;
+    bool mFromMirror = false;
+    // A second clip laid over all that by `mOverMix`: the sprite's frame over the seat a body goes to or comes from.
+    int mOver = -1;
+    float mOverAt = 0.0f;
+    float mOverMix = 0.0f;
+    bool mOverMirror = false;
+    // A hand (the left one, or the right) on something, over the pose by `mReach` as far as the arm is long enough: the door's handle, the man who is
+    // thrown out. In the body's own space (x to its left, y up, -z ahead).
+    float mReach = 0.0f;
+    float mReachAt[3] = {};
+    bool mReachRight = false;
     float mMix = 1.0f;
     float mWeight = 0.0f;
     float mLegs = 1.0f;
@@ -98,6 +109,7 @@ struct PedClipPlay
     // right one the point of the rim they hold, the way from the hub to it and the way up along the rim, and the way of the
     // column towards him; in the body's own space (x to its left, y up, -z ahead).
     bool mHold = false;
+    float mHoldMix = 1.0f; // how far they have come to it
     float mRim[2][3] = {};
     float mRimOut[2][3] = {};
     float mRimUp[2][3] = {};
@@ -332,6 +344,8 @@ struct Instance
     int mHost = -1;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
     mutable int mPose = -1;
+    // Which figure the body has (Physique, SetLastPhysique).
+    int mPhysique = 0;
     // What its shape depends on, 0 until somebody has asked (PoseKey).
     mutable unsigned int mPoseKey = 0;
 };
@@ -402,7 +416,19 @@ struct PedShadow
     unsigned int mOutfit;
     bool mDown;
     PedClipPlay mClip;
+    int mPhysique = 0;
 };
+// The figures a body can have besides its file's own, for the man and the woman alike (models3d_draw.cpp, kPhysiques).
+enum PedPhysique
+{
+    kPhysiqueAverage,
+    kPhysiqueLean,
+    kPhysiqueAthletic,
+    kPhysiqueStocky,
+    kPhysiqueHeavy,
+    kPhysiqueCount
+};
+void SetLastPhysique(int physique); // of the body added last
 void BeginPedShadowCapture();
 void CapturePedShadow(const PedShadow& caster);
 unsigned int CommitPedShadows();
@@ -445,6 +471,12 @@ int PedMuzzleAge(const void* pSource);
 // The same, with the barrel's own direction (a unit vector in world space): turn 979 lays the flamethrower's stream
 // along the gun rather than down the body's facing.
 bool PedMuzzleRay(const void* pSource, float outPos[3], float outDir[3], const float* pBodyNow = nullptr);
+// The outside handle of a car's door (the game's door, 0..3) as far as it is open (0..1), in the car model's own axes; false
+// for a car without such a door on a hinge or a rail.
+bool DoorHandle(int model, int door, float open, float out[3]);
+// Whether the model has a door there at all: a tank is climbed into from above.
+bool HasDoor(int model, int door);
+
 // The action clip the body added last plays (the jump, the car doors, the punch, the falls and the lying poses).
 // `down` is a body that has gone down, which holds no weapon; `shock` 0..1 the current that shakes it.
 // The body's own physics (ped_physics.hpp), kept by the caller from frame to frame: `motion` is what its springs give this

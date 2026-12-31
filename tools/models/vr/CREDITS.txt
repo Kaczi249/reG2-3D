@@ -7,3 +7,6 @@ The same mesh makes the hands of the pedestrians (assets/models/peds/ped_*.glb, 
 
 The faces of the pedestrians (tools/models/blender/face_base.npz, facemesh.py) are shaped from the heads of "Body Male - Realistic" and
 "Body Female - Realistic" of the same bundle, CC0 1.0 Universal.
+
+The bodies of the pedestrians (tools/models/blender/body_base.npz, bodymesh.py) are shaped from "Body Male - Realistic" and
+"Body Female - Realistic" of the same bundle, CC0 1.0 Universal.

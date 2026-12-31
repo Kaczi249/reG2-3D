@@ -348,7 +348,7 @@ GAIT = {
 }
 # The leg in the model's own units (peds.py rest pose): thigh, shin, the ankle over the sole, the heel behind it and
 # the ball of the foot in front.
-THIGH_LEN, SHIN_LEN, ANKLE_H, HEEL_Z, BALL_Z = 0.0895, 0.0801, 0.0332, 0.018, 0.030
+THIGH_LEN, SHIN_LEN, ANKLE_H, HEEL_Z, BALL_Z = 0.0921, 0.0881, 0.0266, 0.018, 0.030
 
 
 def gait(track, leg, run):
@@ -848,16 +848,16 @@ def depth(ped, node):
     return d
 
 
-# The weapons are authored for a fist at this |x|; build_ped.py's figure() draws the arms in, and what is between the two
-# is taken out where a weapon is hung in the hand (models3d_draw.cpp kWeaponHandX).
-WEAPON_HAND_X = 0.062
+# The weapons are authored for a hand whose joint is here (|x|, y, z); what is between that and a body's own hand is taken
+# out where a weapon is hung in it (models3d_draw.cpp kWeaponHand).
+WEAPON_HAND = (0.062, 0.1995, 0.0)
 
 
 def weapon_shift(ped, name="Hand.R"):
-    """How far along x a weapon has to move to lie in the hand of this body's rest pose."""
+    """How far a weapon has to move to lie in the hand of this body's rest pose."""
     hand = next(j for j, node in enumerate(ped["skinjoints"]) if ped["names"][node] == name)
-    x = -float(ped["ibm"][hand][3][0])
-    return x - math.copysign(WEAPON_HAND_X, x)
+    at = -ped["ibm"][hand][3][:3].astype(float)
+    return at - np.array([math.copysign(WEAPON_HAND[0], at[0]), WEAPON_HAND[1], WEAPON_HAND[2]])
 
 
 def read_weapon(path):
@@ -922,7 +922,7 @@ def pose_triangles(ped, anim_of, weapon=None, paired=False):
             if name == "Hand.L":
                 src = wtris * np.array([-1.0, 1.0, 1.0])
                 nsrc = wnormals * np.array([-1.0, 1.0, 1.0])
-            src = src + np.array([weapon_shift(ped, name), 0.0, 0.0])
+            src = src + weapon_shift(ped, name)
             v = np.concatenate([src.reshape(-1, 3), np.ones((src.size // 3, 1))], axis=1)
             o = (v @ m.T)[:, :3].reshape(src.shape)
             n = (nsrc.reshape(-1, 3) @ m[:3, :3].T).reshape(nsrc.shape)

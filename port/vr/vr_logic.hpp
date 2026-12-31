@@ -5,6 +5,8 @@
 // Tracking space, as OpenXR has it: metres, +x right, +y up, -z ahead. An angle about the up axis is positive to the left.
 #pragma once
 
+#include <vector>
+
 namespace PortVR
 {
 struct Vec
@@ -86,19 +88,39 @@ private:
     float mLock = 2.36f;
 };
 
-// What the front wheels get of the steering wheel's turn (or the stick's push). A hand in the air is never still and has no
-// spring to lean on, so the middle is gentle and the whole turn is there at the stop only; and the wheels follow in a
-// moment, not at once, so a jerk of the arm does not throw the car across the road.
+// What the front wheels get of the steering wheel's turn. A hand in the air is never still and has no spring to lean on: the
+// middle has a little play, a slow hand is smoothed more than a quick one, and the faster the car the gentler the first
+// half of the wheel's way. The whole turn is there at the stop at any speed.
 class SteerFeel
 {
 public:
-    // `wanted` and the result -1..1; `power` how gentle the middle is, 1 straight.
-    float Update(float wanted, float power, float dt);
-    void Reset() { mNow = 0.0f; }
+    // `angle` of the wheel and its `lock` in radians, `fast` 0 standing .. 1 at full speed. The result is -1..1.
+    float Update(float angle, float lock, float fast, float dt);
+    void Reset() { *this = SteerFeel(); }
     float Now() const { return mNow; }
 
 private:
     float mNow = 0.0f;
+    float mSlow = 0.0f; // the hand's own speed, smoothed: shares of the wheel's way a second
+    float mWas = 0.0f;
+    bool mTurned = false; // out of the play
+};
+
+// The ORIGINAL handling drops a turn of less than 1/256 radian a step, so a car that runs straight does not answer to a fifth
+// of the steering and then turns by 30 degrees a second at once. Once it turns it follows the gentlest steering. So the wheels
+// get a push for a moment as a turn begins, and then what the hand asks.
+class SteerPush
+{
+public:
+    static constexpr float kLeast = 0.07f; // less than this does not keep a car turning
+    // `wanted` -1..1; `turning` the car's own turn in radians a step, whichever way; `rolls` it moves.
+    float Update(float wanted, float turning, bool rolls, float dt);
+    void Reset() { *this = SteerPush(); }
+
+private:
+    float mPush = 0.0f; // 0 none
+    float mAge = 0.0f;
+    float mSide = 0.0f; // the way it was last asked to turn
 };
 
 // The handbrake's lever, pulled by the hand that holds its grip. The hand's place goes in seen from the lever's pin, in
@@ -224,6 +246,42 @@ private:
     float mLo[2] = {}, mCell[2] = {1.0f, 1.0f};
     float mLow[kSide][kSide], mHigh[kSide][kSide];
     bool mAny = false;
+};
+
+// The inside of a vehicle as a hand feels it: every triangle of the cabin, in the model's own measure, sorted into a grid. A
+// hand is a few balls that move as one: it goes a short step at a time and is pushed out of what it meets, so it slides
+// along a sloping dashboard or a door, and never gets to the other side of a thin panel.
+class Cage
+{
+public:
+    static constexpr int kSide = 32;
+    struct Ball
+    {
+        Vec mOff;
+        float mRadius = 0.0f;
+    };
+    void Add(const Vec& a, const Vec& b, const Vec& c);
+    void Finish(); // after the last triangle
+    bool Empty() const { return mCorners.empty(); }
+    // The steering wheel: a disc, as the hand does not go between its spokes.
+    void SetDisc(const Vec& at, const Vec& axis, float radius);
+    // How deep a ball is in the nearest thing it touches, 0 for none; `pOut` is the way out of it.
+    float Depth(const Vec& at, float radius, Vec* pOut) const;
+    bool Free(const Vec& at, float radius) const { return Depth(at, radius, nullptr) <= 0.0f; }
+    // The balls moved from `from`, a free place, towards `to`, no further in a step than `step` (under the smallest radius).
+    Vec Slide(const Vec& from, const Vec& to, float step, const Ball* pBalls, int count) const;
+    // Pushes the balls out of everything they touch. False where there is no room for them.
+    bool Out(Vec* pAt, const Ball* pBalls, int count) const;
+
+private:
+    void CellOf(const Vec& at, int out[3]) const;
+
+    std::vector<Vec> mCorners;    // three a triangle
+    std::vector<int> mFirst;      // per cell, its first in mIn; one more at the end
+    std::vector<int> mIn;         // triangles
+    Vec mLo, mCell;
+    Vec mDiscAt, mDiscAxis;
+    float mDisc = 0.0f;
 };
 
 // Whether the head's own steps about the room move the character: they begin once it is `kGo` metres off and last until

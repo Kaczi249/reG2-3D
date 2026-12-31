@@ -37,6 +37,7 @@ layout(set = 1, binding = 4) uniform sampler2D uShadowNearMap;
 float SceneReliefShadow(vec3 toLight) { return 1.0; }
 #include "shader/lighting.glsl"
 
+const uint kQuarter = 32u, kRestLater = 64u; // which part of the light this dispatch is for
 const uint kLevel = 1u, kAdded = 2u, kHoled = 4u, kHoledAdded = 8u, kMoving = 16u;
 uint gSeed;
 float Rnd(uint dim)
@@ -127,13 +128,15 @@ vec3 Lamps(vec3 p, vec3 n, float pick, out int chosen)
     float all = 0.0;
     chosen = -1;
     int lightCount = min(uDynCount, kMaxDynLights);
-    for (int g = 0; g * kDynLightGroup < lightCount; g++)
+    // Turn 1130: by the slabs, as Shade finds them (lighting.glsl LightSlabs), in the same order as before.
+    ivec2 slabs = LightSlabs(p);
+    for (int word = 0; word * 32 < lightCount; word++)
     {
-        vec3 toGroup = p - uDynGroup[g].xyz;
-        if (dot(toGroup, toGroup) > uDynGroup[g].w * uDynGroup[g].w) { continue; }
-        int last = min((g + 1) * kDynLightGroup, lightCount);
-        for (int i = g * kDynLightGroup; i < last; i++)
+        uint bits = LightWord(slabs, word);
+        while (bits != 0u)
         {
+            int i = word * 32 + LowestBit(bits);
+            bits &= bits - 1u;
             vec4 lamp = uDynPosRange[i];
             vec3 to = lamp.xyz - p;
             if (dot(to, to) > lamp.w * lamp.w) { continue; }
@@ -172,9 +175,65 @@ vec3 SunRay(vec2 u)
 }
 float SunFacing(vec3 n) { return uModern > 0.5 ? clamp(dot(n, uSunDir) / max(uSunDir.z, 0.05), 0.0, 1.5) : 0.0; }
 
+// What comes to the point round the corner: a path of a few bounces that asks for the sun and a lamp wherever it lands.
+vec3 Bounced(vec3 at, vec3 facing, uint mask, vec3 skyLight, vec3 sunLight)
+{
+    vec3 light = vec3(0.0), through = vec3(1.0);
+    int bounces = int(tr.mPastEye.w);
+    for (int i = 0; i < bounces; i++)
+    {
+        uint dim = 4u + uint(i) * 4u;
+        vec2 u = Rnd2(dim);
+        vec3 t, b;
+        Frame(facing, t, b);
+        float r = sqrt(u.x), a = 6.2831853 * u.y;
+        vec3 dir = t * (r * cos(a)) + b * (r * sin(a)) + facing * sqrt(max(1.0 - u.x, 0.0));
+        Spot s;
+        if (!Meets(at, dir, 60.0, mask, 0.0, 0.10, s))
+        {
+            // Past the map's end the ground goes on.
+            light += through * (dir.z > -0.02 ? skyLight * (0.80 + 0.35 * (1.0 - max(dir.z, 0.0))) : (skyLight + sunLight) * 0.10);
+            break;
+        }
+        at += dir * s.mT + s.mN * 0.006;
+        facing = s.mN;
+        through *= min(s.mArt * s.mArt, vec3(0.85));
+        float sun = SunFacing(s.mN);
+        if (sun > 0.0 && !Blocked(at, SunRay(Rnd2(dim + 1u)), 120.0, mask)) { light += through * sunLight * sun; }
+        int l;
+        vec3 there = Lamps(at, s.mN, Rnd(dim * 2u + 4u), l);
+        if (l >= 0 && LampSeen(at, l, Rnd2(dim + 3u))) { light += through * there; }
+        // What more bounces would have brought.
+        if (i == bounces - 1) { light += through * skyLight * 0.35; }
+    }
+    // One lucky path must not leave a spark behind for a second.
+    float bright = TraceLum(light), most = 4.0 * TraceLum(skyLight + sunLight) + 0.6;
+    return light * min(1.0, most / max(bright, 1e-5));
+}
+
 void main()
 {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if ((tr.mWhat.w & kQuarter) != 0u)
+    {
+        // Turn 1130: the light from round the corner, for one pixel of every four, after the pass over all of them left
+        // each its face in iPlace. trace_blur.comp.glsl's step 0 takes it from iTmp.
+        ivec2 at = px * 2 + TraceOfFour(tr.mWhat.z);
+        if (at.x >= int(tr.mPastRight.w) || at.y >= int(tr.mPastUp.w)) { return; }
+        vec4 place = imageLoad(iPlace, at);
+        vec4 found = vec4(0.0);
+        if (place.w > 0.0)
+        {
+            gPixel = vec4(vec2(at) + 0.5, 0.0, 1.0);
+            gSeed = uint(at.x) * 1973u + uint(at.y) * 92777u;
+            float z = TraceLin(texelFetch(uDepth, at, 0).r);
+            vec3 sky, sun;
+            TraceSky(sky, sun);
+            found = vec4(Bounced(uEye + TraceRay(vec2(at)) * z + place.xyz * (0.004 + 0.0018 * z), place.xyz, tr.mWhat.w & 31u, sky, sun), 1.0);
+        }
+        imageStore(iTmp, px, found);
+        return;
+    }
     if (px.x >= int(tr.mPastRight.w) || px.y >= int(tr.mPastUp.w)) { return; }
     gPixel = vec4(vec2(px) + 0.5, 0.0, 1.0);
     vec3 art = texelFetch(uPathArt, px, 0).rgb;
@@ -209,7 +268,7 @@ void main()
     if (dot(flat_, view) > 0.0) { flat_ = -flat_; }
     float lift = 0.004 + 0.0018 * z;
     vec3 from = world + flat_ * lift;
-    uint mask = tr.mWhat.w;
+    uint mask = tr.mWhat.w & 31u;
     vec3 skyLight, sunLight;
     TraceSky(skyLight, sunLight);
 
@@ -223,38 +282,7 @@ void main()
     vec3 lamps = Lamps(world, n, Rnd(2u), lamp);
     float lampSeen = lamp < 0 ? 1.0 : LampSeen(from, lamp, Rnd2(2u)) ? 1.0 : 0.0;
 
-    // The path on from here.
-    vec3 light = vec3(0.0), through = vec3(1.0), at = from, facing = flat_;
-    int bounces = int(tr.mPastEye.w);
-    for (int i = 0; i < bounces; i++)
-    {
-        uint dim = 4u + uint(i) * 4u;
-        vec2 u = Rnd2(dim);
-        vec3 t, b;
-        Frame(facing, t, b);
-        float r = sqrt(u.x), a = 6.2831853 * u.y;
-        vec3 dir = t * (r * cos(a)) + b * (r * sin(a)) + facing * sqrt(max(1.0 - u.x, 0.0));
-        Spot s;
-        if (!Meets(at, dir, 60.0, mask, 0.0, 0.10, s))
-        {
-            // Past the map's end the ground goes on.
-            light += through * (dir.z > -0.02 ? skyLight * (0.80 + 0.35 * (1.0 - max(dir.z, 0.0))) : (skyLight + sunLight) * 0.10);
-            break;
-        }
-        at += dir * s.mT + s.mN * 0.006;
-        facing = s.mN;
-        through *= min(s.mArt * s.mArt, vec3(0.85));
-        float sun = SunFacing(s.mN);
-        if (sun > 0.0 && !Blocked(at, SunRay(Rnd2(dim + 1u)), 120.0, mask)) { light += through * sunLight * sun; }
-        int l;
-        vec3 there = Lamps(at, s.mN, Rnd(dim * 2u + 4u), l);
-        if (l >= 0 && LampSeen(at, l, Rnd2(dim + 3u))) { light += through * there; }
-        // What more bounces would have brought.
-        if (i == bounces - 1) { light += through * skyLight * 0.35; }
-    }
-    // One lucky path must not leave a spark behind for a second.
-    float bright = TraceLum(light), most = 4.0 * TraceLum(skyLight + sunLight) + 0.6;
-    light *= min(1.0, most / max(bright, 1e-5));
+    vec3 light = (tr.mWhat.w & kRestLater) != 0u ? vec3(0.0) : Bounced(from, flat_, mask, skyLight, sunLight);
 
     vec3 mirror = vec3(0.0);
     if (face.w > 0.004)

@@ -84,7 +84,8 @@ void SetHurt(float strength);
 // A colour round the whole view that stays until it is set again (the player is wasted or busted).
 void SetMood(float red, float green, float blue, float strength);
 
-// The game's menu is open over the level: its picture is larger and stands still in the room.
+// The game's menu is open over the level: its picture is larger and stands still in the room, and the level behind it is
+// blurred.
 void SetMenu(bool open);
 // Where on the menu's picture (0..1 from its top left; the main menu's flat screen too) a hand points, and that place in
 // the player's space. False beside it.
@@ -102,9 +103,14 @@ void SetWrist(int hand, const Pose& at, float wide, float open);
 constexpr int kTagWide = 300;
 void SetTag(const Pose& at, float wide, float open);
 bool WristOpen(int hand);
+// The weapon wheel beside the hand: a square picture, as the wrists' panels.
+void SetPie(const Pose& at, float wide, float open);
+bool PieShown();
 // What has been drawn since BeginHud is the two panels and the tag, side by side in the frame's top left corner, so many of the
 // frame's pixels altogether; the HUD begins on a clear layer after it.
 void TakeWrist(GLRenderer* pRenderer, float width, float height);
+// The same for the weapon wheel: the square of the frame whose top left corner is x, y.
+void TakePie(GLRenderer* pRenderer, float x, float y, float side);
 
 // The first-person camera of this frame, in and out: the game's eye and heading go in, the head's pose on top of
 // them comes out, and the two eyes' cameras are kept for EyeCamera. False (and the camera untouched) while the
@@ -153,7 +159,10 @@ inline void SetPointer(bool, const Vec&, const Vec&, bool) {}
 inline void SetWrist(int, const Pose&, float, float) {}
 inline void SetTag(const Pose&, float, float) {}
 inline bool WristOpen(int) { return false; }
+inline void SetPie(const Pose&, float, float) {}
+inline bool PieShown() { return false; }
 inline void TakeWrist(GLRenderer*, float, float) {}
+inline void TakePie(GLRenderer*, float, float, float) {}
 inline bool HeadCamera(PortPass3D::Camera*, float, float = 0.0f, float = 0.0f) { return false; }
 inline bool EyesReady() { return false; }
 inline PortPass3D::Camera EyeCamera(int) { return PortPass3D::Camera(); }

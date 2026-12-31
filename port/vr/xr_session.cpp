@@ -167,6 +167,16 @@ struct WristPanel
 Chain sWristChain;
 WristPanel sWrist[2], sTag;
 bool sWristDrawn;
+// The weapon wheel (SetPie).
+const int kPieSide = 1000;
+Chain sPieChain;
+WristPanel sPie;
+bool sPieDrawn;
+// The level behind the open menu: 0 sharp .. 1 blurred.
+float sBlur;
+const int kBlurSteps = PortPass3D::kEyeBlurSteps;
+GLuint sBlurTex[kBlurSteps], sBlurFbo[kBlurSteps];
+int sBlurW, sBlurH;
 // The pointer: a beam from the hand and a dot on the menu, both of one small picture made once.
 Chain sPointerChain;
 bool sPointerOn, sPointerPressed;
@@ -1449,22 +1459,24 @@ bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, 
     gl.glGetIntegerv(GL_VIEWPORT, viewport);
     gl.glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
     gl.glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
-    if (sMidW != width || sMidH != height)
+    // OpenGL ES copies a multisampled frame only to the very same place: from its corner, and the rest is cut off below.
+    const int midW = x + width, midH = y + height;
+    if (sMidW != midW || sMidH != midH)
     {
         if (sMidTex)
         {
             gl.glDeleteTextures(1, &sMidTex);
         }
-        sMidTex = MakeTexture(width, height, GL_RGBA8);
-        sMidW = width;
-        sMidH = height;
+        sMidTex = MakeTexture(midW, midH, GL_RGBA8);
+        sMidW = midW;
+        sMidH = midH;
     }
     gl.glDisable(GL_SCISSOR_TEST);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
     gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sMidFbo);
     gl.glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sMidTex, 0);
-    gl.glBlitFramebuffer(x, y, x + width, y + height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gl.glBlitFramebuffer(0, 0, midW, midH, 0, 0, midW, midH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     const GLuint image = pChain->mImages[pChain->mShared >= 0 ? 0 : index];
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sOutFbo);
@@ -1485,7 +1497,9 @@ bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, 
     gl.glUniform1f(sAlphaLoc, alpha ? 1.0f : 0.0f);
     gl.glUniform2f(sShadeLoc, dark, vignette);
     gl.glUniform4f(sTintLoc, pTint ? pTint[0] : 0.0f, pTint ? pTint[1] : 0.0f, pTint ? pTint[2] : 0.0f, pTint ? pTint[3] : 0.0f);
-    gl.glUniform4f(sCropLoc, 0.0f, 0.0f, 1.0f, 1.0f);
+    // Before the turn the right way up, so the rows over the rectangle are the last ones.
+    gl.glUniform4f(sCropLoc, static_cast<float>(x) / static_cast<float>(midW), 0.0f, static_cast<float>(width) / static_cast<float>(midW),
+                   static_cast<float>(height) / static_cast<float>(midH));
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, sMidTex);
@@ -1743,7 +1757,7 @@ struct Sheet
     float mWide, mTall;
 };
 
-constexpr int kMostSheets = 5;
+constexpr int kMostSheets = 6;
 int Sheets(Sheet out[kMostSheets])
 {
     int count = 0;
@@ -1764,6 +1778,10 @@ int Sheets(Sheet out[kMostSheets])
                 out[count++] = {hand ? "wrist1" : "wrist0", &sWristChain, static_cast<float>(hand) * panelPart, static_cast<float>(hand + 1) * panelPart, panel.mAt, panel.mWide * panel.mOpen, tall * panel.mOpen};
             }
         }
+    }
+    if (sPieDrawn && !sMenuOpen && sPie.mOpen > 0.03f)
+    {
+        out[count++] = {"pie", &sPieChain, 0.0f, 1.0f, sPie.mAt, sPie.mWide * sPie.mOpen, sPie.mWide * sPie.mOpen};
     }
     if (sPointerOn && !sPointerChain.mImages.empty())
     {
@@ -2106,25 +2124,49 @@ bool WristOpen(int hand)
     return sHudOpen && !sMenuOpen && sWrist[hand != 0].mOpen > 0.03f;
 }
 
-void TakeWrist(GLRenderer* pRenderer, float width, float height)
+namespace
+{
+// What the HUD has drawn in a rectangle of the frame, into a chain of its own; the HUD itself begins on a clear layer again.
+bool TakePart(GLRenderer* pRenderer, Chain* pChain, int wide, int tall, float x, float y, float width, float height)
 {
     if (!sHudOpen || !pRenderer || pRenderer->LogicalWidth() <= 0)
     {
-        return;
+        return false;
     }
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
-    if (sWristChain.mImages.empty() && !MakeChain(&sWristChain, kWristWide * 2 + kTagWide, kWristTall))
+    bool taken = false;
+    if (!pChain->mImages.empty() || MakeChain(pChain, wide, tall))
     {
-        BeginHud(pRenderer);
-        return;
+        GLint fbo = 0;
+        Gl().glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+        const float scale = static_cast<float>(pRenderer->TargetWidth()) / static_cast<float>(pRenderer->LogicalWidth());
+        const auto pixels = [scale](float v) { return static_cast<int>(v * scale + 0.5f); };
+        taken = CopyToChain(pRenderer, static_cast<GLuint>(fbo), pixels(x), pixels(y), pixels(width), pixels(height), pChain, true, 0.0f, 0.0f);
     }
-    GLint fbo = 0;
-    Gl().glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
-    const float scale = static_cast<float>(pRenderer->TargetWidth()) / static_cast<float>(pRenderer->LogicalWidth());
-    sWristDrawn = CopyToChain(pRenderer, static_cast<GLuint>(fbo), 0, 0, static_cast<int>(width * scale + 0.5f),
-                              static_cast<int>(height * scale + 0.5f), &sWristChain, true, 0.0f, 0.0f);
-    BeginHud(pRenderer); // the HUD itself begins on a clear layer again
+    BeginHud(pRenderer);
+    return taken;
+}
+} // namespace
+
+void TakeWrist(GLRenderer* pRenderer, float width, float height)
+{
+    sWristDrawn = TakePart(pRenderer, &sWristChain, kWristWide * 2 + kTagWide, kWristTall, 0.0f, 0.0f, width, height);
+}
+
+void SetPie(const Pose& at, float wide, float open)
+{
+    sPie = {at, wide, open};
+}
+
+bool PieShown()
+{
+    return sHudOpen && !sMenuOpen && sPie.mOpen > 0.03f;
+}
+
+void TakePie(GLRenderer* pRenderer, float x, float y, float side)
+{
+    sPieDrawn = TakePart(pRenderer, &sPieChain, kPieSide, kPieSide, x, y, side, side);
 }
 
 PortPass3D::Vec3 WayInLevel(const Vec& way)
@@ -2257,8 +2299,79 @@ PortPass3D::Camera EyeCamera(int eye)
     return sEyeCamera[eye != 0 ? 1 : 0];
 }
 
+namespace
+{
+// How many times the eye's picture is halved, and drawn up again from there.
+int BlurSteps()
+{
+    return static_cast<int>(ceilf(sBlur * static_cast<float>(kBlurSteps) - 0.01f));
+}
+
+// The finished picture of an eye (sEyeFbo), halved a few times and brought up again step by step, smoothed at each. Vulkan
+// does the same in BlurPicture (vk3d.cpp).
+void BlurEye(int steps)
+{
+    if (steps <= 0)
+    {
+        return;
+    }
+    const GLFuncs& gl = Gl();
+    GLint drawFbo = 0, readFbo = 0;
+    gl.glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    gl.glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+    const auto wide = [](int i) { return PortPass3D::EyeBlurSide(sEyeTexW, i); };
+    const auto tall = [](int i) { return PortPass3D::EyeBlurSide(sEyeTexH, i); };
+    if (sBlurW != sEyeTexW || sBlurH != sEyeTexH)
+    {
+        for (int i = 0; i < kBlurSteps; i++)
+        {
+            if (sBlurTex[i])
+            {
+                gl.glDeleteTextures(1, &sBlurTex[i]);
+            }
+            else
+            {
+                gl.glGenFramebuffers(1, &sBlurFbo[i]);
+            }
+            sBlurTex[i] = MakeTexture(wide(i + 1), tall(i + 1), GL_RGBA8);
+            gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sBlurFbo[i]);
+            gl.glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sBlurTex[i], 0);
+        }
+        sBlurW = sEyeTexW;
+        sBlurH = sEyeTexH;
+    }
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    const auto step = [&](int from, int to)
+    {
+        gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, from ? sBlurFbo[from - 1] : sEyeFbo);
+        gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to ? sBlurFbo[to - 1] : sEyeFbo);
+        gl.glBlitFramebuffer(0, 0, wide(from), tall(from), 0, 0, wide(to), tall(to), GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    };
+    for (int i = 0; i < steps; i++)
+    {
+        step(i, i + 1);
+    }
+    for (int i = steps; i > 0; i--)
+    {
+        step(i, i - 1);
+    }
+    gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+    gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+}
+} // namespace
+
 void BeginEye(int eye)
 {
+    if (eye == 0)
+    {
+        static Uint64 sLast;
+        const Uint64 now = SDL_GetTicksNS();
+        const float by = static_cast<float>(now - sLast) * 1e-9f / 0.18f;
+        sLast = now;
+        sBlur = sMenuOpen ? fminf(sBlur + by, 1.0f) : fmaxf(sBlur - by, 0.0f);
+        PortPass3D::SetEyeBlur(BlurSteps());
+    }
     const Chain& chain = sEyeChain[eye != 0 ? 1 : 0];
     if (sEyeTexW != chain.mW || sEyeTexH != chain.mH)
     {
@@ -2319,6 +2432,7 @@ void SubmitEye(int eye, GLRenderer* pRenderer)
     {
         return;
     }
+    BlurEye(BlurSteps());
     float tint[4];
     EyeTint(tint);
     sEyeSubmitted[eye] = CopyToChain(pRenderer, sEyeFbo, 0, 0, sEyeTexW, sEyeTexH, &sEyeChain[eye], false, sDark, sVignette, tint);
@@ -2413,6 +2527,10 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
             {
                 DumpChain(sWristChain, prefix + "_wrist.png");
             }
+            if (sPieDrawn)
+            {
+                DumpChain(sPieChain, prefix + "_pie.png");
+            }
             if (sPointerOn && !sPointerChain.mImages.empty())
             {
                 sPointerChain.mLast = sPointerChain.mImages[0];
@@ -2432,7 +2550,7 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
         XrCompositionLayerProjection shade = {XR_TYPE_COMPOSITION_LAYER_PROJECTION};
         const XrCompositionLayerBaseHeader* pLayers[3 + kMostSheets] = {};
         XrCompositionLayerQuad blankQuad = {XR_TYPE_COMPOSITION_LAYER_QUAD};
-        XrCompositionLayerQuad sheetLayers[kMostSheets] = {blankQuad, blankQuad, blankQuad, blankQuad, blankQuad};
+        XrCompositionLayerQuad sheetLayers[kMostSheets] = {blankQuad, blankQuad, blankQuad, blankQuad, blankQuad, blankQuad};
         uint32_t layerCount = 0;
         if (eyes)
         {
@@ -2506,8 +2624,8 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
     sFrameBegun = sEyesReady = false;
     sEyeSubmitted[0] = sEyeSubmitted[1] = false;
     sEyeChain[0].mLast = sEyeChain[1].mLast = sQuadChain.mLast = 0;
-    sWristDrawn = false;
-    sWristChain.mLast = 0;
+    sWristDrawn = sPieDrawn = false;
+    sWristChain.mLast = sPieChain.mLast = 0;
 }
 } // namespace PortVR
 

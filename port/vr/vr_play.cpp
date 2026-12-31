@@ -5,6 +5,8 @@
 
 #if defined(REG2_VR)
 
+#include "Car.hpp"
+#include "CarPhysics.hpp"
 #include "Frontend.hpp"
 #include "Game.hpp"
 #include "Hud.hpp"
@@ -109,6 +111,15 @@ int sBlowSteps;          // the steps a blow still holds the attack down
 StickTurn sTurn;
 SteeringWheel sSteer;
 SteerFeel sFeel;
+SteerPush sPush;
+float sWheels;           // what the front wheels get of the steering wheel, -1 (right) .. 1 (left)
+bool sByWheel;           // the wheel steers, else the stick
+struct Still
+{
+    Vec mHub, mAxis, mUp, mRight;
+    bool mOn = false;
+};
+Still sStill;            // where the wheel stands for the hands that turn it (StillWheel)
 float sRimEase[2];       // 0 the hand is free .. 1 it is on the rim
 Magazine sMagazine;
 bool sPulling;           // the left hand has closed on the magazine in the gun
@@ -146,6 +157,8 @@ float sWasAt[3];
 bool sHaveWas;
 Vec sShown[2];           // where the hands are in the level, held off by what is solid
 bool sShownOk[2];
+Vec sInside[2];          // and where they are in the cabin, in the model's own measure
+bool sInsideOk[2], sInsideTouch[2];
 Solid sTouch[2];
 bool sBarred;            // the gun's muzzle is in a wall
 bool sNearHolster[2], sNearThing[2];
@@ -185,6 +198,7 @@ int sCabinAge = 1000;
 bool sInCar, sHorn;
 bool sAtDoor;            // the hand is at the inside handle
 float sDark, sHoldDark, sVignette, sBoardFor;
+Vec sSettle; // how far the head still is from the seat it has climbed into (or the pavement): that slides in under it
 int sAway; // Scene::mAway, last frame's
 
 // The controllers as the player has them: MOVE STICK changes the two sticks over.
@@ -792,7 +806,7 @@ void Poll(float dt)
 void Shade(const Scene& scene, bool turning)
 {
     const bool inside = sView == kViewEyes;
-    const bool cut = sHoldDark > 0.0f || (inside && scene.mSitting && sBoardFor < 1.6f);
+    const bool cut = sHoldDark > 0.0f || (inside && scene.mSitting && sBoardFor < 2.4f);
     sHoldDark = fmaxf(sHoldDark - scene.mDt, 0.0f);
     sBoardFor = scene.mBoarding ? sBoardFor + scene.mDt : 0.0f;
     const float dark = cut ? 1.0f : (scene.mBlocked && !scene.mInCar ? 0.9f : 0.0f);
@@ -962,6 +976,23 @@ void PullLever(const Scene& scene, const Vec& right, PortModels3DDraw::OwnBody* 
     }
 }
 
+// The car rocks on its springs and the player's room does not: a hand held still was 3 to 5 degrees off on the wheel with each
+// bump, and steered. So the turn is measured on a wheel that comes after the drawn one slowly while a hand holds it.
+void StillWheel(const Vec& hub, const Vec& axis, const Vec& up, const Vec& right, float dt)
+{
+    if (!sStill.mOn || !sSteer.AnyHeld() || Length(Sub(hub, sStill.mHub)) > 0.07f || Dot(up, sStill.mUp) < 0.94f)
+    {
+        sStill = {hub, axis, up, right, true};
+        return;
+    }
+    const float k = 1.0f - expf(-dt / 1.0f);
+    const auto after = [k](const Vec& now, const Vec& to) { return Add(now, Scale(Sub(to, now), k)); };
+    sStill.mHub = after(sStill.mHub, hub);
+    sStill.mAxis = Unit(after(sStill.mAxis, axis));
+    sStill.mUp = Unit(after(sStill.mUp, up));
+    sStill.mRight = Unit(after(sStill.mRight, right));
+}
+
 // The hands on the steering wheel, and what else they find in the cabin.
 void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
 {
@@ -970,13 +1001,14 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     const Vec right = Scale(Unit(WayBack(sCabin.mLeft)), -1.0f);
     const float radius = sCabin.mRadius / kCellsPerMetre;
     PullLever(scene, right, pBody);
-    Vec at[2];
+    Vec at[2], still[2];
     bool hold[2];
+    StillWheel(hub, axis, up, right, scene.mDt);
     static float sTold = 0.0f;
     if (sDbg && (sTold += scene.mDt) > 1.0f)
     {
         sTold = 0.0f;
-        printf("[vr] steer angle %.3f share %.3f out %.3f\n", sSteer.Angle(), sSteer.Steer(), sFeel.Now());
+        printf("[vr] steer angle %.3f share %.3f out %.3f wheels %.3f\n", sSteer.Angle(), sSteer.Steer(), sFeel.Now(), sWheels);
         const Vec gun = FromLevel(Of(sCabin.mTrigger));
         printf("[vr] wheel at %.3f %.3f %.3f axis %.2f %.2f %.2f radius %.3f held %d %d ease %.2f %.2f on %d, trigger %d at %.3f %.3f %.3f held %d\n", hub.x, hub.y, hub.z, axis.x,
                axis.y, axis.z, radius, sSteer.Held(0), sSteer.Held(1), sRimEase[0], sRimEase[1], pBody->mHand[1].mOn, sCabin.mHasTrigger, gun.x, gun.y, gun.z, sAtGun);
@@ -989,6 +1021,8 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     {
         const Vec off = Sub(sRig.mHand[hand].mGrip.mAt, hub);
         at[hand] = {Dot(off, right), Dot(off, up), Dot(off, axis)};
+        const Vec from = Sub(sRig.mHand[hand].mGrip.mAt, sStill.mHub);
+        still[hand] = {Dot(from, sStill.mRight), Dot(from, sStill.mUp), Dot(from, sStill.mAxis)};
         hold[hand] = sRig.mHand[hand].mOn && sGrip[hand] && sCabin.mDriver && PortSettings::VrSteer() == 0 && !(sAtBrake && hand == (sCabin.mSeatSide > 0.0f ? 1 : 0)) && sLever.Hand() != hand && !(hand == 1 && sAtGun);
     }
     // The gunner's handle: the right hand takes it, and the trigger fires in place of the gas.
@@ -1022,7 +1056,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     const float before = sSteer.Angle();
     const bool had[2] = {sSteer.Held(0), sSteer.Held(1)};
     sSteer.SetLock(static_cast<float>(PortSettings::VrWheelTurn()) * 0.01745329f);
-    sSteer.Update(at, hold, radius, scene.mDt);
+    sSteer.Update(still, hold, radius, scene.mDt);
     if (fabsf(sSteer.Angle()) >= sSteer.Lock() && fabsf(before) < sSteer.Lock())
     {
         Buzz(0, 0.5f, 0.04f);
@@ -1227,6 +1261,7 @@ void Straighten()
 {
     const float head = YawOf(sRig.mHead.mTurn);
     Recentre(true);
+    sSettle = {};
     sPendingTurn += sInCar ? 0.0f : head;
     sBodyYaw = 0.0f;
     ReadHands(&sRig);
@@ -1235,22 +1270,59 @@ void Straighten()
 
 namespace
 {
-// The wheel in the hands, else the left stick.
+// The weapon wheel comes up over the right hand and stays there while the hand points into it: a hand's breadth higher and a
+// little further off, so that the hand does not cover it, and not so far from where he looks that he would have to search.
+void PlacePie(float dt)
+{
+    static Pose sAt;
+    static float sOut;
+    if (!PortWeaponWheel::Open() || InMenu())
+    {
+        sOut = 0.0f;
+        SetPie(Pose(), 0.0f, 0.0f);
+        return;
+    }
+    if (sOut == 0.0f)
+    {
+        const Vec eyes = sRig.mHead.mAt, look = Turn(sRig.mHead.mTurn, {0.0f, 0.0f, -1.0f});
+        const Vec flat = Turn(YawTurn(YawOf(sRig.mHead.mTurn)), {0.0f, 0.0f, -1.0f});
+        const Vec at = sRig.mHand[1].mOn ? Add(sRig.mHand[1].mGrip.mAt, Add(Scale(flat, 0.08f), {0.0f, 0.17f, 0.0f})) : Add(eyes, Scale(look, 0.55f));
+        Vec way = Unit(Sub(at, eyes));
+        const float away = fmaxf(0.42f, fminf(0.70f, Length(Sub(at, eyes))));
+        for (int i = 0; i < 20 && Dot(way, look) < 0.88f; i++) // 28 degrees
+        {
+            way = Unit(Add(way, Scale(look, 0.15f)));
+        }
+        sAt = {Add(eyes, Scale(way, away)), Facing(way, {0.0f, 1.0f, 0.0f})};
+    }
+    sOut = fminf(sOut + dt / 0.10f, 1.0f);
+    SetPie(sAt, 0.34f, 0.4f + 0.6f * sOut);
+}
+
+// What the wheel in the hands gives the car.
 void Steer(const Scene& scene)
 {
-    if (!scene.mInCar)
+    sByWheel = scene.mInCar && sView == kViewEyes && (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f);
+    if (!sByWheel)
     {
         sFeel.Reset();
+        sPush.Reset();
+        sWheels = 0.0f;
         return;
     }
-    if (sView == kViewEyes && (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f))
+    Player* p = Local();
+    Car* pCar = p && p->mPlayerPed ? p->mPlayerPed->get_car() : nullptr;
+    const CarPhysics* pBody = pCar ? pCar->mPhysics : nullptr;
+    float speed = 0.0f, turning = 0.0f;
+    if (pBody)
     {
-        sFeel.Update(-sSteer.Steer(), 1.6f, scene.mDt);
-        return;
+        const float x = pBody->mLinvel1.x.ToFloat(), y = pBody->mLinvel1.y.ToFloat();
+        speed = sqrtf(x * x + y * y);
+        turning = pBody->mAngVelRad.ToFloat();
     }
-    const float x = sRig.mHand[0].mStick[0];
-    const float push = fabsf(x) > 0.15f ? copysignf((fabsf(x) - 0.15f) / 0.85f, -x) : 0.0f;
-    sFeel.Update(push, 1.4f, scene.mDt);
+    // Cells a step: 0.06 is a crawl, 0.22 as fast as most cars go.
+    const float asked = -sFeel.Update(sSteer.Angle(), sSteer.Lock(), (speed - 0.06f) / 0.16f, scene.mDt);
+    sWheels = PortDriving::Modern() ? asked : sPush.Update(asked, turning, speed > 0.01f, scene.mDt);
 }
 } // namespace
 
@@ -1266,6 +1338,7 @@ void LetGo()
     sAtDoor = sHorn = sTwoHands = sAtRadio = sRadioHeld = sAtBrake = sBrake = sAtGun = false;
     sShownOk[0] = sShownOk[1] = sGrab[0] = sGrab[1] = sHaveWas = false;
     sTouch[0] = sTouch[1] = kFree;
+    sInsideOk[0] = sInsideOk[1] = sInsideTouch[0] = sInsideTouch[1] = false;
     sBodyYaw = YawOf(sRig.mHead.mTurn);
     sMagazine.Drop();
     sPulling = false;
@@ -1303,6 +1376,7 @@ float Outside(const Scene& scene)
         SetWrist(hand, Pose(), 0.0f, 0.0f);
     }
     SetTag(Pose(), 0.0f, 0.0f);
+    SetPie(Pose(), 0.0f, 0.0f);
     Steer(scene);
     Shade(scene, turning);
     return turn;
@@ -1332,6 +1406,7 @@ float BeginFrame(const Scene& scene)
         sDark = 1.0f;
         sHoldDark = 0.12f;
         Recentre(true);
+        sSettle = {};
         ReadHands(&sRig);
         LetGo();
         sBlowSteps = sThrowSteps = 0;
@@ -1356,6 +1431,7 @@ float BeginFrame(const Scene& scene)
         sDark = 1.0f;
         sHoldDark = 0.10f;
         Recentre(false);
+        sSettle = {};
         ReadHands(&sRig);
         SetMood(sAway == 2 ? 0.02f : 0.42f, 0.02f, sAway == 2 ? 0.38f : 0.02f, sAway ? 0.62f : 0.0f);
     }
@@ -1378,14 +1454,24 @@ float BeginFrame(const Scene& scene)
     if (scene.mInCar != sInCar)
     {
         // In or out: under cover of the dark the seat (or the pavement) comes under the head. Who sits facing ahead of the
-        // place he began at keeps his forward; who has turned round in the room gets it where he looks now.
+        // place he began at keeps his forward; who has turned round in the room gets it where he looks now. Who has gone
+        // through the door sees all of it: there is no dark, and what is left between the head and the seat slides away.
         sInCar = scene.mInCar;
         sStale[kAttack] = sStale[kAim] = !sInCar;
         const float head = YawOf(sRig.mHead.mTurn);
-        Recentre(sInCar && fabsf(head) > 0.9f);
-        ReadHands(&sRig);
-        sDark = 1.0f;
-        sHoldDark = 0.14f;
+        const bool round = sInCar && fabsf(head) > 0.9f;
+        if ((scene.mBoarding || sBoardFor > 0.0f) && !round && PortSettings::VrComfort() < 2 && Length(sRig.mHead.mAt) < 0.6f)
+        {
+            sSettle = sRig.mHead.mAt;
+        }
+        else
+        {
+            Recentre(round);
+            ReadHands(&sRig);
+            sSettle = {};
+            sDark = 1.0f;
+            sHoldDark = 0.14f;
+        }
         LetGo();
         if (sDbg)
         {
@@ -1402,6 +1488,13 @@ float BeginFrame(const Scene& scene)
                     now & 8 ? "head in a wall " : "", now ? "" : "on his own");
             sWas = now;
         }
+    }
+    if (Length(sSettle) > 0.002f)
+    {
+        const Vec by = Scale(sSettle, 1.0f - expf(-scene.mDt / 0.15f));
+        sSettle = Sub(sSettle, by);
+        MoveOrigin(by, 0.0f);
+        ReadHands(&sRig);
     }
     float turn = sPendingTurn;
     sPendingTurn = 0.0f;
@@ -1444,6 +1537,7 @@ float BeginFrame(const Scene& scene)
     }
     memcpy(sWasAt, scene.mAt, sizeof(sWasAt));
     sHaveWas = !scene.mInCar;
+    PlacePie(scene.mDt);
     Steer(scene);
     Shade(scene, turning);
     return turn;
@@ -1504,6 +1598,12 @@ Vec InLevel(const Vec& at)
     return {place.mX, place.mY, place.mZ};
 }
 
+Vec WayOf(const Vec& way)
+{
+    const PortPass3D::Vec3 out = WayInLevel(way);
+    return {out.mX, out.mY, out.mZ};
+}
+
 bool LineFree(const Vec& from, const Vec& to, Around* pAround)
 {
     const Vec line = Sub(to, from);
@@ -1518,15 +1618,89 @@ bool LineFree(const Vec& from, const Vec& to, Around* pAround)
     return true;
 }
 
+// The same in the seat: the dashboard, the doors, the roof, the panes and the seats of his own car. The hand is a fist and,
+// as far as it is open, the fingers before it. What it holds or works (the rim, the lever, the radio, the door's handle) goes
+// by where the player's own hand is, so nothing gets out of reach.
+Vec StoppedInside(const Scene& scene, int hand, const Vec& fingers)
+{
+    const Vec wanted = InLevel(sRig.mHand[hand].mGrip.mAt);
+    if (!PortSettings::VrCollision() || !sCabin.mCage || sCabinAge > 2 || scene.mBoarding || !sRig.mHand[hand].mOn)
+    {
+        sInsideOk[hand] = sInsideTouch[hand] = false;
+        return wanted;
+    }
+    const Vec left = {sCabin.mLeft[0], sCabin.mLeft[1], sCabin.mLeft[2]}, top = {sCabin.mTop[0], sCabin.mTop[1], sCabin.mTop[2]},
+              back = {sCabin.mBack[0], sCabin.mBack[1], sCabin.mBack[2]};
+    const Vec car = {sCabin.mCar[0], sCabin.mCar[1], sCabin.mCar[2]};
+    const float inv = 1.0f / sCabin.mScale;
+    const auto within = [&](const Vec& way) { return Vec{Dot(way, left) * inv, Dot(way, top) * inv, Dot(way, back) * inv}; };
+    const PortVR::Cage& cage = *sCabin.mCage;
+    const float step = 0.0036f * inv;
+    const Vec to = within(Sub(wanted, car));
+    const PortVR::Cage::Ball fist = {{}, 0.0095f * inv};
+    const Vec start = {sCabin.mFree[0], sCabin.mFree[1], sCabin.mFree[2]};
+    Vec at = sInsideOk[hand] && Length(Sub(sInside[hand], to)) < 0.17f * inv && cage.Free(sInside[hand], fist.mRadius * 0.98f) ? sInside[hand] : start;
+    at = cage.Slide(at, to, step, &fist, 1);
+    if (Length(Sub(at, to)) > 0.004f * inv)
+    {
+        // Held up by something it went behind: straight from before the seat it may get nearer.
+        const Vec other = cage.Slide(start, to, step, &fist, 1);
+        at = Length(Sub(other, to)) < Length(Sub(at, to)) - 0.004f * inv ? other : at;
+    }
+    sInside[hand] = at;
+    sInsideOk[hand] = true;
+    // The fingers grow out of the fist, for them to come out on this side of what is before them.
+    const float open = fmaxf(0.0f, fminf(1.0f, fmaxf(sFingers[hand].mOpen[0], sFingers[hand].mOpen[1])));
+    const float reach = (0.045f + 0.045f * open) * kCellsPerMetre * inv;
+    const Vec ahead = Scale(within(WayOf(fingers)), sCabin.mScale);
+    PortVR::Cage::Ball balls[2] = {fist, {{}, 0.0052f * inv}};
+    for (int i = 1; i <= 8; i++)
+    {
+        balls[1].mOff = Scale(ahead, reach * static_cast<float>(i) / 8.0f);
+        Vec next = at;
+        if (!cage.Out(&next, balls, 2))
+        {
+            break;
+        }
+        at = next;
+    }
+    const float off = Length(Sub(at, to)) * sCabin.mScale;
+    static float sTold[2];
+    if (sDbg && (sTold[hand] += scene.mDt) > 0.5f)
+    {
+        sTold[hand] = 0.0f;
+        printf("[vr] cabin %s at %.3f %.3f %.3f off %.3f m in it %.4f %.4f\n", hand ? "right" : "left", at.x, at.y, at.z, off / kCellsPerMetre,
+               cage.Depth(at, balls[0].mRadius, nullptr), cage.Depth(Add(at, balls[1].mOff), balls[1].mRadius, nullptr));
+    }
+    const bool busy = sSteer.Held(hand) || sLever.Hand() == hand || (hand == 1 && sAtGun) || InMenu();
+    const bool touch = !busy && off > (sInsideTouch[hand] ? 0.0008f : 0.0024f);
+    if (touch && !sInsideTouch[hand])
+    {
+        Buzz(hand, 0.25f, 0.02f);
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] the %s hand touches the cabin\n", hand ? "right" : "left");
+        }
+    }
+    sInsideTouch[hand] = touch;
+    return Add(car, Scale(Add(Add(Scale(left, at.x), Scale(top, at.y)), Scale(back, at.z)), sCabin.mScale));
+}
+
 // The hand stops at a wall, a car, a lamp post, a body, and slides along it. In the level's own measure.
-Vec Stopped(const Scene& scene, int hand)
+Vec Stopped(const Scene& scene, int hand, const Vec& fingers)
 {
     const Vec wanted = InLevel(sRig.mHand[hand].mGrip.mAt);
     const Vec chest = InLevel(Add(sRig.mHead.mAt, {0.0f, -0.28f, 0.0f}));
     Around around = {&scene, kHandRadius};
     const Solid was = sTouch[hand];
     sTouch[hand] = kFree;
-    if (!PortSettings::VrCollision() || !scene.mSolid || scene.mInCar || scene.mBoarding || scene.mDown || Barred(chest, &around))
+    if (scene.mInCar)
+    {
+        sShownOk[hand] = false;
+        sPressed[hand] = {};
+        return StoppedInside(scene, hand, fingers);
+    }
+    if (!PortSettings::VrCollision() || !scene.mSolid || scene.mBoarding || scene.mDown || Barred(chest, &around))
     {
         sShownOk[hand] = false;
         sPressed[hand] = {};
@@ -1738,7 +1912,7 @@ void PlaceHands(const Scene& scene, PortPass3D::Camera* pAim)
                 aim = fingers;
             }
         }
-        Vec at = Stopped(scene, hand);
+        Vec at = Stopped(scene, hand, fingers);
         if (gun && armed && c.mOn && PortSettings::VrCollision() && scene.mSolid && !scene.mBoarding)
         {
             // The barrel in a wall pushes the gun back; further than an arm gives, it does not fire.
@@ -2024,10 +2198,22 @@ float Axis(int axis)
 
 namespace
 {
-// The steering, -1 (right) .. 1 (left), as BeginFrame worked it out for this frame.
+// The steering, -1 (right) .. 1 (left): the wheel in the hands as BeginFrame worked it out for this frame, else the left
+// stick, which steers as a pad's does.
 float Steering()
 {
-    return sFeel.Now();
+    if (sByWheel)
+    {
+        return sWheels;
+    }
+    const float x = sRig.mHand[0].mStick[0];
+    return fabsf(x) > 0.2f ? (x > 0.0f ? -1.0f : 1.0f) * (fabsf(x) - 0.2f) / 0.8f : 0.0f;
+}
+
+// Less than this is no steering at all.
+float SteerFrom()
+{
+    return sByWheel ? 0.002f : 0.03f;
 }
 } // namespace
 
@@ -2055,9 +2241,9 @@ bool Held(int control)
             case kBack:
                 return left.mInput.mTrigger > 0.06f;
             case kLeft:
-                return Steering() > 0.01f;
+                return Steering() > SteerFrom();
             case kRight:
-                return Steering() < -0.01f;
+                return Steering() < -SteerFrom();
             case kAttack:
                 return right.mPrimary || (sAtGun && right.mInput.mTrigger > 0.30f);
             case kHandbrakeJump:
@@ -2130,12 +2316,11 @@ bool Drive(float* pForward, float* pBackward, float* pSteer)
     }
     const float forward = sAtGun ? 0.0f : sRig.mHand[1].mInput.mTrigger, back = sRig.mHand[0].mInput.mTrigger;
     const float steer = fabsf(Steering());
-    // The original handling does not answer less than a fifth of the turn, so there the first of the wheel's way leads up to
-    // that. The pad's stick starts at three fifths (port_UpdatePad): a wheel turned a little threw the car aside with that.
-    const float least = PortDriving::Modern() ? 0.0f : 0.18f * fminf(steer / 0.07f, 1.0f);
+    // The ORIGINAL handling needs three fifths of a stick's way to begin with (port_UpdatePad); the wheel has SteerPush for that.
+    const float least = PortDriving::Modern() || sByWheel ? 0.0f : 0.6f;
     *pForward = forward > 0.06f ? fminf((forward - 0.06f) / 0.90f, 1.0f) : 1.0f;
     *pBackward = back > 0.06f ? fminf((back - 0.06f) / 0.90f, 1.0f) : 1.0f;
-    *pSteer = steer > 0.01f ? fminf(least + (1.0f - least) * steer, 1.0f) : 1.0f;
+    *pSteer = steer > SteerFrom() ? fminf(least + (1.0f - least) * steer, 1.0f) : 1.0f;
     return true;
 }
 
@@ -2537,6 +2722,19 @@ float WristLook(int hand)
 bool ReadsWatch()
 {
     return sReadsWatch && sPanelOpen[0] > 0.03f;
+}
+
+bool PiePointer(float out[2])
+{
+    out[0] = Axis(SDL_GAMEPAD_AXIS_RIGHTX);
+    out[1] = Axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    const float reach = sqrtf(out[0] * out[0] + out[1] * out[1]);
+    if (reach > 1.0f)
+    {
+        out[0] /= reach;
+        out[1] /= reach;
+    }
+    return reach > 0.30f;
 }
 
 bool WristHud()

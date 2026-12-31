@@ -147,6 +147,7 @@ struct WorldParams
     unsigned long long mEyeImage;
     unsigned long long mMirrorImage;
     int mEye;
+    int mEyeBlur; // PortPass3D::SetEyeBlur
 };
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file

@@ -184,7 +184,7 @@ Pinned sources and checksums are in [`port/packaging/versions.sh`](port/packagin
 | [Rain in the Gutter Loop](https://opengameart.org/content/rain-gutter-loop) | Ogrebane | CC0 |
 | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) (thunder) | rubberduck | CC0 |
 | [Rain + Long Thunder](https://opengameart.org/content/rain-long-thunder) | Sara | CC0 |
-| [Human Base Meshes](https://www.blender.org/download/demo-files/) (hands, faces) | Blender Studio | CC0 |
+| [Human Base Meshes](https://www.blender.org/download/demo-files/) (hands, faces, bodies) | Blender Studio | CC0 |
 | [Controller Prompts Pack](https://greatdocbrown.itch.io/gamepad-ui) (key and button pictures) | greatdocbrown | CC0 |
 | [Social Media Icon](https://megacrash.itch.io/social-media-icon-pixel-art) (Discord key) | megacrash | CC0 |
 | [Michroma](https://github.com/googlefonts/Michroma-font) (logo font) | The Michroma project | SIL OFL 1.1 |

@@ -4029,3 +4029,111 @@ Classic lighting keeps the original's glows.
 **What the page holds.** `RENDER-PERF.md` has the measured pass-by-pass baselines for both GPUs and both renderers, the switches already optimal, the external guidance with its links (AMD RDNA guide, NVIDIA RTX and Vulkan best practices, Khronos hybrid ray tracing, Vulkan MDI/descriptor indexing, Intel TAA, Arm TAA, FSR 2/3, ReSTIR GI), and the plan in measured order.
 **The findings.** Path tracing (on in the registry) is 4-5x the raster frame: full-size trace plus seven full-size blur dispatches and 130-152 re-built bent meshes a frame — half-size and time-amortised tracing first. On the 610M the world pass is 16.5 ms and its relief/parallax block is 7.2 ms of it, though the shader already fades relief to zero far away — early-out per draw keeps the picture. On the RX the light gather is 0.94 ms of 2.6 ms and `GATHERLITE` is 0.39 ms at 0.7/255 difference — temporal reuse, not dropping the rays. There is no TAA (FXAA lives in the post pass, off below ULTRA), so HIGH and phones have no AA: TAA/TAAU is the quality and fill lever. Vulkan is 44 % slower than OpenGL on the 610M (shadows 8.4 vs 2.3, post 5.5 vs 0); keep the auto choice on OpenGL until that gap is closed.
 **Measured.** No renderer code changed; the numbers are in `RENDER-PERF.md`.
+
+## Turn 1127 — VR: the hands touch the inside of the vehicle; the pause menu's tabs open on a click
+
+- **Date:** 2026-12-31
+- **Area:** input
+- **Files:** `port/vr/vr_logic.*`, `port/vr/vr_play.*`, `port/3D/frame3d.cpp`, `port/src/menu.cpp`, `port/src/menu_modern.inl`, `port/src/pause_menu.cpp`, `port/tests/test_vr.cpp`
+- **Verified:** `test_vr` (new `Cage` checks); hidden games with a fake headset in cars 10, 11, 19, 36 and the tank, still and driving: the fist never in the cabin, a fingertip's ball by 0.0019 cells (8 mm) at most outside the tank, 0.0026 in it before its windows were shut;
+  rim, lever and door handle still taken; both menu styles driven with the mouse: pointing opens nothing, a click does. Not tried: a real headset.
+
+**Asked for by the owner:** collision of the hands in a vehicle; the pause menu's tabs are to open on a click and not as the pointer passes over them.
+**The hands.** In a vehicle they went through everything (`Stopped` gave up on `mInCar`), and the street's height grid is no use for a hollow cabin. See "Virtual reality", *Solid things in the seat*, in `REFERENCE-3D.md`.
+**The tabs.** `HandleMouse`, `ModernMouse` and `HoverPauseTab` opened the tab under the pointer while the row had the input. Now pointing only puts a faint bar behind it (MENU STYLE NEW), in the headset too; keys and pad are as before.
+
+## Turn 1128 — VR: the steering wheel turns the car gently and at once; the stick steers as it did
+
+- **Date:** 2026-12-31
+- **Area:** input
+- **Files:** `port/vr/vr_logic.*`, `port/vr/vr_play.cpp`, `port/tests/test_vr.cpp`
+- **Verified:** `test_vr` (`TestSteerFeel`); hidden games with a fake headset whose two hands tremble by 1.5 mm on the rim, cars 0, 11 and 36, ORIGINAL and MODERN, before and after. **Not tried in a real headset.**
+
+**Asked for by the owner:** the stick back to its original level; the wheel is not to jerk the car so much.
+**Causes.** 1. The ORIGINAL handling answers to nothing under a fifth of the steering and then to 30 degrees a second at once: the car went straight, then jumped. 2. The rim rocks with the car's springs, the hand
+does not: a still hand was up to 5 degrees off, and that steered. 3. Turn 1116 had put the wheel's easing on the stick too.
+**Now** see "Cars" under "Virtual reality" in `REFERENCE-3D.md`. ORIGINAL, car 0: the wheel at 45 degrees starts the turn after 4 steps of the physics (10 before); at 10 degrees the car turns by about 8 degrees a second
+(nothing before); held straight by trembling hands it does not turn at all. The stick's steering is the one from before turn 1116.
+
+## Turn 1129 — The Schmidt: even door frames and a larger windscreen, as the sprite draws them
+
+- **Date:** 2026-12-31
+- **Area:** models (vehicles)
+- **Files:** `tools/models/carsmith/car.py`, `tools/models/carsmith/styles.py`, `core.py`, `interior.py`, `assets/models/cars/car_036.glb`
+- **Verified:** `pixelcheck.py` as before (14 pixels missing, 6 extra of 1152); `cabincheck.py` 0 flagged, 85 % of the driver's view free
+  (70 % before); renders with the doors open and with all damage; the other 82 cars rebuild byte for byte the same; hidden game (Vulkan):
+  outside, driver's eye and top-down view.
+
+**Asked for by the owner:** the door frames of the Schmidt more even, a larger windscreen, after a close look at the sprite.
+**The sprite.** The windscreen is a dark band over the full width with a nearly straight head, the front side windows are
+rectangles, a straight bar of paint runs across between the two. The model had a small screen with a cut-off head and frames that waved.
+**Now.** The screen reaches 2.5 rows further back (`ws` to row 33.5) and follows the dome (`ws_dome`); the wall of the glass house has no
+bends (`glass_lean=0`), so the frames and shut lines run smoothly; the front edge of the door is one line up the pillar and across the
+roof. See `models-kb/14-carsmith.md`.
+**Two small faults, mended the same day.** 1. Teeth on the shut line of the rear door: `trim` takes a point of the lattice for a point of the line when it
+lies within a tenth of a cell of it, and where the line runs nearly along the lattice that shows. `true_cut` (on for the Schmidt) puts these points
+back on the line and sweeps the frames and jambs along more of it. 2. The dark sliver on the crease under the rear window was a corner of the rear seat's
+back, which came through the side: a row in a cabin that narrows is now as wide as the cabin is at its back (`places`, `interior.py`).
+
+## Turn 1130 — PATH TRACING at half its cost; no post pass on Vulkan where the tier leaves it out
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/pass3d.cpp`, `port/3D/vk3d.cpp`, `port/3D/vk3d_trace.inl`, `port/3D/vulkan3d/trace_*.glsl`, `port/3D/shader/world_frag_main.glsl`, `docs-3d/RENDER-PERF.md`
+- **Verified:** hidden runs before and after on the RX 9070 XT and the Radeon 610M; stills and a turn of the camera compared with each switch flipped in one
+  process; shader tally on OpenGL, the phones' profile, Vulkan and path tracing: 0 failed. **Not run:** the Vulkan validation layers (not installed here), a phone.
+
+**Asked for by the owner:** carry out `RENDER-PERF.md`. What was done, the numbers, what the audit had wrong and what is left are at the top of that file.
+**New switches:** `REG2_3D_PATHQUARTER=0`, `REG2_3D_PATHREFIT=0` (both on by default, readable at run time).
+
+## Turn 1131 — VR: the weapon wheel hangs in the room by the hand; the pause blurs the level
+
+- **Date:** 2026-12-31
+- **Area:** VR
+- **Files:** `port/vr/xr_session.*`, `port/vr/vr_play.*`, `port/src/weapon_wheel.*`, `port/src/minimap.cpp`, `port/3D/pass3d.*`, `port/3D/vk3d.*`, `port/3D/frame3d.cpp` (a name only)
+- **Verified:** ctest 11 of 11; hidden games with a fake headset (OpenGL ES), each frame's layers put together as an eye sees them: the wheel by the hand, pointed by hand
+  and by stick, with a low hand, from behind; the pause, a turned head in it, and after it. The Windows build under Proton with the mock runtime (Vulkan eyes): playing and
+  paused, 0 errors of the runtime. **Not tried in a real headset.** Not looked at: the wheel in a car.
+
+**Asked for by the owner:** no darker rectangle round the HUD with the wheel open, the wheel in the room near the hand and not a full-screen interface; the whole game blurred in the pause.
+**Cause of the rectangle:** the dimming that the wheel lays over the whole window was drawn on the HUD's sheet too.
+**Now** see "One gun" and "The pause blurs the level" under "Virtual reality" in `REFERENCE-3D.md`.
+**Two traps.** OpenGL ES refuses to copy a rectangle of a multisampled frame to another place (`GL_INVALID_OPERATION`): the wheel's sheet was empty. `far` and `near` are
+macros of `windows.h`: a variable of that name (here in `vr_play.cpp` and in `frame3d.cpp`) builds on Linux and stops the Windows build.
+
+## Turn 1132 — Into a car, out of it and out of somebody's hands in one unbroken motion, in 3D and in VR
+
+- **Date:** 2026-12-31
+- **Area:** peds | input
+- **Files:** `port/3D/boarding.inl` (new), `port/3D/frame3d.cpp`, `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`,
+  `port/3D/ped_clips.hpp`, `port/vr/vr_play.cpp`, `tools/models/pedclips.py`
+- **Verified:** filmed at 0.15-0.17 of the speed, hidden: car 1 by both doors with and without a driver, truck 63, Miura 37, bus 11,
+  tank 54, flat eye view, VR with a pretended headset on OpenGL; car 1 also at full speed. `pedclips.py --check`: worst 1.3 px.
+
+**Problem.** The game plays these actions as a few sprites, each at a spot of its own, and the body jumped from spot to spot,
+sank through the door and vanished beside the seat. The driver was gone from the wheel and lay on the road a moment later. In
+the headset the picture went black as the player sat down.
+**Fix.** The sprites' poses and the game's clock stay; only what lies between them is new (`boarding.inl`, `BoardUpdate`): the body
+goes from spot to spot as its pose goes from key to key, onto the very seat its rider sits on and off it again. A hand is on the
+door's handle (`ReachFor`) and the door moves with it (`WantDoor`). The thief's hand has the driver's chest, who comes off his seat and
+falls. The keys had the turn to the car the wrong way round (`yaw`), which wrung the back. A bus is walked into, as the game's own walk
+frames have it (`BoardOnFoot`); a vehicle without a door (the tank) is entered over the top (`OverTheTop`). The eyes go with the body and
+turn to the car's way (`TurnIntoCar`). In VR the black blink is left only with VR COMFORT at STRONG; LIGHT darkens the edge.
+**Measured.** The largest step of the eyes in one picture: 0.24 cell in the flat view, 0.13 in VR (without the test's teleport).
+**Not checked.** A real headset; passengers and the taxi's fare; the police pulling the player out; a network game. The Vulkan
+renderer's eye pictures with the pretended headset stand still in the dump, so VR was looked at on OpenGL only.
+
+## Turn 1133 — Pedestrians: a new body with its own skeleton, a woman, five figures
+
+- **Date:** 2026-12-31
+- **Area:** models (peds)
+- **Files:** `tools/models/blender/{bodymesh,save_body_base,build_ped}.py`, `body_base.npz`, `tools/models/{peds,pedpose,pedholds}.py`, `tools/specs/peds/ped_spec.json`,
+  `assets/models/peds/ped_{000,158,316,400}.glb`, `port/3D/models3d_draw.*`, `port/3D/frame3d.cpp`, `port/3D/ped_looks.hpp`, `port/3D/ped_clips.hpp`
+- **Verified:** `pedclips.py --check`: worst 1.3 px; hidden games on OpenGL and Vulkan, day and dusk: six weapons aimed and carried, six cars with the doors open,
+  all figures of both sexes. **Not looked at:** VR, a phone, the gait on ramps, the Windows build.
+
+**Asked for by the owner:** better faces and body, the skeleton rebuilt for that body, a woman, several figures.
+**Now** see section 2e of `models-kb/06-peds.md`. The body is the Human Base Meshes' (CC0), the joints are its own, and the woman (`ped_400.glb`) wears the same clothes,
+carried over from the man's. Sex, figure and height come from a hash of the person (`FigureOf`); gangs, agents, army, SWAT, Elvis and the player are always men.
+**Left.** Seen from the driver's eyes the fingers lie beside the rim of the wheel and do not clearly close round it (`HoldWheel`, not changed).
+There is a small gap between the driver's back and the seat.

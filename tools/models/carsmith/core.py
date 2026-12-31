@@ -354,11 +354,12 @@ class Surface(object):
         n = nrm[k, 0] * (1 - u[k] - v[k]) + nrm[k, 1] * u[k] + nrm[k, 2] * v[k]
         return o + d * t[k], unit(n)
 
-    def trim(self, regions, label, sub=3):
+    def trim(self, regions, label, sub=3, true=False):
         """Cut the surface by `regions` (objects with .phi(points, i, j) > 0 inside and .mask of cells it may touch).
 
         `label(signs, tag)` names the material group of a piece from its inside/outside signs (tuple of bools), or None
-        to throw it away. Returns {name: [(pts, nrm, tag)]} polygons and, per region, its outlines per label."""
+        to throw it away. Returns {name: [(pts, nrm, tag)]} polygons and, per region, its outlines per label.
+        `true`: the points of the lattice that were taken for points of a line are put back on it (see below)."""
         p = self.p
         nu, nv = p.shape[0] - 1, p.shape[1] - 1
         ii, jj = np.meshgrid(np.arange(nu + 1.0), np.arange(nv + 1.0), indexing='ij')
@@ -374,7 +375,7 @@ class Surface(object):
             crossing = (c.min(0) < 0) & (c.max(0) > 0)
             active[r] = mask & (crossing | (np.abs(c).min(0) < 0.45 * diag))
         fine = active.any(0)
-        polys, edges = {}, [dict() for _ in regions]
+        polys, edges, off = {}, [dict() for _ in regions], {}
         t = np.linspace(0, 1, sub + 1)
 
         def emit(name, pts, nrm, tag):
@@ -414,7 +415,18 @@ class Surface(object):
                 for r in range(nr):
                     if r in act:
                         v = regions[r].phi(sp, i + s.ravel(), j + w.ravel())
-                        phi[:, r] = np.where(np.abs(v) < min(0.10 * h, .0014), 0.0, v)    # (a shut line is .0032 wide)
+                        near = np.abs(v) < min(0.10 * h, .0014)       # (a shut line is .0032 wide)
+                        phi[:, r] = np.where(near, 0.0, v)
+                        if true and near.any():
+                            # Such a point lies up to a tenth of a cell beside the line, which showed as a tooth on a line that runs
+                            # nearly along the lattice: how far it has to go, straight across the line and in the surface.
+                            g, x = v.reshape(sub + 1, sub + 1), sp.reshape(sub + 1, sub + 1, 3)
+                            for q in np.where(near)[0]:
+                                a, b = divmod(int(q), sub + 1)
+                                a1, b1 = (a + 1 if a < sub else a - 1), (b + 1 if b < sub else b - 1)
+                                e = np.stack([x[a1, b] - x[a, b], x[a, b1] - x[a, b]])
+                                way = np.linalg.pinv(e) @ np.array([g[a1, b] - g[a, b], g[a, b1] - g[a, b]])
+                                off.setdefault(_key(sp[q]), {}).setdefault(r, -v[q] * way / max(way @ way, .25))
                     else:
                         phi[:, r] = 1.0 if signs[r, i, j] else -1.0
                 full = np.concatenate([sp, sn, phi], 1)
@@ -445,10 +457,10 @@ class Surface(object):
                                     g = (e + 1) % len(poly)
                                     if f[e] and f[g]:
                                         edges[r].setdefault((name, sg[r]), []).append((poly[e, :6], poly[g, :6], mid))
-        _fair(polys, edges)
+        _fair(polys, edges, off=off)
         lines = []
         for r in range(nr):
-            lines.append({key: _chain(seg) for key, seg in edges[r].items()})
+            lines.append({key: _chain(seg, .9990 if true else .9962) for key, seg in edges[r].items()})
         return polys, lines
 
 
@@ -480,9 +492,10 @@ def _key(v):
     return tuple(np.round(v[:3] * 5e4).astype(int))
 
 
-def _fair(polys, edges, passes=5):
+def _fair(polys, edges, passes=5, off=None):
     """Smooth the cuts: a cut crosses the lattice cell by cell and comes out faintly saw-toothed. Its points are relaxed
-    along the line (Taubin, so nothing shrinks) and moved in every polygon that shares them; meeting points stay."""
+    along the line (Taubin, so nothing shrinks) and moved in every polygon that shares them; meeting points stay.
+    `off` = {point: {region: the way from it to the true line}}."""
     move, seen = {}, {}
     graphs = []
     for d in edges:
@@ -498,13 +511,15 @@ def _fair(polys, edges, passes=5):
         graphs.append((pos, link))
         for k in pos:
             seen[k] = seen.get(k, 0) + 1
-    for pos, link in graphs:
+    for region, (pos, link) in enumerate(graphs):
         keys = list(pos)
         if not keys:
             continue
         at = {k: i for i, k in enumerate(keys)}
         p = np.array([pos[k] for k in keys])
         free = np.array([len(link[k]) == 2 and seen[k] == 1 for k in keys])
+        if off:
+            p = p + np.array([off.get(k, {}).get(region, np.zeros(3)) if f else np.zeros(3) for k, f in zip(keys, free)])
         nb = np.array([[at[q] for q in (list(link[k]) * 2)[:2]] for k in keys])
         # A corner of a window is meant: seen over two points either way the line turns there, a saw tooth does not.
         far = nb.copy()
@@ -512,6 +527,7 @@ def _fair(polys, edges, passes=5):
             on = nb[nb[:, c]]
             far[:, c] = np.where(on[:, 0] == np.arange(len(p)), on[:, 1], on[:, 0])
         turn = np.einsum('ij,ij->i', unit(p - p[far[:, 0]] + 1e-12), unit(p[far[:, 1]] - p + 1e-12))
+        held = free & (turn <= .80)
         free &= turn > .80
         q = p.copy()
         for _ in range(passes):
@@ -519,7 +535,7 @@ def _fair(polys, edges, passes=5):
                 a, b = q[nb[:, 0]], q[nb[:, 1]]
                 q = np.where(free[:, None], q + w * (.5 * (a + b) - q), q)
         for k, i in at.items():
-            if free[i]:
+            if free[i] or off and held[i]:
                 move[k] = q[i]
     if not move:
         return
@@ -542,7 +558,7 @@ def _fair(polys, edges, passes=5):
             d[key] = out
 
 
-def _chain(segs):
+def _chain(segs, bend=.9962):
     """Loose boundary segments -> outlines."""
     key = _key
     nodes, link = {}, {}
@@ -590,7 +606,7 @@ def _chain(segs):
             n = unit(np.array([nodes[k][1] for k in path]))
             o = np.array([nodes[k][2] for k in path])
             o = unit(o - n * np.einsum('ij,ij->i', o, n)[:, None])
-            out.append(_square(_thin(Outline(p, n, o, closed))))
+            out.append(_square(_thin(Outline(p, n, o, closed), bend=bend)))
     return out
 
 

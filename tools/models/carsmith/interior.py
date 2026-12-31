@@ -528,6 +528,8 @@ def places(car, room):
     def two(z, style, kind, low=perch if st["box"] else cushion):
         """A row for the crew, side by side; z = the middle of the cushions."""
         half = room.half(z)
+        if (st["gull"] or {}).get("taper") and z > z0:      # the cabin narrows behind the row: the back leans into it, and its corner came through the side
+            half = min(half, room.half(z + .075) + .006)
         cushion = low
         top = min(cushion + .142, float(h.C(z + .06)) - .045)
         sx = min(seat_x, half - .034)

@@ -1629,6 +1629,12 @@ void SetEyeTarget(unsigned int fbo)
 static unsigned long long sEyeImage, sEyeMirror;
 static int sEyeOfImage;
 static bool sEyeImageDrawn;
+static int sEyeBlur;
+void SetEyeBlur(int steps)
+{
+    sEyeBlur = steps < 0 ? 0 : (steps > kEyeBlurSteps ? kEyeBlurSteps : steps);
+}
+
 void SetEyeImage(int eye, unsigned long long image, unsigned long long mirror, int width, int height)
 {
     sEyeOfImage = eye;
@@ -5438,6 +5444,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         vk.mEyeImage = sEyeImage;
         vk.mMirrorImage = sEyeMirror;
         vk.mEye = sEyeOfImage + 1;
+        vk.mEyeBlur = sEyeBlur;
         pPixels = nullptr;
     }
     const bool secondEye = eyeShot && sEyeOfImage > 0;
@@ -5467,8 +5474,10 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     GetPostFrameValues(vk.mPost.mRows);
     // From above the pass is there for FXAA alone, or (turn 921) for the heat shimmer over a fire: row 15.y is the
     // heat source count.
-    vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f ||
-                   vk.mPost.mRows[24][0] > 0.0f;
+    // Turn 1130: and as on OpenGL not at all where the tier leaves the pass out (REG2_3D_POST=0): the integrated GPUs paid
+    // for a full pass that their setting had switched off.
+    vk.mWithPost = PostEnabled() && (!TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f || vk.mPost.mRows[15][1] > 0.0f ||
+                                     vk.mPost.mRows[24][0] > 0.0f);
     vk.mWithGather = GatherValues(vk.mGather);
     if (vk.mWithGather)
     {

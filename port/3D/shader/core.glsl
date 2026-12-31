@@ -986,6 +986,8 @@ const float kLampShadowStrength = 0.78;
 // Turn 1124: 1 for a car: a face of it that looks away from a lamp is in the shade of its own other side. The ceiling of a
 // cabin lies closer under the roof than the bias is deep, and the light of every lamp passed went through in blots.
 float gThinShell = 0.0;
+// 1 for a pedestrian: a small round body, whose sides stand along the light of a lamp overhead (ShadowLampSlot).
+float gRoundBody = 0.0;
 float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 {
   vec3 p = uLampShadowPosA[slot].xyz;
@@ -1027,6 +1029,17 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
   if (uShadowNearTexel > 0.0) { bias += min((abs(kx) + abs(ky)) * uLampShadowTexel, 0.10 / range); }
 #endif
   if (gThinShell > 0.5) { bias *= mix(-0.5, 1.0, smoothstep(-0.05, 0.10, -dot(normal, rel) / max(length(rel), 1e-4))); }
+  // Where a body's surface runs along the light, the bias above grows past the whole body and the map's few texels cannot
+  // tell its two sides apart: bands and specks of lamp light lay under the chest and down the arms. There the normal says
+  // what is in the shade, evenly and with a soft edge, and the map only what something else throws on the lit side.
+  float bodyLit = 1.0;
+  if (gRoundBody > 0.5)
+  {
+    bodyLit = smoothstep(-0.10, 0.45, -dot(normal, rel) / max(length(rel), 1e-4));
+    bias = 0.030 * slant / range;
+    kx = clamp(kx, -0.6 / range, 0.6 / range);
+    ky = clamp(ky, -0.6 / range, 0.6 / range);
+  }
 // The atlas is 4x4 tiles (sixteen lights): the tile is a quarter of the texture across and a quarter down, so the
 // sampling offset and the atlas texel are scaled by the same counts; the bias stays in the tile's own texels.
   vec2 tileCount = vec2(4.0, 4.0);
@@ -1095,7 +1108,7 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 // pedestrian or a car inside a pool was a black cut-out — at night the lamp is the only light there is. The lit
 // surroundings scatter a share of it back into the shade, so the map takes `strength` of the lamp and the shadow
 // stays a shade of the pool.
-  return mix(1.0, mix(1.0, lit, strength), fade);
+  return mix(1.0, mix(1.0, lit * bodyLit, strength), fade);
 }
 // The depth one tile holds at this point (1 where nothing was drawn). Only for the debug view.
 float LampShadowDepth(vec3 world, int slot)

@@ -309,6 +309,11 @@ void SetEyeTarget(unsigned int fbo);
 // false when nothing was.
 void SetEyeImage(int eye, unsigned long long image, unsigned long long mirror, int width, int height);
 bool DropEyeImage(int* pWidth, int* pHeight);
+// The level behind the headset's open menu: how many times the eyes' pictures are halved and brought up again (0 sharp), and
+// a side of the picture after so many.
+constexpr int kEyeBlurSteps = 4;
+inline int EyeBlurSide(int side, int step) { return (side >> step) > 1 ? side >> step : 1; }
+void SetEyeBlur(int steps);
 // Ahead of an eye's shot, in place of CompositeVulkanFrame: the last shot is over, and no picture waits for the window.
 void SkipVulkanFrame();
 // After the first eye: the colour pass's draws are captured again for the second.

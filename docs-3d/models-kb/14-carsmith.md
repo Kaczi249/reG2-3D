@@ -121,6 +121,14 @@ Spans, hinges and slides come from the spec (`door_art`). Two things in `styles.
 
 - `gull=dict(x=, angle=, taper=, whole=)` (`whole`: side window and roof pane are one piece of glass, as the sprite draws it): the leaf takes its piece of the roof along and turns about a line `x` cells from the
   centre line (extras `hinge_x`, read in `port/3D/models3d.cpp`). Schmidt (36), whose rear pair tapers, and Benson (35).
+  The front edge of a `whole` leaf is one line: up the windscreen's pillar, then straight across the roof beside the head of
+  the screen (`shell()` in `car.py`, `pillar`; turn 1129). The end of a `taper` leaf is a curve and gets no station of its own.
+- `ws_dome=True` (turn 1129, the Schmidt): the head of the windscreen follows the dome of the roof instead of being cut off
+  level, so that the dark band of the sprite is glass over its full width. The Schmidt also has `glass_lean=0` (one smooth
+  wall from the belt to the roof: with the bend at the sill and the rail its window frames and shut lines had kinks) and a finer
+  lattice (`rows`, `step`), 50 207 triangles instead of 40 323.
+- `true_cut=True` (turn 1129, the Schmidt): every point of a cut lies exactly on its line. Without it a point of the lattice within a tenth
+  of a cell counts as one of the line, which leaves small teeth where a shut line runs nearly along the lattice (`Surface.trim`, `_fair`).
 - `cone=(row, curve, tip)`: the cabin narrows to a point behind that row, seen from above (Schmidt).
 - Never move a door by hand: the doorway is the sprite's, and windows, pillars and roof are fitted round it. If a door looks wrong,
   check its measurement first (`_doorway_rows` in `tools/cars/spritescan.py`); then `spritescan.py doors --dump build/atlas-dump --out

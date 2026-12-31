@@ -53,6 +53,40 @@ bool Past(ivec2 px, vec3 world, vec4 place, out vec4 a, out vec4 b)
     return true;
 }
 
+// Turn 1130: the bounced light of a quarter of the pixels (iTmp, trace_rt.comp.glsl) at this one: from the nearest four
+// that lie on the same face. And how it spreads over the 5x5 around, as the full pass counts its own.
+vec3 FromQuarter(ivec2 px, vec3 world, vec4 place, out vec3 mean, out vec3 spread)
+{
+    ivec2 of = TraceOfFour(tr.mWhat.z), mid = (px - of + 1) >> 1;
+    vec3 sum = vec3(0.0), any_ = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0);
+    float weight = 0.0, anyW = 0.0, count = 0.0, plane = 0.006 + 0.004 * place.w;
+    for (int y = -2; y <= 2; y++)
+    {
+        for (int x = -2; x <= 2; x++)
+        {
+            ivec2 q = mid + ivec2(x, y), p = q * 2 + of;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThan(p, gEnd))) { continue; }
+            vec4 there = imageLoad(iPlace, p);
+            if (there.w <= 0.0 || abs(there.w - place.w) > 0.05 * place.w + 0.05) { continue; }
+            vec3 c = imageLoad(iTmp, q).rgb;
+            m1 += c;
+            m2 += c * c;
+            count += 1.0;
+            vec2 off = vec2(p - px);
+            float w = exp(-0.5 * dot(off, off)) + 1e-5;
+            any_ += c * w;
+            anyW += w;
+            w *= pow(max(dot(there.xyz, place.xyz), 0.0), 12.0);
+            w *= exp(-abs(dot(uEye + TraceRay(vec2(p)) * there.w - world, place.xyz)) / plane);
+            sum += c * w;
+            weight += w;
+        }
+    }
+    mean = m1 / max(count, 1.0);
+    spread = sqrt(max(m2 / max(count, 1.0) - mean * mean, vec3(0.0)));
+    return weight > 1e-7 ? sum / weight : any_ / max(anyW, 1e-9);
+}
+
 void main()
 {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -71,6 +105,13 @@ void main()
         }
         vec4 a, b;
         vec3 world = uEye + TraceRay(vec2(px)) * place.w;
+        bool quarter = tr.mWhat.y != 0u;
+        vec3 roundMean, roundSpread;
+        if (quarter)
+        {
+            raw.rgb = FromQuarter(px, world, place, roundMean, roundSpread);
+            rawB.y = TraceLum(raw.rgb);
+        }
         if (tr.mWhat.x == 0u && Past(px, world, place, a, b))
         {
             // What the neighbours see now bounds what the past may say, so a car's shadow does not trail behind it.
@@ -94,6 +135,7 @@ void main()
             }
             m1 /= count;
             vec4 spread = sqrt(max(m2 / count - m1 * m1, vec4(0.0)));
+            if (quarter) { m1.rgb = roundMean; spread.rgb = roundSpread; }
             l1 /= count;
             float lampSpread = sqrt(max(l2 / count - l1 * l1, 0.0));
             // Of twenty-five coin tosses the mean itself is a fifth of the spread off.

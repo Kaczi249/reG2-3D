@@ -158,7 +158,19 @@ void main()
     vec3 dpx = dFdx(vWorld);
     vec3 dpy = dFdy(vWorld);
     float det = duvx.x * duvy.y - duvx.y * duvy.x;
-    if (abs(det) > 1e-8)
+    float texels = max(length(duvx), length(duvy)) * 64.0;
+    // Turn 1130: from five texels a pixel on `fade` below is 0 and the face is flat: all that is left of the relief is
+    // which part of it is window, and that only matters after dark. A slope may be a flight of steps, which stay longer.
+    bool slope = uParallax > 0.0 && geoN.z > 0.2 && geoN.z < 0.999;
+    if (texels >= 5.0 && !slope && uBumpView < 0.5)
+    {
+      if (uNight > 0.05)
+      {
+        windowed = smoothstep(0.3, 0.7, 1.0 - textureGrad(uTileNrm, TileTextureUv(vUv), duvx * 0.8, duvy * 0.8).b);
+      }
+      n = SceneBentNormal(geoN, normalize(uEye - vWorld));
+    }
+    else if (abs(det) > 1e-8)
     {
       vec3 T = (dpx * duvy.y - dpy * duvx.y) / det;
       vec3 B = (dpy * duvx.x - dpx * duvy.x) / det;
@@ -169,9 +181,8 @@ void main()
         T /= tlen;
         B /= blen;
         vec2 tileUv = TileTextureUv(vUv);
-        vec4 relief = texture(uTileNrm, tileUv);
+        vec4 relief = textureGrad(uTileNrm, tileUv, duvx * 0.8, duvy * 0.8);
         vec3 nt = ReliefNormal(relief);
-        float texels = max(length(duvx), length(duvy)) * 64.0;
         float fade = 1.0 - smoothstep(1.5, 5.0, texels);
         // Turn 1006: the eye's ray walks down through the relief and stops where it meets it, so a stone hides the joint
         // behind it and a window lies back in its wall. Height 0.5 is the tile's plane; the walk stays inside the border

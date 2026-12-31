@@ -21,6 +21,7 @@
 #include "settings.hpp"
 #include "winmain.hpp"
 #include "../vr/vr_play.hpp" // reG2-3D (PLAN-VR)
+#include "../vr/xr_session.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -682,7 +683,8 @@ void Reset()
     sToggleArmed = false;
 }
 
-void Draw()
+// The pie itself. `space`: on a panel of its own in the headset.
+static void DrawPie(bool space)
 {
     Player* p = Local();
     if (!sOpen || sNItem <= 0 || !gViewCamera || !p || PortPauseMenu::IsOpen())
@@ -701,7 +703,11 @@ void Draw()
     }
     // The picture dimmed; then a closed pie: a piece per weapon, the pointed one lighter and a little larger, with a
     // yellow edge; the pictures sized to fit their piece's width where they sit.
-    Quad(0.0f, 0.0f, w, h, 0x60000000u);
+    // Not in the headset, where the picture is a sheet in the room and the dimmed part a dark rectangle on it.
+    if (!PortVR::Running())
+    {
+        Quad(0.0f, 0.0f, w, h, 0x60000000u);
+    }
     const f32 half = kTau / static_cast<f32>(sNItem) / 2.0f;
     const f32 rm = hub + (R - hub) * 0.52f;
     const f32 chord = sNItem > 1 ? 2.0f * rm * sinf(half) : 2.0f * R;
@@ -794,6 +800,38 @@ void Draw()
         }
         Text(cx - tw * 0.5f, cy - 10.0f * ui, pText, scale, font, palette_types_enum::sprites_2, 0);
     }
+    if (space)
+    {
+        // Where the hand points, as it cannot be seen in it; then the pie comes off the HUD.
+        f32 to[2];
+        if (PortVRPlay::PiePointer(to))
+        {
+            Disc(cx + to[0] * R * 0.92f, cy + to[1] * R * 0.92f, 6.0f * ui, 0xF0101010u);
+            Disc(cx + to[0] * R * 0.92f, cy + to[1] * R * 0.92f, 4.5f * ui, 0xFF15CCFAu);
+        }
+        const f32 half2 = fminf(R + 14.0f * ui, h * 0.5f);
+        PortVR::TakePie(PortPass3D::Renderer(), cx - half2, cy - half2, half2 * 2.0f);
+    }
+}
+
+static bool sInSpace; // this frame's pie is drawn already
+
+void DrawInSpace()
+{
+    sInSpace = PortVR::PieShown();
+    if (sInSpace)
+    {
+        DrawPie(true);
+    }
+}
+
+void Draw()
+{
+    if (!sInSpace)
+    {
+        DrawPie(false);
+    }
+    sInSpace = false;
 }
 } // namespace PortWeaponWheel
 

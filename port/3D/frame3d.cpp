@@ -7,6 +7,7 @@
 
 #include "frame_lights.hpp"
 #include "models3d_draw.hpp"
+#include "../src/interpolation.hpp"
 #include "ped_clips.hpp"
 #include "ped_looks.hpp"
 #include "../compat/src/port_platform.hpp"
@@ -3321,6 +3322,24 @@ PortPass3D::Vec3 sAwayEye;
 float sAwayYaw;
 float sAwayFrom[2]; // where the body lay when the place was chosen
 
+// The player on his way into a car or out of it, as he was drawn (boarding.inl): what his eyes go with (EyePosition).
+struct OwnBoarding
+{
+    int mFrame = -100;
+    const void* mCar;
+    float mAt[3]; // where his body is
+    float mSit;   // 0 on the road .. 1 on the seat
+    float mLow;   // how far the head is down to the seat's height
+    float mEye;   // that height over the road, 0 without a seat
+    float mAngle; // the car's
+    bool mIn;
+};
+OwnBoarding sOwnBoarding;
+bool OwnBoardingNow()
+{
+    return sFrameCounter - sOwnBoarding.mFrame <= 2;
+}
+
 bool EyeViewNow()
 {
     if (sAway)
@@ -3332,7 +3351,7 @@ bool EyeViewNow()
     {
         return false;
     }
-    return !sInVehicle || sSeatEyeAge <= 2;
+    return !sInVehicle || sSeatEyeAge <= 2 || OwnBoardingNow();
 }
 
 // The clock of the camera's way into the head and out of it (sEyeDive).
@@ -3405,10 +3424,10 @@ bool FootView()
 }
 
 // Where the character's eyes are: in his head on foot, over his seat in a vehicle.
-PortPass3D::Vec3 EyePosition(const PortPass3D::Vec3& focus, float viewYaw)
+PortPass3D::Vec3 EyePlace(const PortPass3D::Vec3& focus, float viewYaw)
 {
     PortPass3D::Vec3 at = focus;
-    if (sInVehicle)
+    if (sInVehicle && !OwnBoardingNow())
     {
         // The driver's (or the passenger's) eyes in the cabin, turned with the car.
         const float c = cosf(sFocusAngle), s = sinf(sFocusAngle);
@@ -3426,18 +3445,27 @@ PortPass3D::Vec3 EyePosition(const PortPass3D::Vec3& focus, float viewYaw)
         // PLAN-VR: over his feet at a standing man's height, whatever the pose does with the head: a view that bobs, leans
         // and falls over by itself is what makes one sick. The headset adds the player's own head.
         PortPass3D::Vec3 eye = focus;
+        float height = kEyeHeight + sOwnJump;
+        if (OwnBoardingNow())
+        {
+            // Over the sill with the body, bent under the edge of the roof.
+            eye.mX = sOwnBoarding.mAt[0];
+            eye.mY = sOwnBoarding.mAt[1];
+            height += sOwnBoarding.mEye > 0.0f ? (sOwnBoarding.mEye - height) * sOwnBoarding.mLow : 0.0f;
+        }
         if (!getenv("REG2_3D_NOCAMCOLLIDE"))
         {
             eye = OffTheWalls(eye, kEyeWallRadius);
         }
-        at = {eye.mX, eye.mY, focus.mZ - sFocusLift - kFocusHeight + kEyeHeight + sOwnJump};
+        at = {eye.mX, eye.mY, focus.mZ - sFocusLift - kFocusHeight + height};
     }
     else
     {
         // Looking down, the eye leans out over the chest, as a bowed head does: the collar stays out of the picture.
         const float bowed = 1.0f - Clamp01((BodyPitch() + 0.70f) / 0.45f);
         const float lean = sEyeForward + 0.05f * bowed;
-        PortPass3D::Vec3 eye = focus;
+        const bool boarding = OwnBoardingNow(); // the game's focus goes over to the car on the way
+        PortPass3D::Vec3 eye = boarding ? PortPass3D::Vec3{sOwnBoarding.mAt[0], sOwnBoarding.mAt[1], focus.mZ} : focus;
         eye.mX += sEyeHeadEased[0] + sinf(viewYaw) * lean;
         eye.mY += sEyeHeadEased[1] + cosf(viewYaw) * lean;
         // The eye stays with the body: only the near plane's own room is kept from a wall, and it is kept for
@@ -3450,9 +3478,48 @@ PortPass3D::Vec3 EyePosition(const PortPass3D::Vec3& focus, float viewYaw)
         }
         at.mX = eye.mX;
         at.mY = eye.mY;
-        at.mZ = focus.mZ - sFocusLift - kFocusHeight + sEyeHeadEased[2];
+        at.mZ = (boarding ? sOwnBoarding.mAt[2] : focus.mZ - sFocusLift - kFocusHeight) + sEyeHeadEased[2];
     }
     return at;
+}
+
+// The same, without a jump between the head of a body on its way in or out and the cabin's own eye point: what is between the
+// two as he sits down (or gets up) is made up for over a sixth of a second.
+PortPass3D::Vec3 EyePosition(const PortPass3D::Vec3& focus, float viewYaw)
+{
+    static int sLast, sMode;
+    static float sOff[3], sWas[3], sEase;
+    PortPass3D::Vec3 at = EyePlace(focus, viewYaw);
+    const int mode = OwnBoardingNow() ? 1 : (sInVehicle ? 2 : 0);
+    float now[3] = {at.mX, at.mY, at.mZ};
+    if (sLast != sFrameCounter)
+    {
+        const bool follows = sFrameCounter - sLast <= 2;
+        sLast = sFrameCounter;
+        sEase = follows ? sEase * expf(-sWorldDt / 0.055f) : 0.0f;
+        if (follows && mode != sMode && (mode == 1 || sMode == 1))
+        {
+            float moved = 0.0f;
+            for (int i = 0; i < 3; i++)
+            {
+                sOff[i] = sWas[i] - now[i];
+                moved += sOff[i] * sOff[i];
+            }
+            sEase = moved < 0.36f ? 1.0f : 0.0f;
+        }
+        sMode = mode;
+        for (int i = 0; i < 3; i++)
+        {
+            sWas[i] = now[i] + sOff[i] * sEase;
+        }
+        static const bool sEyeDbg = getenv("REG2_3D_CLIPDBG") != nullptr;
+        if (sEyeDbg)
+        {
+            LogLine("[eye] f %d mode %d at %.3f %.3f %.3f yaw %.3f ease %.2f step %.2f\n", sFrameCounter, mode, sWas[0], sWas[1], sWas[2], viewYaw,
+                    sEase, PortInterp::DrawTime());
+        }
+    }
+    return {now[0] + sOff[0] * sEase, now[1] + sOff[1] * sEase, now[2] + sOff[2] * sEase};
 }
 
 // The driver sits in the car and not in the street: on a ramp his eyes tip with the cabin. While they stayed level (until
@@ -4085,6 +4152,7 @@ struct PedLook
     const char* mHair;     // the haircuts and the beards of the look (PortPedLooks::Look), null for any
     const char* mBeard;
     const char* mFace;
+    int mWomen;            // PortPedLooks::WomenIn
     bool mValid;
 };
 
@@ -6298,6 +6366,7 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     pLook->mHair = look.mHair;
     pLook->mBeard = look.mBeard;
     pLook->mFace = look.mFace;
+    pLook->mWomen = PortPedLooks::WomenIn(blockBase, static_cast<int>(remap));
     const STexture* pLookTexture = pTexture;
     if (const STexture* pBase = gTextureCache_15D8->GetSpriteTexture(spriteType,
                                                                    static_cast<u16>(blockBase), palette,
@@ -8214,19 +8283,76 @@ bool ShavenHead(const PedLook& look)
     return HueApart(look.mColours[3], look.mColours[2]) < 0.06f;
 }
 
+// A number a person keeps for as long as he lives, on foot and at the wheel: what his head and his figure are picked by.
+// `pPed` he himself; a driver thrown out of the traffic keeps the number he had there.
+unsigned long long PersonHash(const void* pKey)
+{
+    return static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(pKey)) * 2654435761ull;
+}
+
+const void* PersonKey(const Ped* pPed)
+{
+    const unsigned int thrown = PortTrafficDriver::ThrownKey(pPed);
+    return thrown ? reinterpret_cast<const void*>(static_cast<uintptr_t>(thrown)) : pPed;
+}
+
+// The body a person has: the model file, the figure it is given (PortModels3DDraw::PedPhysique) and its height. A third is the
+// file's own. The game draws every pedestrian from one of three bodies, all of them men; ped_400.glb is a woman's.
+struct PedFigure
+{
+    int mModel;
+    int mPhysique;
+    float mTall; // times the look's own scale
+    bool mWoman;
+};
+
+PedFigure FigureOf(const void* pKey, int graphicType, const PedLook& look, bool isPlayer)
+{
+    using namespace PortModels3DDraw;
+    PedFigure figure = {PortModels3D::FindPedByOrdinal(graphicType), kPhysiqueAverage, 1.0f, false};
+    if (isPlayer)
+    {
+        return figure;
+    }
+    unsigned long long hash = PersonHash(pKey);
+    hash ^= hash >> 15; // (the head is picked from the bits as they are)
+    hash *= 0x9E3779B97F4A7C15ull;
+    const int woman = PortModels3D::FindPedByOrdinal(3);
+    // REG2_3D_WOMEN=<percent>: how many of those who can be are women.
+    static const char* pWomen = getenv("REG2_3D_WOMEN");
+    if (woman >= 0 && look.mWomen > 0 && static_cast<int>((hash >> 40) % 100) < (pWomen ? atoi(pWomen) : look.mWomen))
+    {
+        figure.mModel = woman;
+        figure.mWoman = true;
+    }
+    static const int kStreet[10] = {kPhysiqueAverage, kPhysiqueAverage, kPhysiqueAverage, kPhysiqueLean, kPhysiqueLean, kPhysiqueLean,
+                                    kPhysiqueAthletic, kPhysiqueStocky, kPhysiqueStocky, kPhysiqueHeavy};
+    // Whoever wears a vest or a gang's colours is fit, or broad.
+    static const int kFit[10] = {kPhysiqueAverage, kPhysiqueAverage, kPhysiqueAverage, kPhysiqueAverage, kPhysiqueLean, kPhysiqueAthletic,
+                                 kPhysiqueAthletic, kPhysiqueAthletic, kPhysiqueStocky, kPhysiqueStocky};
+    figure.mPhysique = (graphicType == ped_graphic_type::civilian_0 ? kStreet : kFit)[(hash >> 48) % 10];
+    figure.mTall = 0.970f + 0.060f * static_cast<float>((hash >> 54) % 16) / 15.0f;
+    // REG2_3D_PHYSIQUE=<0..4>: everybody has this figure.
+    static const char* pPhysique = getenv("REG2_3D_PHYSIQUE");
+    if (pPhysique)
+    {
+        figure.mPhysique = atoi(pPhysique);
+    }
+    return figure;
+}
+
 // Which haircut, beard and face a body wears.
-void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair, int* pBeard, int* pFace)
+void PedHeadLook(const void* p, const PedLook& look, bool isPlayer, bool woman, int* pHair, int* pBeard, int* pFace)
 {
     int hair, beard, face;
     // The haircut: the ped model carries ten styles (tools/blender/build_ped.py) and a body wears
-    // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
+    // one of them for as long as he lives. Hashed from the person's own address, so it is random
     // down a street and constant for one pedestrian, and it costs no game state (the game has no
     // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..10> picks the player's, since his own address
     // would give him whichever style the allocator happened to produce. The player is the hero:
     // in the vest the crop and the face of GTA2's cover (9, 8), in the jacket those of the man of GTA III
     // (10, 9), clean-shaven as in his sprite.
-    const unsigned long long hash =
-        static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
+    const unsigned long long hash = PersonHash(p);
     hair = static_cast<int>(hash >> 17) % 10;
     // The facial hair takes the same hash at another depth: half the men are clean-shaven and the
     // rest wear a moustache, a goatee, a full beard or stubble, so a street is not a queue of
@@ -8279,7 +8405,14 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
     {
         beard = look.mBeard[(hash >> 29) % strlen(look.mBeard)] - '0';
     }
-    if (ShavenHead(look) && !(look.mOutfit & PortModels3DDraw::kPedLongCoat))
+    if (woman)
+    {
+        // The long cut, the tail, the bob and the short one, now and then a cap or curls: ped_400.glb has no beards.
+        static const int kCuts[12] = {1, 5, 8, 1, 5, 8, 1, 5, 0, 4, 2, 7};
+        hair = kCuts[(hash >> 17) % 12];
+        beard = 0;
+    }
+    else if (ShavenHead(look) && !(look.mOutfit & PortModels3DDraw::kPedLongCoat))
     {
         hair = kPedShaven;
         beard = 0;
@@ -8288,6 +8421,8 @@ void PedHeadLook(const Sprite* p, const PedLook& look, bool isPlayer, int* pHair
     *pBeard = beard;
     *pFace = face;
 }
+
+#include "boarding.inl"
 
 // The action clip a body plays (PedClipPlay), kept from frame to frame. The game's own state picks the clip and its
 // frame counter the place in it, with the ticks the frame has already stood for the way to the next one, so the motion
@@ -8300,12 +8435,21 @@ struct PedClipState
     PortModels3DDraw::PedClipPlay mPlay;
     int mLie;
     float mTurn;
+    BoardGlide mGlide;
+};
+
+// Where a body is drawn when that is not where the game has its sprite: at a car's door (boarding.inl).
+struct PedPlace
+{
+    float mAt[3] = {}; // the shift from the sprite
+    float mSit = 0.0f; // how far on the seat: the riders' size
+    float mTilt[2] = {};
 };
 
 // `swing` is how much of a stride the body shows, `weight` and `angle` come back as the renderer needs them. True for a
 // body that is down (or in the air on its way there).
 bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDraw::PedClipPlay* pOut, float* pAngle,
-                   float* pSink)
+                   float* pSink, PedPlace* pPlace)
 {
     static PedClipState sStates[kKeptStates];
     PedClipState& state = KeptState(sStates, p);
@@ -8316,11 +8460,71 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
         state.mPlay = PortModels3DDraw::PedClipPlay();
         state.mLie = -1;
         state.mTurn = 0.0f;
+        state.mGlide = BoardGlide();
     }
     state.mLastFrame = sFrameCounter;
     PortModels3DDraw::PedClipPlay& play = state.mPlay;
 
     const int frame = static_cast<int>(pChar->mAnimationFrame);
+    // At a car's door the clip, the place in it and the spot he stands on all come from the game's clock.
+    BoardPose board;
+    BoardReach reach;
+    const bool wasBoarding = state.mGlide.mBoarding;
+    if (BoardUpdate(p, pChar, wasBoarding ? state.mGlide.mState : -1, state.mGlide.mFrame, &play, &board, &reach))
+    {
+        BoardGlide& glide = state.mGlide;
+        const bool seated = pChar->mAnimationState == Char_Anim_state::Exiting_Car_7 ||
+                            pChar->mAnimationState == Char_Anim_state::Getting_pulled_out_of_car_8 ||
+                            pChar->mPedState2 == ped_state_2::ped2_at_car_door_17;
+        float at[4] = {board.mSpot.mAt[0], board.mSpot.mAt[1], board.mSpot.mAt[2], board.mSpot.mAngle};
+        if (!wasBoarding || frame <= 3 || frame > 8)
+        {
+            glide.mSkipped = false;
+        }
+        glide.mSkipped = glide.mSkipped || (board.mJump && frame == 4);
+        glide.Move(at, true, board.mJump, fresh || (seated && !wasBoarding), dt);
+        glide.mState = static_cast<int>(pChar->mAnimationState);
+        glide.mFrame = frame;
+        if (glide.mSkipped && play.mOver == PedClips::kEnterSeat && glide.mEase > 0.0f)
+        {
+            play.mClip = PedClips::kEnterDoor;
+            play.mAt = 0.0f;
+            play.mFrom = -1;
+            play.mMix = 1.0f;
+            play.mHold = false;
+            play.mOverMix = 1.0f - glide.mEase;
+        }
+        // From his walk into the clip as fast as from his own place to the door's: the two turns are one.
+        play.mWeight = board.mPose * (glide.mSkipped ? 1.0f : 1.0f - glide.mEase);
+        play.mLegs = 1.0f;
+        SetReach(reach, at, 1.0f + (kRiderScale - 1.0f) * board.mSit, &play);
+        state.mLie = -1;
+        state.mTurn = 0.0f;
+        *pSink = 0.0f;
+        *pAngle = at[3];
+        *pOut = play;
+        pPlace->mAt[0] = at[0] - ToF(p->mXy.x);
+        pPlace->mAt[1] = at[1] - ToF(p->mXy.y);
+        pPlace->mAt[2] = at[2] - SpriteZ(p);
+        pPlace->mSit = board.mSit;
+        pPlace->mTilt[0] = board.mTilt[0];
+        pPlace->mTilt[1] = board.mTilt[1];
+        if (sOwnBoarding.mFrame == sFrameCounter && gGame_0x40->mDrawPlayer->GetCameraModePed() == pChar->mpPed)
+        {
+            memcpy(sOwnBoarding.mAt, at, sizeof(sOwnBoarding.mAt));
+        }
+        static const bool sBoardDbg = getenv("REG2_3D_CLIPDBG") != nullptr;
+        if (sBoardDbg)
+        {
+            LogLine("[clip] f %d ped %p anim %d frame %d.%d sprite %d | clip %d at %.2f weight %.2f over %d at %.2f mix %.2f | at %.3f %.3f %.3f turn %.2f sit %.2f reach %.2f hold %.2f\n",
+                    sFrameCounter, static_cast<const void*>(p), static_cast<int>(pChar->mAnimationState), frame,
+                    static_cast<int>(pChar->mFrameTimer), static_cast<int>(p->mTypeSpriteIdx), play.mClip, play.mAt, play.mWeight,
+                    play.mOver, play.mOverAt, play.mOverMix, at[0], at[1], at[2], at[3], board.mSit, play.mReach, play.mHold ? play.mHoldMix : 0.0f);
+        }
+        return false;
+    }
+    play.mOver = -1;
+    play.mReach = 0.0f;
     // How far the frame is through the ticks the game gives it (Char::UpdateAnimState's frame limits).
     const auto at = [pChar](int key, int limit)
     { return static_cast<float>(key) + Clamp01(static_cast<float>(pChar->mFrameTimer) / static_cast<float>(limit + 1)); };
@@ -8386,27 +8590,6 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
                 place = at(frame, pChar->mFrameDelay);
                 rate = 16.0f;
                 break;
-            case Char_Anim_state::Entering_Car_6:
-            case Char_Anim_state::Carjacking_9:
-                // The large door offset walks the body through the plain walk frames.
-                if (!pChar->mFlagsBf.bDoorOffsetLarge)
-                {
-                    clip = frame < 4 ? PedClips::kEnterDoor : (frame < 9 ? PedClips::kEnterSeat : PedClips::kCarjack);
-                    place = frame < 4 ? at(frame, frame ? 3 : 5) : (frame < 9 ? at(frame - 4, 1) : at(frame - 9, 2));
-                }
-                break;
-            case Char_Anim_state::Exiting_Car_7:
-                if (!pChar->mFlagsBf.bDoorOffsetLarge)
-                {
-                    clip = PedClips::kExit;
-                    place = at(frame, frame < 4 ? 3 : 1);
-                    rate = 60.0f;
-                }
-                break;
-            case Char_Anim_state::Getting_pulled_out_of_car_8:
-                clip = PedClips::kPulled;
-                rate = 60.0f;
-                break;
             case Char_Anim_state::Punching_4:
             {
                 const auto* pWeapon = pChar->mpPed ? pChar->mpPed->mSelectedWeapon : nullptr;
@@ -8425,13 +8608,6 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
             default:
                 break;
         }
-        const bool seated = clip == PedClips::kEnterSeat || clip == PedClips::kPulled ||
-                            (clip == PedClips::kExit && frame < 4);
-        if (seated && pChar->mpPed && (pChar->mpPed->get_target_car_door() & 1))
-        {
-            // The right-hand doors: the leg that is still outside is the right one.
-            mirror = true;
-        }
     }
     if (clip < 0)
     {
@@ -8446,9 +8622,9 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
     {
         if (clip != play.mClip || mirror != play.mMirror)
         {
-            const bool cross = play.mClip >= 0 && play.mWeight > 0.3f && mirror == play.mMirror &&
-                               turned == (state.mTurn > 0.5f);
+            const bool cross = play.mClip >= 0 && play.mWeight > 0.3f && turned == (state.mTurn > 0.5f);
             play.mFrom = cross ? play.mClip : -1;
+            play.mFromMirror = play.mMirror;
             play.mFromAt = play.mAt;
             play.mMix = cross ? 0.0f : 1.0f;
             play.mClip = clip;
@@ -8466,6 +8642,20 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
         play.mWeight = fresh && down ? 1.0f : Clamp01(play.mWeight + dt * rate);
     }
     play.mMix = Clamp01(play.mMix + dt * 9.0f);
+    {
+        // Done with the car: from where he was drawn to where the game has him, and out of the clip as fast.
+        float at[4] = {ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), *pAngle};
+        state.mGlide.Move(at, false, false, fresh || down, dt);
+        for (int i = 0; i < 3 && state.mGlide.mEase > 0.0f; i++)
+        {
+            pPlace->mAt[i] = state.mGlide.mOff[i] * state.mGlide.mEase;
+        }
+        *pAngle = at[3];
+        if (clip < 0 && state.mGlide.mEase > 0.0f && play.mClip >= 0)
+        {
+            play.mWeight = state.mGlide.mEase;
+        }
+    }
     // On his feet again he comes round to the game's own facing while he gets up.
     state.mTurn = clip >= 0 ? (turned ? 1.0f : 0.0f) : (play.mWeight > 0.0f ? fminf(state.mTurn, play.mWeight) : 0.0f);
     *pAngle += 3.14159265f * state.mTurn;
@@ -9386,7 +9576,7 @@ void ReadCarDoors(Car* pCar, float doors[4])
         // A train's doors slide along the flank (the model's door panels carry `motion = slide` with the travel the
         // sprite's frames measured, turn 808), so they open like any other door now — no swing guard needed.
         const Car_Door* pDoor = pCar->GetDoor(static_cast<u8>(d));
-        target[d] = pDoor ? CarDoorTarget(pDoor) : 0.0f;
+        target[d] = pDoor ? fmaxf(CarDoorTarget(pDoor), WantedDoor(pCar, d)) : 0.0f;
     }
     CarDoorSlot* pSlot = &KeptState(sCarDoor, pCar);
     if (!pSlot->mLastFrame)
@@ -9769,19 +9959,67 @@ static void AddGroundMark(const GroundMark& mark, const float (*corners)[4], flo
 // The people in a car. The game takes a body that gets into one out of the world and its top-down picture shows nobody in
 // there; behind the 3D view's clear windows the cars drove themselves. Only a picture: who sits there is read from the
 // game (Car::mDriver, Car::mPassengersList), nothing is written.
-constexpr float kRiderScale = 0.95f;  // tools/models/pedclips.py RIDER, and SEAT below
-constexpr float kSeatHeight = 0.14f;
+// (RiderCar, the seats and the way to them: boarding.inl)
 
-// Where the car with these people stands (AddCar's own numbers) and its place in the renderer's list.
-struct RiderCar
+#if defined(REG2_VR)
+// PLAN-VR (turn 1127): what the player's hands touch in the car he sits in: its model's triangles, made when he first sits in
+// one. Not what a hand takes hold of (the steering wheel is a disc of its own, the lever), nor the marks and needles on the
+// dials, nor what turns with a turret. The tank's room is shut in by its own walls, and the hull goes through it.
+PortVR::Cage* CageOf(const PortModels3D::Model& model)
 {
-    const PortModels3D::Model* mModel;
-    int mHost;
-    float mX, mY, mZ, mScale, mAngle;
-    float mTilt[2];
-    float mFade;
-    float mSteering; // its steering wheel's turn (CarSteering)
-};
+    static std::unordered_map<const PortModels3D::Model*, std::unique_ptr<PortVR::Cage>> sCages;
+    std::unique_ptr<PortVR::Cage>& cage = sCages[&model];
+    if (cage)
+    {
+        return cage.get();
+    }
+    cage = std::make_unique<PortVR::Cage>();
+    const auto named = [&model](const PortModels3D::Mesh& mesh, const char* pText) {
+        return mesh.mMaterial >= 0 && static_cast<size_t>(mesh.mMaterial) < model.mMaterials.size() &&
+               strstr(model.mMaterials[static_cast<size_t>(mesh.mMaterial)].mName, pText) != nullptr;
+    };
+    bool room = false;
+    for (const auto& mesh : model.mMeshes)
+    {
+        room = room || named(mesh, "_inside");
+    }
+    for (const auto& mesh : model.mMeshes)
+    {
+        const bool wheel = named(mesh, "cabin_wheel") && !named(mesh, "_door_");
+        if (wheel || named(mesh, "cabin_brake") || named(mesh, "cabin_needle") || named(mesh, "cabin_dial") || named(mesh, "cabin_mark") ||
+            named(mesh, "tyre") || named(mesh, "turret") || named(mesh, "_lid") || (room && !named(mesh, "_inside")))
+        {
+            continue;
+        }
+        const auto corner = [&mesh](uint32_t i) { return PortVR::Vec{mesh.mPos[i * 3], mesh.mPos[i * 3 + 1], mesh.mPos[i * 3 + 2]}; };
+        for (size_t i = 0; i + 2 < mesh.mIdx.size(); i += 3)
+        {
+            cage->Add(corner(mesh.mIdx[i]), corner(mesh.mIdx[i + 1]), corner(mesh.mIdx[i + 2]));
+        }
+    }
+    for (const auto& mesh : model.mMeshes)
+    {
+        if (!named(mesh, "cabin_block"))
+        {
+            continue;
+        }
+        // The tank's cupola: the armoured glass in its windows is not drawn, only the blocks between them (turret.py).
+        const float x = (mesh.mMin[0] + mesh.mMax[0]) * 0.5f, z = (mesh.mMin[2] + mesh.mMax[2]) * 0.5f, r = (mesh.mMax[0] - mesh.mMin[0]) * 0.5f;
+        for (int i = 0; i < 24; i++)
+        {
+            const float a = static_cast<float>(i) * 0.2617994f, b = a + 0.2617994f;
+            const PortVR::Vec p = {x + r * cosf(a), mesh.mMin[1], z + r * sinf(a)}, q = {x + r * cosf(b), mesh.mMin[1], z + r * sinf(b)};
+            const PortVR::Vec over = {p.x, mesh.mMax[1], p.z}, next = {q.x, mesh.mMax[1], q.z};
+            cage->Add(p, q, next);
+            cage->Add(p, next, over);
+        }
+    }
+    cage->Finish();
+    const float *w = model.mSteeringWheel, *n = model.mSteeringAxis;
+    cage->SetDisc({w[0], w[1], w[2]}, {n[0], n[1], n[2]}, model.mSteeringRadius);
+    return cage.get();
+}
+#endif
 
 // The driver's hands on the rim, a little above its middle on both sides. They go round with it as far as his arms reach;
 // past that the rim runs on through them, as in a real turn of the wheel.
@@ -9809,19 +10047,20 @@ void GripWheel(const PortModels3D::Model& model, const std::array<float, 3>& sea
 }
 
 // `body` a ped_graphic_type, `remap` its palette (-1: the sprite's own), `pWho` what the head is picked by.
-void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void* pWho, bool isPlayer)
+void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void* pWho, bool isPlayer, const Car* pCar = nullptr, const Ped* pPed = nullptr)
 {
-    const int model = PortModels3D::FindPedByOrdinal(body);
-    if (model < 0)
-    {
-        return;
-    }
     const int block = body == ped_graphic_type::civilian_0 ? 0 : (body == ped_graphic_type::cop_2 ? 316 : 158);
     PedLook look;
     ReadPedLook(sprite_types_enum::ped_3, block, remap >= 0 ? palette_types_enum::ped_remaps_4 : palette_types_enum::sprites_2,
                 remap, nullptr, &look);
+    const PedFigure figure = FigureOf(pWho, body, look, isPlayer);
+    const int model = figure.mModel;
+    if (model < 0)
+    {
+        return;
+    }
     int hair = 0, beard = 0, face = 0;
-    PedHeadLook(static_cast<const Sprite*>(pWho), look, isPlayer, &hair, &beard, &face);
+    PedHeadLook(pWho, look, isPlayer, figure.mWoman, &hair, &beard, &face);
 
     // The seat in the level: the car's own turn and lean, as models.vert.glsl gives them to its metal.
     const std::array<float, 3>& at = car.mModel->mSeats[seat];
@@ -9836,19 +10075,24 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
 
     PortModels3DDraw::PedClipPlay clip;
     clip.mWeight = 1.0f;
-    if (seat == 0)
+    SeatClip(car, seat, &clip);
+    if (pPed)
     {
-        // The keys stand on a grid (pedclips.py): the wheel .088 and .145 over the cushion, .130 and .055 ahead of it. He
-        // leans to the wheel sooner than the grid says, for his hands to go round with it (GripWheel).
-        clip.mClip = PedClips::kDriveNear;
-        clip.mFrom = PedClips::kDriveFar;
-        clip.mAt = clip.mFromAt = Clamp01((car.mModel->mSteeringWheel[1] - at[1] - 0.088f) / 0.057f);
-        clip.mMix = Clamp01((0.080f - (at[2] - car.mModel->mSteeringWheel[2])) / 0.030f);
-        GripWheel(*car.mModel, at, car.mScale, car.mSteering, &clip);
-    }
-    else
-    {
-        clip.mClip = PedClips::kRide;
+        // Just in: the legs are still on their way over the sill and the hands on theirs to the wheel (boarding.inl).
+        SeatNote& note = KeptState(sSeatNotes, pPed);
+        const bool known = note.mCar == pCar && note.mSeat == static_cast<int>(seat) && note.mLastFrame && sFrameCounter - note.mLastFrame <= 3;
+        const float ticks = known ? static_cast<float>(PortInterp::DrawTime() - note.mSince) : 1000.0f;
+        if (ticks >= 0.0f && ticks < 20.0f)
+        {
+            BoardReach reach;
+            Settle(BoardCarNow(const_cast<Car*>(pCar)), note, ticks, &clip, &reach);
+            const float root[4] = {car.mX + lx * c + ly * s, car.mY - lx * s + ly * c, car.mZ + lz, car.mAngle};
+            SetReach(reach, root, kRiderScale, &clip);
+        }
+        note.mSince = known ? note.mSince : -1000.0;
+        note.mLastFrame = sFrameCounter;
+        note.mCar = pCar;
+        note.mSeat = static_cast<int>(seat);
     }
     const float idle = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
     // The helmets go through the roof, and the Loonies' eyes on springs.
@@ -9858,6 +10102,7 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
                              0.0f, 0.0f, 0.0f, 0.0f, 0.0f, hair, beard, face, -1.0f, 0.0f,
                              look.mOutfit & ~static_cast<unsigned int>(PortModels3DDraw::kPedHelmet | PortModels3DDraw::kPedLoony), 0.0f, 0.0f, -1, idle);
     PortModels3DDraw::SetLastPedClip(clip);
+    PortModels3DDraw::SetLastPhysique(figure.mPhysique);
     PortModels3DDraw::AddCarTilt(car.mTilt[0], car.mTilt[1]);
     PortModels3DDraw::SetLastFade(car.mFade);
     PortModels3DDraw::SetLastRider(car.mHost);
@@ -9886,6 +10131,22 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         way(n[0], n[1], n[2], cabin.mAxis);
         way(0.0f, n[2], -n[1], cabin.mUp);
         way(1.0f, 0.0f, 0.0f, cabin.mLeft);
+        way(0.0f, 1.0f, 0.0f, cabin.mTop);
+        way(0.0f, 0.0f, 1.0f, cabin.mBack);
+        cabin.mCar[0] = car.mX;
+        cabin.mCar[1] = car.mY;
+        cabin.mCar[2] = car.mZ;
+        cabin.mScale = car.mScale;
+        if (m.mHasEye)
+        {
+            // Under the chin and a little ahead: clear by more than a hand of everything in all the vehicles there are.
+#if defined(REG2_VR)
+            cabin.mCage = CageOf(m);
+#endif
+            cabin.mFree[0] = m.mEye[0] + at[0] - m.mSeats[0][0];
+            cabin.mFree[1] = m.mEye[1] + at[1] - m.mSeats[0][1] - 0.053f;
+            cabin.mFree[2] = m.mEye[2] + at[2] - m.mSeats[0][2] - 0.020f;
+        }
         if (m.mHasTrigger)
         {
             cabin.mHasTrigger = true;
@@ -9979,18 +10240,16 @@ void AddRiders(const Car* pCar, const RiderCar& car)
         }
         else
         {
-            AddRider(car, 0, pPed->mGraphicType, PedLookRemap(pPed), pPed, pPed == pPlayer);
+            AddRider(car, 0, pPed->mGraphicType, PedLookRemap(pPed), pPed, pPed == pPlayer, pCar, pPed);
         }
     }
-    // A fare gets into the back.
     const PedListNode* pNode = pCar->mPassengersList.mpFirstPed;
-    const bool fare = pNode && pNode->mCharPed && pNode->mCharPed->get_occupation() == ped_ocupation_enum::taxi_customer_7;
-    size_t seat = fare && car.mModel->mSeats.size() >= 4 ? 3 : 1;
+    size_t seat = FirstPassengerSeat(pCar, *car.mModel);
     for (; pNode && seat < car.mModel->mSeats.size(); pNode = pNode->mpNext)
     {
         if (const Ped* pPed = pNode->mCharPed; inside(pPed))
         {
-            AddRider(car, seat++, pPed->mGraphicType, PedLookRemap(pPed), pPed, pPed == pPlayer);
+            AddRider(car, seat++, pPed->mGraphicType, PedLookRemap(pPed), pPed, pPed == pPlayer, pCar, pPed);
         }
     }
 }
@@ -10081,13 +10340,15 @@ bool HideSprite(void* pSprite)
                 if (Char* pChar = p->AsCharB4())
                 {
                     Ped* pPed = pChar->get_ped();
-                    const int model = pPed ? PortModels3D::FindPedByOrdinal(pPed->mGraphicType) : -1;
-                    if (pPed && model >= 0 && !PortModels3DDraw::SpritesInsteadOfModels())
+                    if (pPed && PortModels3D::FindPedByOrdinal(pPed->mGraphicType) >= 0 && !PortModels3DDraw::SpritesInsteadOfModels())
                     {
                         PedLook look;
                         ReadPedLook(p, &look);
+                        const PedFigure figure = FigureOf(PersonKey(pPed), pPed->mGraphicType, look,
+                                                          gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed());
                         PortModels3DDraw::PedShadow caster = {};
-                        caster.mModel = model;
+                        caster.mModel = figure.mModel;
+                        caster.mPhysique = figure.mPhysique;
                         caster.mX = ToF(p->mXy.x);
                         caster.mY = ToF(p->mXy.y);
                         caster.mZ = SpriteZ(p);
@@ -10098,8 +10359,9 @@ bool HideSprite(void* pSprite)
                         float speed = 0.0f, sink = 0.0f;
                         PedGait(p, caster.mX, caster.mY, sWorldDt, &caster.mPhase, &caster.mSwing, &caster.mRun, &speed,
                                 pChar->mAnimationState);
+                        PedPlace place; // the game's own sprite is the picture here: the shadow stays under it
                         caster.mDown = PedClipUpdate(p, pChar, caster.mSwing, sWorldDt, &caster.mClip, &caster.mAngle,
-                                                     &sink);
+                                                     &sink, &place);
                         if (caster.mDown)
                         {
                             caster.mSwing = 0.0f;
@@ -10623,8 +10885,14 @@ bool HideSprite(void* pSprite)
             }
             if (!shadowModel && !sTopDown3D && wreck == 0.0f)
             {
-                AddRiders(pCar, {PortModels3D::Get(model), PortModels3DDraw::InstanceCount() - 1, ToF(p->mXy.x), ToF(p->mXy.y),
-                                 carZ, scale, ToF(p->mRotation.rValue) * kAng16ToRadians, {tilt[0], tilt[1]}, modelBlend, steering});
+                const RiderCar seats = {PortModels3D::Get(model), PortModels3DDraw::InstanceCount() - 1, ToF(p->mXy.x), ToF(p->mXy.y),
+                                        carZ, scale, ToF(p->mRotation.rValue) * kAng16ToRadians, {tilt[0], tilt[1]}, modelBlend, steering};
+                NoteBoardCar(pCar, model, seats, doors);
+                if (OwnBoardingNow() && sOwnBoarding.mCar == pCar && EyeViewNow())
+                {
+                    PortModels3DDraw::SetEyeInside(seats.mHost); // no glass in front of the man who opens its door
+                }
+                AddRiders(pCar, seats);
             }
             if (modelBlend < 0.999f)
             {
@@ -10666,7 +10934,7 @@ bool HideSprite(void* pSprite)
         Ped* pPed = pChar->get_ped();
         if (pPed)
         {
-            const int model = PortModels3D::FindPedByOrdinal(pPed->mGraphicType);
+            int model = PortModels3D::FindPedByOrdinal(pPed->mGraphicType);
             if (model >= 0)
             {
                 // The top-down end of the view change: the body is still its game sprite, as the 2D view draws it
@@ -10680,6 +10948,11 @@ bool HideSprite(void* pSprite)
                 // proportions against the map and wears the sprite's own colours.
                 PedLook look;
                 ReadPedLook(p, &look);
+                const bool cameraPed = gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed();
+                const void* pPerson = PersonKey(pPed);
+                const PedFigure figure = FigureOf(pPerson, pPed->mGraphicType, look, cameraPed);
+                model = figure.mModel;
+                look.mScale *= figure.mTall;
                 const bool down = PedIsDown(pChar);
                 // reG2-3D (turn 775): the aim assist's candidate: a body on its feet (a man down is no target).
                 if (!down)
@@ -10721,17 +10994,15 @@ bool HideSprite(void* pSprite)
                 pAnim->mLastFrame = sFrameCounter;
                 // The body's own haircut, beard and face, whether it stands or lies.
                 int hair = 0, beard = 0, face = 0;
-                // A driver thrown out of the traffic keeps the head he had at the wheel.
-                const unsigned int thrown = PortTrafficDriver::ThrownKey(pPed);
-                PedHeadLook(thrown ? reinterpret_cast<const Sprite*>(static_cast<uintptr_t>(thrown)) : p, look,
-                            gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed(), &hair, &beard, &face);
+                PedHeadLook(pPerson, look, cameraPed, figure.mWoman, &hair, &beard, &face);
                 PortModels3DDraw::PedClipPlay clip;
+                PedPlace place;
                 float sink = 0.0f;
                 float bodyAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
                 if (down)
                 {
                     // Run over, shot, knocked off its feet or falling: the clip of the game's own frames.
-                    PedClipUpdate(p, pChar, 0.0f, sWorldDt, &clip, &bodyAngle, &sink);
+                    PedClipUpdate(p, pChar, 0.0f, sWorldDt, &clip, &bodyAngle, &sink, &place);
                     // Knocked off his feet mid-jump: the jump's state starts over when he is back on them.
                     pAnim->mJump = 0.0f;
                     pAnim->mJumpVault = 0.0f;
@@ -10757,6 +11028,7 @@ bool HideSprite(void* pSprite)
                         shocked ? static_cast<float>(SDL_GetTicks() % 600000) * 0.001f : 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                         0.0f, hair, beard, face, -1.0f, 0.0f, look.mOutfit);
                     PortModels3DDraw::SetLastPedClip(clip, true, shocked ? 1.0f : 0.0f);
+                    PortModels3DDraw::SetLastPhysique(figure.mPhysique);
                     // He goes down by his own weight, unless he is held by the current, drowns or drops through the air.
                     // RAGDOLL off or REG2_3D_NORAGDOLL=1: the clip alone.
                     PortPedPhysics::Body& physics = KeptState(sPedBodies, p);
@@ -11170,7 +11442,7 @@ bool HideSprite(void* pSprite)
                     pAnim->mSmoke += (smokeTarget - pAnim->mSmoke) * Clamp01(animDt * 10.0f);
                     const float smoke = pAnim->mSmoke;
                     // The car doors, the jump and the fists are the game's own frames.
-                    PedClipUpdate(p, pChar, swing, sWorldDt, &clip, &bodyAngle, &sink);
+                    PedClipUpdate(p, pChar, swing, sWorldDt, &clip, &bodyAngle, &sink, &place);
                     float fpX = 0.0f, fpY = 0.0f, fpZ = 0.0f;
                     if (isPlayer && EyeViewNow())
                     {
@@ -11242,7 +11514,8 @@ bool HideSprite(void* pSprite)
                         }
                         // The eye keeps the head's place before that shift: the body rises against the eye.
                         sFpBodyAt[0] = sFpBodyAt[1] = 0.0f;
-                        sFpBodyAt[2] = jumpZ - (sFocus[2] - sFocusLift - kFocusHeight);
+                        // On his way into a car the eyes go by the body itself (EyePlace).
+                        sFpBodyAt[2] = OwnBoardingNow() ? 0.0f : jumpZ - (sFocus[2] - sFocusLift - kFocusHeight);
                     }
                     else if (isPlayer)
                     {
@@ -11288,12 +11561,18 @@ bool HideSprite(void* pSprite)
                     {
                         PortVRPlay::PoseOf(pPed, &motion);
                     }
-                    PortModels3DDraw::AddPed(model, ToF(p->mXy.x) + fpX, ToF(p->mXy.y) + fpY, jumpZ + fpZ,
-                                             look.mScale * (isPlayer ? kPlayerScale : 1.0f), bodyAngle, look.mColours,
+                    const float feetScale = look.mScale * (isPlayer ? kPlayerScale : 1.0f);
+                    PortModels3DDraw::AddPed(model, ToF(p->mXy.x) + fpX + place.mAt[0], ToF(p->mXy.y) + fpY + place.mAt[1], jumpZ + fpZ + place.mAt[2],
+                                             feetScale + (kRiderScale - feetScale) * place.mSit, bodyAngle, look.mColours,
                                              phase, swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, eyeBody ? 0.0f : smoke, run, weaponModel, eyeBody ? 0.0f : idle, guardEase, p, restHold,
                                              lookYaw, weaponPrev, weaponBlend);
                     PortModels3DDraw::SetLastPedClip(clip);
+                    PortModels3DDraw::SetLastPhysique(figure.mPhysique);
+                    if (place.mSit > 0.0f)
+                    {
+                        PortModels3DDraw::AddCarTilt(place.mTilt[0], place.mTilt[1]);
+                    }
                     PortModels3DDraw::SetLastBody(&physics, motion, sWorldDt, sFrameCounter, false, PedFloorAt);
                     if (eyeBody)
                     {
@@ -12438,6 +12717,8 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   wanted <points>                      the player's wanted points (600, 1600, 3000, 5000, 8000, 12000: one to six heads)
 //   brief <key>                          a brief (the dialog in the HUD's bottom band) from the text table, for the
 //                                        HUD layout tests (e.g. brief 2962)
+//   board <model> [<door> [<driver>]]    a car beside the player and the player told to get into it by that door (0 left, 1
+//                                        right), over a driver when <driver> is 1; `board out`: out of the car he is in
 //   trains [board]                       the level's train carriages (model@cell) and `trains board` boards the
 //                                        nearest one as the Enter key does, for the ride camera's tests
 //   mouse <x> <y> <move|down|up|click|right|wheel> [n]  a mouse event at a point of the game's frame, for the menus
@@ -12927,6 +13208,41 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             }
             gHud_2B00->mBrief.SetHudBrief(1, key);
             snprintf(pReply, static_cast<size_t>(replySize), "ok brief %s", key);
+            return;
+        }
+    }
+    {
+        // The way into a car and out of it, for the tests of its animations: the objectives the Enter key sets.
+        int model = 0, door = 0, driver = 0;
+        if (strcmp(pCommand, "board out") == 0)
+        {
+            const bool in = pPed && pPed->get_car();
+            if (in)
+            {
+                pPed->SetObjective(objectives_enum::leave_car_36);
+                pPed->SetTargetObjectiveCar(pPed->get_car());
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "%s", in ? "ok board out" : "err board: in no car");
+            return;
+        }
+        if (sscanf(pCommand, "board %d %d %d", &model, &door, &driver) >= 1)
+        {
+            Car* pNew = pPed && pSprite && !pPed->get_car() && gCarManager_6C
+                            ? gCarManager_6C->SpawnCarAtCorrectZ(pSprite->mXy.x, pSprite->mXy.y - Fix16(1.1f), Ang16(360), model)
+                            : nullptr;
+            if (pNew)
+            {
+                if (driver)
+                {
+                    gPedManager->SpawnDriver(pNew);
+                }
+                pPed->SetObjective2(objectives_enum::no_obj_0);
+                pPed->SetObjective(objectives_enum::enter_car_as_driver_35);
+                pPed->SetTargetObjectiveCar(pNew);
+                pPed->set_enter_car_as_passenger(0);
+                pPed->set_target_car_door(static_cast<u8>(door));
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "%s board %d door %d", pNew ? "ok" : "err", model, door);
             return;
         }
     }
@@ -13633,13 +13949,30 @@ static void StepAway(const Player* pPlayer, const PortPass3D::Vec3& focus)
     }
 }
 
+// Climbing in, the player's eyes turn to the car's own way by as much as he is on the seat.
+static void TurnIntoCar()
+{
+    static int sTurnedAt;
+    static float sShare;
+    if (!OwnBoardingNow() || !sOwnBoarding.mIn)
+    {
+        return;
+    }
+    const float was = sFrameCounter - sTurnedAt <= 2 ? sShare : 0.0f, share = sOwnBoarding.mSit;
+    float way = sOwnBoarding.mAngle - sYaw;
+    way -= 6.28318531f * roundf(way / 6.28318531f);
+    sYaw += share > was && was < 1.0f ? way * (share - was) / (1.0f - was) : 0.0f;
+    sShare = share;
+    sTurnedAt = sFrameCounter;
+}
+
 // PLAN-VR: what the headset's controls have to know of the player this frame.
 static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
 {
     Char* pChar = pPed ? pPed->mGameObject : nullptr;
     pScene->mDt = sWalkDt;
     pScene->mInCar = pPed && pPed->get_car() && !pChar;
-    pScene->mBlocked = sHeadInWall;
+    pScene->mBlocked = sHeadInWall && !OwnBoardingNow(); // the car he climbs into is no wall
     pScene->mOnCar = HandOnCar;
     pScene->mSolid = StreetSolid;
     pScene->mBodyAt = BodyAt;
@@ -13656,7 +13989,9 @@ static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
         case Char_Anim_state::Entering_Car_6:
         case Char_Anim_state::Carjacking_9:
             pScene->mBoarding = true;
-            pScene->mSitting = pChar->mAnimationFrame >= 4 && pChar->mAnimationFrame < 9;
+            // The last frames before he sits: the view turns with the car from then on, behind a blink if VR COMFORT is
+            // strong. Otherwise it goes in with him and turns on the way (TurnIntoCar).
+            pScene->mSitting = PortSettings::VrComfort() == 2 && pChar->mAnimationFrame >= 6 && pChar->mAnimationFrame < 9;
             break;
         case Char_Anim_state::Exiting_Car_7:
         case Char_Anim_state::Getting_pulled_out_of_car_8:
@@ -13671,6 +14006,11 @@ static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
         default:
             pScene->mDown = PedIsDown(pChar);
             break;
+    }
+    if (!pScene->mBoarding && OwnBoardingNow() && pPed->get_car())
+    {
+        pScene->mBoarding = true; // sitting, for the last ticks of his body in the street
+        pScene->mSitting = PortSettings::VrComfort() == 2;
     }
 }
 
@@ -14596,6 +14936,10 @@ void PresentTpp()
             sYaw = sFocusAngle; // the seat turns with the car, not after it
             sOrbit = 0.0f;
         }
+        else if (!sVrView && PortSettings::VrComfort() < 2)
+        {
+            TurnIntoCar();
+        }
         sViewYaw = sYaw;
         sViewPitch = sPitch = sVrView == PortVRPlay::kViewBehind ? kVrBehindPitch : 0.0f;
         sViewReady = true;
@@ -14604,6 +14948,10 @@ void PresentTpp()
     else
     {
         sAway = 0;
+        if (EyeViewNow() && !sApiCamera)
+        {
+            TurnIntoCar();
+        }
     }
     LeanWithCar();
     if (inHeadset && sVrView == PortVRPlay::kViewAbove)
@@ -15494,6 +15842,11 @@ void PresentTpp()
                                          0.0f, false, testWeapon, testAttack, testHair, testBeard, testFace,
                                          testPunch, testRecoil, testOutfit, testSmoke, 0.0f, testWeaponModel, 0.0f,
                                          testGuard, pTestSource, testRest, testLook);
+            }
+            // REG2_3D_TESTPHYSIQUE=<0..4>: the test body's figure (PortModels3DDraw::PedPhysique).
+            if (const char* pPhysique = getenv("REG2_3D_TESTPHYSIQUE"))
+            {
+                PortModels3DDraw::SetLastPhysique(atoi(pPhysique));
             }
             if (pTestSource)
             {
