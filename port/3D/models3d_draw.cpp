@@ -13127,7 +13127,7 @@ static void GunAtEye(const Instance& instance, const GunSights& sights, const fl
     }
     cross(across, f, u);
     // The fist: from the eye to the rear sight, and from there down and along the gun.
-    const float far = (sights.mEye - 0.010f * kick) * inv;
+    const float away = (sights.mEye - 0.010f * kick) * inv;
     const float along = (0.1836f + sights.mAlong - kWeaponFist[1]) * size, high = sights.mUp * size;
     MatIdentity(out);
     for (int i = 0; i < 3; i++)
@@ -13135,7 +13135,7 @@ static void GunAtEye(const Instance& instance, const GunSights& sights, const fl
         out[i] = across[i];
         out[4 + i] = -f[i];
         out[8 + i] = -u[i];
-        out[12 + i] = eye[i] + line[i] * far + f[i] * along - u[i] * high;
+        out[12 + i] = eye[i] + line[i] * away + f[i] * along - u[i] * high;
         if (left)
         {
             // The second pistol waits beside the first one, a little lower.

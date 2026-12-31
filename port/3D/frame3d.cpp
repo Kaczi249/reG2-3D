@@ -11002,11 +11002,11 @@ bool HideSprite(void* pSprite)
                 if (aimed && TppShotAim(aim, &hitZ))
                 {
                     // From the gun at his side over to the point the crosshair is on.
-                    const float toX = aim[0] - muzzle[0], toY = aim[1] - muzzle[1], far = hypotf(toX, toY);
-                    if (far > 0.12f && toX * barrel[0] + toY * barrel[1] > 0.7f * far)
+                    const float toX = aim[0] - muzzle[0], toY = aim[1] - muzzle[1], reach = hypotf(toX, toY);
+                    if (reach > 0.12f && toX * barrel[0] + toY * barrel[1] > 0.7f * reach)
                     {
-                        barrel[0] = toX / far;
-                        barrel[1] = toY / far;
+                        barrel[0] = toX / reach;
+                        barrel[1] = toY / reach;
                     }
                 }
                 flameX = muzzle[0] + barrel[0] * along + barrel[1] * side * 0.5f;
