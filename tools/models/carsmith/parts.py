@@ -199,57 +199,96 @@ def grille(m, ride, half_at, s0, s1, bars=9, across=False, frame_r=.0066, bar_r=
     return P, N
 
 
-def shell_grille(m, hull, foot, w0, w1, z_mid, z_side, bars=11, bar_r=.0036, rim_r=.0078, drop=(.002, .034), nu=26):
-    """A radiator that bends over the edge of the nose and runs on along the bonnet, its rear edge swept back at the sides:
-    dark opening, upright bars, a heavy chrome shell. It is a body of its own, bent along the bonnet's middle line and a
-    little round across (`drop`: at the foot, on the bonnet), with side walls down to the sheet metal: laid on the sheet metal it fell into the valleys
-    beside the wings. `w0`, `w1` = half widths at the foot and at the rear edge, cells."""
-    mid, nn, y = [], [], foot
-    while y < foot + .30:                   # up the face as long as it is a face, then along the bonnet
+def shell_grille(m, hull, foot, w0, w1, top, blades=10, band=.019, lift=.0165, drop=(.004, .006), deep=.115):
+    """A radiator as a body of its own before the bonnet: a broad polished shell with a round head, a groove round its outer
+    edge and thick upright blades set back in it, as in the official render of the Z-Type. It stands `lift` ahead of the nose and
+    leans with it, from `foot` to `top` (heights), and a painted casing of the same outline runs back from it into the bonnet.
+    `w0`, `w1` = half widths at the foot and at the shoulders, cells; `drop` = how far its sides fall behind its middle, at the
+    foot and at the head; `deep` = the casing's length. Returns the middle of the shell's head."""
+    S = top - foot
+    q = np.linspace(0, S, 81)
+    face, last = [], None
+    for y in foot + q:                      # the nose as far up as it is a face; above that the same lean goes on
         hit = hull.front(0, y)
-        if hit is None or unit(hit[1])[1] > .72 or (mid and hit[0][2] > mid[-1][2] + .012):
-            break
-        mid.append(hit[0]); nn.append(unit(hit[1])); y += .004
-    lip = len(mid)
-    for z in np.arange(mid[-1][2] + .004, z_side + .006, .004):
-        p, n = hull.top_y(0, z)
-        mid.append(p); nn.append(unit(n))
-    mid, nn = np.array(mid), np.array(nn)
-    for _ in range(6):
-        mid[1:-1] = (mid[:-2] + 2 * mid[1:-1] + mid[2:]) / 4
-        nn[1:-1] = (nn[:-2] + 2 * nn[1:-1] + nn[2:]) / 4
-    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=1))])
-    nn = unit(nn)
-    at = lambda s: (np.array([np.interp(s, d, mid[:, c]) for c in range(3)]), unit(np.array([np.interp(s, d, nn[:, c]) for c in range(3)])))
-    s_mid, s_side = (float(np.interp(z, mid[lip:, 2], d[lip:])) for z in (z_mid, z_side))
-    nv = 2 * (bars + 1)
-    P, N = np.zeros((nu + 1, nv + 1, 3)), np.zeros((nu + 1, nv + 1, 3))
-    for j, u in enumerate(np.linspace(-1, 1, nv + 1)):
-        for i, s in enumerate(np.linspace(0, s_mid + (s_side - s_mid) * abs(u) ** 1.3, nu + 1)):
-            p, n = at(s)
-            w = w0 + (w1 - w0) * smoothstep(0, s_mid * .8, s)
-            fall = drop[0] + (drop[1] - drop[0]) * smoothstep(s_mid * .30, s_mid * .75, s)
-            P[i, j] = p + n * (.0070 - fall * abs(u) ** 2.4) + np.array([u * w, 0, 0])
-            N[i, j] = unit(n + np.array([2.4 * fall * np.sign(u) * abs(u) ** 1.4 / w, 0, 0]))
-    m.grid("car_trim", P, N)
-    for j in range(2, nv - 1, 2):
-        sweep(m, "car_chrome", P[:, j] + N[:, j] * bar_r * .5, N[:, j], circle(bar_r * (1.5 if j == nv // 2 else 1), 5), caps=False)
-    rim = np.concatenate([P[0, :], P[1:, -1], P[-1, -2::-1], P[-2:0:-1, 0]])
-    rn = np.concatenate([N[0, :], N[1:, -1], N[-1, -2::-1], N[-2:0:-1, 0]])
-    sweep(m, "car_chrome", rim, unit(rn), circle(rim_r, 8), closed=True)
-    for j, side in ((0, -1), (nv, 1)):      # the walls: a chrome edge, then sheet metal towards one point inside the nose
-        inner = np.array([side * w0 * .9, foot + .02, P[-1, j, 2]])
-        reach = inner - P[:, j]
-        far = np.linalg.norm(reach, axis=1, keepdims=True)
-        edge = P[:, j] + reach / far * np.minimum(.018, far)
-        out = lambda q: np.broadcast_to(np.array([side, .12, 0.0]) / np.hypot(1, .12), q.shape).copy()
-        wall = np.stack([P[:, j], edge], 1)
-        m.grid("car_chrome", wall, out(wall))
-        wall = np.stack([edge + (inner - edge) * k for k in (.0, .33, .66, .97)], 1)
-        m.grid("car_paint", wall, out(wall))
-    back = np.stack([P[-1] - N[-1] * k for k in (.0, .014, .030)], 1)
-    m.grid("car_chrome", back, np.broadcast_to(np.array([0, .3, .95]), back.shape).copy())
-    return P, N
+        if hit is not None and unit(hit[1])[1] < .45 and (last is None or hit[0][2] < last + .004):
+            last = hit[0][2]
+            face.append((y, last))
+    lean = np.polyfit(*np.array(face).T, 2 if len(face) > 20 else 1)
+    z = np.polyval(lean, np.minimum(foot + q, face[-1][0])) + np.polyval(np.polyder(lean), face[-1][0]) * np.maximum(foot + q - face[-1][0], 0)
+    z -= np.max(z - np.interp(foot + q, *np.array(face).T, right=9.0))
+    mid = np.stack([q * 0, foot + q, z - lift], 1)
+    t = np.gradient(mid, axis=0)
+    nn = unit(np.stack([t[:, 0] * 0, t[:, 2], -t[:, 1]], 1))          # ahead (the nose looks to -z)
+    wide = lambda s: w0 + (w1 - w0) * smoothstep(0, .70 * S, s)
+
+    # The outline: a flat foot with small corners, a round head.
+    a = np.linspace(0, 2 * np.pi, 721)[:-1]
+    c_, s_ = np.cos(a), np.sin(a)
+    power = np.where(s_ > 0, 2.6, 9.0)
+    sc = .50 * S
+    os = sc + np.where(s_ > 0, S - sc, sc) * np.sign(s_) * np.abs(s_) ** (2 / power)
+    ox = np.sign(c_) * np.abs(c_) ** (2 / power) * wide(os)
+    o = np.stack([ox, os], 1)
+    l = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(np.vstack([o, o[:1]]), axis=0), axis=1))])
+    e = np.linspace(0, l[-1], 97)
+    o = np.stack([np.interp(e, l, np.append(o[:, c], o[0, c])) for c in range(2)], 1)[:-1]
+    od = unit(np.roll(o, -1, 0) - np.roll(o, 1, 0))
+    inward = np.stack([-od[:, 1], od[:, 0]], 1)
+
+    def at(x, s, h):
+        """The point `h` above the shell's own face at (x, s), and the face's normal there."""
+        s = np.clip(s, 0, S)
+        p = np.stack([np.interp(s, q, mid[:, c]) for c in range(3)], -1)
+        n = unit(np.stack([np.interp(s, q, nn[:, c]) for c in range(3)], -1))
+        fall, u = drop[0] + (drop[1] - drop[0]) * smoothstep(.3 * S, .8 * S, s), x / w1
+        n2 = unit(n + np.stack([2 * fall * u / w1, 0 * u, 0 * u], -1))
+        p = p - n * (fall * u ** 2)[..., None] + np.stack([x, 0 * x, 0 * x], -1)
+        return p + n2 * np.broadcast_to(h, x.shape)[..., None], n2
+
+    k = band / .0230
+    prof = np.array([(0, -.0120), (0, .0000), (.0012, .0030), (.0035, .0042), (.0055, .0034), (.0066, .0016), (.0080, .0018), (.0105, .0056),
+                     (.0140, .0080), (.0175, .0076), (.0205, .0046), (.0226, -.0010), (.0230, -.0125)]) * [k, 1]
+    rings = np.stack([at(*(o + inward * i).T, h)[0] for i, h in prof], 1)
+    rings = np.concatenate([rings, rings[:1]])
+    du = np.concatenate([rings[1:2] - rings[-2:-1], rings[2:] - rings[:-2], rings[1:2] - rings[-2:-1]])
+    N = unit(np.cross(du, np.gradient(rings, axis=1)))
+    front = at(*(o + inward * band * .6).T, 0)[1]
+    if np.mean(np.sum(N[:-1, 8] * front, 1)) < 0:
+        N = -N
+    m.grid("car_chrome", rings, N)
+
+    # The casing: the same outline, drawn in and down as it runs back, until the bonnet has swallowed it.
+    edge = rings[:, 0]
+    out = np.concatenate([o + inward * .0012, o[:1] + inward[:1] * .0012])
+    wall = []
+    for r in np.linspace(0, 1, 15):
+        x = out[:, 0] * (1 - .42 * r ** 1.7)
+        y = foot + out[:, 1] * (1 - .26 * r ** 1.9)
+        wall.append(np.stack([x, y, edge[:, 2] - .002 + deep * r], 1))
+    wall = np.stack(wall, 1)
+    du = np.concatenate([wall[1:2] - wall[-2:-1], wall[2:] - wall[:-2], wall[1:2] - wall[-2:-1]])
+    N = unit(np.cross(du, np.gradient(wall, axis=1)))
+    if np.mean(np.sum(N[:-1, 0, :2] * -inward, 1)) < 0:
+        N = -N
+    m.grid("car_paint", wall, N)
+
+    # The opening: dark, and the blades.
+    right = o[:, 0] > 0
+    i = np.argsort(o[right, 1])
+    half = lambda s: np.interp(s, o[right, 1][i], o[right, 0][i])
+    s = np.linspace(band * .5, S - band * .5, 40)
+    x = np.maximum(half(s) - band * .5, .004)[:, None] * np.linspace(-1, 1, 13)
+    m.grid("car_trim", *at(x, np.broadcast_to(s[:, None], x.shape).copy(), -.0118))
+    pitch = 2 * (w1 - band) / blades
+    vane = [(-.34, -.0125), (-.34, -.0030), (-.24, -.0004), (.0, .0010), (.24, -.0004), (.34, -.0030), (.34, -.0125)]
+    s = np.linspace(band * .5, S - band * .5, 60)
+    for u in (np.arange(blades) + .5) / blades * 2 - 1:
+        x = u * (w1 - band) * wide(s) / w1
+        ok = np.abs(x) < half(s) - band * .45
+        p, n = at(x[ok], s[ok], 0.0)
+        if len(p) > 6:
+            sweep(m, "car_chrome", p[::3], n[::3], [(a * pitch, h) for a, h in vane], caps=False)
+    return at(np.zeros(1), np.array([S - band * .5]), .004)[0][0]
 
 
 def strip(m, ride, x, z0, z1, w0, w1, mat="car_chrome", h=.004, n=14):

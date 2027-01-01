@@ -102,11 +102,14 @@ The roof arches over the rear panel, so a pane as wide as the panel is a half mo
 towards the pane so that it can stay wide.
 
 A boat tail (Romero 0, Stinger 46) is a `cone`: the cabin runs out to a point at the foot of the rear screen, with the decks
-on either side of it. `rs_vee` lets the two panes follow the cone; `rs_end` is the row where the glass ends when the slope
+on either side of it. `rs_vee` lets the two panes follow the cone, a number below 1 takes that share of its width and leaves
+a pillar at each side; `rs_bulge` near 1 or more makes the slope an arch that leaves the roof level (Romero, Stinger); `rs_end` is the row where the glass ends when the slope
 runs on behind it as sheet metal. `boot_h` stays at `valley_r` and `boot_crown` at 0, or a groove or a keel shows behind the
 point. Such a car has no row in `roof.json`: `trace.py` skips it, and its `cab` and `roof` columns count.
 Where one curve does not follow the sprite, `cone_rows` gives the cone's foot point by point; `side_windows` then places the
 panes, `roof_wf` with `roof_from` widens the roof over the windscreen only, and `head_bow` straightens the windscreen's head.
+`dome` (two rows, turn 1209) turns the cabin's section between them into one half ellipse from foot to foot, from there to the point:
+without it the wall and the roof are two curves that turn against each other on a cone, and bare sheet metal there shows waves.
 `rs_wrap` makes the rear pane and the last of `side_windows` one piece of glass on each side, bent over the edge of the roof.
 Its foot is the sill of the side windows, its inner edge `split_rear`, its end `rs_end`. Only the Stinger has it.
 
@@ -141,6 +144,11 @@ Spans, hinges and slides come from the spec (`door_art`). Two things in `styles.
 - `door_swing=`: the spec says "lift", the frames show an ordinary door on its front edge: Wellard (1), Furore GT (83).
 
 ## Vans and buses
+
+Turn 1208: the Van and the TV Van take their roof from the sprite (`VAN` in `styles.py`): 26.5 of 42 art columns wide, the cabin's foot 33,
+a shoulder of the body outside it; it was 36.5, nearly the whole body. `long_ribs` are pressings along a roof. `roof_even` keeps a roof one width
+from screen to screen: the limousines use it, and a box needs it when its roof is much narrower than its cabin (without it the rail
+widens towards the tail). A limousine's `TALL` grille runs from the bumper to past the edge of the nose, 0.185 to 0.208 cells along the sheet.
 
 A van is a box: both sides run parallel (`_glass_house` in `hull.py`), `straight` keeps the roof's width from end to end,
 `roof_exp` flattens the roof and leaves a small radius at its edge. Total heights in cells: Van .49, SWAT .62, TV Van .65
@@ -485,9 +493,12 @@ glass behind thick pillars and heavy, plain metal. In `styles.py`:
   Bug, Big Bug, Dementia, Stinger, Miara, both Meteors and the U-Jerk Truck have a `MOUTH`; the GT-A1, Miara and Meteors a thin low
   bumper (height .020, depth .012), so the outline hardly moves. `rear_split` opens the rear bumper in the middle (half width in cells):
   the jeeps' spare wheel hangs there.
-- Grille kind `shell` (turn 1201, `parts.shell_grille`): a radiator that bends over the lip of the nose and runs on along the bonnet,
-  its rear edge swept back at the sides: the silver arrow on the Z-Type's nose. It is a body of its own, bent along the middle line,
-  with cheeks of sheet metal. A `tall` grille that wide is laid on the sheet metal and breaks in the valleys beside the wings.
+- Grille kind `shell` (turn 1207, `parts.shell_grille`): a radiator of its own that stands just ahead of the nose, as in the official
+  render of the Z-Type: a broad chrome shell with a round head and a groove round its edge, upright blades set back in it, and a painted
+  casing of the same outline that runs back into the bonnet. Its dark back must stay ahead of the nose everywhere inside the outline
+  (`lift` and `drop`), or paint shows between the blades. The version of turn 1201 climbed over the lip of the nose onto the bonnet.
+- Gilt parts (`car_chrome_gold`, the Z-Type's mascot) keep the model's own colour: a car's material with `gold` in its name has no
+  colour slot of the sprite (`models3d_draw.cpp`). The colour itself goes into `mesh.tints`.
 - `pixelcheck.py` reads `build/carsmith` unless told otherwise; give it `--cars assets/models/cars` to check what is installed.
 - What lies on a panel needs .002 cell of air: slim.py may move either surface by .00045.
 

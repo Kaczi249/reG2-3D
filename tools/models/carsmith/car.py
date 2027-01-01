@@ -210,7 +210,7 @@ class Car(object):
                 lat = R - np.abs(p[:, 0]) - margins[2]
                 if rear and st.get("rs_vee"):
                     # (a cone narrows by itself, and the pane with it)
-                    lat = R * (1 if st["cone"] else 1 - .93 * t) - np.abs(p[:, 0]) - .004
+                    lat = R * (st["rs_vee"] if st["cone"] else 1 - .93 * t) - np.abs(p[:, 0]) - .004
                 lim = [(t - band[0]) * Ls - margins[0], (1 - band[1] - t) * Ls - margins[1], lat]
                 if rear and st["rs_end"] is not None:       # the panes stop here, the slope runs on as sheet metal
                     lim.append((st["z"](st["rs_end"]) - z) / (zb - za) * Ls)
@@ -649,7 +649,7 @@ class Car(object):
                          frame_r=.0066 * st["bars"], bar_r=.0027 * st["bars"])
             elif g[0] == "shell":
                 foot = st["bumper"][1] * H + st["bumper"][2] * st["bumper_size"] * .5 + .010
-                P.shell_grille(m, h, foot, g[1], g[2], st["z"](g[3]), st["z"](g[4]), g[5])
+                self.shell_top = P.shell_grille(m, h, foot, g[1], g[2], g[3] * H, g[4])
             elif g[0] in ("mouth", "twin"):
                 self.mouth(g)
         self.lamps_front()
@@ -723,7 +723,7 @@ class Car(object):
                     self._line(x, c + self._set_back(np.abs(x), np.full(len(x), c)))
         if not st.get("engine_front") and st["zc"] - h.zn > .12:
             shell = st["grille"] and st["grille"][0] == "shell"
-            lid(st["z"](st["grille"][4]) + .008 if shell else h.zn + .016, st["zc"] - .014, .94, not (st["grille"] and st["grille"][0] in ("tall", "shell")), True)
+            lid(h.zn + .075 if shell else h.zn + .016, st["zc"] - .014, .94, not (st["grille"] and st["grille"][0] in ("tall", "shell")), True)
         busy = any(st.get(k) for k in ("engine_rear", "mid_louvre", "mid_vents", "bed", "spine", "cab_only", "no_boot_lid", "canvas"))
         if not st["box"] and not busy and h.ztl - st["zt"] > .09:
             lid(st["zt"] + .016, h.ztl - .012, .92, True, True)

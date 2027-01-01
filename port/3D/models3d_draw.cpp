@@ -1589,7 +1589,8 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
     look.mBeacon = has("beacon") ? (has("beacon_red") ? 1 : (has("beacon_blue") ? 2 : 3)) : 0;
     if (kind == 0)
     {
-        look.mCarSlot = static_cast<signed char>(CarSlot(pName));
+        // (gilt - the Z-Type's mascot - is no part of the sprite's palette: it keeps the model's own colour)
+        look.mCarSlot = has("gold") ? static_cast<signed char>(-1) : static_cast<signed char>(CarSlot(pName));
         look.mRoofsign = has("roofsign");
         look.mEmblem = has("emblem");
         look.mEnclosed = pMaterial && pMaterial->mEnclosed;
@@ -4192,8 +4193,8 @@ static unsigned int PoseKey(const Instance& instance)
         mix(static_cast<unsigned int>(static_cast<int>(lroundf(v * steps))));
     };
     const PedClipPlay& clip = instance.mClip;
-    mix(static_cast<unsigned int>(clip.mClip));
     mix(static_cast<unsigned int>(instance.mFace)); // (the CLASSIC hero's head has a shape of its own: ShapeHead)
+    mix(static_cast<unsigned int>(clip.mClip));
     mix(static_cast<unsigned int>(clip.mFrom));
     mix(static_cast<unsigned int>(clip.mOver));
     for (const float v : {clip.mReachAt[0], clip.mReachAt[1], clip.mReachAt[2]})
@@ -15536,7 +15537,6 @@ static const LookPhysique kLookPhysiques[] = {
 };
 static const float kBuildBack = 0.018f;
 
-static void ShapeBody(const PortModels3D::Model* pModel, int physique, unsigned int outfit, int count, float* pBones)
 // The CLASSIC hero's head (face 8) is a broad and heavy one: wider, deeper and a little lower than the skull all the others share.
 // His face and his hair are made for it (build_ped.py), but the cranium, the ears and the eyes are everybody's.
 static const int kClassicFace = 8;
@@ -15567,6 +15567,7 @@ static void ShapeHead(const PortModels3D::Model* pModel, int count, float* pBone
     }
 }
 
+static void ShapeBody(const PortModels3D::Model* pModel, int physique, unsigned int outfit, int count, float* pBones)
 {
     const Physique* pBuild = physique > 0 && physique < kPhysiqueCount ? &kPhysiques[physique] : nullptr;
     for (const LookPhysique& build : kLookPhysiques)
@@ -15982,11 +15983,11 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
     if (!instance.mNoHead && !instance.mOwnHands)
     {
         ShapeBody(pModel, instance.mPhysique, instance.mOutfit, pose.mBoneCount, pose.mBones);
-    }
         if (instance.mFace == kClassicFace)
         {
             ShapeHead(pModel, pose.mBoneCount, pose.mBones);
         }
+    }
     tPoseFirstPerson = 0.0f;
     tPoseAimPitch = 0.0f;
     tOwnHands = nullptr;
@@ -17414,7 +17415,7 @@ void Draw(const GLFuncs& gl)
                 }
                 // A vehicle wears the sprite's own colours too — except the roof beacons, which keep their red,
                 // blue or amber lens colour whatever the paint of the car is.
-                if (pModel->mKind == 0 && instance.mHasCarColours && look.mBeacon == 0 && !look.mCabin)
+                if (pModel->mKind == 0 && instance.mHasCarColours && look.mBeacon == 0 && !look.mCabin && look.mCarSlot >= 0)
                 {
                     // Turn 385: the windows have their own slot (kCarSlotGlass) — the sprite's glass class colour,
                     // the art's own canopy colour in this car's remap. Up to now every glass face was overridden

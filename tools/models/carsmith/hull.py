@@ -114,6 +114,9 @@ class Region(object):
         self.phi, self.mask = phi, mask
 
 
+DOME_RAIL = .78         # where the edge of the roof lies on the arch of a `dome`, as a share of its half width
+
+
 class Hull(object):
     """Style fields (heights as shares of H above the ground, lengths in cells) -> the grid surface. See styles.py."""
 
@@ -240,6 +243,8 @@ class Hull(object):
             G = self._glass_house(z, G, cap, dz)
         self.G = Curve(z, G)
         Rk = knots([(a, 0.0), (zc, 0.0), (zh, 1.0), (zr, 1.0), (zt, 0.0), (b, 0.0)])
+        if st["box"] and st["roof_even"]:       # (a box ends before its rear screen would: the knots behind it drew the roof wider and wider)
+            Rk = knots([(a, 0.0), (zc, 0.0), (zh, 1.0), (b, 1.0)])
         roofw = knots([(a, st["roof_wf"]), (zh, st["roof_wf"]), (st["z"](st["roof_from"]) if st["roof_from"] else zp, rw), (zr, st["roof_wr"]), (b, st["roof_wr"])])
         if plan is not None:    # ... and the roof rail: one shallow arc through the traced rows
             # The two ends of the lit patch are the rounded corners of the roof, which the bow of the screens draws:
@@ -253,6 +258,8 @@ class Hull(object):
                 # (the fitted arc falls away too fast at its two ends; the head of the windscreen is nearly as wide as the roof)
                 head = 1 - smoothstep(zh, zh + .45 * (zr - zh), z)
                 roofw = np.maximum(arc, (.88 + (st["straight"][0] - .88) * head) * arc.max())
+            if st["roof_even"]:         # (a stretched roof: both edges run parallel, whatever the lit patch does)
+                roofw = np.full_like(z, np.median(proof[core] if core.any() else proof) if st["roof_even"] is True else st["roof_even"] * st["cx"])
         if st["roof_fill"]:      # a round cabin: the roof is nowhere narrower than its foot less this (upright pillars)
             roofw = np.maximum(roofw, G - st["roof_fill"])
         inset = np.clip((np.maximum(E, B) - B) / (0.12 * H), 0, 1) * 0.006
@@ -266,6 +273,12 @@ class Hull(object):
             R = R + w * (np.minimum(gauss(R, 1.1 * r / dz), R + .02) - R)
         if st["canvas"]:
             R = R - .0022 * self.sag
+        self.dome = None
+        if st["dome"]:          # the tail of the cabin as one arch from foot to foot (see _section); its "roof rail" is a point on it
+            self.dome = Curve(z, smoothstep(st["dome"][0], st["dome"][1], z))
+            w, rise = self.dome(z), np.maximum(C - B, .0015)
+            R = R + w * (DOME_RAIL * G - R)
+            self.E = Curve(z, np.maximum(self.E(z) + w * (B + rise * (1 - DOME_RAIL ** 2) ** .5 - self.E(z)), B + .0010))
         self.R = Curve(z, R)
         lateral = np.linspace(0, o.W / 2, 60)
         f = o.end_curve(True, ends, lateral)
@@ -295,7 +308,7 @@ class Hull(object):
         k = np.polyfit(z[m], G[m], 2)
         if k[0] > 0:                    # hollow: a straight side instead
             k = np.concatenate([[0], np.polyfit(z[m], G[m], 1)])
-        if st["box"]:                   # a van is a box: both sides run parallel
+        if st["box"] or st["roof_even"]:        # a van is a box, and so is a stretched cabin: both sides run parallel
             k = np.array([0, 0, np.percentile(G[m], 40)])
         arc = np.polyval(k, z)
         core = (z >= a + .1 * (b - a)) & (z <= b - .1 * (b - a))
@@ -394,6 +407,13 @@ class Hull(object):
         w = np.cos(s * np.pi / 2) * (0.35 * up) + (1 - s) * (1 - 0.35 * up)
         x5 = R * w
         y5 = E + (C - E) * (1 - w ** p)
+        if self.dome is not None:
+            # Wall and roof are two curves that meet at the rail. Where the cabin narrows to a point the one turned against the
+            # other and the sheet metal between them came out in waves; here both lie on one half ellipse over the foot.
+            on, edge, rise = self.dome(z)[:, None], np.arccos(DOME_RAIL), np.maximum(C - B, .0015)
+            for xy, a in (((x4, y4), edge * np.linspace(0, 1, nw + 1)[None, 1:]), ((x5, y5), edge + (np.pi / 2 - edge) * s)):
+                xy[0][:] = xy[0] + on * (G * np.cos(a) - xy[0])
+                xy[1][:] = xy[1] + on * (B + rise * np.sin(a) - xy[1])
         # The pressed spine: the middle of the bonnet, and half as much of the boot, stands up in a soft ridge.
         on = smoothstep(self.zc - .01, self.zc - .10, z) + (0 if st["box"] or st["even"] else .5 * smoothstep(self.zt + .01, self.zt + .08, z))
         y5 = y5 + st["ridge"] * on[:, None] * np.exp(-(w / .24) ** 2)

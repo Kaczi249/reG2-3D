@@ -75,18 +75,49 @@ def nose_badge(car, share):
         sweep(car.m, "car_chrome", [p + n * .0056 + side * q[0] + up * q[1] for q in (a, b)], n, circle(.0012, 4))
 
 
+# The strokes of the letters in the name under the Z, on a field one wide and one high.
+LETTERS = {"Z": [[(0, 1), (1, 1), (0, 0), (1, 0)]], "A": [[(0, 0), (.5, 1), (1, 0)], [(.2, .38), (.8, .38)]], "I": [[(.5, 0), (.5, 1)]],
+           "B": [[(0, 0), (0, 1), (.8, .9), (.8, .6), (0, .52), (1, .4), (1, .1), (0, 0)]], "T": [[(0, 1), (1, 1)], [(.5, 1), (.5, 0)]],
+           "S": [[(1, .9), (.2, 1), (0, .75), (1, .3), (.8, 0), (0, .1)]], "U": [[(0, 1), (0, .15), (.5, 0), (1, .15), (1, 1)]]}
+GOLD = "car_chrome_gold"
+
+
 def mascot_z(car):
-    """The Zaibatsu's Z standing on the nose, over the pale star the sprite draws there."""
-    g = car.st["grille"]
-    p, _ = car.hull.top_y(0, car.st["z"](g[3]) if g and g[0] == "shell" else car.hull.zn + .030)
-    lathe(car.m, "car_chrome", p, UP, [(.0085, -.004), (.0080, .0035), (.0035, .0060), (.0030, .0120)], 12, crease=(1,))
-    c = p + UP * .026
-    for a, b in (((-.0135, .0125), (.0135, .0125)), ((-.0110, .0100), (.0110, -.0100)), ((-.0135, -.0125), (.0135, -.0125))):
-        d = np.array([b[0] - a[0], b[1] - a[1], 0.0])
-        l = np.linalg.norm(d)
-        d /= l
-        rounded_box(car.m, "car_chrome", c + np.array([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0]), (l, .0056, .0060), .0010,
-                    np.stack([d, np.cross([0, 0, 1.0], d), np.array([0, 0, 1.0])], 1))
+    """The Zaibatsu's Z in gold over a bar with the name, on a stand on the head of the radiator (the official render)."""
+    m = car.m
+    m.tints[GOLD] = (.83, .60, .20)
+    p = car.shell_top
+    lathe(m, "car_chrome", p, UP, [(.0075, -.004), (.0070, .0030), (.0032, .0052), (.0028, .0120)], 12, crease=(1,))
+    bar = p + UP * .0150
+    w, h, d = .0400, .0076, .0066
+    rounded_box(m, "car_trim", bar, (w, h, d), .0010)
+    step = (w - .004) / 8
+    for side in (-1, 1):                    # read from ahead of the car, and from the seat
+        for k, letter in enumerate("ZAIBATSU"):
+            for line in LETTERS[letter]:
+                q = [bar + np.array([side * (-w / 2 + .002 + (k + .14 + .72 * x) * step), (y - .5) * h * .62, side * d / 2]) for x, y in line]
+                sweep(m, GOLD, q, (0, 0, side), circle(.00042, 4))
+    for s in (-1, 1):
+        rounded_box(m, GOLD, bar + UP * s * h * .5, (w + .0010, .0012, d + .0010), .0004)
+    # The letter itself: two bars and the stroke between them, one thickness.
+    c, a, b, t = bar + UP * .0215, .0190, .0150, .0080
+    o = np.array([(-a, b), (a, b), (a, b - t * .9), (-a + t * 1.45, -b + t), (a, -b + t), (a, -b), (-a, -b), (-a, -b + t * .9), (a - t * 1.45, b - t), (-a, b - t)])
+    o[:, 0] *= -1                           # the nose looks to -z: seen from ahead, +x is on the left
+    f = .0050
+    turn = np.sign(np.sum(o[:, 0] * np.roll(o[:, 1], -1) - np.roll(o[:, 0], -1) * o[:, 1]))
+    inner = o * (1 - .0016 / np.array([a, b]))
+    for s in (-1, 1):
+        v = np.array([c + np.array([x, y, s * f]) for x, y in inner])
+        for tri in ((0, 1, 2), (0, 2, 8), (0, 8, 9), (2, 3, 8), (3, 7, 8), (3, 6, 7), (3, 4, 6), (4, 5, 6)):
+            m.tris(GOLD, v[list(tri)], np.tile([0, 0, float(s)], (3, 1)))
+    for i in range(len(o)):
+        j = (i + 1) % len(o)
+        e = o[j] - o[i]
+        n = unit(np.array([e[1], -e[0], 0.0])) * turn
+        rows = [(inner, -f), (o, -f + .0016), (o, f - .0016), (inner, f)]
+        g = np.array([[c + np.array([*r[i], z]), c + np.array([*r[j], z])] for r, z in rows])
+        nz = (-.7, 0, 0, .7)
+        m.grid(GOLD, g, np.array([[unit(n + np.array([0, 0, k]))] * 2 for k in nz]))
 
 
 def _down(g):
@@ -337,6 +368,23 @@ def ribs(car, count):
         car.m.grid("car_paint", g, uv=car.sheet("roof", g.reshape(-1, 3)).reshape(len(xs), 4, 2), flip=_down(g))
 
 
+def long_ribs(car, rows):
+    """Pressings that run along the roof, as the vans' sprites draw them: (column, half width, row, row, height) each, a pair
+    of them off the middle line. Their ends run out into the sheet."""
+    st = car.st
+    for x, w, a, b, up in rows:
+        n = max(8, int((b - a) * st["cz"] / .03))
+        q = np.linspace(st["z"](a), st["z"](b), n + 1)
+        rise = up * smoothstep(0, .030, np.minimum(q - q[0], q[-1] - q))
+        for s in (1, -1) if x else (1,):
+            line = []
+            for k, h in ((-1, 0), (-.72, 1), (0, 1.15), (.72, 1), (1, 0)):
+                hit = [car.hull.top_y((s * x + k * w) * st["cx"], v) for v in q]
+                line.append(np.array([p for p, _ in hit]) + UP * (rise * h - .0006)[:, None])
+            g = np.stack(line, 1)
+            car.m.grid("car_paint", g, uv=car.sheet("roof", g.reshape(-1, 3)).reshape(n + 1, 5, 2), flip=_down(g))
+
+
 def _flat_paint(car, role):
     """Give paint laid without a sheet uv the sheet's own colour at that place."""
     v = car.m.parts["car_paint"]
@@ -534,6 +582,8 @@ def add(car):
         P.strip(car.m, car.ride, 0, st["zh"] + .012, st["zr"] - .012, .005, .005, h=.004, n=12)
     if st.get("ribs"):
         ribs(car, st["ribs"])
+    if st.get("long_ribs"):
+        long_ribs(car, st["long_ribs"])
     if st.get("gun"):
         gun(car)
     for k in st["extras"]:
