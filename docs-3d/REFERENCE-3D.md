@@ -2631,6 +2631,11 @@ MODERN LIGHTING only; the phones' lowest profile (`REG2_LOW`) and the classic lo
   colour, and goes out in a shadow. On skin the edge of the shadow is soft and red (`wrap`: light goes some way through flesh). Skin has a low gloss, cloth
   and hair next to none; a coat, a lens or a badge with a strength of its own keeps it.
 
+- **One light for everything (turn 1205, `lighting.glsl` `Shade`).** With MODERN LIGHTING the sky and the sun are added as light (the root of the sum of
+  squares, as the lamps are): `kept = 1 − (1 − mix(uShadeLo, 1, 0.10)) · uSunStrength` is what a street keeps in the shade, `skyPart = ambientTerm · kept`,
+  and the sun's square is `uAmbientLight² · level² · (1 − kept²) · min(ndl / sunDir.z, 1.35) · shadow`, `level` being half way from white to `uAmbientSky`. The
+  occlusion and the narrow street dim `skyPart` only. Level ground in the open comes out as bright as before. `gLightSky`, `gLightGround` and `gLightSun` hand the
+  same light to a person's own block in `models.frag.glsl`. `REG2_LOW` keeps the older product `ambientTerm × shape + sunBounce`; the top-down tiles use `SceneSunTerm` alone.
 - **Cars and people (turn 1202, `models.frag.glsl`).** `StreetMirrorAt(r, soft, lift)` is the street in a mirror: `soft` blurs its outlines, `lift` brightens the
   road and the houses. Chrome and rims (`carMetal`) use 0.20 and 3.0 and have hardly any colour of their own, unless the sprite's is strong; the varnish 0.12 and
   2.0, mixed as light, 0.42 at most; windows 0.06 and 1.6. With PATH TRACING the varnish and the windows are traced as before.
@@ -3273,6 +3278,18 @@ Switches: `REG2_3D_NONEARSHADOW=1` (without the near cascade — for comparison)
 sprite cards in the 3D depth pass), `REG2_3D_NEARSHADOWSHOT=<pgm>` (screenshot of the near map, desktop GL only),
 `REG2_3D_NONEARCACHE=1` (near cascade redrawn every frame — turn 386 cache A/B).
 
+### Grass (turn 1208)
+
+The tiles the tile set marks as `grass_dirt_floor` are drawn again over themselves within `kGrassReach` (14) cells of the eye, in
+`GrassLayers()` slabs, 0.06 cells high together (`world3d.hpp`). The vertex stage lifts the tile to the lid of a slab; in the fragment stage
+(`world_frag_main.glsl`, `uGrass`, `GrassBlade`) the eye's ray goes down through it in a few steps and stops at the first blade: a flat, bent one,
+moved by the wind, 76 to a side of a cell. Blades stand only where the tile is green (`GrassGreen`) and take the tile's colour, so
+paths and sand in the same picture stay bare. They have no gloss. With the world's depth drawn first, the grass goes ahead of the lit world,
+and the ground it covers is not lit.
+Left out: the top-down picture, shadow maps and the mirror, classic lighting, the low shaders, a desktop under HIGH, a phone under ULTRA, and any
+machine whose frames run slow (`PortDeviceTier::Relief`). Cost with a lawn over most of a 1706x960 picture: about 11 ms a frame on a
+Radeon 610M (two compute units). It was not measured on a graphics card.
+
 ### Lighting comes from the game (turn 114, rewritten in 115)
 
 Top-down has no sun: a tile is **art × (ambient + lights)**. 3D computes exactly the same (`Shade` in
@@ -3892,7 +3909,8 @@ and the slanted quad).
 | `REG2_3D_PHONEDBG=1` | prints once per unique combination (object, sprite, palette, remap) the booth colours sampled from the sprite (`frame`, `handset`) and the `ringing`/`glow` state |
 | `REG2_3D_MAPOBJS=1` | list of map objects (`mpMapObjects`) and map object definitions (`mapobjinfo`: sprite, frames, size in cells) |
 | `REG2_3D_GRASSDBG=1` | first cells with grass (the grass shader can be viewed on real ground) |
-| `REG2_3D_NOGRASS=1` | grass without the shader (bare tile) — for comparison |
+| `REG2_3D_NOGRASS=1` | turn 1208: no blades of grass (bare tile) — for comparison; read every frame |
+| `REG2_3D_GRASSLAYERS=<n>` | turn 1208: so many slabs of grass whatever the tier and the frame rate (4 is the full picture, 0 none); read every frame |
 | `REG2_3D_BUMP=<0\|1>` | turn 546: global tile relief (normal maps from the tile's luminance, seam-matched between neighbours); on by default, MODERN lighting only; `0` at launch skips the relief but keeps the padded albedo |
 | `REG2_3D_BUMPSTRENGTH=<f>` | relief strength multiplier (turn 562: default 1.0, was 0.6; `1.8` with `PARALLAX=8` is the visibly strong end, read per frame) |
 | `REG2_3D_BUMPHEIGHT=<cells>` | turn 562: the bake's relief height for a full 0..1 luminance range (turn 606: default 0.70, was 0.14; turn 1006: 0.11; read at load — the maps are baked with the level) |
@@ -11028,9 +11046,10 @@ follow; the swing of `gun_swing.hpp` comes on top. `kPistolWay` (`GunArm`) has t
 
 - **The intro and the credits** (`OnSkipPage`, `touch_controls.cpp`): a finger there presses A and is `kBlocked`, never the menus' pointer or a button. For `kSkipGuardMs` (400 ms) from the menu's first look at the input after them
   a new finger does nothing: a second tap made before the menu was seen chooses nothing in it. The tap works with TOUCH CONTROLS off too.
-- **The mouse in a menu run by the keys or a pad** (`port_MouseRests`, `mouse.cpp`): the cursor is hidden, and a motion wakes it only once the mouse is `kWakeTravel` (6 window units) from where its first motion found it. A rest of
-  500 ms or a key starts that over. Until then the motion reaches nobody, so the selection stays. A click, the wheel and a finger count at once. A key also clears the tab lit under the pointer.
-- **Test aid:** `GTA2_INPUT=<frame>:finger.<x>x<y>:<frames held>` puts a finger on the screen, x and y from 0 to 1 (a build with `REG2_TOUCH_DESKTOP=ON`). A scripted mouse needs two `mouse.` moves after a key, for the first only sets the anchor.
+- **The mouse in a menu run by the keys or a pad** (`port_MouseRests`, `mouse.cpp`; turns 1148 and 1210): the cursor is hidden and the mouse rests, also from the moment a menu opens. A motion wakes it only as part of a move made by hand: `kWakeEvents` (4)
+  motions or more, `kWakeTravel` (24 window units) from where they began; a jump of more than `kWakeJump` (160) starts the count over, as do a rest of 300 ms and a key. Nothing counts for `kSettleMs` (300) after a menu opens, as the window system reports the pointer
+  the 3D view lets go of. Until then the motion moves no selection. A click, the wheel and a finger count at once. A key also clears the tab lit under the pointer.
+- **Test aid:** `GTA2_INPUT=<frame>:finger.<x>x<y>:<frames held>` puts a finger on the screen, x and y from 0 to 1 (a build with `REG2_TOUCH_DESKTOP=ON`). A scripted mouse needs at least four `mouse.` moves after a key, in steps of less than 160 units.
 
 ## The two pistols in the headset (turn 1149)
 

@@ -17,36 +17,72 @@ float sWheel;
 bool sCursorShown = true;
 } // namespace
 
-// reG2-3D (turn 1148): while the keys or a pad run a menu the cursor is hidden and a nudged table must not bring it back,
-// nor the row under it. The mouse wakes once it has gone kWakeTravel from where its first motion found it; a rest of
-// kWakeRestMs starts that over, and so does a key. A finger's motion counts at once, a click and the wheel too.
+// reG2-3D (turns 1148 and 1210): while the keys or a pad run a menu, and from the moment one opens, the mouse rests: the cursor is
+// hidden and a motion moves nothing. Only a hand on the mouse wakes it: kWakeTravel from where the motion began, in kWakeEvents
+// motions or more, none of them a jump. The window system sends motions of its own, as the 3D view lets go of the locked pointer
+// (Wayland puts it back, then reports where it is) or as the cursor is hidden: one or two of them, often far apart, which used
+// to take the row under the cursor with nobody at the mouse. So for kSettleMs after a menu opens no motion counts either. A rest of
+// kWakeRestMs starts the count over, and so does a key. A finger's motion counts at once, a click and the wheel too.
+namespace
+{
+bool sAsleep = true;
+Uint64 sMenuOpenedAt;
+int sWakeEvents;
+} // namespace
+
 bool port_MouseRests(const SDL_Event& e)
 {
-    const float kWakeTravel = 6.0f;
-    const Uint64 kWakeRestMs = 500;
-    static bool sAnchored;
+    const float kWakeTravel = 24.0f; // window units
+    const float kWakeJump = 160.0f;
+    const int kWakeEvents = 4;
+    const Uint64 kWakeRestMs = 300;
+    const Uint64 kSettleMs = 300;
     static float sAnchorX;
     static float sAnchorY;
     static Uint64 sLastAt;
     if (e.type != SDL_EVENT_MOUSE_MOTION)
     {
-        sAnchored = sAnchored && e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+        {
+            sWakeEvents = 0;
+        }
+        else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+        {
+            sAsleep = false;
+        }
         return false;
     }
-    if (e.motion.which == SDL_TOUCH_MOUSEID || port_MouseMode() || !port_MenuUsesMouse())
+    if (e.motion.which == SDL_TOUCH_MOUSEID || !port_MenuUsesMouse())
     {
-        sAnchored = false;
+        sAsleep = e.motion.which != SDL_TOUCH_MOUSEID;
+        sWakeEvents = 0;
         return false;
     }
+    if (!sAsleep && port_MouseMode())
+    {
+        return false;
+    }
+    sAsleep = true;
+    // Where the cursor is stays known, for a click or the wheel.
+    const float jump = hypotf(e.motion.x - sX, e.motion.y - sY);
+    sX = e.motion.x;
+    sY = e.motion.y;
     const Uint64 now = SDL_GetTicks();
-    if (!sAnchored || now - sLastAt > kWakeRestMs)
+    if (now - sMenuOpenedAt < kSettleMs)
     {
-        sAnchored = true;
-        sAnchorX = e.motion.x;
-        sAnchorY = e.motion.y;
+        sWakeEvents = 0;
+        return true;
     }
+    if (sWakeEvents == 0 || jump > kWakeJump || now - sLastAt > kWakeRestMs)
+    {
+        sWakeEvents = 0;
+        sAnchorX = sX;
+        sAnchorY = sY;
+    }
+    sWakeEvents++;
     sLastAt = now;
-    return hypotf(e.motion.x - sAnchorX, e.motion.y - sAnchorY) < kWakeTravel;
+    sAsleep = sWakeEvents < kWakeEvents || hypotf(sX - sAnchorX, sY - sAnchorY) < kWakeTravel;
+    return sAsleep;
 }
 
 void port_MouseEvent(const SDL_Event& e)
@@ -224,7 +260,17 @@ void port_MouseEndFrame()
         SDL_SetWindowMouseGrab(pWindow, grab);
 #endif
     }
-    const bool show = port_MouseMode() && port_MenuUsesMouse();
+    // reG2-3D (turn 1210): a menu opens with the mouse at rest, though it turned the view a moment ago
+    static bool sMenuShown;
+    const bool menu = port_MenuUsesMouse();
+    if (menu && !sMenuShown)
+    {
+        sAsleep = true;
+        sWakeEvents = 0;
+        sMenuOpenedAt = SDL_GetTicks();
+    }
+    sMenuShown = menu;
+    const bool show = port_MouseMode() && menu && !sAsleep;
     if (show != sCursorShown)
     {
         sCursorShown = show;

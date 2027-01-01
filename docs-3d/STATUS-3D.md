@@ -5078,3 +5078,89 @@ stubble, the afro curls. The combed cuts (0, 1, 8, 10) have only a flat uv, whic
 axis of the head. The watch cap and the cap are knitted cloth. The fade along the heroes' hairline ends in the hair's own colour instead of a black line.
 The pattern goes by the rest pose, so it rides with the head.
 **Not changed.** The meshes of the cuts, as `build_ped.py` was being worked on at the time.
+
+## Turn 1205 — One light for the map, cars and people; shoes made over a last
+
+- **Date:** 2027-01-01
+- **Area:** rendering | peds
+- **Files:** `port/3D/shader/lighting.glsl`, `models.frag.glsl`, `tools/models/blender/pedshoes.py` (new), `build_ped.py`, `assets/models/peds/*.glb`, `docs-3d/REFERENCE-3D.md`, `docs-3d/models-kb/06-peds.md`
+- **Verified:** six places with the hero, a car and passers-by before and after: Vulkan at 10, 17 and 22 h, PATH TRACING and OpenGL at 10 h; 336 to 354 frames a second against 326 to 335, measured with a heavier mesh of the shoes than the final one; the shoes in Cycles and in the game, standing and walking, the knee boots in Cycles only; check_shaders sound, 13/13 ctest. A phone and a headset were not looked at.
+
+**Problem.** The owner wants one render in which everything agrees, lit as in Blender, and better shoes. Cars and people had taken the light of their
+Blender renders since turn 1202, while on the map the sun was still a share of the sky's light: a sunlit spot between tall houses stayed dull, and a
+wall square to the sun was no brighter than the road. The shoes were stacks of ovals on a flat slab.
+**Fix, light.** `Shade` adds the sky and the sun as light for whatever it lights. Corners and narrow streets take from the sky only, the sun falls by
+its angle up to 1.35 of a level street, and a shadow keeps a little more than before. A person's own light reads the same sky, ground and sun
+(`gLightSky`, `gLightGround`, `gLightSun`) instead of numbers of its own. The mean brightness of the streets stays within 6 of 255 of what it was.
+**Fix, shoes.** `pedshoes.py` makes them over a last: a footprint with a waist and a ball, a toe box, an instep. Toe cap, heel counter, facings, eyelets
+and crossed laces with a bow lie on that surface; the sole has a welt, a heel, an arch and a tread. The knee boot has an ankle, a calf and two straps.
+**Not changed.** The map's lamps, the view from above, and the phone's lowest profile (`REG2_LOW`), which keeps its cheaper sum. A pair of shoes with its sole
+is about 6 000 triangles now, 2 200 before.
+
+## Turn 1206 — CLASSIC hero: a broader, shorter head
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `port/3D/models3d_draw.cpp`, `tools/models/blender/build_ped.py`, `assets/models/peds/*.glb`, `docs-3d/models-kb/06-peds.md`
+- **Verified:** close-ups in the game of CLASSIC (front, sides, back, two hours of the day) and of NEW; 13 of 13 tests
+
+**Problem.** The owner: the face is too long. In the game the head was about 1.6 times as high as wide, the owner's reference sheet has 1.46.
+**Fix.** `ShapeHead` scales the head bone of face 8, as the cranium is shared by all faces; the head is now about 1.4. The jaw is nearly as wide as the
+cheeks, the brows are heavier and slant to the nose, the eyes narrower, and there is more stubble. The neck's buried end is made narrower by the same share, or it came
+out at the nape. The black line along the edge of the crop is gone: the hair's mesh had the dark shade of the gaps between long locks there.
+**Also fixed.** The peds built in turns 1196-1204 had not been through `pedshoulders.py`, so their shoulders were narrow again, in commit d4e57cdb6 too. The
+step was missing in the knowledge base and is there now.
+**Not changed.** The NEW hero and the faces of passers-by.
+
+## Turn 1207 — Z-Type: a radiator like the official render; Romero: a domed tail with less glass
+
+- **Date:** 2027-01-01
+- **Area:** cars
+- **Files:** `tools/models/carsmith/{parts,car,extras,styles}.py`, `port/3D/models3d_draw.cpp`, `assets/models/cars/car_000.glb`, `car_070.glb`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** carcheck and cabincheck 0 flagged, pixelcheck as before, the other 81 cars come out of the builder unchanged; both cars in a hidden game; 13 of 13 tests
+
+**Z-Type.** The grille climbed over the nose onto the bonnet. It now stands upright just ahead of the nose: a broad chrome shell with a round head and a groove
+round its edge, ten blades set back in a dark opening, and a painted casing that runs back into the bonnet. On its head stands a gold Z over a bar with the name ZAIBATSU.
+**Gold.** All of a car's chrome took its colour from the sprite. A material with `gold` in its name now keeps the model's own.
+**Romero.** The sprite draws no glass behind the doors, so those two panes are gone, and the two rear panes are narrower, with a pillar at each side. The rear
+slope is an arch that leaves the roof level; before it was a straight cut.
+
+## Turn 1208 — Real grass; limousines with full grilles and straight roofs; narrower vans
+
+- **Date:** 2027-01-01
+- **Area:** rendering | cars
+- **Files:** `port/3D/world3d.cpp`, `world3d.hpp`, `vk3d.cpp`, `shader/world_frag_main.glsl`, `world_vert_main.glsl`, `vulkan3d/world.*.glsl`, `tools/models/carsmith/{hull,extras,styles}.py`, `assets/models/cars/car_{028,032,033,067,068}.glb`, `docs-3d/REFERENCE-3D.md`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** hidden games with OpenGL and Vulkan (day, night, rain, top-down); check_shaders all sound; carcheck and cabincheck 0 flagged, pixelcheck of the outlines as before; 13 of 13 tests
+
+**Grass.** The owner asked for real grass on the grass tiles. They now grow blades in the tile's own colour that bend in the wind, where the picture is
+green and nowhere else. Sixteen plain layers looked right but cost 0.9 ms each on a small chip, and fell apart into dots when seen aslant; four
+slabs with a short ray walk in each look denser. See "Grass" in the reference. Blades near a neon sign sparkled, so they have no gloss.
+**Limousines (28, 32, 33).** The grille ended below the top of the nose. It runs from the bumper up over the edge of the bonnet now, with upright bars. The
+roofs were domed and wider at one end; they are level and keep one width.
+**Vans (67, 68).** The owner was right: the sprite's roof is about 60 % of the body's width, the model's was 87 %. The cabin is narrower with a shoulder of
+the body beside it. The roof has the sprite's lengthwise pressings and a raised field over the driver, and the sliding door has the dark pane drawn there.
+**Not changed.** The cars' outlines in plan, and the burnt-out van (80).
+
+## Turn 1209 — Romero and Stinger: the tail of the cabin is one dome that ends in a point
+
+- **Date:** 2027-01-01
+- **Area:** cars
+- **Files:** `tools/models/carsmith/hull.py`, `styles.py`, `assets/models/cars/car_000.glb`, `car_046.glb`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** carcheck and cabincheck 0 flagged, pixelcheck as before, cars 2, 7, 18, 27 and 70 come out of the builder unchanged; both cars in a hidden game
+
+**Problem.** Where turn 1207 took the Romero's rear side windows away, the sheet metal was wavy. The wall and the roof of a cabin are two curves that meet at the
+roof's edge, and on a cabin that narrows to a point they turn against each other. The Stinger had the same shape behind its glass, and a straight, flat tail.
+**Fix.** The option `dome` makes every section of the tail one half ellipse from foot to foot. The foot is a smooth pointed oval on both cars, and the Stinger's rear
+slope is an arch now. Its roof is a little wider at the doors, where it had a waist.
+
+## Turn 1210 — The menus' cursor wakes only for a hand on the mouse
+
+- **Date:** 2027-01-01
+- **Area:** input, menus
+- **Files:** `port/compat/src/mouse.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden games before and after the change, OPTIONS of the pause menu run with a virtual pad: two jumps of the pointer and a nudge of 9 px took the selection before and leave it alone now, a real move still takes the row it ends on. The motions
+  were sent by the test API. **Not looked at:** a real window on a Wayland desktop, where the owner sees it.
+
+**Problem.** The owner: the cursor still blocks the menu though nobody moves the mouse. Since turn 1148 a motion of 6 units woke it. The window system sends motions of its own, most likely as the 3D view lets go of the locked pointer when
+the pause opens; two of them far apart were enough to show the cursor and take the row under it away from the keys or the pad.
+**Fix.** A menu opens with the mouse at rest, whatever it did in the game, and no motion counts for the first 300 ms. Then it takes four motions or more and 24 units of travel, with jumps left out of the count. A click, the wheel and a finger count at once.
