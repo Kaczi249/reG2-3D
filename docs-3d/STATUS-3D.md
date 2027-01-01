@@ -4895,3 +4895,15 @@ A set is moved or made smaller until the windscreen's frame hides none of it (`i
 
 **Change.** The user asked for a photo mode. PHOTO MODE in the pause menu (GAME), or F8 in the game: everything stands still, the HUD is gone and the camera flies. See REFERENCE-3D.md, "PHOTO MODE".
 **Found on the way.** The first pictures had the help line on them: the frame that is read back is one or two frames old under Vulkan. The picture is now the sixth frame after everything has gone from the screen. The pictures of the d-pad's down and right arms were each other's in every hint.
+
+## Turn 1191 — Release 0.3.0, and the README for players
+
+- **Date:** 2027-01-01
+- **Area:** docs | build
+- **Files:** `README.md`, `docs-3d/screenshots/{screenshot-1,screenshot-2,vr-driving,vr-pistol}.png`
+- **Verified:** every key, button and option name in the README against `compat/src/pad.cpp`, `settings.cpp` and `vr_play.cpp`. The packages: see the notes of the release.
+
+**Now.** The README has the whole table of controls (the old one named pad buttons from before turn 911), the settings that matter most, a chapter on VR with the cigarette, and new pictures.
+**Found.** Two hidden OpenGL games in the headset's mode at once reset the graphics card (`amdgpu: command stream overflowed`, then a ring timeout; Mesa 26.3.3, RX 9070 XT), which took other
+programs down with them. The same message ended several games of parallel test runs on the same day, each time inside `libgallium`, from different places of the game.
+Run test games that use OpenGL one at a time, or on the integrated card (`DRI_PRIME=pci-0000_7b_00_0`), where a reset leaves the desktop alone.
