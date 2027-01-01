@@ -32,7 +32,10 @@ layout(push_constant) uniform WorldBatch
     float bumpStrength;
     float bumpView;
     float parallax;
+    float grass;
 } pc;
+#define uGrass (pc.grass)
+#define REG2_GRASS 1
 #define uShadowPass (pc.shadowPass)
 
 #include "shader/camera.glsl"

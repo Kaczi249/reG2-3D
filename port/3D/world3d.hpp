@@ -160,6 +160,16 @@ struct VulkanVertex
     // number the top-down view multiplies the face's art by (Vertex::mShade).
     float mShade;
 };
+// Turn 1208: the grass. A tile of the tile set's `grass_dirt_floor` within kGrassReach cells of the eye is drawn again in
+// GrassLayers() layers over itself, the longest blades' tips first (GrassLayer: the layer's number from the ground, plus how high it stands, 0..1); the world shader looks for
+// blades between one and the next. 0 layers: the top-down picture, the low shaders, a phone under the HIGH tier, REG2_3D_NOGRASS=1.
+constexpr float kGrassReach = 14.0f;
+int GrassLayers();
+inline float GrassLayer(int index, int layers)
+{
+    const float number = static_cast<float>(layers - 1 - index);
+    return number + 0.999f * (number + 1.0f) / static_cast<float>(layers); // (1 would be the next number's 0)
+}
 struct VulkanBatch
 {
     const VulkanVertex* mVertices;
@@ -168,6 +178,7 @@ struct VulkanBatch
     int mTexture;  // index into the tile list, -1 for a flat-colour draw
     bool mAlpha;
     bool mWater;
+    bool mGrass;   // a tile of grass or earth: drawn again in layers of blades near the eye (GrassLayers)
     // Turn 612: the batch holds only faces the bake added (collision walls, road slabs, undersides). The top-down
     // 3D frame is the game's own 2D picture and leaves all of them out; the 3D view draws them.
     bool mBake;

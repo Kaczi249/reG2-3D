@@ -2920,6 +2920,7 @@ struct WorldPush
     float mBumpStrength;
     float mBumpView;
     float mParallax;
+    float mGrass; // a layer of blades (world3d.hpp, GrassLayer); 0 the tile itself
 };
 
 struct WorldDraw
@@ -2930,6 +2931,7 @@ struct WorldDraw
     bool mAlpha;
     bool mWater;
     bool mFlat;
+    bool mGrass;
     float mNear; // squared cells from the eye to the nearest point of its box
 };
 
@@ -5673,7 +5675,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             WorldDraw& last = draws.back();
             if (last.mTexture == d.mTexture && last.mAlpha == d.mAlpha && last.mWater == d.mWater &&
-                last.mFlat == d.mFlat && last.mFirstVertex + static_cast<unsigned int>(last.mVertexCount) == d.mFirstVertex)
+                last.mFlat == d.mFlat && last.mGrass == d.mGrass && last.mFirstVertex + static_cast<unsigned int>(last.mVertexCount) == d.mFirstVertex)
             {
                 last.mVertexCount += d.mVertexCount;
                 last.mNear = std::min(last.mNear, d.mNear);
@@ -5696,7 +5698,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     };
     if (hasGround)
     {
-        pushDraw({groundFirst, groundBatch.mVertexCount, groundBatch.mTexture, false, false, groundBatch.mFlat, 1e30f});
+        pushDraw({groundFirst, groundBatch.mVertexCount, groundBatch.mTexture, false, false, groundBatch.mFlat, false, 1e30f});
     }
     // The water's mirror holds what the water shows (world3d.cpp Draw's reflection branch): the sea ring is skipped
     // there, alpha-tested batches are left out and the batches are culled to REG2_3D_REFLECTREACH cells (60) around
@@ -5706,7 +5708,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const float reflectReach2 = sReflectReach * sReflectReach;
     if (hasOcean && !params.mReflectionMode)
     {
-        pushDraw({oceanFirst, oceanBatch.mVertexCount, oceanBatch.mTexture, false, true, false, 1e30f});
+        pushDraw({oceanFirst, oceanBatch.mVertexCount, oceanBatch.mTexture, false, true, false, false, 1e30f});
     }
     const float eye[3] = {params.mFrame[0][0], params.mFrame[0][1], params.mFrame[0][2]};
     const float right[3] = {params.mFrame[1][0], params.mFrame[1][1], params.mFrame[1][2]};
@@ -5828,7 +5830,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             nearest2 += d * d;
         }
         pushDraw({batchFirst[static_cast<size_t>(i)], batch.mVertexCount, batch.mTexture, batch.mAlpha,
-                  batch.mWater, false, nearest2});
+                  batch.mWater, false, batch.mGrass && nearest2 < PortWorld3D::kGrassReach * PortWorld3D::kGrassReach, nearest2});
         visibleBatches++;
     }
     // Turn 1027: from the eye outwards, the cut-outs after what is solid: a pixel costs relief, shadows and lamps, and
@@ -7861,6 +7863,47 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
         }
     }
+    // Turn 1208: the grass, its tips first (world3d.hpp). With the world's depth drawn it goes ahead of the lit world: the
+    // ground it covers is not lit then.
+    const auto drawGrass = [&]() {
+        const int grassLayers = params.mReflectionMode || sBumpView > 0.5f ? 0 : PortWorld3D::GrassLayers();
+        if (grassLayers <= 0 || std::none_of(draws.begin(), draws.end(), [](const WorldDraw& d) { return d.mGrass; }))
+        {
+            return;
+        }
+        {
+            sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldCutOut);
+            for (int layer = 0; layer < grassLayers; layer++)
+            {
+                WorldPush push = {};
+                push.mGrass = PortWorld3D::GrassLayer(layer, grassLayers);
+                sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout,
+                                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+                for (const WorldDraw& draw : draws)
+                {
+                    if (!draw.mGrass)
+                    {
+                        continue;
+                    }
+                    const VkDescriptorSet set = o.mWorldSets[static_cast<size_t>(
+                        draw.mTexture >= 0 && draw.mTexture < tileCount ? draw.mTexture : tileCount)];
+                    if (set != boundSet)
+                    {
+                        boundSet = set;
+                        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldLayout, 0, 1, &set, 0,
+                                                    nullptr);
+                    }
+                    sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
+                }
+            }
+        }
+        boundPipeline = VK_NULL_HANDLE;
+        boundFlags = ~0u;
+    };
+    if (depthFirst)
+    {
+        drawGrass();
+    }
     for (size_t i = 0; i < draws.size(); i++)
     {
         const WorldDraw& draw = draws[i];
@@ -7897,6 +7940,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
         }
         sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
+    }
+    if (!depthFirst)
+    {
+        drawGrass();
     }
     // Turn 786: the sky after the opaque world (before the models, which stand in front of it), at the far plane
     // with the depth test on — the cloud march runs only where nothing has written depth. The reflection target has

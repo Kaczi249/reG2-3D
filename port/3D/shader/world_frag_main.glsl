@@ -84,6 +84,69 @@ vec3 TileArtNear(vec2 uv)
   return max(sum.rgb / sum.a, vec3(0.0));
 }
 #endif
+// Turn 1208: grass. A tile the game counts as grass is drawn again in layers over itself (world3d.cpp and vk3d.cpp,
+// GrassLayer), and here the eye's ray looks for a blade under every layer: thin, leaning, moved by the wind.
+// A blade stands only where the tile is green and takes the tile's own colour, so paths and kerbs in the picture stay bare.
+#ifndef REG2_GRASS_HEIGHT
+#define REG2_GRASS_HEIGHT 0.060 // the longest blade, in cells; also in world_vert_main.glsl
+#endif
+#ifndef REG2_GRASS_REACH
+#define REG2_GRASS_REACH 14.0 // cells; kGrassReach in world3d.hpp
+#endif
+#if defined(REG2_GRASS) && !defined(REG2_LOW)
+// How much of a texel is grass: greener than the mean of its red and blue, and no redder than green. Earth and sand are
+// red first, paving is grey.
+float GrassGreen(vec3 c)
+{
+  return smoothstep(0.08, 0.17, (c.g - 0.5 * (c.r + c.b)) / max(c.g, 0.04)) * smoothstep(0.93, 1.0, c.g / max(c.r, 0.02));
+}
+// The wind at a place, in blades' spacings at their tips.
+vec2 GrassWind(vec2 at)
+{
+  float wave = sin(dot(at, vec2(3.1, 2.3)) - uTime * 1.9) * 0.5 + sin(dot(at, vec2(-1.3, 4.7)) - uTime * 2.7) * 0.3;
+  wave *= 0.75 + 0.60 * sin(dot(at, vec2(0.55, 0.31)) - uTime * 0.9); // gusts that cross the lawn
+  return vec2(0.80, 0.60) * (0.40 + wave) * 0.60;
+}
+// false: no blade here. `t` is the layer's height, 0 the ground to 1 the longest tip.
+bool GrassBlade(vec2 at, float t, float far, vec2 wind, out vec3 normal, out float tone)
+{
+  const float kBlades = 76.0; // to a side of a map cell: one in about 5 cm
+  float best = 1e9;
+  normal = vec3(0.0, 0.0, 1.0);
+  tone = 1.0;
+  vec2 p = at * kBlades;
+  vec2 base = floor(p - wind * t * t - 0.5);
+  for (int i = 0; i < 4; i++)
+  {
+    vec2 id = base + vec2(float(i & 1), float(i >> 1));
+    vec2 key = mod(id, 4096.0);
+    vec3 h = fract(vec3(key.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    h += dot(h, h.yxz + 33.33);
+    h = fract((h.xxy + h.yzz) * h.zyx);
+    float a = h.x, b = h.y, c = h.z;
+    // Tufts: the height follows a broad pattern too, not only the single blade.
+    float tall = (0.42 + 0.58 * a) * (0.80 + 0.20 * sin(key.x * 0.61 + 1.7 * sin(key.y * 0.37)) * cos(key.y * 0.53));
+    if (t >= tall) { continue; }
+    float k = t / tall;
+    float turn = b * 6.2831853;
+    vec2 side = vec2(cos(turn), sin(turn));
+    vec2 root = id + 0.5 + (vec2(a, c) - 0.5) * 0.8;
+    vec2 d = p - (root + side * (0.55 * k * k) + wind * k * k);
+    // A flat blade: wide across, thin along the way it bends, narrowing to its tip. Far off it is drawn wider, or it would
+    // fall between two pixels.
+    float across = dot(d, vec2(-side.y, side.x)), along = dot(d, side);
+    float wide = mix(0.34, 0.50, far) * (1.0 - 0.75 * k * k), thin = mix(0.17, 0.42, far) * (1.0 - 0.6 * k);
+    float q = (across * across) / (wide * wide) + (along * along) / (thin * thin);
+    if (q < 1.0 && q < best)
+    {
+      best = q;
+      normal = normalize(vec3(side * (0.55 - 0.35 * k) + vec2(-side.y, side.x) * (across / wide) * 0.30 + wind * k * 0.25, 1.0));
+      tone = 0.86 + 0.28 * c;
+    }
+  }
+  return best < 1.0;
+}
+#endif
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
@@ -113,6 +176,58 @@ void main()
   if (uLampShadowView > 0.5) { vec3 lv = normalize(vNrm); if (dot(lv, uEye - vWorld) < 0.0) { lv = -lv; } float sh = 1.0; for (int s = 0; s < kLampShadowSlots; s++) { if (uLampIndexA[s] >= 0) { sh = min(sh, ShadowLampSlot(vWorld, lv, s, kLampShadowStrength)); } } REG2_OUT_COLOUR(vec4(vec3(sh), 1.0)); return; }
   if (uFlat > 0.5) { float d = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453); REG2_OUT_COLOUR(vec4(FogAndFade(uFlatColour * (0.78 + 0.44 * d), vWorld), 1.0)); return; }
   vec4 texel = texture(uTile, uWater > 0.5 ? vUv : TileTextureUv(vUv));
+#if defined(REG2_GRASS) && !defined(REG2_LOW)
+  if (uGrass > 0.0)
+  {
+    vec3 up = normalize(vNrm);
+    float away = distance(uEye, vWorld);
+    float far = smoothstep(1.0, 5.5, away);
+    // The lawn is drawn to the reach of its layers and thins out before it.
+    float fade = 1.0 - smoothstep(0.60, 1.0, away / REG2_GRASS_REACH);
+    vec2 gx = dFdx(vUv), gy = dFdy(vUv);
+    // The layer is the lid of a slab. The eye's ray goes down through it in a few steps and stops at the first blade, so a
+    // pixel is lit once a slab; a layer for every step cost four times as much. How far the ray drifts on its way down is
+    // limited, or along the edge of a lawn the blades would stand out over the pavement.
+    float slabs = floor(uGrass), lid = fract(uGrass) / max(fade, 0.05), deep = lid / (slabs + 1.0);
+    vec3 sight = vWorld - uEye;
+    vec2 drift = sight.xy / max(-sight.z, 0.22 * length(sight.xy) + 1e-4) * REG2_GRASS_HEIGHT * fade;
+    int steps = int(ceil((away < 2.0 ? 14.0 : (away < 5.0 ? 9.0 : 5.0)) * deep * max(fade, 0.05)));
+    vec3 broadArt = textureLod(uTile, TileTextureUv(vUv), 2.0).rgb;
+    float green = GrassGreen(broadArt);
+    if (fade <= 0.02 || green < 0.08) { discard; }
+    vec2 wind = GrassWind(vWorld.xy);
+    vec3 bladeN;
+    float tone, t = 0.0;
+    bool hit = false;
+    for (int i = 0; i < steps && i < 20 && !hit; i++)
+    {
+      float down = deep * (float(i) + 0.5) / float(steps);
+      t = lid - down;
+      hit = t < 1.0 && GrassBlade(vWorld.xy + drift * down, t, far, wind, bladeN, tone);
+    }
+    if (!hit) { discard; }
+    // At the edge of the green the blades are few and short.
+    if (green < 2.3 * tone - 1.9 || t > green * 1.8) { discard; }
+    vec3 own = textureGrad(uTile, TileTextureUv(vUv), gx, gy).rgb;
+    // Dark between the roots, the tile's own brightness half way up, lighter at the tips where the light comes through.
+    vec3 blade = mix(own, broadArt, 0.55) * mix(tone, 1.0, far) * mix(mix(0.66, 0.98, far), mix(1.42, 1.14, far), smoothstep(0.0, 0.85, t));
+    blade *= mix(vec3(1.0), vec3(1.06, 1.03, 0.86), t * 0.8);
+    vec3 bn = normalize(up + vec3(bladeN.xy, 0.0) * mix(0.75, 0.25, far));
+    float nook = mix(mix(0.72, 1.0, t), 1.0, far);
+    float bao = SceneOcclusion(up, vWorld) * nook;
+#ifdef REG2_PATH_LIT
+    gPathNook = nook;
+#endif
+    gFacetNormal = up;
+    gNormalTurn = 0.0;
+    blade *= mix(1.0, 0.80, clamp(uWet, 0.0, 1.0) * uModern);
+    // No gloss: every blade near a neon sign threw a spark of its own.
+    gHoldGlint = true;
+    vec3 shone = Shade(blade, bn, vWorld, vec3(0.0), 14.0, bao, SceneFaceShade(vShade, up));
+    REG2_OUT_COLOUR(vec4(SceneOut(FogAndFade(shone, vWorld)), 1.0));
+    return;
+  }
+#endif
   // A tile the game draws with a cut-out: lamp posts, fences, scaffolding. The rest are opaque even where the
   // palette's entry has no alpha, so the test only runs for the batches the game flagged.
   // REG2_3D_CUTVIEW=2: magenta for every fragment of a cut-out batch, before the alpha test, so a surface that

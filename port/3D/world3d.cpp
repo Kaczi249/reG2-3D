@@ -16,6 +16,8 @@
 #include "tex_rgba.hpp"
 
 #include "pass3d.hpp"
+#include "device_tier.hpp"
+#include "lighting3d.hpp"
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the baked world's lit tile faces. gta2gl does not see
 // port/include (where lights.hpp's types live), so the one entry point is declared here.
@@ -628,7 +630,7 @@ float sOceanBuiltZ = -2000.0f;
 // level stands in. Zero when the bake found none, and then the plane falls back to a flat shade.
 GLuint sVoidTexture;
 const GLFuncs* sGl; // the last function table seen, so Reset can free the GPU objects of a bake
-GLint uFlat, uFlatColour, uShadowPass, uAlphaTest, uShadowView, uLampShadowView, uWater, uCutView, uPosView, uTime;
+GLint uFlat, uFlatColour, uShadowPass, uAlphaTest, uShadowView, uLampShadowView, uWater, uCutView, uPosView, uTime, uGrass;
 GLint uWaterSpecMap;
 GLint uTileNrm;
 // Turn 831: the tile specular map (unit 13) and the environment cube map (unit 14) — GL world pass only.
@@ -704,6 +706,8 @@ const std::string kVS = std::string(
     "out vec2 vUv;\n"
     "out float vShade;\n"
     "uniform float uShadowPass;\n"
+    "uniform float uGrass;\n"
+    "#define REG2_GRASS 1\n"
     "CAMERA_GLSL"
     "LIGHT_GLSL") + PortShaderText::kWorldVertMain;
 
@@ -747,6 +751,8 @@ const std::string kFS = std::string(
     "uniform float uShadowPass;\n"
     "uniform float uAlphaTest;\n"
     "uniform float uWater;\n"
+    "uniform float uGrass;\n"
+    "#define REG2_GRASS 1\n"
     "uniform float uCutView;\n"
     "uniform float uPosView;\n"
     "uniform float uTime;\n"
@@ -830,6 +836,7 @@ bool EnsureProgram(const GLFuncs& gl)
     uCutView = PortShader::Uniform(gl, sProgram, "uCutView");
     uPosView = PortShader::Uniform(gl, sProgram, "uPosView");
     uTime = PortShader::Uniform(gl, sProgram, "uTime");
+    uGrass = PortShader::Uniform(gl, sProgram, "uGrass");
     uWaterSpecMap = PortShader::Uniform(gl, sProgram, "uWaterSpecMap");
     uReflectionTex = PortShader::Uniform(gl, sProgram, "uReflectionTex");
     uReflectionOn = PortShader::Uniform(gl, sProgram, "uReflectionOn");
@@ -1120,6 +1127,30 @@ void AddRoadJunctionTexture(const void* pTexture)
 int RoadJunctionTextureCount()
 {
     return static_cast<int>(sRoadJunctionTextures.size());
+}
+
+int GrassLayers()
+{
+    const char* pOff = getenv("REG2_3D_NOGRASS"); // read a frame at a time: the test API switches it
+    if ((pOff && *pOff && *pOff != '0') || PortPass3D::TopDownFrame() || !PortLighting::Modern() || PortShader::LowProfile())
+    {
+        return 0;
+    }
+    if (const char* pLayers = getenv("REG2_3D_GRASSLAYERS"))
+    {
+        return std::clamp(atoi(pLayers), 0, 8);
+    }
+    if (PortDeviceTier::Relief()) // the frames run slow: the lawn is the first thing that can go
+    {
+        return 0;
+    }
+#if defined(__ANDROID__)
+    const int lowest = PortDeviceTier::kUltra;
+#else
+    const int lowest = PortDeviceTier::kHigh;
+#endif
+    const int tier = PortDeviceTier::Current();
+    return tier < 0 ? 4 : (tier >= lowest ? 3 : 0);
 }
 
 void AddGrassTexture(const void* pTexture)
@@ -5349,6 +5380,10 @@ void Draw(const GLFuncs& gl)
     float waterState = -1.0f;
     bool offsetState = false;
     DrawRun run(gl);
+    gl.glUniform1f(uGrass, 0.0f);
+    const int grassLayers = shadowPass || lampPass || reflectionPass ? 0 : GrassLayers();
+    static std::vector<size_t> sGrassNear;
+    sGrassNear.clear();
     gl.glUniform1f(uTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
     // The open sea beyond the map edge: a flat water ring at the level's own water surface height, drawn with the
     // same water material and tile as the ponds, so the edge of the city reads as water to the horizon instead of
@@ -5406,6 +5441,60 @@ void Draw(const GLFuncs& gl)
         occluded = sOccludedBatches;
     }
     bool depthWrites = true;
+    // Turn 1208: the grass. With the world's depth drawn it goes ahead of the lit world: the ground it covers is not lit then.
+    const auto noteGrass = [&](size_t i) {
+        if (grassLayers <= 0 || !sBatchGrass[i] || sBatchAlpha[i])
+        {
+            return;
+        }
+        float apart = 0.0f;
+        for (int a = 0; a < 3; a++)
+        {
+            const float d = std::max(std::max(sBatches[i].mMin[a] - eye[a], eye[a] - sBatches[i].mMax[a]), 0.0f);
+            apart += d * d;
+        }
+        if (apart < kGrassReach * kGrassReach)
+        {
+            sGrassNear.push_back(i);
+        }
+    };
+    const auto drawGrass = [&]() {
+        if (!sGrassNear.empty())
+        {
+            gl.glUniform1f(uAlphaTest, 0.0f);
+            gl.glUniform1f(uWater, 0.0f);
+            // From the tips down: what a higher layer covers, a lower one need not light.
+            for (int layer = 0; layer < grassLayers; layer++)
+            {
+                gl.glUniform1f(uGrass, GrassLayer(layer, grassLayers));
+                for (const size_t i : sGrassNear)
+                {
+                    if (sBatchGl[i] != boundTexture)
+                    {
+                        run.Flush();
+                        gl.glBindTexture(GL_TEXTURE_2D, sBatchGl[i]);
+                        boundTexture = sBatchGl[i];
+                    }
+                    run.Add(sBatches[i]);
+                }
+                run.Flush();
+            }
+            gl.glUniform1f(uGrass, 0.0f);
+            sGrassNear.clear();
+            alphaTestState = waterState = -1.0f;
+        }
+    };
+    if (depthFirst && grassLayers > 0)
+    {
+        for (size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (sBatchSeen[i])
+            {
+                noteGrass(i);
+            }
+        }
+        drawGrass();
+    }
     for (size_t i = 0; i < sBatches.size(); i++)
     {
         if (depthFirst && !sBatchSeen[i])
@@ -5669,6 +5758,10 @@ void Draw(const GLFuncs& gl)
             depthWrites = writes;
         }
         run.Add(sBatches[i]);
+        if (!depthFirst)
+        {
+            noteGrass(i);
+        }
     }
     run.Flush();
     if (depthFirst)
@@ -5680,6 +5773,7 @@ void Draw(const GLFuncs& gl)
     {
         gl.glDisable(GL_POLYGON_OFFSET_FILL);
     }
+    drawGrass();
     gl.glBindVertexArray(0);
     if (!shadowPass)
     {
@@ -5957,6 +6051,7 @@ bool VulkanBatchAt(int index, VulkanBatch* pOut)
     pOut->mTexture = tile == sVulkanTileIndex.end() ? -1 : tile->second;
     pOut->mAlpha = sBatchAlpha[static_cast<size_t>(index)];
     pOut->mWater = sBatchWater[static_cast<size_t>(index)];
+    pOut->mGrass = sBatchGrass[static_cast<size_t>(index)] && !pOut->mAlpha;
     pOut->mBake = static_cast<size_t>(index) < sBatchBake.size() && sBatchBake[static_cast<size_t>(index)];
     pOut->mFlat = false;
     memcpy(pOut->mMin, batch.mMin, sizeof(float) * 3);
@@ -6042,6 +6137,7 @@ bool VulkanOcean(VulkanBatch* pOut)
     pOut->mVertexCount = static_cast<int>(sVulkanOcean.size());
     pOut->mTexture = tile->second;
     pOut->mWater = true;
+    pOut->mGrass = false;
     return true;
 }
 
