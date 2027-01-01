@@ -268,6 +268,36 @@ bool ChooseLanguage()
     return false;
 }
 
+// reG2-3D (turn 1193): the settings the game runs with, for the log: the numbers only, as a text may be somebody's name.
+void LogSettings()
+{
+    std::string line;
+    for (const auto& k : Keys())
+    {
+        for (const auto& v : k.second.mValues)
+        {
+            const Value& val = v.second.second;
+            if (v.first.compare(0, 5, "port_") != 0 || v.first.compare(0, 10, "port_seuko") == 0 || val.mType != REG_DWORD || val.mData.size() != 4)
+            {
+                continue;
+            }
+            DWORD d;
+            memcpy(&d, val.mData.data(), 4);
+            const std::string one = v.first.substr(5) + "=" + std::to_string((int)d);
+            if (line.size() + one.size() > 120)
+            {
+                SDL_Log("Settings: %s", line.c_str());
+                line.clear();
+            }
+            line += (line.empty() ? "" : " ") + one;
+        }
+    }
+    if (!line.empty())
+    {
+        SDL_Log("Settings: %s", line.c_str());
+    }
+}
+
 void Load()
 {
     if (sLoaded)
@@ -282,6 +312,7 @@ void Load()
         EnableMovieOnce();
         ChooseLanguage();
         Save();
+        LogSettings(); // reG2-3D
         return;
     }
     char line[4096];
@@ -355,6 +386,7 @@ void Load()
     {
         Save();
     }
+    LogSettings(); // reG2-3D
 }
 
 LONG Open(HKEY root, LPCSTR subKey, PHKEY pResult, bool create)

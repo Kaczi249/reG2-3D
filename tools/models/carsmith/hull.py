@@ -250,7 +250,9 @@ class Hull(object):
                 if k[0] > 0:
                     k = np.concatenate([[0], np.polyfit(pz[core], proof[core], 1)])
                 arc = np.polyval(k, np.clip(z, zh, zr))
-                roofw = np.maximum(arc, .88 * arc.max())      # (the fitted arc falls away too fast at its two ends)
+                # (the fitted arc falls away too fast at its two ends; the head of the windscreen is nearly as wide as the roof)
+                head = 1 - smoothstep(zh, zh + .45 * (zr - zh), z)
+                roofw = np.maximum(arc, (.88 + (st["straight"][0] - .88) * head) * arc.max())
         if st["roof_fill"]:      # a round cabin: the roof is nowhere narrower than its foot less this (upright pillars)
             roofw = np.maximum(roofw, G - st["roof_fill"])
         inset = np.clip((np.maximum(E, B) - B) / (0.12 * H), 0, 1) * 0.006
@@ -272,7 +274,7 @@ class Hull(object):
         self.zf = Curve(lateral, gauss(np.concatenate([f[::-1], f]), w)[60:] * st["nose_curve"])
         self.zr_ = Curve(lateral, gauss(np.concatenate([r[::-1], r]), w)[60:] * st["tail_curve"] if st["tail_from_sprite"] else lateral * 0)
         # The corner of the nose stays ahead of the front arch (and the tail's behind the rear one).
-        if True:
+        if not st["body_rows"]:       # (wheels that stand outside the body leave its corners alone)
             ra = st["wheel"] * st["arch"] + .020
             for c, room in ((self.zf, st["zwf"] - ra - (self.z0 + st["nose_in"] + st["nose_d"])), (self.zr_, (self.z1 - st["tail_in"] - st["tail_d"]) - st["zwr"] - ra)):
                 room, top = max(room, .004), c.v.max()
@@ -437,7 +439,10 @@ class Hull(object):
         fade[self.k_crest:self.k_base + 1] = smoothstep(0, 1, np.arange(d + 1) / float(d))
         s = np.where(np.arange(m)[None] <= self.k_base, fade[None], s ** st["bow_exp"]) * fade[None]
         reach_f = max(0.05, 2.0 * st["bow"])
-        wf = np.where(z < self.zc, smoothstep(self.zc - reach_f, self.zc, z), 1 - smoothstep(self.zh, self.zh + reach_f * 1.2, z))
+        # (ahead of the screen no further than the nose: the Meteor's bow reached past it, and the edges of its bonnet stood
+        # back from its wings in the face of the nose as two deep clefts)
+        ahead = min(reach_f, max(self.zc - self.zn, .05))
+        wf = np.where(z < self.zc, smoothstep(self.zc - ahead, self.zc, z), 1 - smoothstep(self.zh, self.zh + reach_f * 1.2, z))
         reach_r = max(0.05, 2.0 * abs(st["rbow"]))
         wr = np.where(z < self.zr, smoothstep(self.zr - reach_r, self.zr, z), 1 - smoothstep(self.zt, self.zt + reach_r, z))
         top_f = st["bow"] * (1 - st["head_bow"] * np.clip((z - self.zc) / max(self.zh - self.zc, 1e-3), 0, 1))

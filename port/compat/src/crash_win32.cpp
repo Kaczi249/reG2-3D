@@ -192,7 +192,7 @@ void Report(const char* summary, const CONTEXT* pContext, const EXCEPTION_RECORD
 {
     const char* path = port_WriteLog();
     const Uint64 ms = SDL_GetTicks();
-    Out("[%4u.%03u] CRASH: %s", (unsigned)(ms / 1000), (unsigned)(ms % 1000), summary);
+    Out("[%4u.%03u] ERROR [engine]   CRASH: %s", (unsigned)(ms / 1000), (unsigned)(ms % 1000), summary);
     if (pRecord && pRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && pRecord->NumberParameters >= 2)
     {
         const ULONG_PTR kind = pRecord->ExceptionInformation[0];

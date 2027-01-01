@@ -1,4 +1,6 @@
 """A car from its spec and its style: the hull, what is cut out of it, and what is hung on it."""
+import copy
+
 import numpy as np
 
 import parts as P
@@ -72,6 +74,12 @@ class Car(object):
     # -- cuts --------------------------------------------------------------
     def shell(self):
         st, o = self.st, self.o
+        if st["body_rows"]:     # wheels that stand outside the wings: the picture's outline is theirs, the body has its own
+            o = copy.copy(o)
+            q = np.array(st["body_rows"], float)
+            body = np.interp((o.rz + o.L / 2) / st["cz"], q[:, 0], q[:, 1]) * st["cx"]
+            o.raw, o.half = np.minimum(o.raw, body), np.minimum(o.half, body)
+            self.m.body = o.width
         # (the end of a leaf that runs out to a point is a curve, which only touches that station: drawn along it, it frayed)
         st["door_marks"] = sorted({d[k] for d in self.doors for k in ("z0", "z1") if k == "z0" or not d.get("taper")} | {(d["z0"] + d["z1"]) / 2 for d in self.doors if d["fold"]})
         for d in self.doors:        # doors that share a post meet in one straight line
@@ -187,6 +195,13 @@ class Car(object):
                 q = zb - (band[1] + margins[1] / Ls) * (zb - za)
                 x, y = h._section(np.array([q]))
                 flat = float(np.interp(.80 * h.R(q), x[0, h.k_edge:][::-1], y[0, h.k_edge:][::-1]))
+                # Seen from ahead the pane is a rectangle with a slight taper, not the trapezoid the cabin's foot would
+                # make of it: its sides stand nearly upright below the corners of its head and its sill runs level. What
+                # lies outside is the windscreen post.
+                top_w = h.R(q) - margins[2]
+                q = za + (band[0] + margins[0] / Ls) * (zb - za)
+                x, y = h._section(np.array([q]))
+                low = float(np.interp(st["ws_level"] * top_w * st["ws_taper"], x[0, h.k_edge:][::-1], y[0, h.k_edge:][::-1]))
 
             def f(p, i, j):
                 z = zst(i)
@@ -208,7 +223,10 @@ class Car(object):
                         lim.append(x - split)
                     return rmin(min((.22 if split else .36) * Ls, st["rs_corner"]), *lim)
                 if flat:        # the roof is domed, the head of the pane is not
-                    lim.append((flat - p[:, 1]) * Ls / max((yb - ya) * st["H"], 1e-3))
+                    k = Ls / max((yb - ya) * st["H"], 1e-3)
+                    u = np.clip((flat - p[:, 1]) / max(flat - low, 1e-3), 0, 1)
+                    lim += [(flat - p[:, 1]) * k, (p[:, 1] - low) * k,
+                            top_w * (1 + (st["ws_taper"] - 1) * u) - np.abs(p[:, 0])]
                 if split:
                     lim.append(np.abs(p[:, 0]) - split)
                 return rmin(st["screen_r"], *lim)
@@ -410,7 +428,7 @@ class Car(object):
         """The name of the colour a face of the shell wears; the car's paint job says which of them it has."""
         zone, part = tag // 10, tag % 10
         if zone in (NOSE, TAIL):
-            return "nose"
+            return "hood" if zone == NOSE and part == TOP and self.st["hood_nose"] else "nose"
         if part == WALL and zone in (SCREEN, ROOF, REAR) and "cabin" in self.sheet.names:
             return "cabin"
         if part in (DECK, TOP):
@@ -556,12 +574,16 @@ class Car(object):
         for k, (z, r) in enumerate(self.axles):
             half = self.flank_at(z, r)
             x = half - .010 - (.006 if st["skirt"] and k else 0)
+            if st["tyre_x"]:
+                x = st["tyre_x"] * st["cx"] - .002
             covered = st["skirt"] and k == len(self.axles) - 1
             # Out to the body wherever that is: beside a fender that swells behind the wheel one looked past the drum into the cabin.
             out = half - .030 if covered else lambda y, q: np.maximum(half - .012, shell(y, q))
+            if st["body_rows"]:     # (the corner of the nose turns in ahead of the wheel: the drum ends at the sheet metal)
+                out = lambda y, q: np.maximum(np.minimum(half - .006, shell(y, q) - .022), x - w - .006)
             for s in (1, -1):
                 P.wheel(m, s * x, r, z, s, r, w, st["rim"])
-                P.arch_liner(m, s, out, max(half - w - .035, .03), r, z, r * st["arch"] + .003, st["sill"] * st["H"])
+                P.arch_liner(m, s, out, max((x - w - .006 if st["tyre_x"] else half - w - .035), .03), r, z, r * st["arch"] + .003, st["sill"] * st["H"])
             sweep(m, "car_trim", [(-x, r, z), (x, r, z)], (0, 1, 0), circle(.009, 6), caps=False)
 
     def flank_at(self, z, r):
@@ -625,6 +647,9 @@ class Car(object):
                     s0, s1 = max(s0, low), s1 + .4 * max(low - s0, 0)
                 P.grille(m, self.ride, lambda t: w0 + (w1 - w0) * min(1, t * 1.5) if t < .85 else (w0 + (w1 - w0)) * (1 - (t - .85) * 1.6), s0, s1, bars, spine=spine,
                          frame_r=.0066 * st["bars"], bar_r=.0027 * st["bars"])
+            elif g[0] == "shell":
+                foot = st["bumper"][1] * H + st["bumper"][2] * st["bumper_size"] * .5 + .010
+                P.shell_grille(m, h, foot, g[1], g[2], st["z"](g[3]), st["z"](g[4]), g[5])
             elif g[0] in ("mouth", "twin"):
                 self.mouth(g)
         self.lamps_front()
@@ -634,9 +659,10 @@ class Car(object):
             mat, y, bh, bd = b
             bh, bd = bh * st["bumper_size"], bd * st["bumper_size"]
             room = lambda gap: float(np.clip(gap - st["wheel"] * st["arch"] - .055, .003, .030))
-            self.front_bar = P.bumper(m, h, True, y * H, bh, bd, wrap=room(st["zwf"] + o.L / 2), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0))
+            self.front_bar = P.bumper(m, h, True, y * H, bh, bd, width=st["bar_width"], wrap=room(st["zwf"] + o.L / 2) if st["bar_width"] == 1 else 0, mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0),
+                                      limit=-o.L / 2 + .012 if "blocks" in st["kit"] else None)     # (the rams are the foremost)
             if st["rear_bumper"]:
-                P.bumper(m, h, False, y * H, bh, bd, wrap=room(o.L / 2 - st["zwr"]), mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We1 * .42, ram=st["ram"])
+                P.bumper(m, h, False, y * H, bh, bd, width=st["bar_width"], wrap=room(o.L / 2 - st["zwr"]) if st["bar_width"] == 1 else 0, mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We1 * .42, ram=st["ram"], split=st.get("rear_split", 0.0))
         for x, r0, r1, w0, w1 in st["strips"]:
             for s in ((1, -1) if x else (1,)):
                 P.strip(m, self.ride, s * x * st["cx"], st["z"](r0), st["z"](r1), w0, w1)
@@ -696,7 +722,8 @@ class Car(object):
                     x = q * float(h.R(c)) * share
                     self._line(x, c + self._set_back(np.abs(x), np.full(len(x), c)))
         if not st.get("engine_front") and st["zc"] - h.zn > .12:
-            lid(h.zn + .016, st["zc"] - .014, .94, not (st["grille"] and st["grille"][0] == "tall"), True)
+            shell = st["grille"] and st["grille"][0] == "shell"
+            lid(st["z"](st["grille"][4]) + .008 if shell else h.zn + .016, st["zc"] - .014, .94, not (st["grille"] and st["grille"][0] in ("tall", "shell")), True)
         busy = any(st.get(k) for k in ("engine_rear", "mid_louvre", "mid_vents", "bed", "spine", "cab_only", "no_boot_lid", "canvas"))
         if not st["box"] and not busy and h.ztl - st["zt"] > .09:
             lid(st["zt"] + .016, h.ztl - .012, .92, True, True)
@@ -705,7 +732,7 @@ class Car(object):
         """How far the lattice shifts a point along the car: with the bow of the screens and round the two ends."""
         st, h = self.st, self.hull
         s = np.clip(x / np.maximum(h.G(z), 1e-3), 0, 1) ** st["bow_exp"]
-        f = smoothstep(st["zc"] - max(.05, 2 * st["bow"]), st["zc"], z) * (z < st["zc"]) * st["bow"]
+        f = smoothstep(st["zc"] - min(max(.05, 2 * st["bow"]), max(st["zc"] - h.zn, .05)), st["zc"], z) * (z < st["zc"]) * st["bow"]
         r = (1 - smoothstep(st["zt"], st["zt"] + max(.05, 2 * abs(st["rbow"])), z)) * (z > st["zt"]) * st["rbow"]
         e = st["end_reach"]
         return s * (f - r) + h.zf(x) * smoothstep(h.zn + e, h.zn, z) - h.zr_(x) * smoothstep(h.ztl - e, h.ztl, z)
@@ -833,7 +860,21 @@ class Car(object):
                 if hit is None:
                     continue
                 p, n = hit
-                if kind == "round":     # not half buried in the wing before it: it stands on the wing's nose
+                tail = None
+                if st["lamp_z"] is not None and not st["lamps_in"] and p[2] - st["lamp_z"] > min(r * 1.5, .030):
+                    # The ray went in over the nose and met the sheet metal far up the bonnet, between it and the wing: the
+                    # game lights the lamp at the front. It moves down the nose to where that stands, and a paint-coloured
+                    # nacelle joins it to the body over what is left.
+                    for q in np.linspace(y * st["H"], y * st["H"] * .80, 12):
+                        low = h.front(x, q)
+                        if low is not None:
+                            p, n = low
+                            if p[2] - st["lamp_z"] <= r * .9:
+                                break
+                    gap = p[2] - st["lamp_z"]
+                    if gap > r * .5:
+                        tail, p, n = gap / r + 2.2, np.array([p[0], p[1], st["lamp_z"]]), P.FWD
+                elif kind == "round":     # not half buried in the wing before it: it stands on the wing's nose
                     low = h.front(x, y * st["H"] - r * .8)
                     if low is not None and p[2] - low[0][2] > r * .5:
                         p = p + [0, r * .25, -min(p[2] - low[0][2] - r * .2, r * 2.5)]
@@ -850,7 +891,7 @@ class Car(object):
                 sx, sy = {"oval": (1.25, .85), "slim": (1.6, .55)}.get(kind, (1, 1))
                 uv = self.sheet("panel", p, side=s)[0] if kind == "round" else None
                 had = m.counts()
-                P.lamp(m, p - ax * r * (.05 if kind == "round" else .18), ax, r, sx=sx, sy=sy, pod=uv, back=1.2, deep=True, sides=18)
+                P.lamp(m, p - ax * r * (.05 if kind == "round" else .18), ax, r, sx=sx, sy=sy, pod=uv if (tail is None and kind != "oval") or uv is not None else self.sheet("panel", p, side=s)[0], back=1.2, deep=True, sides=18, tail=tail)
                 m.whole(had)
 
     def lamps_rear(self):

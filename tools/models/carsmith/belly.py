@@ -399,6 +399,9 @@ def fill(mesh, spec, edge=False, least=1):
             px[a, b] = True
         if hasattr(mesh, "side"):       # its bumper is one straight bar: no plate stands ahead of it
             px[[0, -1]] = False
+        if hasattr(mesh, "body"):       # its wheels stand outside the body: past it a plate would hang in the air
+            q = np.abs((np.arange(w) + .5 - w / 2.0) / 64.0)
+            px &= q[None] < mesh.body((h / 2.0 - np.arange(h) - .5) / 64.0)[:, None] - 5 / 64.0
         count += int(px.sum())
         for i in np.where(px.any(1))[0]:
             row = np.concatenate([[False], px[i], [False]])

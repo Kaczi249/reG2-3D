@@ -68,7 +68,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_krishna_mark", "ped_krishna_paper", "ped_krishna_ink", "ped_zaibatsu", "ped_zaibatsu_z", "ped_plaid"] + \
             ["ped_mask_f%d" % i for i in range(FACE_COUNT)] + ["ped_balaclava_f%d" % i for i in range(FACE_COUNT)] + \
             ["ped_cap", "ped_cap_peak", "ped_braces", "ped_braces_clip", "ped_tattoo_ink", "ped_tattoo_blue", "ped_tattoo_red"] + \
-            ["ped_gilet", "ped_gilet_skin", "ped_gilet_zip", "ped_gilet_strap", "ped_helmet_glass", "ped_fingers"]
+            ["ped_gilet", "ped_gilet_skin", "ped_gilet_zip", "ped_gilet_strap", "ped_helmet_glass", "ped_fingers", "ped_gilet_gun", "ped_hair_9_fade", "ped_hair_10_fade"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP, HAIR_RECEDE, HAIR_SWEPT) = range(11, 22)
@@ -139,7 +139,7 @@ EMBER = MATERIALS.index("ped_ember")
 PUPIL = MATERIALS.index("ped_pupil")
 # ped_lip, ped_iris and ped_sole are shades of the skin, hair and shoe the pedestrian is wearing (the renderer
 # derives them, models3d_draw.cpp); these are the stand-ins for the file and for tools/modelsheet.py. The buckle is
-# brass on everybody. The garments' stand-ins are the hero render's palette (docs-3d/reference/hero-3d-target.png).
+# brass on everybody. The garments' stand-ins are the hero render's palette.
 MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_lip": (0.42, 0.22, 0.20),
                  "ped_iris": (0.22, 0.15, 0.10),
@@ -201,9 +201,10 @@ MATERIAL_BASE = {"ped_eye": (0.62, 0.61, 0.58),
                  "ped_cap": (0.16, 0.11, 0.08), "ped_cap_peak": (0.085, 0.090, 0.100),
                  "ped_braces": (0.045, 0.095, 0.270), "ped_braces_clip": (0.200, 0.130, 0.075),
                  "ped_gilet": (0.200, 0.200, 0.200), "ped_gilet_skin": (0.75, 0.52, 0.38),
-                 "ped_gilet_zip": (0.30, 0.30, 0.33), "ped_gilet_strap": (0.200, 0.120, 0.050),
+                 "ped_gilet_zip": (0.30, 0.30, 0.33), "ped_gilet_strap": (0.200, 0.120, 0.050), "ped_gilet_gun": (0.115, 0.118, 0.128),
                  "ped_tattoo_ink": (0.090, 0.110, 0.150), "ped_tattoo_blue": (0.150, 0.280, 0.440), "ped_tattoo_red": (0.500, 0.130, 0.080),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
+                 "ped_hair_9_fade": (0.56, 0.40, 0.30), "ped_hair_10_fade": (0.56, 0.40, 0.30),
                  **{"ped_beard_%d_f%d" % (b, i): (0.16, 0.11, 0.08) for b in range(1, 4) for i in range(FACE_COUNT)},
                  **{"ped_beard_4_f%d" % i: (0.38, 0.30, 0.24) for i in range(FACE_COUNT)},
                  **{"ped_lip_f%d" % i: (0.42, 0.22, 0.20) for i in range(FACE_COUNT)},
@@ -309,7 +310,7 @@ MATERIAL_PBR = {
     "ped_eye": (0.0, 0.10), "ped_iris": (0.0, 0.10), "ped_pupil": (0.0, 0.08),
     "ped_skin": (0.0, 0.55), "ped_skin_arm": (0.0, 0.58), "ped_lip": (0.0, 0.42),
     "ped_hair": (0.0, 0.62), "ped_beard": (0.0, 0.66),
-    "ped_gilet": (0.0, 0.38), "ped_gilet_skin": (0.0, 0.58), "ped_gilet_zip": (0.82, 0.26), "ped_gilet_strap": (0.0, 0.38),
+    "ped_gilet": (0.0, 0.38), "ped_gilet_skin": (0.0, 0.58), "ped_gilet_zip": (0.82, 0.26), "ped_gilet_strap": (0.0, 0.38), "ped_gilet_gun": (0.70, 0.36),
     "ped_jacket": (0.0, 0.38), "ped_holster": (0.0, 0.38),
     "ped_hoodie": (0.0, 0.88), "ped_sleeve_hoodie": (0.0, 0.88), "ped_sweater": (0.0, 0.92),
     "ped_sleeve_sweater": (0.0, 0.92), "ped_bomber": (0.0, 0.72), "ped_sleeve_bomber": (0.0, 0.72),
@@ -1100,12 +1101,12 @@ JAWS = [
      (-0.0170, 0.58, 0.68, -0.22),
      (-0.0145, 0.63, 0.76, -0.18)],
     # the hero's (8, turn 1072): the man of GTA2's cover: a slab of a jaw as wide as the cheekbones, a broad square chin
-    [(-0.0308, 0.360, 0.352, -0.462),
-     (-0.0258, 0.545, 0.562, -0.392),
-     (-0.0214, 0.640, 0.648, -0.278),
-     (-0.0190, 0.664, 0.676, -0.218),
-     (-0.0170, 0.680, 0.712, -0.184),
-     (-0.0145, 0.692, 0.766, -0.152)],
+    [(-0.0310, 0.395, 0.360, -0.466),
+     (-0.0260, 0.582, 0.570, -0.398),
+     (-0.0216, 0.676, 0.654, -0.282),
+     (-0.0190, 0.694, 0.680, -0.220),
+     (-0.0170, 0.702, 0.714, -0.185),
+     (-0.0145, 0.702, 0.766, -0.152)],
     # the hero's with the jacket (9): the man of GTA III: a long, lean face, straight down to a flat, squared chin
     [(-0.0318, 0.305, 0.315, -0.478),
      (-0.0268, 0.458, 0.530, -0.408),
@@ -1122,7 +1123,7 @@ def blend_jaw(a, b, t):
 
 
 FACE_TABLES = [rings + CRANIUM for rings in JAWS[:3] + [blend_jaw(0, 1, 0.50), blend_jaw(1, 2, 0.50), blend_jaw(0, 2, 0.50),
-                                                    blend_jaw(0, 1, 0.30), blend_jaw(2, 1, 0.35), JAWS[3], JAWS[4]]]
+                                                    blend_jaw(0, 1, 0.30), blend_jaw(2, 1, 0.35), blend_jaw(3, 0, 0.35), JAWS[4]]]
 HEAD_RINGS = FACE_TABLES[0]
 
 
@@ -1186,7 +1187,7 @@ def skull_at_widest(y):
 # `droop` how far the corners of the mouth hang, `fold` the crease from the nose to the mouth, `frown` the furrows
 # between the brows, `ridge` the weight of the brow ridge and `brow` the brow itself: how much lower its inner end lies,
 # how much higher its outer one, how thick it is. `stubble` is the shadow of a beard shaved yesterday, `worn` the bags under
-# the eyes and the lines beside them.
+# the eyes and the lines beside them. `level` lays the arch of the brow down to a straight line close over the eye.
 FACE_TRAITS = [
     dict(bridge=1.00, nose_w=1.00, nose_len=1.00, tip=1.00, lips=1.00, cheek=1.0, hollow=0.8, chin=1.0, mouth=0.264),
     dict(bridge=1.05, nose_w=1.16, nose_len=0.98, tip=1.02, lips=0.85, cheek=1.2, hollow=0.7, chin=1.3, mouth=0.297,
@@ -1205,16 +1206,16 @@ FACE_TRAITS = [
          lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
     # the hero (8): the glare of GTA2's cover (turn 1072): heavy brows drawn down over narrow eyes, deep folds from a
     # broad nose to a wide mouth whose corners hang
-    dict(bridge=1.38, nose_w=1.04, nose_len=1.06, tip=1.08, lips=0.84, cheek=0.7, hollow=1.35, chin=1.5, mouth=0.276,
-         root=1.0, orbit=1.0, turned=0.8,
-         lids=0.92, tilt=-0.010, droop=0.45, fold=1.9, frown=0.75, ridge=1.95, brow=(0.036, -0.014, 1.45), stubble=0.25, worn=1.0),
+    dict(bridge=1.18, nose_w=1.12, nose_len=0.98, tip=1.02, lips=0.88, cheek=1.15, hollow=1.10, chin=1.35, mouth=0.276,
+         root=0.9, orbit=1.1, turned=0.8, level=1.0,
+         lids=0.82, tilt=0.003, droop=0.55, fold=1.60, frown=1.00, ridge=1.85, brow=(0.058, 0.026, 1.05), stubble=0.21, worn=0.65),
     # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
     # a thin level mouth
-    dict(bridge=1.30, nose_w=0.89, nose_len=1.07, tip=1.07, lips=0.84, cheek=0.6, hollow=1.45, chin=1.30, mouth=0.258,
-         root=1.0, orbit=0.9, turned=1.0,
-         lids=0.98, tilt=-0.010, droop=0.12, fold=1.0, frown=0.10, ridge=1.60, brow=(0.018, -0.022, 1.35), stubble=0.13, worn=0.4),
+    dict(bridge=1.08, nose_w=0.90, nose_len=0.95, tip=0.96, lips=1.00, cheek=1.0, hollow=1.10, chin=1.10, mouth=0.256,
+         root=0.9, orbit=0.9, turned=1.0, level=1.0,
+         lids=1.06, tilt=0.002, droop=-0.04, fold=0.80, frown=0.06, ridge=1.30, brow=(0.004, -0.004, 1.00), stubble=0.05, worn=0.20),
 ]
-FACE_DEFAULTS = dict(soft=0.0, root=0.0, orbit=0.0, turned=0.0, lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0), stubble=0.0, worn=0.0)
+FACE_DEFAULTS = dict(level=0.0, soft=0.0, root=0.0, orbit=0.0, turned=0.0, lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0), stubble=0.0, worn=0.0)
 for _t in FACE_TRAITS:
     for _k, _v in FACE_DEFAULTS.items():
         _t.setdefault(_k, _v)
@@ -1507,6 +1508,7 @@ def build_brow(face_id):
             x = marks[0][0] + (marks[-1][0] - marks[0][0]) * i / (count - 1.0)
             y, half = (float(np.interp(x, [m[0] for m in marks], [m[k] for m in marks])) for k in (1, 2))
             out_ = (x - 0.094) / 0.486
+            y += t["level"] * (0.262 + 0.020 * step(0.0, 0.55, out_) - 0.022 * step(0.62, 1.0, out_) - y)
             y += -low * (1.0 - out_) ** 1.6 + high * out_
             half *= 1.30 * thick
             line = []
@@ -1516,6 +1518,9 @@ def build_brow(face_id):
                 yy = y + f * half + rough
                 lift = 0.013 * (1.0 - f * f) * min(1.0, 0.35 + 0.12 * i) * (0.85 + 0.30 * _jitter(i * 7 + k, 5)) - 0.003
                 line.append(vert(Vector((sx * x * s, h0 + yy * s, (skin_front(face_id, x, yy) - lift) * s)), "Head"))
+                # the skin shows through the hair along the edges and at both ends
+                thin = min(step(0.0, 0.16, out_), 1.0 - 0.8 * step(0.70, 1.0, out_)) * (1.0 - abs(f) ** 2.0)
+                shade_of[line[-1]] = 1.0 - 0.72 * thin * (0.80 + 0.20 * _jitter(i * 7 + k, 11))
             patch.append(line)
         for i in range(count - 1):
             for k in range(6):
@@ -1658,7 +1663,7 @@ def hairline_curve(points):
 
 
 def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=28, rows=7, bone="Head",
-             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9, clearance=0.0003, shade=1.0, dome=None):
+             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9, clearance=0.0003, shade=1.0, dome=None, thin=0.0):
     """A cap of hair over the skull: its lower edge follows the hairline curve `edge(a)` and the rows climb the
     skull's own sections (the widest of the three faces, so the cap clears a square jaw) to a ring near the crown,
     closed with a fan. A row stands `k` times the section plus `out` metres off the skull, growing to `k_top`
@@ -1677,7 +1682,10 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
     (`clearance` metres of hair over the skin); rows above the skull's flat top (0.0337) need none.
 
     `dome` (turn 1072) is a height over the head joint above which every column bulges out to its own convex
-    outline: short hair on the skull's flat top otherwise reads as a knob."""
+    outline: short hair on the skull's flat top otherwise reads as a knob.
+
+    `thin` is the height over the hairline at which the hair has its full thickness: it grows out of the skin there. Without
+    it the cap ends in a step all round, which in profile hung over the forehead like a visor."""
     def ridge(a):
         if comb <= 0.0:
             return 1.0
@@ -1714,7 +1722,8 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
         for sidx in range(sides):
             a = 2.0 * math.pi * sidx / sides
             y = edge(a) + rip * (1.0 - t) * ripple(a) + (top - edge(a)) * ty
-            row.append([a, y, kk if tail else kk * ridge(a), roff, 0.0])
+            full = 1.0 if tail or thin <= 0.0 else step(-0.15 * thin, thin, y - edge(a))
+            row.append([a, y, kk if tail else (1.0 + (kk - 1.0) * full) * ridge(a), roff * max(full, 0.25), 0.0])
         table.append(row)
 
     for sidx in range(sides):
@@ -1723,6 +1732,7 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
             p_lo = cap_point(lo[0], lo[1], lo[2], lo[3], lo[4])
             p_hi = cap_point(hi[0], hi[1], hi[2], hi[3], hi[4])
             need = 0.0
+            over = clearance if thin <= 0.0 else clearance * step(0.0, 1.5 * thin, lo[1] - edge(lo[0]))
             for k in range(1, 10):
                 f = 0.1 * k
                 y = lo[1] + (hi[1] - lo[1]) * f
@@ -1732,7 +1742,7 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
                 hx, hz, zc = skull_at_widest(y)
                 rho_m = math.hypot(pm.x, pm.z - zc)
                 rho_s = math.hypot(math.sin(lo[0]) * hx, math.cos(lo[0]) * hz)
-                deficit = rho_s + clearance - rho_m
+                deficit = rho_s + over - rho_m
                 if deficit > 0.0:
                     need = max(need, deficit / f)
             if need > 0.0:
@@ -2264,40 +2274,88 @@ _mop_flow = comb((0.06, 1.12, 0.22), down=0.55, side=0.10)
 hair_mass(HAIR_MOP, _MOP_EDGE, _mop_flow, lambda q: 0.090 + 0.060 * step(0.4, 1.0, q.y), 85, 1.30, 0.20, 0.100, fall=-0.10,
           taper=0.95, ear=0.10, teeth=24, tip=0.20, tip_length=0.75, tuck=4, thick=0.12, columns=144, rows=36, seed=23)
 
-# 9 — the hero's cut: cropped to a few millimetres, the hairline climbed at the temples (the man of GTA2's cover; turn 1058 had
-# given him a tousled crop, turn 1072 took it back)
-_RECEDE_EDGE = hairline_curve([(0.00, 0.0190), (0.26, 0.0195), (0.50, 0.0217), (0.74, 0.0228), (0.94, 0.0198),
-                               (1.10, 0.0126), (1.24, 0.0018), (1.40, 0.0006), (1.50, 0.0066), (1.74, 0.0064),
-                               (1.98, 0.0010), (2.32, -0.0110), (math.pi, -0.0150)])
-smooth_cap(_RECEDE_EDGE, HAIR_RECEDE, k=1.014, k_top=1.045, out=0.0008, top=0.0349, sides=52, rows=16, clearance=0.0008,
-           shade=0.80, dome=0.0200)
+# 9 — the hero's cut (turns 1200, 1203): a very short textured crop, as on GTA2's cover, with the hairline drawn back at both temples
+# and a rounded tuft left in the middle of the forehead; short hair down to the ears, close at the nape. Brushed forward from a whorl at the
+# back of the crown, and at the front off the temples to one side. (Turn 1198 had closed the temples; the owner wants them receding.)
+_CROP_EDGE = hairline_curve([(0.00, 0.0224), (0.22, 0.0227), (0.42, 0.0241), (0.60, 0.0264), (0.76, 0.0272), (0.89, 0.0238), (1.01, 0.0166),
+                             (1.13, 0.0078), (1.26, 0.0014), (1.38, -0.0008), (1.45, 0.0016), (1.52, 0.0066), (1.74, 0.0064),
+                             (1.98, 0.0010), (2.32, -0.0110), (math.pi, -0.0150)])
+_crop_whorl = comb((0.08, 1.10, 0.34), down=0.35)
 
 
-def _recede_flow(q):
-    w = max(step(0.45, 0.85, q.y), step(-0.30, -0.55, q.z) * step(0.30, 0.50, q.y))
-    return Vector((0.10 * q.x, -1.0, 0.45)) * (1.0 - w) + Vector((0.35 * q.x, 0.05, 1.0)) * w
+def _crop_flow(q):
+    side = Vector((0.10 * q.x, -1.0, 0.30))
+    top = _crop_whorl(q).normalized() + Vector((1.25, 0.25, 0.0)) * step(0.10, -0.45, q.z)
+    w = step(0.48, 0.82, q.y)
+    return side.normalized() * (1.0 - w) + top.normalized() * w
 
 
-for _i, _q in enumerate(scalp_roots(420, _RECEDE_EDGE, margin=0.02, seed=29)):
-    _top = step(0.55, 0.9, _q.y)
-    hair_strand(HAIR_RECEDE, _q, _recede_flow, 0.14 + 0.05 * _top, 0.070, (0.0, 0.018 + 0.016 * _top, 0.012), segments=2,
-                seed=_i, edge=_RECEDE_EDGE, over=0.0, thick=0.022)
-for _i in range(84):
-    _a = -1.90 + 3.80 * _i / 83.0
-    _r = Vector((math.sin(_a) * 0.8, _RECEDE_EDGE(_a) / s - 0.010 + 0.022 * _jitter(_i, 3), -math.cos(_a) * 0.9))
-    hair_strand(HAIR_RECEDE, _r, lambda q: Vector((0.0, 1.0, 0.35)), 0.11 if abs(_a) < 0.95 else 0.07, 0.048,
-                (-0.004, 0.016, 0.010), segments=2, seed=300 + _i, thick=0.016)
+def _crop_volume(q):
+    grown = step(0.0, 0.30, q.y - _CROP_EDGE(scalp_angle(q)) / s)
+    top = step(0.50, 0.92, q.y)
+    return 0.006 + (0.018 + 0.036 * top + 0.016 * top * step(0.05, -0.50, q.z)) * grown
+
+
+hair_mass(HAIR_RECEDE, _CROP_EDGE, _crop_flow, _crop_volume, 620, 0.24, 0.066, 0.022, teeth=64, tip=0.030, tip_length=0.12,
+          columns=168, rows=44, seed=29, ragged=lambda a: 0.45 + 0.30 * step(0.35, 0.10, abs(a)) - 0.20 * bell(abs(a), 0.70, 0.25))
+
+
+def hair_fade(edge, material, face_id, reach, over=0.015, seed=0, columns=168, rows=7):
+    """The short hair along the hairline (turn 1196): a layer on the skin of the hero's own face, as light as the skin at its
+    lower end and as dark as the hair where it goes under it, so the hair does not begin with a cut. `reach(a)` is how far it
+    comes out from under the hair, in skull radii."""
+    lines, vs = [], []
+    # across the hairline, not straight down: at the temples it is steep
+    slope = [(edge(-math.pi + 2.0 * math.pi * (c + 0.5) / columns) - edge(-math.pi + 2.0 * math.pi * (c - 0.5) / columns)) / s /
+             (0.8 * 2.0 * math.pi / columns) for c in range(columns)]
+    slope = [sum(slope[(c + k) % columns] for k in range(-4, 5)) / 9.0 for c in range(columns)]
+    for r in range(rows):
+        t = r / (rows - 1.0)
+        line, made = [], []
+        for c in range(columns):
+            a = -math.pi + 2.0 * math.pi * c / columns
+            wave = 0.55 * _jitter(c, seed) + 0.45 * _jitter(c // 4, seed + 1)
+            far = (over * t - reach(a) * (0.65 + 0.55 * wave) * (1.0 - t)) / math.hypot(1.0, slope[c])
+            y = edge(a) / s + far
+            a -= far * slope[c] / 0.8
+            way = Vector((math.sin(a), 0.0, -math.cos(a)))               # the angle hair_mass goes by
+            hit = (None,)
+            if y < FACE_TOP - 1e-6:
+                hit = _face_trees[face_id].ray_cast(Vector((0.0, y, SCALP_C.z)) + way * 2.0, -way)
+            at = hit[0]
+            if at is None:
+                at = SCALP_C + way * 0.9
+                for _ in range(5):
+                    at, _n = scalp(Vector((at.x, y, at.z)))
+            out = Vector((at.x, 0.25 * at.y, at.z)).normalized()
+            q = to_head(at + out * 0.008)
+            v = vert(q, "Head")
+            dark = step(0.0, 0.68, t) * (0.88 + 0.12 * _jitter(c * 7 + r, seed + 2))
+            shade_of[v] = 1.0 - 0.72 * dark
+            line.append(q)
+            made.append(v)
+        lines.append(line)
+        vs.append(made)
+    for r in range(rows - 1):
+        for c in range(columns):
+            d = (c + 1) % columns
+            quad = [lines[r][c], lines[r][d], lines[r + 1][d], lines[r + 1][c]]
+            centre = (quad[0] + quad[1] + quad[2] + quad[3]) * 0.25
+            face([vs[r][c], vs[r][d], vs[r + 1][d], vs[r + 1][c]], material, centre - Vector((0.0, centre.y, 0.0)))
+
+
+hair_fade(_CROP_EDGE, MATERIALS.index("ped_hair_9_fade"), 8, lambda a: 0.075 + 0.020 * bell(abs(a), 1.10, 0.25), seed=61)
 
 # 10 — the hero's with the jacket (turn 1072, the man of GTA III): full and swept over from a side parting, standing up a little
 # along the forehead, with sideburns down to the lobe of the ear
-_SWEPT_EDGE = hairline_curve([(0.00, 0.0196), (0.40, 0.0200), (0.72, 0.0194), (0.90, 0.0168), (1.05, 0.0112),
-                              (1.18, -0.0010), (1.25, -0.0105), (1.36, -0.0118), (1.43, -0.0040), (1.50, 0.0066),
+_SWEPT_EDGE = hairline_curve([(0.00, 0.0210), (0.30, 0.0214), (0.55, 0.0226), (0.76, 0.0222), (0.93, 0.0178),
+                              (1.07, 0.0108), (1.18, 0.0040), (1.28, -0.0020), (1.37, -0.0030), (1.43, 0.0005), (1.50, 0.0066),
                               (1.74, 0.0066), (1.98, 0.0005), (2.32, -0.0130), (math.pi, -0.0165)])
 
 
 def _swept_flow(q):
     side = comb((0.0, 1.10, 0.30), down=1.0, back=0.35)(q)
-    top = Vector((1.0, 0.25 + 0.75 * step(-0.35, -0.60, q.z), 0.30 if q.z < -0.30 else 0.65))
+    top = Vector((0.42, 0.25 + 0.75 * step(-0.35, -0.60, q.z), 0.80))
     if q.x < -0.42 and q.z > -0.45:                      # the short side of the parting
         top = Vector((-0.7, -0.5, 0.6))
     w = step(0.52, 0.82, q.y) * (1.0 - step(0.35, 0.75, q.z))
@@ -2306,11 +2364,14 @@ def _swept_flow(q):
 
 def _swept_volume(q):
     top = step(0.45, 0.90, q.y)
-    return 0.026 + 0.105 * top + 0.075 * top * step(0.10, -0.55, q.z)
+    thin = 0.25 + 0.75 * step(0.0, 0.30, q.y - _SWEPT_EDGE(scalp_angle(q)) / s)      # it grows out of the forehead, no visor over it
+    return (0.018 + 0.085 * top + 0.050 * top * step(0.10, -0.55, q.z)) * thin
 
 
-hair_mass(HAIR_SWEPT, _SWEPT_EDGE, _swept_flow, _swept_volume, 170, 0.75, 0.135, 0.062, teeth=44, tip=0.025, tip_length=0.22,
+hair_mass(HAIR_SWEPT, _SWEPT_EDGE, _swept_flow, _swept_volume, 230, 0.80, 0.100, 0.055, teeth=44, tip=0.025, tip_length=0.22,
           columns=144, rows=36, seed=37, ragged=lambda a: step(0.80, 1.15, abs(a)))
+
+hair_fade(_SWEPT_EDGE, MATERIALS.index("ped_hair_10_fade"), 9, lambda a: 0.045 + 0.030 * bell(abs(a), 1.25, 0.30), seed=67)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Facial hair, one material per style and face (ped_beard_1_f0..7 a moustache, 2 a goatee, 3 a full beard, 4 a
@@ -2343,7 +2404,7 @@ def beard_depth(style, face_id, x, y, a):
     back = (1.43 + 0.35 * step(-0.25, -0.75, y) - aa) * 0.7
     d = min(top - y, back, lips, (0.17 - y) * 0.6)
     if style == 4:
-        return d
+        return min(d, lips - 0.030)          # build_beard lays it 0.030 further out, and the corners of the mouth stay free
     return max(-0.10, min(0.050 + 0.030 * bell(y, -0.85, 0.25), 0.80 * d))
 
 
@@ -4717,6 +4778,68 @@ for _row, _d in (_gs_rows[1], _gs_rows[-2]):                  # the rivets that 
     _q, _w = _row[2]
     sphere(_q, 0.0019, GILET_ZIP, _w, rings=4, sides=10, scale=(1.0, 1.0, 0.5))
 
+# What hangs from the strap (turn 1193): the sprite's lying frames (+72, +80) draw it down his right side from under the shoulder
+# to the belt, dark, with two stubs on the outer side, and the standing ones show its metal behind the shoulder: a short submachine
+# gun, muzzle down, its magazine and its grip turned outwards. It lies flat on the back beside the arm and moves with the trunk.
+GILET_GUN = MATERIALS.index("ped_gilet_gun")
+
+
+def slung_gun():
+    x, top, low = -0.0400 * girth, torso[1] + 0.0370, torso[1] - 0.0400
+    back = Vector((0.0, 0.0, 1.0))
+    hits = [cloth_hit(Vector((x - 0.0030 * k / 8.0, top + (low - top) * k / 8.0, 0.0)), back, 0.0, skin=_gilet_skin) for k in range(9)]
+    hits = [h for h in hits if h is not None]
+    weights = hits[len(hits) // 3][1]
+    a, b = hits[0][0], hits[-1][0]
+    along = (b - a).normalized()
+    out = Vector((-1.0, 0.0, 0.0))
+    out = (out - along * out.dot(along)).normalized()           # towards the arm: the magazine's side
+    off = along.cross(out)
+    off = off if off.z > 0.0 else -off                          # away from the back
+    size = 1.16
+    rise = max((h[0] - a).dot(off) for h in hits) + 0.0012      # clear of the cloth all along
+
+    def at(l, u, n):
+        return a + (along * l + out * u + off * n) * size + off * rise
+
+    def bar(rows, material, cut=0.30):
+        """A bar with chamfered edges through `rows`: (the middle (l, u, n), the way across, half width, half depth along `off`)."""
+        rings = []
+        for (l, u, n), across, w, d in rows:
+            w, d = w * size, d * size
+            c, k = at(l, u, n), cut * min(w, d)
+            rings.append([c + across * i + off * j for i, j in ((w, d - k), (w - k, d), (k - w, d), (-w, d - k),
+                                                               (-w, k - d), (k - w, -d), (w - k, -d), (w, k - d))])
+        for p0, p1 in zip(rings, rings[1:]):
+            mid = (sum(p0, Vector()) + sum(p1, Vector())) / 16.0
+            for i in range(8):
+                j = (i + 1) % 8
+                side = (p0[i] + p0[j] + p1[i] + p1[j]) * 0.25 - mid
+                face([vert(q, weights) for q in (p0[i], p0[j], p1[j], p1[i])], material, side, smooth=False)
+        for ring, other in ((rings[0], rings[1]), (rings[-1], rings[-2])):
+            face([vert(q, weights) for q in ring], material, sum(ring, Vector()) / 8.0 - sum(other, Vector()) / 8.0, smooth=False)
+
+    w, d = 0.0054, 0.0042
+    bar([((0.0, 0.0, d), out, w * 0.90, d), ((0.0030, 0.0, d), out, w, d), ((0.0500, 0.0, d), out, w, d), ((0.0520, 0.0, d), out, w * 0.86, d * 0.9)], GILET_GUN)
+    bar([((0.0520, 0.0008, d), out, 0.0036, 0.0032), ((0.0600, 0.0008, d), out, 0.0034, 0.0030)], GILET_GUN)          # the barrel's nut
+    bar([((0.0600, 0.0008, d), out, 0.0020, 0.0020), ((0.0720, 0.0008, d), out, 0.0019, 0.0019)], GILET_GUN, cut=0.55)  # the barrel
+    bar([((-0.0050, 0.0010, d), out, 0.0046, 0.0030), ((0.0, 0.0010, d), out, 0.0046, 0.0030)], GILET_GUN)            # the folded stock
+    for l, u in ((0.0070, -w - 0.0008), (0.0470, -w - 0.0008)):                                                          # the sights
+        bar([((l - 0.0016, u, d), out, 0.0012, 0.0016), ((l + 0.0016, u, d), out, 0.0012, 0.0016)], GILET_GUN)
+    bar([((0.0200, -w - 0.0002, d), out, 0.0008, 0.0014), ((0.0330, -w - 0.0002, d), out, 0.0008, 0.0014)], GILET_ZIP)  # the bolt
+    bar([((0.0120, w - 0.0010, d), along, 0.0042, 0.0032), ((0.0100, w + 0.0130, d), along, 0.0039, 0.0031),
+         ((0.0096, w + 0.0145, d), along, 0.0033, 0.0026)], GILET_GUN)                                                  # the grip
+    bar([((0.0180, w + 0.0042, d), along, 0.0042, 0.0006), ((0.0180, w + 0.0050, d), along, 0.0042, 0.0006)], GILET_GUN)  # the guard
+    bar([((0.0340, w - 0.0010, d), along, 0.0044, 0.0027), ((0.0346, w + 0.0100, d), along, 0.0042, 0.0026),
+         ((0.0366, w + 0.0210, d), along, 0.0042, 0.0026)], GILET_GUN)                                                  # the magazine
+    for l in (0.0042, 0.0440):                                                                                           # two loops of the strap
+        bar([((l - 0.0016, 0.0, d - 0.0004), out, w + 0.0007, d + 0.0010), ((l + 0.0016, 0.0, d - 0.0004), out, w + 0.0007, d + 0.0010)],
+            GILET_STRAP)
+
+
+if not WOMAN:
+    slung_gun()
+
 # the ink: the scales and waves of a Yakuza's tattoo, in the skin's own shape a hair over it
 TATTOO = {n: MATERIALS.index("ped_tattoo_" + n) for n in ("ink", "blue", "red")}
 
@@ -5653,7 +5776,7 @@ _joint_way = {}
 if WOMAN:
     # what only men wear: the beards, the hero's faces, haircuts and vest
     _not_hers = {_i for _i, _n in enumerate(MATERIALS) if _n.startswith(("ped_beard", "ped_gilet", "ped_holster")) or
-                 _n in ("ped_hair_9", "ped_hair_10") or _n.endswith(("_f8", "_f9"))}
+                 _n.startswith(("ped_hair_9", "ped_hair_10")) or _n.endswith(("_f8", "_f9"))}
     bmesh.ops.delete(bm, geom=[_f for _f in bm.faces if _f.material_index in _not_hers], context='FACES')
     SEAM_BORDERS[:] = [[(_v, _a) for _v, _a in _b if _v.is_valid] for _b in SEAM_BORDERS]
     SEAM_BORDERS[:] = [_b for _b in SEAM_BORDERS if _b]

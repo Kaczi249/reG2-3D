@@ -386,6 +386,20 @@ def shell_test(car):
     return outside
 
 
+def settle_under(car, g, air=.0026, most=.016):
+    """The grid `g` with the points that would stand out of the shell let down until they are under it. (`trim_outside` drops
+    every face with such a point: along the windscreen's foot, where the shell dips, that left holes in the dashboard.)"""
+    outside, v = shell_test(car), g.reshape(-1, 3).copy()
+    for _ in range(int(most / .0005)):
+        out = outside(v, air)
+        if not out.any():
+            break
+        v[out, 1] -= .0005
+    still = outside(v, air)
+    v[still] = g.reshape(-1, 3)[still]
+    return v.reshape(g.shape)
+
+
 def shell_half(car, air=.004):
     """-> f(y, z): half the width between the shell's sides at each height and station, less `air`; 0 over the roof."""
     outside, x = shell_test(car), np.arange(0, car.o.W / 2 + .01, .001)
@@ -485,6 +499,9 @@ def lining(car, room):
                     continue
                 d = car.door_at(ln.p.mean(0)) if name == "doorglass" else None
                 frame(m, LINING + ("_door_%d" % d["index"] if d else ""), ln, [(-.0004, -.0032), (0, -THICK - .0006), (.0030, -THICK - .0010)])
+                # and a lip from there to the sheet metal: between the two one looked under the skin along the pane's edge. (Of the
+                # body's trim, which trim_outside leaves alone.)
+                frame(m, "car_trim" + ("_door_%d" % d["index"] if d else ""), ln, [(-.0004, -.0008), (-.0002, -THICK - .0008)])
 
 
 def pane_foot(car, z, belt):
@@ -915,10 +932,12 @@ def dashboard(car, room, zd, y, dx):
     # A profile from the glass over the lip down the board: (share from the screen to the lip, height, dz)
     prof = [(0, -.004, 0), (.5, .0010, 0), (.9, .0016, 0), (1, .0008, .004), (1, -.0040, .0075), (1, -.0085, .0070)]
     g = np.stack([np.stack([X_, np.full(25, y + dy), front + (zd - front) * t + dz], 1) for t, dy, dz in prof], 1)
+    g[:, :2] = settle_under(car, g[:, :2])
     m.grid(DASH, g)
     # The scuttle: up from the top's front edge to the metal under the pane.
-    sill = np.array([max(float(h.top_y(a, b - .003)[0][1]) - .009, y) for a, b in zip(X_, front)])
+    sill = np.array([max(float(h.top_y(a, b - .003)[0][1]) - .0035, y) for a, b in zip(X_, front)])
     foot = np.stack([g[:, 0], np.stack([X_, sill, front - .003], 1)], 1)
+    foot[:, 1] = settle_under(car, foot[:, 1])
     m.grid(DASH, foot, np.broadcast_to((0, 0, 1.0), foot.shape))
     y1, y0 = y - .0075, y - drop
     z1, z0 = zd + .0035, zd + .0035 + (y1 - y0) * lean[1] / lean[2] * (-1)

@@ -1,3 +1,4 @@
+#include "log3d.hpp"
 #include "models3d_draw.hpp"
 #include "../src/photo_mode.hpp"
 #include "pass3d.hpp"
@@ -780,7 +781,7 @@ bool CreateShadowTarget(const GLFuncs& gl)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        fprintf(stderr, "[render3d] shadow framebuffer incomplete: 0x%x\n", status);
+        PortLog3D("[render3d] shadow framebuffer incomplete: 0x%x\n", status);
         return false;
     }
     sShadowSizeCreated = size;
@@ -828,7 +829,7 @@ bool CreateNearShadowTarget(const GLFuncs& gl)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        fprintf(stderr, "[render3d] near shadow framebuffer incomplete: 0x%x\n", status);
+        PortLog3D("[render3d] near shadow framebuffer incomplete: 0x%x\n", status);
         return false;
     }
     sNearShadowCreated = true;
@@ -929,7 +930,7 @@ void ProbeLightBudget(const GLFuncs& gl)
     int slotsWanted = kLampShadowSlots;
     slotsWanted = EnvCount("REG2_3D_LAMPSLOTS", slotsWanted);
     sLampSlotCount = slotsWanted < 1 ? 1 : (slotsWanted > kLampShadowSlots ? kLampShadowSlots : slotsWanted);
-    fprintf(stderr,
+    PortLog3D(
             "[render3d] light budget: %d dynamic lights (block %d bytes, %d fragment uniform vectors), %d lamp slots\n",
             sDynLightCount, static_cast<int>(blockBytes), static_cast<int>(fragmentVectors), sLampSlotCount);
 }
@@ -1215,7 +1216,7 @@ bool CreateLampTarget(const GLFuncs& gl)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        fprintf(stderr, "[render3d] lamp shadow framebuffer incomplete: 0x%x\n", status);
+        PortLog3D("[render3d] lamp shadow framebuffer incomplete: 0x%x\n", status);
         return false;
     }
     for (int slot = 0; slot < kLampShadowSlots; slot++)
@@ -1267,7 +1268,7 @@ bool CreateTarget(const GLFuncs& gl)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        fprintf(stderr, "[render3d] framebuffer incomplete: 0x%x (%s)\n", status, sColourHdr ? "half floats" : "8 bits");
+        PortLog3D("[render3d] framebuffer incomplete: 0x%x (%s)\n", status, sColourHdr ? "half floats" : "8 bits");
         if (sColourHdr)
         {
             sHdrRefused = true;
@@ -1346,7 +1347,7 @@ bool CreateReflectionTarget(const GLFuncs& gl)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        fprintf(stderr, "[render3d] reflection framebuffer incomplete: 0x%x\n", status);
+        PortLog3D("[render3d] reflection framebuffer incomplete: 0x%x\n", status);
         return false;
     }
     sReflectionCreated = true;
@@ -3367,7 +3368,7 @@ void DrawCloudMap(const GLFuncs& gl)
         }
         if (!sCloudMapReady)
         {
-            fprintf(stderr, "[render3d] no cloud shadows: their map could not be made\n");
+            PortLog3D("[render3d] no cloud shadows: their map could not be made\n");
         }
     }
     const Sun sun = EffectiveSun();
@@ -3685,7 +3686,7 @@ bool RunTaa(const GLFuncs& gl, bool gathered)
     if (!sTaaProgram.mOk || !sJoinProgram.mOk || sTaaGlRefused)
     {
         sTaaGlRefused = true;
-        fprintf(stderr, "[render3d] no temporal anti-aliasing: its program or its half-float pictures are refused\n");
+        PortLog3D("[render3d] no temporal anti-aliasing: its program or its half-float pictures are refused\n");
         return false;
     }
     float rows[kTaaRows][4];
@@ -4206,7 +4207,7 @@ bool EnsureGather(const GLFuncs& gl)
         }
         else
         {
-            fprintf(stderr, "[render3d] no light gather: its shaders did not build\n");
+            PortLog3D("[render3d] no light gather: its shaders did not build\n");
         }
     }
     if (!sGatherProgram.mOk || !sBlurProgram.mOk || !sReduceProgram.mOk)
@@ -4257,7 +4258,7 @@ bool EnsureGather(const GLFuncs& gl)
     }
     if (!sGatherReady)
     {
-        fprintf(stderr, "[render3d] no light gather: the driver cannot draw into half-float pictures\n");
+        PortLog3D("[render3d] no light gather: the driver cannot draw into half-float pictures\n");
     }
     return sGatherReady;
 }
@@ -5785,13 +5786,13 @@ bool SharedFrameWanted()
         const HMODULE ntdll = GetModuleHandleA("ntdll.dll");
         if (ntdll && ::GetProcAddress(ntdll, "wine_get_version"))
         {
-            fprintf(stderr, "[render3d] shared frame: off under Wine, frames come back by readback\n");
+            PortLog3D("[render3d] shared frame: off under Wine, frames come back by readback\n");
             return false;
         }
 #endif
         if (!PortVk3D::SharesGlDevice())
         {
-            fprintf(stderr, "[render3d] shared frame: OpenGL runs on another GPU, frames come back by readback\n");
+            PortLog3D("[render3d] shared frame: OpenGL runs on another GPU, frames come back by readback\n");
             return false;
         }
         return true;
@@ -6078,7 +6079,7 @@ void PumpModelShots()
         if (sFailures >= 5)
         {
             sFailures = 0;
-            fprintf(stderr, "[render3d] the Vulkan renderer keeps failing: OpenGL from here on\n");
+            PortLog3D("[render3d] the Vulkan renderer keeps failing: OpenGL from here on\n");
             PortOptions3D::VulkanFailed();
             sVkFrameLastOk = false;
             if (!PortVR::HoldsVulkan()) // the headset's session ends first, then it stops the renderer itself
@@ -6159,7 +6160,7 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
                   sEglImageTargetTexture2D && sGetCurrentDisplay() && sGetCurrentContext();
         const char* pEglExt = (sQueryString && sGetCurrentDisplay) ? sQueryString(sGetCurrentDisplay(), 0x3055) : nullptr;
         sHaveModifiers = pEglExt && strstr(pEglExt, "EGL_EXT_image_dma_buf_import_modifiers");
-        fprintf(stderr,
+        PortLog3D(
                 "[render3d] shared frame: EGL dma-buf import %s (eglCreateImageKHR %s, glEGLImageTargetTexture2DOES "
                 "%s, GL_OES_EGL_image %s, EGL_EXT_image_dma_buf_import %s, modifiers %s)\n",
                 sUsable ? "usable" : "not available", sCreateImageKhr ? "yes" : "no",

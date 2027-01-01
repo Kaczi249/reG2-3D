@@ -41,15 +41,15 @@ def dome(car, x0, half, z0, z1, height):
     car.m.grid("car_paint", top, uv=car.sheet("hood", top.reshape(-1, 3)).reshape(15, 11, 2), flip=_down(top))
 
 
-def roof_panel(car, half, z0, z1, height):
-    """The middle of the roof, pressed up by a step: level on top, its four edges short and round."""
-    pts, _ = grid_on(car, 0, half, z0, z1, 40, 40)
+def roof_panel(car, half, z0, z1, height, x0=0, role="roof", r=.011):
+    """A field of the roof (or the bonnet), pressed up by a step: level on top, its four edges short and round."""
+    pts, _ = grid_on(car, x0, half, z0, z1, 40, 40)
     k = np.array([0, 1, 2, 3, 5, 9, 14, 20, 26, 31, 35, 37, 38, 39, 40])
     pts = pts[k][:, k]
-    edge = lambda x: smoothstep(0, .011, x)
-    rise = height * edge(half - np.abs(pts[..., 0])) * edge(np.minimum(pts[..., 2] - pts[:1, :, 2], pts[-1:, :, 2] - pts[..., 2]))
+    edge = lambda x: smoothstep(0, r, x)
+    rise = height * edge(half - np.abs(pts[..., 0] - x0)) * edge(np.minimum(pts[..., 2] - pts[:1, :, 2], pts[-1:, :, 2] - pts[..., 2]))
     top = pts + UP * (rise - .0008)[..., None]
-    car.m.grid("car_paint", top, uv=car.sheet("roof", top.reshape(-1, 3)).reshape(len(k), len(k), 2), flip=_down(top))
+    car.m.grid("car_paint", top, uv=car.sheet(role, top.reshape(-1, 3)).reshape(len(k), len(k), 2), flip=_down(top))
 
 
 def roof_lamps(car, x, z, up, r=.0085):
@@ -77,7 +77,8 @@ def nose_badge(car, share):
 
 def mascot_z(car):
     """The Zaibatsu's Z standing on the nose, over the pale star the sprite draws there."""
-    p, _ = car.hull.top_y(0, car.hull.zn + .030)
+    g = car.st["grille"]
+    p, _ = car.hull.top_y(0, car.st["z"](g[3]) if g and g[0] == "shell" else car.hull.zn + .030)
     lathe(car.m, "car_chrome", p, UP, [(.0085, -.004), (.0080, .0035), (.0035, .0060), (.0030, .0120)], 12, crease=(1,))
     c = p + UP * .026
     for a, b in (((-.0135, .0125), (.0135, .0125)), ((-.0110, .0100), (.0110, -.0100)), ((-.0135, -.0125), (.0135, -.0125))):
@@ -146,13 +147,59 @@ def fins(car, height):
         sweep(car.m, "car_chrome", (g[:, 2] + g[:, 3]) / 2, (0, 1, 0), circle(.0022, 5))
 
 
-def nostrils(car, row, col):
-    st = car.st
-    z = st["z"](row)
+def slot(car, x0, half, z0, z1, lip=.0042):
+    """An opening let into a panel: a dark ground in a raised painted rim."""
+    pts, nrm = grid_on(car, x0, half, z0, z1, 6, 10, .0022)
+    car.m.grid("car_trim", pts, nrm)
+    rim = np.concatenate([pts[0], pts[1:, -1], pts[-1, -2::-1], pts[-2:0:-1, 0]])
+    n = np.concatenate([nrm[0], nrm[1:, -1], nrm[-1, -2::-1], nrm[-2:0:-1, 0]])
+    had = len(car.m.parts.get("car_paint", ()))
+    sweep(car.m, "car_paint", rim, unit(n), circle(lip, 6), closed=True)
+    v = car.m.parts["car_paint"]
+    for i in range(had, len(v)):
+        p, q, _ = v[i]
+        v[i] = (p, q, car.sheet("plan", p))
+
+
+def roof_pods(car):
+    """The SWAT van's cab: on either side a red light with a blue one behind it, on one dark foot."""
+    st, h, m = car.st, car.hull, car.m
     for s in (1, -1):
-        p, n = car.hull.top_y(s * col * st["cx"], z)
-        lathe(car.m, "car_trim", p + n * .0034, n, [(.016, 0), (.0004, 0)], 14)
-        lathe(car.m, "car_paint", p, n, [(.021, -.003), (.0195, .004), (.0165, .0045), (.0155, .002)], 14, uv=car.sheet("plan", p)[0])
+        x = s * 9 * st["cx"]
+        y = h.top_y(x, st["z"](56))[0][1]
+        rounded_box(m, "car_trim", (x, y + .002, st["z"](56)), (10 * st["cx"], .014, 18.5 * st["cz"]), .004)
+        for r, c in ((51.7, "red"), (60.3, "blue")):
+            rounded_box(m, "car_beacon_" + c, (x, y + .018, st["z"](r)), (8 * st["cx"], .026, 7.6 * st["cz"]), .008)
+
+
+def roof_domes(car):
+    """Two polished domes in dark rings on a tractor's cab."""
+    st, h, m = car.st, car.hull, car.m
+    for s in (1, -1):
+        p, _ = h.top_y(s * 13 * st["cx"], st["z"](53))
+        r = 6.6 * st["cz"]
+        lathe(m, "car_trim", p, UP, [(r * 1.10, -.014), (r * 1.10, .005), (r * .90, .007)], 20, crease=(1,))
+        lathe(m, "car_chrome", p, UP, [(r * .92, .002), (r * .88, .012), (r * .66, .024), (r * .34, .031), (.0004, .033)], 20)
+
+
+def roof_tanks(car):
+    """Two long polished air cylinders lying along a tractor's roof."""
+    st, h, m = car.st, car.hull, car.m
+    a, b, r = st["z"](41), st["z"](65), 3.6 * st["cx"]
+    for s in (1, -1):
+        x = s * 19 * st["cx"]
+        y = max(h.top_y(x, z)[0][1] for z in np.linspace(a + .02, b - .02, 7)) + r * .72
+        ln = b - a
+        lathe(m, "car_chrome", (x, y, a), (0, 0, 1), [(.0004, 0), (r * .55, .004), (r * .92, .014), (r, .026), (r, ln - .026), (r * .92, ln - .014), (r * .55, ln - .004), (.0004, ln)], 16)
+        for t in (.25, .75):
+            rounded_box(m, "car_trim", (x, y - r * .55, a + ln * t), (r * 2.15, r * 1.3, .012), .003)
+
+
+def nostrils(car, r0, r1, c0, c1):
+    """Two broad openings across the bonnet, rows and columns as the sprite has them."""
+    st = car.st
+    for s in (1, -1):
+        slot(car, s * (c0 + c1) / 2 * st["cx"], (c1 - c0) / 2 * st["cx"], st["z"](r0), st["z"](r1))
 
 
 def wing(car, r0, r1):
@@ -206,16 +253,18 @@ def lightbar(car, z=None, half=None, colours=("beacon_red", "beacon_blue")):
     if st["roof_light"]:        # the game's own patch says where the siren is and how wide
         z, half = st["roof_light"][0], min(st["roof_light"][1], st["roof_w"] * .95)
     p, n = h.top_y(0, z)
-    if st.get("siren_pods"):    # as the sprite draws it: four round pods about a dark box, blue left and red right
-        q, _ = h.top_y(half * .62, z)
-        y = max(p[1], q[1]) + .004
-        rounded_box(m, "car_trim", (0, y + .004, z), (half * .80, .020, .088), .004)
+    if st.get("siren_pods"):    # as the sprite draws it: four square lamps about a dark box, red left and blue right
+        cx, cz = st["cx"], st["cz"]
+        y = min(h.top_y(half * .72, z + d * cz)[0][1] for d in (-10, 0, 10))
+        top = max(p[1], y) + .009
+        rounded_box(m, "car_trim", (0, (y + top) / 2, z), (11 * cx, top - y + .010, 24 * cz), .005)
+        rounded_box(m, "car_chrome", (0, top + .003, z), (4 * cx, .010, 20 * cz), .003)
         for s in (1, -1):
-            for dz in (-.027, .027):
-                c = np.array([s * half * .66, y - .010, z + dz])
-                rounded_box(m, "car_trim", (s * half * .42, y + .002, z + dz), (half * .40, .008, .012), .002)
-                lathe(m, "car_chrome", c, UP, [(.0225, -.006), (.0225, .010), (.0205, .012)], 16, crease=(1,))
-                lathe(m, "car_" + colours[0 if s < 0 else 1], c + UP * .012, UP, [(.0200, 0), (.0200, .010), (.0165, .0185), (.0085, .0230), (.0004, .0240)], 16)
+            rounded_box(m, "car_trim", (s * half * .52, y + .002, z), (half * .90, .014, 7 * cz), .003)
+            for dr in (-7.4, 7.4):
+                c = np.array([s * half * .72, y, z + dr * cz])
+                rounded_box(m, "car_trim", c + UP * .001, (9.6 * cx, .016, 9.6 * cz), .003)
+                rounded_box(m, "car_" + colours[0 if s < 0 else 1], c + UP * .020, (8.4 * cx, .028, 8.4 * cz), .008)
         return
     y = p[1] + .010
     rounded_box(m, "car_trim", (0, y - .002, z), (half * 2, .008, .036), .003)
@@ -270,7 +319,9 @@ def aerial(car, x=None, z=None, h_=.085):
 
 def medic(car):
     st = car.st
-    lightbar(car, st["zh"] + .045, st["roof_w"] * .75, ("beacon_red", "beacon_amber"))
+    lightbar(car, st["zh"] + .045, st["roof_w"] * .75, ("beacon_red", "beacon_red"))
+    for s in (1, -1):       # two small lamps over the tail door
+        beacon(car, s * 14 * st["cx"], st["z"](165), "car_beacon_red", .010)
 
 
 def ribs(car, count):
@@ -439,6 +490,11 @@ def add(car):
     for x, w, a, b, up in st.get("blisters", ()):
         for s in (1, -1):
             blister(car, s * x, w, a, b, up)
+    for x, w, a, b, up in st.get("panels", ()):     # likewise, but level on top with a short round edge
+        for s in (1, -1):
+            roof_panel(car, w * cx, z(a), z(b), up, s * x * cx, "hood", .016)
+    for x, w, a, b in st.get("slots", ()):
+        slot(car, x * cx, w * cx, z(a), z(b), .003)
     for x, w, a, b, up in st.get("domes", ()):      # columns, half width, rows
         for s in (1, -1):
             dome(car, s * x * cx, w * cx, z(a), z(b), up)
@@ -481,4 +537,5 @@ def add(car):
     if st.get("gun"):
         gun(car)
     for k in st["extras"]:
-        {"lightbar": lightbar, "taxi": taxi, "aerial": aerial, "medic": medic, "dish": dish, "bed": bed, "hatches": hatches, "apc": apc, "rear_doors": rear_doors, "airhorns": airhorns, "spare": spare}[k](car)
+        {"lightbar": lightbar, "taxi": taxi, "aerial": aerial, "medic": medic, "dish": dish, "bed": bed, "hatches": hatches, "apc": apc, "rear_doors": rear_doors, "airhorns": airhorns, "spare": spare,
+         "roof_pods": roof_pods, "roof_domes": roof_domes, "roof_tanks": roof_tanks}[k](car)

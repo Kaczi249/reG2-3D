@@ -167,7 +167,13 @@ The log is `reG23D.log` (a network server's: `reG23D-server.log`): the start-up 
 errors, message boxes and, on Windows, the crash report. It is written in `RECOMPLAUNCHER_DATA` when that is set, else next to
 the executable when that folder is writable, else in the per-user folder, from the 3D view's first line, an error message or
 a crash on; an error message gives its path. Each start writes it anew and keeps the last crash report of an earlier start at its
-top.
+top; the start before it stays beside it as `reG23D-previous.log`.
+
+A line is `[  12.343] INFO  [render3d] text`: the seconds since the start, the level (`INFO`, `WARN`, `ERROR`), the part of the
+program, the text. To find what went wrong, search for `WARN` and `ERROR`; the last line counts them. A line that repeats is
+written once, with how often it came. The top tells the version, the system, the graphics driver, the screens and the 3D
+version's settings (numbers only: no names, no addresses typed in). In a game it also tells the frame rate every minute, each stall of over a
+second and, four seconds after he got into a car, which displays its dashboard has and whether they are lit.
 
 Without the data there, a message box names what the setup reads (`kSourceKinds` in `setup/install.hpp`)
 and offers three choices:
@@ -478,9 +484,9 @@ The releases are 64-bit:
   The app is signed ad hoc, not notarized: the first start needs a right click, Open (or
   `xattr -dr com.apple.quarantine reG2.app`). Not tested on a Mac yet.
 
-<!-- reG2-3D (turn 1084): the default version is the release tag's -->
+<!-- reG2-3D (turn 1195): the default version is version.txt's -->
 The file names carry no version, so `releases/latest/download/<name>` always gives the newest. The version
-is CMake's `GTA2_VERSION` (by default the last release's tag, `0.1.3` on it and `0.1.3-dev` after it; `build.sh` and `flatpak.sh` take `$GTA2_VERSION`, a tag
+is CMake's `GTA2_VERSION` (by default the number in `version.txt`; `build.sh` and `flatpak.sh` take `$GTA2_VERSION`, a tag
 such as `v0.2.0` in CI): the start menu's corner, the Windows file version, the macOS bundle's, and the
 AppStream release, dated the day it is packaged.
 

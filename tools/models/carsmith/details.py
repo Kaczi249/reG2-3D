@@ -112,7 +112,7 @@ def board(car):
         x = np.minimum(x, np.percentile(x, 60))
         pts = np.stack([s * (x - .016), np.full(12, y), z], 1)
         # (turn 1153: a beam of bright metal with a dark tread, as under the doors of the official Cop Car)
-        sweep(m, "car_chrome", pts - [0, .0030, 0], UP, rrect(.0160, .0085, .0022, 1))
+        sweep(m, "car_chrome", pts - [0, .0030, 0], UP, rrect(.0160, .0085, .0022, 1) if not st.get("big_board") else rrect(.0170, .0150, .0040, 1))
         for k in (-.006, .001, .008):
             sweep(m, "car_trim", pts + [s * k, .0060, 0], UP, rrect(.0020, .0014, .0004, 1))
 
@@ -294,9 +294,7 @@ def blocks(car):
     st, h, m = car.st, car.hull, car.m
     mat, y, bh, bd = st["bumper"]
     for s in (1, -1):
-        had = len(m.parts.get(mat, ()))
-        rounded_box(m, mat, (s * h.We0 * .70, y * st["H"] + .004, -car.o.L / 2 + .024), (h.We0 * .42, bh * 1.75, .046), .007, uv=(.5, .5) if mat == "car_bumper" else None)
-        m.shy += [(mat, k) for k in range(had, len(m.parts[mat]))]
+        rounded_box(m, mat, (s * h.We0 * .70, y * st["H"] + .004, -car.o.L / 2 + .028), (h.We0 * .50, bh * 2.5, .060), .011, uv=(.5, .5) if mat == "car_bumper" else None)
 
 
 def rivets(car):

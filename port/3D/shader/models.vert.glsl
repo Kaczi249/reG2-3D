@@ -187,7 +187,7 @@ void main()
 // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
 // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.
   vPaintLocal = local;
-  if (uAttach > 0.5 && uAttach < 1.5)
+  if ((uAttach > 0.5 && uAttach < 1.5) || uSkinned > 0.5) // a body's hair (turn 1204) rides with the head the same way
   {
     vPaintLocal = aPos; // the grain of a held gun is laid on the gun: taken after the hand it slid over it as the hand moved
   }

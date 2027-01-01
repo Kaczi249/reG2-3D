@@ -4909,3 +4909,172 @@ programs down with them. The same message ended several games of parallel test r
 Run test games that use OpenGL one at a time, or on the integrated card (`DRI_PRIME=pci-0000_7b_00_0`), where a reset leaves the desktop alone.
 **Also.** `tools/vr/mock_runtime.cpp` had no `xrGetCurrentInteractionProfile`, which the game calls since turn 1183, so the pretended runtime turned the game away; real runtimes all have it.
 The portable Linux package then ran with it on OpenGL and OpenGL ES: 1788 frames each, 0 errors.
+
+## Turn 1192 — The player keeps his head in a mission's disguise
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `port/3D/frame3d.cpp`
+- **Verified:** hidden OpenGL games with the missions' own command (`PED_GRAPHIC`) put into a copy of the level script: the player's own look, the prisoner's (22, character body) and the policeman's (0, cop body), each with CHARACTER MODEL CLASSIC and NEW, from the front and behind. At the wheel the same function is used; that was not looked at, and the mission was not played through.
+
+**Problem.** `ste_rh2` dresses the player as a prisoner and then as a policeman. The clothes changed, but so did the man: his skin came from the disguise's sprite (0.62 0.39 0.23 in place of 0.86 0.65 0.54), and with CHARACTER MODEL NEW he got the face and the haircut of CLASSIC, as these went by the jacket he had on.
+**Fix.** `PedHeadLook` goes by the option (`PortSettings::HeroJacket`), and `KeepHeroHead` gives the player's body, on foot and in a car, the skin and the hair of his own look. Not in a network game, where the look is the player's own.
+
+## Turn 1193 — Holes in the dashboards, the heroes' faces, the gun on the strap, a log that helps
+
+- **Date:** 2027-01-01
+- **Area:** cars | peds | diagnostics
+- **Files:** `tools/models/carsmith/interior.py`, `assets/models/cars/`, `tools/models/blender/build_ped.py`, `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb`, `port/3D/frame3d.cpp`, `models3d_draw.cpp`, `diag3d.inl`, `log3d.hpp`, `pass3d.cpp`, `vk3d.cpp`, `shader_common.cpp`, `port/compat/src/log.cpp`, `registry.cpp`, `main.cpp`, `crash_win32.cpp`
+- **Verified:** rays from the driver's eye in every car; cabins of cars 11 and 41 in hidden games. Peds in hidden games: the own look and the scientist (7) with CLASSIC and NEW, the prisoner (22) with CLASSIC, the policeman (0) with both; the gun also on Vulkan with a weapon in the hand. The log on OpenGL and Vulkan, with a shader made to fail. No mission was played through.
+
+**Dashboards.** Parts of the dashboard's top that stood out of the shell were dropped as whole faces and left black holes at the foot of the windscreen. `settle_under` lowers them instead; 65 cars rebuilt.
+**The report of black displays** was not reproduced. The log now tells, for the car he got into, which displays it has, whether they were drawn and how brightly.
+**The scientist** (`ste_zm2`, remap 7) put a mask over the player's face. The player keeps his own face now (`kPedOwnFace`).
+**Faces.** Both heroes: a smaller nose, more open eyes, calmer folds, hair that grows out of the skin.
+**The strap.** His sprite carries a short submachine gun on it, not a bag: two stubs, grip and magazine. CLASSIC has it now.
+**The log.** Time, level and part in columns, repeats counted, the previous start kept, the system and the settings at the top. Shader, framebuffer and Vulkan failures went only to stderr before, where no player sees them.
+**Also.** `GL_TEXTURE_LOD_BIAS` is no longer set on OpenGL ES, which has none (error 0x0500 at every start).
+**Open.** One `glDrawArraysInstanced` at the start of an OpenGL game answers 0x0502; nothing is missing from the picture.
+
+## Turn 1194 — The arm with a weapon hangs at rest, for every weapon
+
+- **Date:** 2027-01-01
+- **Area:** peds | weapons
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`
+- **Verified:** hidden games: all eleven hand weapons (0 to 10) at rest from behind, the side and the front with CLASSIC; the molotov, the grenade, the pair, the launcher, the SMG and the pistol with NEW; seven of them jogging and aiming with CLASSIC; `gripcheck.py` in first person; the `ctest` suite. Not looked at in a headset.
+
+**Problem.** Turn 1189 did not finish it: the elbow of the arm with a gun still stood out to the side, most with the pistol, the SMGs, the launcher and the pair. The molotov and the grenade were held out before him.
+**Cause.** The pose was right, but `HandToGun` then brought the hand to the place the gun had, and the arm solver had to put the elbow out to get it there. The electro baton, which is not fitted to the hand, hung well.
+**Fix.** At rest it goes the other way round: the arm hangs as posed and the gun goes along with the hand, in the same fitted grip (`hangs` in `HandToGun`). It blends back to the old way as the gun comes up, so aim and muzzle are unchanged. The grenade hangs in the hand; the lit bottle stays upright with the elbow at the ribs (`thrownArm`, `thrownElbow`). Both come up while he aims (`mThrowReady`).
+**Not changed.** Pedestrians carry a gun half raised, as before: they have no rest hold.
+
+## Turn 1195 — The version is 0.3.1, and comes from a file
+
+- **Date:** 2027-01-01
+- **Area:** build
+- **Files:** `port/version.txt`, `tools/build.sh`, `port/CMakeLists.txt`, `port/android/app/build.gradle.kts`, `.github/workflows/web.yml`
+- **Verified:** the version in the Linux binary and in the APK. The web workflow was not run.
+
+**Problem.** After release 0.3.0 the menu of a local build said 0.2.1-dev.
+**Cause.** The version came from `git describe`. The fork's tag `v0.3.0` was only on GitHub; the checkout's own `v0.3.0` is upstream reG2's, of 2026-11-16, and not in the fork's first-parent line. Fetching does not replace a tag that exists.
+**Fix.** The number is in `port/version.txt` now. A release built from a tag in CI still takes the tag's.
+
+## Turn 1196 — The rocket launcher clear of the body, the heroes' faces again
+
+- **Date:** 2027-01-01
+- **Area:** peds | weapons
+- **Files:** `port/3D/models3d_draw.cpp`, `models3d_draw.hpp`, `frame3d.cpp`, `tools/audit/gunclear.py`, `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `assets/models/peds/`
+- **Verified:** `gunclear.py` on the launcher standing, aiming, jogging, starting and stopping with CLASSIC and NEW in hidden games; `gripcheck.py` in first person, 0 of 16 past the limits; pictures of both heads in the street at noon and in the evening. Not looked at: pedestrians with a launcher, a headset.
+
+**The launcher.** Outside first person the tube went through the trunk: 73 mm deep standing, 49 mm aiming, up to 49 mm jogging. Now 0 mm in all of them. One moment of NEW's start into a jog has it 21.5 mm in the rolled sleeve.
+**Fix.** At rest the arm turns the tube away from the body (`kTubeRest`); carried and aimed it lies on the shoulder beside the head, and between the two it goes round the ribs (`HandToGun`).
+**The faces.** The hair was a smooth cap with a toothed edge, the brows thin black strokes set high at their ends, the eyes black, CLASSIC's stubble a red patch.
+**Fix.** The hair fades into the skin (`hair_fade`), CLASSIC's cut has locks, the brows are straight, close over the eyes and thin at their edges, dark-haired people have brown irises, the stubble is weaker, the nose shorter, CLASSIC's jaw less wide. The brows and irises changed on every pedestrian, so all four models were built again.
+
+## Turn 1197 — Cars: rectangular windscreens, headlights at the front, Big Bug and Cop Car after their pictures
+
+- **Date:** 2027-01-01
+- **Area:** cars
+- **Files:** `tools/models/carsmith/` (`car.py`, `hull.py`, `styles.py`, `parts.py`, `extras.py`, `details.py`, `trucks.py`, `footprint.py`, `belly.py`, `lacquer.py`, `lacquer.json`, `compare.py`), `assets/models/cars/`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** `carcheck.py` and `cabincheck.py` 0 flagged; `pixelcheck.py` 1193 pixels missing and 1313 extra (1217 and 1376 before); rendered sheets of the fleet; Cop Car, Big Bug, Miara, Fire Truck and SWAT Van in a hidden game at noon; the `ctest` suite. The view through four windscreens (19, 45, 46, 50) got 10 to 20 points narrower, still within the check. Not looked at: the first-person view by eye, damage, a phone
+
+**Windscreens.** They were trapezoids with drooping lower corners. Every car's pane is now cut with a level head and sill and nearly upright sides.
+**Headlights.** Several cars had them far up the bonnet (Big Bug, Morton, Sports Limousine, Michelli, Miara). They stand at the row the game lights.
+**Big Bug.** Its body had been stretched to the width of its tyres. It is a round Bug body now, with a waist, between big tyres standing outside the wings, a domed bonnet with the bright strip, and a short bumper.
+**Cop Car.** After the official render: two raised fields on the bonnet, white down round a narrower, taller grille, white window frames, big blocks on the bumper, a heavy running board; four square siren lamps, red left and blue right, as in the sprite.
+**Misread from the sprites, corrected.** Miara and Meteor: two wide dark slots, not round holes. SWAT Van: the red and blue lamps on the cab were missing. Fire Truck: two great red lamps on the cab, not four small amber ones. Truck Cab: two domes, Truck Cab SX: two long cylinders, where both had horns. Medicar: no scoop on the bonnet, all roof lamps red, two small ones over the tail door. Karma Bus: the dark slot over the windscreen, the orange of its roof strip. Minx: a slot, not a scoop.
+**The Meteor's nose** had two deep clefts beside the bonnet: the bow of its windscreen reached past the nose (`hull.py`).
+**The checking tool.** `compare.py` drew the model mirrored beside the sprite. `pixelcheck.py` and `belly.py` still compare mirrored pictures; only sprites that are not symmetric notice.
+
+## Turn 1198 — CLASSIC hero's hair: dark brown, and the sprite's cut
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `port/3D/frame3d.cpp`, `assets/models/peds/ped_*.glb`, `docs-3d/models-kb/06-peds.md`
+- **Verified:** hidden game, noon and 17 h, CLASSIC from seven sides and NEW from the front; 13/13 ctest
+
+**Problem.** CLASSIC's hair looked black, and his cut was a close cap with square, receding temples. His sprite (block 158, remap 25)
+has dark brown hair, (17, 10, 4) to (42, 25, 0), with a straight hairline and hair down to the ears.
+**Fix.** Hair cut 9 is a new `hair_mass` (`_CROP_EDGE`, `_crop_flow`, `_crop_volume`): 260 broad locks combed forward, a low rounded
+hairline, sideburns to the ears. `hair_fade` follows the new edge. `DressHero` gives him 0.210, 0.125, 0.060: the sprite's brown, lifted
+as his skin is. A disguise takes it over through `KeepHeroHead` (by the code; not looked at in this turn). All four body files are rebuilt.
+NEW's cut and colour are as they were.
+
+## Turn 1199 — Grilles and bumpers for the cars that had none
+
+- **Date:** 2027-01-01
+- **Area:** cars
+- **Files:** `tools/models/carsmith/styles.py`, `tools/models/carsmith/car.py`, 13 files in `assets/models/cars/`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** `carcheck.py` and `cabincheck.py` 0 flagged; `pixelcheck.py` on the 13 cars 244 pixels missing and 191 extra (225 and 157 before); rendered sheets of the fleet; Miara, Meteor and U-Jerk Truck in a hidden game; 13/13 ctest. The jeeps' rear bumper was seen in the renders only
+
+**Problem.** Eight cars had no grille, four no bumper at all, the two Land Roamers none at the back.
+**Fix.** Grilles: Bug (8), Dementia (29), Miara (37), Big Bug (38), Stinger (46), Meteor (47, 48), U-Jerk Truck (69, between its inner lamps).
+Front and rear bumpers: GT-A1 (19), Miara, both Meteors. Land Roamer and Armed Land Roamer (30, 22): a rear bumper in two halves beside the
+spare wheel (`rear_split`). The grilles of the Schmidt (36) and the Jagular XK (82) were too small to see and are larger.
+Wrecks, trailers, the tank and the rail stock stay as they were.
+
+## Turn 1200 — CLASSIC hero: the receding temples are back
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_*.glb`, `docs-3d/models-kb/06-peds.md`
+- **Verified:** hidden game, noon and 17 h, CLASSIC from four sides; 13/13 ctest
+
+**Problem.** Turn 1198 closed the temples of hair cut 9. The owner's word is that the CLASSIC hero has them receding.
+**Fix.** `_CROP_EDGE` climbs to 0.0271 at the temples and leaves a rounded tuft (0.0200) in the middle of the forehead. The dark brown, the
+fullness and the sideburns of turn 1198 stay. All four body files are rebuilt.
+
+## Turn 1201 — Z-Type: a large radiator drawn up over the bonnet
+
+- **Date:** 2027-01-01
+- **Area:** cars
+- **Files:** `tools/models/carsmith/parts.py`, `car.py`, `extras.py`, `styles.py`, `assets/models/cars/car_070.glb`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** `carcheck.py` and `cabincheck.py` on car 70, 0 flagged; model laid over the sprite with `compare.py`; renders and a hidden game; 13/13 ctest
+
+**Problem.** The Z-Type had a small grille on the face of its nose. Its sprite has a silver arrow there (palette indices 1-18): 11 pixels wide,
+its arms reaching back to row 8, its point running into the bright strip down the bonnet.
+**Fix.** A new grille kind `shell` (`parts.shell_grille`): up the face, over the lip and on along the bonnet, half width .060 at the foot and .082 at
+the rear edge, in a heavy chrome shell with a swept rear edge. The Z stands on its rear edge, the strip starts there, the bonnet's shut line behind it.
+
+## Turn 1202 — Cars and people take the light as their Blender renders do
+
+- **Date:** 2027-01-01
+- **Area:** rendering | cars | peds
+- **Files:** `port/3D/shader/models.frag.glsl`, `port/3D/models3d_draw.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden games beside Cycles renders of the same models: car 1 and the hero at 10 h on Vulkan, with PATH TRACING and on OpenGL (integrated card); fourteen more cars by day or at 22 h on Vulkan. Frame rate beside the old binary, four runs each: 225 to 244 against 203 to 241, no difference to measure. Not looked at on a phone or in a headset.
+
+**Problem.** The owner: cars and people look better in Blender than in the game. Side by side the light was less to blame than the materials: pink
+chrome (its colour came from the palest pixels of the sprite), violet headlamps, milky windows, paint with little shine, hair and leather as dull as
+cloth, a body lit nearly the same all round.
+**Fix.** In `models.frag.glsl`, with MODERN LIGHTING only: a car's metal is steel that mirrors the sky and the street (a strong colour, gold or a painted
+rim, stays the sprite's); headlamps are clear glass; a window is dark straight on and a mirror at its edge; the varnish is mixed as light, so it may have
+more of its Fresnel at the edges and nothing of the wax of turn 1027 straight on; half the dirt; a broad shine of the paint. People: sky and
+sun are added as light, skin is a little glossier, and hair, leather and eyes have a shine of their own (`ComputeGpuLook`).
+**Not changed.** The map, its lamps, the sun and the brightness of the streets. There is no switch for the old look.
+
+## Turn 1203 — CLASSIC hero after GTA2's cover: the glare, the jaw, a shorter crop
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `tools/models/blender/build_ped.py`, `assets/models/peds/ped_*.glb`, `docs-3d/models-kb/06-peds.md`
+- **Verified:** Blender heads beside the cover picture; hidden game at noon and 17 h, CLASSIC from four sides; 13/13 ctest
+
+**Problem.** The owner gave the picture of GTA2's cover: CLASSIC's face was too calm and his hair too thick beside it.
+**Fix.** Face 8: brows drawn down to the nose and up at the outer end, furrows between them, narrower eyes, the corners of the mouth down, deeper folds,
+a broader nose, jaw and chin (`FACE_TRAITS`, `JAWS[3]`). Hair 9: a close crop, 620 short locks, thin where it begins; the receding temples stay, the
+tuft between them is higher. NEW's face and hair are as they were.
+
+## Turn 1204 — Hair without gloss: strands, curls and stubble
+
+- **Date:** 2027-01-01
+- **Area:** rendering | peds
+- **Files:** `port/3D/shader/models.frag.glsl`, `models.vert.glsl`, `port/3D/models3d_draw.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden games with the hero wearing all eleven haircuts at 10 h on Vulkan, some at 16 h on OpenGL and at 22 h on Vulkan; passers-by from nearby; the head filling the screen with the afro: 403 to 420 frames a second against 407 to 415. Haircuts 8 and 9 with PATH TRACING; 13/13 ctest. Beards close up and a phone were not looked at.
+
+**Problem.** The owner: hair should have no gloss, it looks like plastic, and the cuts could be better altogether. Turn 1202 had given it a shine, and a cut is
+a smooth shell under it.
+**Fix.** No gloss. The shader draws the hair on the shell: locks and strands with a relief, a tone for each and an outline that frays; the buzz cut is
+stubble, the afro curls. The combed cuts (0, 1, 8, 10) have only a flat uv, which made a plank of them: their strands fall from the crown round the
+axis of the head. The watch cap and the cap are knitted cloth. The fade along the heroes' hairline ends in the hair's own colour instead of a black line.
+The pattern goes by the rest pose, so it rides with the head.
+**Not changed.** The meshes of the cuts, as `build_ped.py` was being worked on at the time.

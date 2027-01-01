@@ -303,9 +303,12 @@ def fire(c):
         for r in (130, 150):
             X_ = (s * 26 * cx, top - .002, z(r))
             cylinder(c, X_, UP, [(.018, 0), (.018, .014), (.012, .026), (.0003, .029)], 14, "car_beacon_amber")
-        for y1 in (47, 57):
-            q0, _ = c.hull.top_y(s * 20 * cx, z(y1))
-            pbox(c, z(y1) - .015, z(y1) + .015, .034, q0[1] - .006, q0[1] + .024, .008, s * 18 * cx, "car_beacon_amber")
+        # the two great square lamps that fill the cab's roof, each with a bar across its middle
+        y0 = min(c.hull.top_y(s * q * cx, z(r))[0][1] for q in (13, 27) for r in (43, 56))
+        y1 = max(c.hull.top_y(s * 12 * cx, z(r))[0][1] for r in (43, 50, 56))
+        pbox(c, z(40.5), z(58.5), 9.6 * cx, y0 - .010, y1 + .006, .006, s * 19.6 * cx, "car_trim")
+        for a, b in ((41.5, 48.6), (50.4, 57.5)):
+            pbox(c, z(a), z(b), 8.4 * cx, y0, y1 + .022, .010, s * 19.6 * cx, "car_beacon_red")
     apron(c, z(75), b - .002, 19 * cx, lift=.040)
     tail_end(c, e, h, .10, .17)
 
@@ -469,7 +472,7 @@ CAB = dict(tail_from_sprite=False, tail_in=.0, tail_d=.016, tail_exp=.35, tail_c
            glass_frame="car_trim", quarter_min=.10, wheel=.082, tyre=.050)
 BLIND = dict(CAB, tail_glass=None)      # the load stands right behind the cab: a rear window showed nothing but its dark front wall
 row(4, "van", (22, 28, 6), 36, 32, (22, 30), cab_end=62.5, load=bank, H=.48, H_all=.61, split_front=.008, grille=MOUTH(.10, .22, .36, 5), lamps=("round", .019, .36, .74), **BLIND)
-row(52, "van", (28, 36, 5), 36, 32, (23, 31), cab_end=71.5, load=swat, H=.48, H_all=.60, split_front=.016, grille=MOUTH(.09, .22, .34, 4), lamps=("round", .018, .34, .76), extras=("lightbar",), **BLIND)
+row(52, "van", (28, 36, 5), 36, 32, (23, 31), cab_end=71.5, load=swat, H=.48, H_all=.60, split_front=.016, grille=MOUTH(.09, .22, .34, 4), lamps=("round", .018, .34, .76), extras=("roof_pods",), **BLIND)
 row(7, "van", (46.5, 51.5, 3), 27, 23, (13, 23), cab_end=83, load=boxtruck, H=.50, H_all=.62, split_front=.005, grille=TALL(.050, .050, .0, .10, 9), nose_h=.62, cowl_h=.65,
     hood_crown=.10, lamps=("stand", .022, 10, 19), open_wheels=True, **dict(BLIND, wheel=.108, tyre=.058))
 row(17, "van", (30.5, 35, 4), 33, 27, (20, 30), cab_end=72, load=fire, H=.56, H_all=.60, split_front=.006, grille=MOUTH(.09, .24, .38, 5), lamps=("round", .019, .40, .70), **dict(BLIND, wheel=.108, tyre=.056))
@@ -477,9 +480,9 @@ row(21, "van", (40.5, 45, 3), 24, 19, (16, 24), cab_end=77, load=garbage, H=.52,
     cowl_h=.65, **dict(BLIND, wheel=.104, tyre=.056))
 row(58, "van", (25, 28.5, 2), 32, 27, (20, 28), cab_end=66, load=tow, H=.48, H_all=.53, split_front=.005, grille=MOUTH(.10, .24, .40, 5), lamps=("round", .020, .42, .72), nose_h=.58, cowl_h=.64, **CAB)
 row(63, "van", (31.5, 36, 3), 31, 27, (18, 29), cab_end=72, load=tractor, H=.54, H_all=.70, split_front=.006, grille=TALL(.085, .085, .0, .10, 9), lamps=("round", .024, .36, .82), nose_h=.60,
-    extras=("airhorns",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
+    extras=("roof_domes",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
 row(64, "van", (27, 36, 3), 32, 28, (22, 30), cab_end=73.5, load=tractor, H=.56, H_all=.70, split_front=.014, grille=MOUTH(.09, .20, .42, 7), lamps=("round", .024, .34, .78), nose_h=.60,
-    extras=("airhorns",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
+    extras=("roof_tanks",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
 for _n in (23, 24, 25, 26, 27, 85):
     row(_n, "van", (25.5, 30, 3), 38, 34, (21, 30), cab_end=63.5, load=(lambda f: lambda c: food_body(c, f))({27: icecream}.get(_n, hotdog)), H=.44, H_all=.58,
         split_front=.0125, grille=MOUTH(.10, .24, .38, 5), lamps=("round", .019, .40, .74), **dict(BLIND, wheel=.080))

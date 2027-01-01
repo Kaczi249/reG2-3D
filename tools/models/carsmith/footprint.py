@@ -126,6 +126,8 @@ def fit(car):
     for _ in range(3):
         have = envelope(m, zs, load=getattr(car, "load_z", 9.0))
         s = np.clip(np.where(have > .01, want / np.maximum(have, .01), 1), 1.0, 1.30)     # (narrower: `press`, below)
+        if hasattr(car, "hull") and car.st["body_rows"]:    # (the picture's width is its tyres', the body has its own)
+            s = np.ones_like(s)
         k = np.exp(-.5 * (np.arange(-8, 9) / 3.0) ** 2)
         s[zs > getattr(car, "load_z", 9.0) - .02] = 1.0
         edge = np.abs(zs) > hz - .024      # a bumper is one bar: its last centimetres move together

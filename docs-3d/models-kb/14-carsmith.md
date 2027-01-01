@@ -293,6 +293,12 @@ stand where the patch is. 65 vehicles have a headlight patch, 68 a brake light, 
 in a car's row (art columns) overrule the patch, 0 gives the family's place back. Height, size and kind of a lamp are
 still the family's: a patch is the lamp seen from above with its glow, which says little about either.
 
+**The row counts too** (turn 1197). The patch's row is where the lamp's glass is (`st["lamp_z"]`; `lamp_row=` overrules
+it). A ray cast at the lamp's height can pass over the nose between bonnet and wing and land far up the bonnet: the Big
+Bug's, the Morton's and the Sports Limousine's lamps stood there, a fifth of the car behind their picture. Such a lamp
+moves down the nose until the sheet is at its row, and a painted nacelle (`parts.lamp(tail=)`) bridges what is left. The
+GT-A1's, the Z-Type's and the Furore's do sit back: their patches say so.
+
 ### The sprite reader (`sprite.py`, `sprite.json`)
 
 `python3 tools/models/carsmith/sprite.py [--only ids --show] [--sheet out.png]` reads every car's sprite into `sprite.json`
@@ -475,6 +481,14 @@ glass behind thick pillars and heavy, plain metal. In `styles.py`:
   on the bumper, Taxi Xpress).
 - A forties or fifties bumper deeper than about .015 pushes the plan overlap of some cars under carcheck's .90. Make
   it taller, not deeper.
+- Every car but the wrecks, the tank and the rail stock has a grille and a bumper (turn 1199), also where the sprite draws none: the
+  Bug, Big Bug, Dementia, Stinger, Miara, both Meteors and the U-Jerk Truck have a `MOUTH`; the GT-A1, Miara and Meteors a thin low
+  bumper (height .020, depth .012), so the outline hardly moves. `rear_split` opens the rear bumper in the middle (half width in cells):
+  the jeeps' spare wheel hangs there.
+- Grille kind `shell` (turn 1201, `parts.shell_grille`): a radiator that bends over the lip of the nose and runs on along the bonnet,
+  its rear edge swept back at the sides: the silver arrow on the Z-Type's nose. It is a body of its own, bent along the middle line,
+  with cheeks of sheet metal. A `tall` grille that wide is laid on the sheet metal and breaks in the valleys beside the wings.
+- `pixelcheck.py` reads `build/carsmith` unless told otherwise; give it `--cars assets/models/cars` to check what is installed.
 - What lies on a panel needs .002 cell of air: slim.py may move either surface by .00045.
 
 ## Checks after a change
@@ -551,6 +565,30 @@ The wall of the cabin has 8 rows (`rows` in `styles.py`, third number; 4 until 2
 edge, the door's shut line above it and the roof rail fell into one cell: frames came out wavy and the shut line broken.
 The door's top runs half way up the rail (`door` in `car.py`). `rs_side` below .66 widens a rear pane on a strongly
 arched roof (12, 46, 62). Wheels are lathed with 24 sides.
+
+## The dashboard's top under the windscreen
+
+`settle_under` (`interior.py`, turn 1193) lowers the dashboard's points that stand out of the shell. Before it,
+`trim_outside` dropped the whole faces they belonged to, which left black holes at the foot of the windscreen. The lining
+has a lip behind the panes' reveal for the same reason. Test: rays from the driver's eye through the cabin must meet something
+before they leave the car. Cars 22 and 30 are open and fail it by design.
+
+## The windscreen from ahead
+
+A pane that follows the cabin's foot is a trapezoid with drooping lower corners. `screen()` in `car.py` cuts it as a
+rectangle instead (turn 1197): a level head, a level sill (`ws_level`), and sides that widen by `ws_taper` (1.12) from
+the head to the sill. What is left at the sides is the windscreen post. The roof at the head of the screen is nearly as
+wide as the roof behind it (`straight[0]`), or the pane would be narrow. Seen from above the bow is still the sprite's.
+
+The bow pushes the bonnet's edges back ahead of the screen, over twice its own depth. That reach ends at the nose now:
+the Meteor's 22 rows of bow went past it and left two deep clefts in its face.
+
+## Wheels outside the body (the Big Bug)
+
+The Big Bug's picture is a small round body between four huge tyres. Its outline is the tyres', so the body has one of
+its own, `body_rows`, and the tyres stand at `tyre_x`. `footprint.fit` does not stretch such a body to the picture's
+width, the drums over the wheels end at the sheet metal, and `belly.fill` lays no plate past the body. That leaves about
+80 pixels of the picture open at the corners of its square tyres, which `pixelcheck.py` counts as missing: intended.
 
 ## Known limits
 

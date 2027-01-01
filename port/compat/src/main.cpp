@@ -355,6 +355,16 @@ int main(int argc, char** argv)
             SDL_GetCurrentVideoDriver());
     if (!port_Headless())
     {
+        // reG2-3D (turn 1193): the screens, for the log
+        int count = 0;
+        SDL_DisplayID* pDisplays = SDL_GetDisplays(&count);
+        for (int i = 0; pDisplays && i < count; i++)
+        {
+            const SDL_DisplayMode* pMode = SDL_GetCurrentDisplayMode(pDisplays[i]);
+            SDL_Log("Screen %d: %dx%d, %.0f Hz, scale %.2f%s", i + 1, pMode ? pMode->w : 0, pMode ? pMode->h : 0, pMode ? pMode->refresh_rate : 0.0f,
+                    SDL_GetDisplayContentScale(pDisplays[i]), pDisplays[i] == SDL_GetPrimaryDisplay() ? ", the main one" : "");
+        }
+        SDL_free(pDisplays);
         PortShader::StartCheck(); // reG2-3D (turn 1032): the last start ended in the 3D's: play without it?
     }
     port_RegisterRenderer();

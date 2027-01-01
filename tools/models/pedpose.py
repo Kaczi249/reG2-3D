@@ -102,7 +102,7 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     if "ped_cig" in name or "ped_ember" in name:
         return bool(outfit & SMOKING)
     if name.startswith("ped_hair_"):
-        return int(name[9:]) == hair if name[9:].isdigit() else True
+        return int(name[9:].split("_")[0]) == hair if name[9:].split("_")[0].isdigit() else True
     if name.startswith("ped_beard_") and len(name) > 10 and name[10].isdigit() and int(name[10]) != beard:
         return False
     if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "0123456789":

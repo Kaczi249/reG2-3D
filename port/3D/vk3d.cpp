@@ -1,3 +1,4 @@
+#include "log3d.hpp"
 #include "vk3d.hpp"
 
 // The Vulkan 3D backend (turn 278, docs-3d/VULKAN-3D.md). Stage 1: the instance/device/queue, the resource helpers
@@ -197,7 +198,7 @@ bool sReady = false;
 
 void Log(const char* pText)
 {
-    fprintf(stderr, "[vk3d] %s\n", pText);
+    PortLog3D("[vk3d] %s\n", pText);
 }
 
 unsigned int MemoryType(unsigned int typeBits, VkMemoryPropertyFlags required)
@@ -671,11 +672,11 @@ const std::vector<unsigned int>* LoadShaderFile(const char* pName)
         fclose(pFile);
         if (words.empty())
         {
-            fprintf(stderr, "[vk3d] shader file %s is not a SPIR-V module, using the embedded copy\n", path.c_str());
+            PortLog3D("[vk3d] shader file %s is not a SPIR-V module, using the embedded copy\n", path.c_str());
         }
         else if (words[0] != 0x07230203u)
         {
-            fprintf(stderr, "[vk3d] shader file %s has no SPIR-V magic, using the embedded copy\n", path.c_str());
+            PortLog3D("[vk3d] shader file %s has no SPIR-V magic, using the embedded copy\n", path.c_str());
             words.clear();
         }
     }
@@ -2134,7 +2135,7 @@ unsigned int OrderDevices(PFN_vkGetInstanceProcAddr getInstanceProcAddr, VkPhysi
         const bool cpu = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
         if (properties.apiVersion < VK_API_VERSION_1_1 || (cpu && !forced))
         {
-            fprintf(stderr, "[vk3d] %s left out: %s\n", properties.deviceName, cpu ? "it runs on the processor" : "Vulkan 1.0");
+            PortLog3D("[vk3d] %s left out: %s\n", properties.deviceName, cpu ? "it runs on the processor" : "Vulkan 1.0");
             continue;
         }
         int score = 0;
@@ -2238,7 +2239,7 @@ bool Init()
     } behind;
     if (!SDL_Vulkan_LoadLibrary(nullptr))
     {
-        fprintf(stderr, "[vk3d] no Vulkan loader: %s\n", SDL_GetError());
+        PortLog3D("[vk3d] no Vulkan loader: %s\n", SDL_GetError());
         return false;
     }
     PFN_vkGetInstanceProcAddr getInstanceProcAddr =
@@ -2500,7 +2501,7 @@ bool Init()
     sVk.name = reinterpret_cast<type>(sVk.vkGetDeviceProcAddr(sDevice, #name));               \
     if (!sVk.name)                                                                            \
     {                                                                                         \
-        fprintf(stderr, "[vk3d] missing entry point %s\n", #name);                           \
+        PortLog3D("[vk3d] missing entry point %s\n", #name);                           \
         return false;                                                                         \
     }
     REG2_VK_DEVICE_FUNCS(REG2_VK_LOAD_DEVICE)
@@ -2523,7 +2524,7 @@ bool Init()
     {
         sMaxAnisotropy = 1.0f;
     }
-    fprintf(stderr, "[vk3d] Vulkan device: %s (api %u.%u.%u)\n", properties.deviceName,
+    PortLog3D("[vk3d] Vulkan device: %s (api %u.%u.%u)\n", properties.deviceName,
             VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion),
             VK_VERSION_PATCH(properties.apiVersion));
     // Turn 479: the GPU timestamp pool for REG2_3D_VKGPU=1 (kGpuStamps stamps, rewritten every shot).

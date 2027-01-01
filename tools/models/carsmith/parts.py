@@ -110,11 +110,12 @@ def arch_liner(m, side, x_out, x_in, y, z, r, y0, n=14):
     m.poly("car_trim", B, (side, 0, 0))
 
 
-def lamp(m, p, axis, r, mat="car_lamp", sx=1.0, sy=1.0, depth=.45, bezel="car_chrome", sides=14, back=1.2, pod=None, shell="car_paint", deep=False):
+def lamp(m, p, axis, r, mat="car_lamp", sx=1.0, sy=1.0, depth=.45, bezel="car_chrome", sides=14, back=1.2, pod=None, shell="car_paint", deep=False, tail=None):
     """A round or oval lens in a rim, its body buried in the panel behind it. `deep` = a heavy stepped barrel with the lens
-    sunk in it, as the game's official renders draw them."""
+    sunk in it, as the game's official renders draw them. `tail` = the teardrop's length in radii (4.2)."""
     if pod is not None or shell != "car_paint":         # a teardrop running back into the wing; painted: `pod` = its uv
-        lathe(m, shell, p, axis, [(r * .25, -r * 4.2), (r * .72, -r * 2.8), (r * 1.08, -r * 1.3), (r * 1.20, -r * .3), (r * 1.18, r * .02)],
+        t = (tail or 4.2) / 4.2
+        lathe(m, shell, p, axis, [(r * (.25 if t <= 1 else .45), -r * 4.2 * t), (r * .72, -r * 2.8 * t), (r * 1.08, -r * 1.3 * min(t, 1.6)), (r * 1.20, -r * .3), (r * 1.18, r * .02)],
               sides, sx=sx, sy=sy, uv=pod)
         back = .3
     if bezel and deep:
@@ -195,6 +196,59 @@ def grille(m, ride, half_at, s0, s1, bars=9, across=False, frame_r=.0066, bar_r=
         if spine and abs(k) < 1e-6:
             r = spine
         sweep(m, bar_mat, pts + nn * r * .5, nn, circle(r, 4, r * 1.3, np.pi / 4), caps=False)
+    return P, N
+
+
+def shell_grille(m, hull, foot, w0, w1, z_mid, z_side, bars=11, bar_r=.0036, rim_r=.0078, drop=(.002, .034), nu=26):
+    """A radiator that bends over the edge of the nose and runs on along the bonnet, its rear edge swept back at the sides:
+    dark opening, upright bars, a heavy chrome shell. It is a body of its own, bent along the bonnet's middle line and a
+    little round across (`drop`: at the foot, on the bonnet), with side walls down to the sheet metal: laid on the sheet metal it fell into the valleys
+    beside the wings. `w0`, `w1` = half widths at the foot and at the rear edge, cells."""
+    mid, nn, y = [], [], foot
+    while y < foot + .30:                   # up the face as long as it is a face, then along the bonnet
+        hit = hull.front(0, y)
+        if hit is None or unit(hit[1])[1] > .72 or (mid and hit[0][2] > mid[-1][2] + .012):
+            break
+        mid.append(hit[0]); nn.append(unit(hit[1])); y += .004
+    lip = len(mid)
+    for z in np.arange(mid[-1][2] + .004, z_side + .006, .004):
+        p, n = hull.top_y(0, z)
+        mid.append(p); nn.append(unit(n))
+    mid, nn = np.array(mid), np.array(nn)
+    for _ in range(6):
+        mid[1:-1] = (mid[:-2] + 2 * mid[1:-1] + mid[2:]) / 4
+        nn[1:-1] = (nn[:-2] + 2 * nn[1:-1] + nn[2:]) / 4
+    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=1))])
+    nn = unit(nn)
+    at = lambda s: (np.array([np.interp(s, d, mid[:, c]) for c in range(3)]), unit(np.array([np.interp(s, d, nn[:, c]) for c in range(3)])))
+    s_mid, s_side = (float(np.interp(z, mid[lip:, 2], d[lip:])) for z in (z_mid, z_side))
+    nv = 2 * (bars + 1)
+    P, N = np.zeros((nu + 1, nv + 1, 3)), np.zeros((nu + 1, nv + 1, 3))
+    for j, u in enumerate(np.linspace(-1, 1, nv + 1)):
+        for i, s in enumerate(np.linspace(0, s_mid + (s_side - s_mid) * abs(u) ** 1.3, nu + 1)):
+            p, n = at(s)
+            w = w0 + (w1 - w0) * smoothstep(0, s_mid * .8, s)
+            fall = drop[0] + (drop[1] - drop[0]) * smoothstep(s_mid * .30, s_mid * .75, s)
+            P[i, j] = p + n * (.0070 - fall * abs(u) ** 2.4) + np.array([u * w, 0, 0])
+            N[i, j] = unit(n + np.array([2.4 * fall * np.sign(u) * abs(u) ** 1.4 / w, 0, 0]))
+    m.grid("car_trim", P, N)
+    for j in range(2, nv - 1, 2):
+        sweep(m, "car_chrome", P[:, j] + N[:, j] * bar_r * .5, N[:, j], circle(bar_r * (1.5 if j == nv // 2 else 1), 5), caps=False)
+    rim = np.concatenate([P[0, :], P[1:, -1], P[-1, -2::-1], P[-2:0:-1, 0]])
+    rn = np.concatenate([N[0, :], N[1:, -1], N[-1, -2::-1], N[-2:0:-1, 0]])
+    sweep(m, "car_chrome", rim, unit(rn), circle(rim_r, 8), closed=True)
+    for j, side in ((0, -1), (nv, 1)):      # the walls: a chrome edge, then sheet metal towards one point inside the nose
+        inner = np.array([side * w0 * .9, foot + .02, P[-1, j, 2]])
+        reach = inner - P[:, j]
+        far = np.linalg.norm(reach, axis=1, keepdims=True)
+        edge = P[:, j] + reach / far * np.minimum(.018, far)
+        out = lambda q: np.broadcast_to(np.array([side, .12, 0.0]) / np.hypot(1, .12), q.shape).copy()
+        wall = np.stack([P[:, j], edge], 1)
+        m.grid("car_chrome", wall, out(wall))
+        wall = np.stack([edge + (inner - edge) * k for k in (.0, .33, .66, .97)], 1)
+        m.grid("car_paint", wall, out(wall))
+    back = np.stack([P[-1] - N[-1] * k for k in (.0, .014, .030)], 1)
+    m.grid("car_chrome", back, np.broadcast_to(np.array([0, .3, .95]), back.shape).copy())
     return P, N
 
 

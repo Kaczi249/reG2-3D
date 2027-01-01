@@ -6505,7 +6505,7 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
 }
 
 // The hero's skin is the light end of the sprite's own run: the average of it is mostly the shaded side of his arms, and
-// lit once more by the scene it came out as a dark tan. Everything he wears keeps the sprite's colours, but for the shirt:
+// lit once more by the scene it came out as a dark tan. Everything he wears keeps the sprite's colours, but for the hair, lifted in the same way, and the shirt:
 // white under the jacket, as in the official render, and under the vest the vest's own grey (his sprite has no blue shirt; the
 // blue the sampling finds there showed in the armholes). With the jacket he has the dark auburn hair of the man of GTA III.
 // The special agent and the Z-Men (turn 1039) are the two pictures of the concept art the sprite has no colours for: the
@@ -6530,6 +6530,9 @@ void DressHero(int blockBase, int remap, unsigned int outfit, float out[11][3])
         else
         {
             out[0][0] = out[0][1] = out[0][2] = 0.16f;
+            out[3][0] = 0.210f;  // the sprite's dark brown (42, 25, 0), lifted as his skin is: as drawn it came out black
+            out[3][1] = 0.125f;
+            out[3][2] = 0.060f;
         }
         return;
     }
@@ -6801,21 +6804,16 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
     {
         sPedLooks[key] = *pLook;
     }
-    LogLine(
-            "[render3d] ped look: block %d remap %d %s, scale %.2f, %d/9 parts, outfit 0x%x, tex %dx%d; shirt %.2f "
-            "%.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f %.2f hair %.2f %.2f %.2f shoes %.2f %.2f %.2f sleeve %.2f "
-            "%.2f %.2f vest %.2f %.2f %.2f gear %.2f %.2f %.2f helmet %.2f %.2f %.2f goggles %.2f %.2f %.2f trim "
-            "%.2f %.2f %.2f\n",
-            blockBase, static_cast<int>(remap), look.mName[0] ? look.mName : "-", pLook->mScale, found,
-            pLook->mOutfit, pTexture->field_E_width, pTexture->field_10_height, pLook->mColours[0][0],
-            pLook->mColours[0][1], pLook->mColours[0][2], pLook->mColours[1][0], pLook->mColours[1][1],
-            pLook->mColours[1][2], pLook->mColours[2][0], pLook->mColours[2][1], pLook->mColours[2][2],
-            pLook->mColours[3][0], pLook->mColours[3][1], pLook->mColours[3][2], pLook->mColours[4][0],
-            pLook->mColours[4][1], pLook->mColours[4][2], pLook->mColours[5][0], pLook->mColours[5][1],
-            pLook->mColours[5][2], pLook->mColours[6][0], pLook->mColours[6][1], pLook->mColours[6][2],
-            pLook->mColours[7][0], pLook->mColours[7][1], pLook->mColours[7][2], pLook->mColours[8][0],
-            pLook->mColours[8][1], pLook->mColours[8][2], pLook->mColours[9][0], pLook->mColours[9][1],
-            pLook->mColours[9][2], pLook->mColours[10][0], pLook->mColours[10][1], pLook->mColours[10][2]);
+    // The colours as RRGGBB, in the order of Instance's slots: a line that fits a screen.
+    char colours[11 * 7 + 1];
+    for (int i = 0; i < 11; i++)
+    {
+        const auto byte = [&](int c) { return static_cast<unsigned int>(Clamp01(pLook->mColours[i][c]) * 255.0f + 0.5f); };
+        snprintf(colours + i * 7, 8, "%02x%02x%02x ", byte(0), byte(1), byte(2));
+    }
+    LogLine("[render3d] ped look: block %3d remap %2d %-18s outfit %08x, scale %.2f, %d/9 parts, tex %dx%d, colours %s\n", blockBase,
+            static_cast<int>(remap), look.mName[0] ? look.mName : "-", pLook->mOutfit, pLook->mScale, found, pTexture->field_E_width,
+            pTexture->field_10_height, colours);
 }
 
 // The palette a person's look goes by. The game draws the special agents (Police.cpp: the crews and the roadblocks of the
@@ -9320,6 +9318,24 @@ PedFigure FigureOf(const void* pKey, int graphicType, const PedLook& look, bool 
     return figure;
 }
 
+// A mission's disguise (Penal Ties: the prisoner's clothes, then the policeman's) changes what the player wears, not who he
+// is: his skin and his hair stay those of his own look. In a network game the look is the player's own, head and all.
+void KeepHeroHead(PedLook* pLook)
+{
+    if (bStartNetworkGame)
+    {
+        return;
+    }
+    PedLook hero;
+    ReadPedLook(sprite_types_enum::ped_3, 158, palette_types_enum::ped_remaps_4, ped_remap_enum::ped_remap_player, nullptr, &hero);
+    if (hero.mValid)
+    {
+        memcpy(pLook->mColours[2], hero.mColours[2], sizeof(hero.mColours[2]));
+        memcpy(pLook->mColours[3], hero.mColours[3], sizeof(hero.mColours[3]));
+        pLook->mOutfit |= PortModels3DDraw::kPedOwnFace; // the scientist's mask (ste_zm2) would leave nothing of him
+    }
+}
+
 // Which haircut, beard and face a body wears.
 void PedHeadLook(const void* p, const PedLook& look, bool isPlayer, bool woman, int* pHair, int* pBeard, int* pFace)
 {
@@ -9330,7 +9346,7 @@ void PedHeadLook(const void* p, const PedLook& look, bool isPlayer, bool woman, 
     // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..10> picks the player's, since his own address
     // would give him whichever style the allocator happened to produce. The player is the hero:
     // in the vest the crop and the face of GTA2's cover (9, 8), in the jacket those of the man of GTA III
-    // (10, 9), clean-shaven as in his sprite.
+    // (10, 9), without a beard, as in his sprite; the stubble of the first is in his skin.
     const unsigned long long hash = PersonHash(p);
     hair = static_cast<int>(hash >> 17) % 10;
     // The facial hair takes the same hash at another depth: half the men are clean-shaven and the
@@ -9344,7 +9360,8 @@ void PedHeadLook(const void* p, const PedLook& look, bool isPlayer, bool woman, 
     face = static_cast<int>((hash >> 21) % 8);
     if (isPlayer)
     {
-        const bool jacket = (look.mOutfit & PortModels3DDraw::kPedJacket) != 0u;
+        // By the option, not by the jacket: in a disguise he keeps his head.
+        const bool jacket = PortSettings::HeroJacket();
         if (const char* pPlayerHair = getenv("REG2_3D_PLAYERHAIR"))
         {
             hair = atoi(pPlayerHair);
@@ -11083,6 +11100,10 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
     PedLook look;
     ReadPedLook(sprite_types_enum::ped_3, block, remap >= 0 ? palette_types_enum::ped_remaps_4 : palette_types_enum::sprites_2,
                 remap, nullptr, &look);
+    if (isPlayer)
+    {
+        KeepHeroHead(&look);
+    }
     const PedFigure figure = FigureOf(pWho, body, look, isPlayer);
     const int model = figure.mModel;
     if (model < 0)
@@ -11965,6 +11986,10 @@ bool HideSprite(void* pSprite)
                 PedLook look;
                 ReadPedLook(p, &look);
                 const bool cameraPed = gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed();
+                if (cameraPed)
+                {
+                    KeepHeroHead(&look);
+                }
                 const void* pPerson = PersonKey(pPed);
                 const PedFigure figure = FigureOf(pPerson, pPed->mGraphicType, look, cameraPed);
                 model = figure.mModel;
@@ -11986,6 +12011,7 @@ bool HideSprite(void* pSprite)
                     int mLastReload;
                     PortPedPhysics::Spring mKick; // the gun thrown back by a shot, and back again past its place
                     float mAttack;
+                    float mThrowReady = 0.0f; // the thing to throw held out before him while he aims
                     float mGuard;
                     float mPunch;
                     float mSmoke;
@@ -12405,7 +12431,9 @@ bool HideSprite(void* pSprite)
                     // it from (a pedestrian's game AI only knows attacking or not, and the old carry is what a
                     // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
                     // the aim: aimEase 1 is the aim stance, 0 the rest hold.
-                    const float restHold = isPlayer && weapon > 0.0f ? 1.0f : 0.0f;
+                    // Turn 1194: what is thrown hangs at his side too, and comes up while he aims.
+                    pAnim->mThrowReady += ((isPlayer && weapon == 3.0f && TppAiming() ? 1.0f : 0.0f) - pAnim->mThrowReady) * Clamp01(animDt * 9.0f);
+                    const float restHold = isPlayer && weapon > 0.0f ? 1.0f - pAnim->mThrowReady : 0.0f;
                     // Turn 800: a pedestrian glances after the player as he passes — when the player stands within a
                     // few cells and in front of the body (a world bearing within 1.05 rad of the body's own facing),
                     // the head turns towards him: a share over the two neck joints and the head itself (JointPose
@@ -13794,6 +13822,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
 //                                        that turns one thing off and on in the same run
 //   grips <on|off|refit|write <file>>    the player's hands on the gun measured, skin against mesh (tools/audit/gripcheck.py)
+//   pose <on|off|write <file>>           the player's body and gun as drawn, to an OBJ (tools/audit/gunclear.py)
 //   rebake                               the whole level baked again on the next frame
 //   block <get|remove|lower|change|add|copy> <numbers>  a block of the map read, or changed as a mission script does it
 //   bakesum                              sums of the baked level, to hold a patched one against a whole bake
@@ -14049,6 +14078,21 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             PortModels3DDraw::WatchGrips(strcmp(pCommand + 6, "on") == 0);
         }
         snprintf(pReply, static_cast<size_t>(replySize), "%s", good ? "ok grips" : "err grips: nothing to write");
+        return;
+    }
+    // pose on | off | write <path>: the player's body and his gun as they are posed, an OBJ file (tools/audit/gunclear.py).
+    if (strncmp(pCommand, "pose ", 5) == 0)
+    {
+        bool good = true;
+        if (strncmp(pCommand + 5, "write ", 6) == 0)
+        {
+            good = PortModels3DDraw::WritePose(pCommand + 11);
+        }
+        else
+        {
+            PortModels3DDraw::WatchPose(strcmp(pCommand + 5, "on") == 0);
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "%s", good ? "ok pose" : "err pose: nothing to write");
         return;
     }
     // bakesum: sums over all the bake made; a level patched by `block` and the same after `rebake` must agree.
@@ -15338,8 +15382,11 @@ static void EmitAimDot(const PortPass3D::Camera& gun)
     PortParticles::Emit(q);
 }
 
+#include "diag3d.inl"
+
 void PresentTpp()
 {
+    DiagFrame();
     // Turn 962: until the 3D picture is in the game's frame this frame has no veil of its own (ViewTransitionInPicture).
     sVeilInPicture = false;
     // REG2_3D_API: the command socket, once a frame and before anything else, so a command sent during a 2D frame

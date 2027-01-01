@@ -120,8 +120,9 @@ struct GpuMesh
         unsigned char mBeacon;      // 0 none, 1 red, 2 blue, 3 other (the lens flashes about the clock)
         unsigned char mGlowKind;    // car lamps: 0 none, 1 roofsign (taxi), 2 rear lamp, 3 other lamp
         unsigned char mLampBroken;  // 0 none, 1 rear lamp, 2 front lamp (which damage bits smash it)
+        bool mPedHat;               // ped: a haircut that is a hat (cuts 2 and 7)
         bool mPedSkin;              // ped: bare skin (ped_skin.., the undressed body)
-        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow, 7 checks, 8 cap, 9 tattoo
+        unsigned char mPedDetail;   // ped: 0 none, 1 lip, 2 iris, 3 sole, 4 beard, 5 stubble, 6 brow, 7 checks, 8 cap, 9 tattoo, 10 hairline
         signed char mCarSlot;       // the car colour slot of the name, -1 when not a car
         signed char mObjSlot;       // the authored object's colour slot, -1
         bool mLampGlass;            // a translucent or "lamp" material: the tight highlight, the broken-lens uniform
@@ -1367,10 +1368,10 @@ int PedSlot(const char* pName)
         return 0;
     }
     // The hero's gilet: the outerwear's colour, the skin's on its arms, the gear's on the zip; the
-    // strap keeps the file's own brown.
+    // strap keeps the file's own brown and the gun on it its dark steel.
     if (strstr(pName, "ped_gilet") != nullptr)
     {
-        return strstr(pName, "_skin") != nullptr ? 2 : (strstr(pName, "_strap") != nullptr ? -1 : (strstr(pName, "_zip") != nullptr ? 7 : 6));
+        return strstr(pName, "_skin") != nullptr ? 2 : (strstr(pName, "_strap") != nullptr || strstr(pName, "_gun") != nullptr ? -1 : (strstr(pName, "_zip") != nullptr ? 7 : 6));
     }
     // The jacket and its sleeves are the outerwear slot too (slot 6: one leather colour and the leather detail tile).
     if (strstr(pName, "ped_jacket") != nullptr || strstr(pName, "ped_sleeve_jacket") != nullptr ||
@@ -1620,6 +1621,30 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         {
             look.mPedDetail = 9;
         }
+        else if (strncmp(pName, "ped_hair_", 9) == 0 && has("_fade"))
+        {
+            look.mPedDetail = 10;
+        }
+        // Turn 1202: leather and eyes shine each in their own way; hair, cloth and skin are the shader's (below 0.15).
+        // Turn 1204: hair is told to the shader (uMatKind): -2 strands, -3 cropped to the scalp (cut 3), -4 curls (cut 4), -5 combed
+        // from the crown (the cuts without a uv along their locks).
+        // Cuts 2 and 7 are a cap and a watch cap, which are cloth.
+        const int cut = strncmp(pName, "ped_hair_", 9) == 0 && !has("_fade") ? atoi(pName + 9) : -1;
+        look.mPedHat = cut == 2 || cut == 7;
+        if ((cut >= 0 && !look.mPedHat) || (beard && !stubble))
+        {
+            look.mMatKind = cut == 3 ? -3.0f : (cut == 4 ? -4.0f : (cut == 0 || cut == 1 || cut == 8 || cut == 10 ? -5.0f : -2.0f));
+        }
+        else if (has("strap") || has("belt") || has("holster") || has("pouch") || has("ped_gloves") || has("ped_shoes") || has("ped_zip") || has("buckle"))
+        {
+            look.mSpec = 0.20f;
+            look.mShininess = 40.0f;
+        }
+        else if (has("ped_eye") || has("ped_iris") || has("ped_pupil"))
+        {
+            look.mSpec = 0.18f;
+            look.mShininess = 260.0f;
+        }
         // The special agent's coat is polished leather, the lenses of the dark glasses are glass (turn 1039).
         if (has("longcoat"))
         {
@@ -1851,7 +1876,7 @@ static PedPart PedPartOf(const char* pName)
         if (has(wear.mName))
         {
             part.mNeeds = wear.mNeeds;
-            part.mHides |= kPedMannequin;
+            part.mHides |= kPedMannequin | (has("ped_mask") ? kPedOwnFace : 0u);
             if (has("ped_cap"))
             {
                 part.mHair = 1;  // the redneck's cap is cut to the long hair; the others show theirs
@@ -2023,8 +2048,10 @@ static PedPart PedPartOf(const char* pName)
 // port/src/ped_looks.hpp); the cigarette only while it smokes.
 static bool PedWears(const Instance& instance, const PedPart& part)
 {
+    // Without the scientist's mask his brows show (kPedOwnFace).
+    const unsigned int hides = (instance.mOutfit & kPedOwnFace) != 0u ? part.mHides & ~kPedLab : part.mHides;
     return (part.mHair < 0 || part.mHair == instance.mHair) && (part.mBeard < 0 || part.mBeard == instance.mBeard) &&
-           (part.mFace < 0 || part.mFace == instance.mFace) && (instance.mOutfit & part.mHides) == 0u &&
+           (part.mFace < 0 || part.mFace == instance.mFace) && (instance.mOutfit & hides) == 0u &&
            (part.mNeeds == 0u || (instance.mOutfit & part.mNeeds) != 0u) &&
            (!part.mCigarette || instance.mSmoke > 0.01f);
 }
@@ -3011,6 +3038,7 @@ struct TubeMap
     Uint64 mDrawn = 0; // when a tube last showed it
 };
 TubeMap sTubeMap;
+unsigned int sTubesDrawn = 0; // TubesDrawn
 
 // A place of the level in one number a float still holds exactly: sixteenths of a cell, twelve bits each way.
 float PlaceCode(float x, float y)
@@ -3045,6 +3073,44 @@ GLuint TubeMapTexture(const GLFuncs& gl)
 void SetTubeRadio(int station, float megahertz)
 {
     sTubeRadio = static_cast<float>(station) * 10000.0f + floorf(megahertz * 10.0f + 0.5f);
+}
+
+unsigned int TubesOf(int model)
+{
+    unsigned int tubes = 0;
+    if (model >= 0 && static_cast<size_t>(model) < sModels.size())
+    {
+        for (const GpuMesh& mesh : sModels[static_cast<size_t>(model)].mMeshes)
+        {
+            tubes |= mesh.mLook.mTube != 0 ? 1u << (mesh.mLook.mTube - 1) : 0u;
+        }
+    }
+    return tubes;
+}
+
+unsigned int TubesDrawn(bool reset)
+{
+    const unsigned int tubes = sTubesDrawn;
+    sTubesDrawn = reset ? 0u : sTubesDrawn;
+    return tubes;
+}
+
+bool TubeMapThere()
+{
+    return sTubeMap.mVersion != 0;
+}
+
+void TubeNames(unsigned int tubes, char* pOut, size_t size)
+{
+    snprintf(pOut, size, "%s", tubes ? "" : "none");
+    for (size_t t = 0; t < sizeof(kTubePictures) / sizeof(kTubePictures[0]); t++)
+    {
+        if (tubes & (1u << t))
+        {
+            const size_t used = strlen(pOut);
+            snprintf(pOut + used, size - used, "%s%s", used ? "+" : "", kTubePictures[t] + 4); // without "crt_"
+        }
+    }
 }
 
 bool TubeMapShown()
@@ -5644,7 +5710,16 @@ static void SetSpriteTexParams(const GLFuncs& gl, bool upscaled)
         // trilinear mip blend pulled in the next level as soon as the car was a few percent smaller than the
         // upload, which is what softened the art; a half-level bias keeps the top level in use a little longer
         // without aliasing, while distant cars still filter down the mip chain.
-        gl.glTexParameterf(GL_TEXTURE_2D, 0x8501, -0.5f); // GL_TEXTURE_LOD_BIAS
+        // OpenGL ES has no such parameter: the call only left an error 0x0500 behind for whoever asked next (turn 1193).
+        static const bool sBias = [] {
+            int profile = 0;
+            SDL_GL_GetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, &profile);
+            return (profile & SDL_GL_CONTEXT_PROFILE_ES) == 0;
+        }();
+        if (sBias)
+        {
+            gl.glTexParameterf(GL_TEXTURE_2D, 0x8501, -0.5f); // GL_TEXTURE_LOD_BIAS
+        }
     }
     static bool sProbed;
     static bool sAniso;
@@ -10206,6 +10281,10 @@ static const float kTwoHandRest[2][6] = {
     {0.040f, -0.075f, 0.050f, 0.140f, 0.000f, 0.010f},
     {0.000f, 0.000f, 0.000f, 0.160f, 0.000f, 0.000f},   // left: unused — the left arm takes the free-arm pose
 };
+// Turn 1196: the rocket launcher at rest. Its tube reaches two hands' breadths back past the fist and stood in his ribs: the arm is
+// turned out a little, so that the tube hangs before the arm and the front grip clear of the thigh. What is added to the arm of
+// kTwoHandRest: the shoulder's twist and roll, the hand's twist and lean.
+static const float kTubeRest[4] = {0.45f, -0.085f, 0.42f, -0.13f};
 // Turn 803: how each weapon type (weapon_type 0..10, Instance::mWeaponModel) rides in the hand when the body moves,
 // since a launcher and a pistol do not walk the same way:
 //   restSwing  the weapon arm's swing with the step in the rest hold, as a share of a free arm's swing (a pistol
@@ -10331,6 +10410,7 @@ struct JointPoseValues
 {
     bool pistol;
     bool tube; // the rocket launcher
+    bool bottle; // the molotov
     bool left;
     float phase, legPhase, stride, swing, knee, armStride, armSwing, elbow;
     float footPitch, toe, pelvisLift;
@@ -10525,6 +10605,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->fp = tPoseFirstPerson;
     v->aimPitch = tPoseAimPitch;
     v->tube = weaponType == 2;
+    v->bottle = weaponType == 4;
     v->phase = phase;
     v->legPhase = left ? phase : phase + 3.14159265f;
     const float legPhase = v->legPhase;
@@ -10700,8 +10781,13 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
     // two-handed hold's own angles blended carry -> aim, or down to the rest hold when that is in effect: the
     // weapon arm's {twist, roll, lean, elbow, wrist, wrist_yaw} for one arm.
     const float restHold = rest * (1.0f - attack) * (1.0f - pv.port);
-    const auto& carryHold = pv.pistol ? kPistolCarry : kTwoHandCarry;
+    // Turn 1194: what is thrown is not held out before him while he only stands or walks: a grenade hangs in the hand like a
+    // gun, a lit bottle stays upright with the elbow at the ribs.
+    const float thrownRest = restHold * (1.0f - pv.fp);
+    const float thrownArm = (pv.bottle ? -0.24f : -0.17f) * thrownRest, thrownElbow = (pv.bottle ? 0.14f : -0.77f) * thrownRest;
+    const float thrownWrist = (pv.bottle ? 0.0f : -0.35f) * thrownRest;
     const bool eyes = pv.fp > 0.5f;
+    const auto& carryHold = pv.pistol ? kPistolCarry : (pv.tube && !eyes ? kTubeAim : kTwoHandCarry);
     const auto& aimHold = pv.pistol ? (eyes ? kEyePistolAim : kPistolAim)
                                     : (eyes ? kEyeTwoHandAim : (pv.tube ? kTubeAim : kTwoHandAim));
     const auto twoHand = [&](int arm, int k)
@@ -10805,7 +10891,8 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                            freeLean + (twoHand(1, 2) - freeLean) * hold, out);
                     return;
                 }
-                MatArm(twoHand(arm, 0), twoHand(arm, 1),
+                const float tube = pv.tube && !left && !eyes ? restHold : 0.0f;
+                MatArm(twoHand(arm, 0) + kTubeRest[0] * tube, twoHand(arm, 1) + kTubeRest[1] * tube,
                        twoHand(arm, 2) + (left ? 0.0f : restStep + aimGive - 0.30f * restHold * run), out);
                 return;
             }
@@ -10829,7 +10916,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 // carry/aim angles are what they were; a body with no rest (a pedestrian) keeps the old carry.
                 const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.20f * restHold;
                 // Turn 1068: below 0 is away from the body (it was 0.10..0.14, the arm inside the ribs).
-                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - (0.02f + 0.07f * paired) * restHold;
+                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - (0.02f + 0.04f * paired) * restHold;
                 // Turn 803: the rest hold swings with the step by the weapon's own share (restStep: a pistol at the
                 // thigh follows the walk, a baton more, a launcher barely) and the aimed gun gives a little.
                 MatArm((left ? -0.05f : 0.05f) * restHold, left ? -roll : roll,
@@ -10866,7 +10953,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 // First person: held up ahead of the shoulder, where the eye sees what is in the hand.
                 const float held = pv.fp;
                 MatTwistAndRoll(0.0f, -0.06f + (PortModels3DDraw::FpTune(1) + 0.06f) * held,
-                                (0.22f + 0.10f * attack + restStep) * (1.0f - held) + PortModels3DDraw::FpTune(0) * held +
+                                (0.22f + 0.10f * attack + restStep + thrownArm) * (1.0f - held) + PortModels3DDraw::FpTune(0) * held +
                                     bob * (1.0f - 0.5f * held),
                                 out);
             }
@@ -10979,7 +11066,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 return;
             }
             // Turn 803: the thrown weapon's arm tucks with the run at rest (kWeaponMotion's runFold).
-            MatRotationX((0.95f + 0.15f * attack + rest * (1.0f - attack) * runFold * run) * (1.0f - pv.fp) +
+            MatRotationX((0.95f + 0.15f * attack + rest * (1.0f - attack) * runFold * run + thrownElbow) * (1.0f - pv.fp) +
                              PortModels3DDraw::FpTune(2) * pv.fp,
                          out);
             return;
@@ -11046,8 +11133,9 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             // stays pointed at the road. Turn 979: less the run's muzzle lift (restLift) and half the step's bob
             // (restBob) — the carried gun points forward-down in a run and rides the step. Turn 985: and the step's
             // swing of the whole arm (restStep), which is what swept the lowered muzzle 27 degrees in a walk.
-            MatTwistAndRoll(0.0f, twoHand(0, 5),
-                            twoHand(0, 4) - (restTuck + 0.5f * restBob - restLift + restStep), out);
+            const float tube = pv.tube && !eyes ? restHold : 0.0f;
+            MatTwistAndRoll(kTubeRest[2] * tube, twoHand(0, 5),
+                            twoHand(0, 4) + kTubeRest[3] * tube - (restTuck + 0.5f * restBob - restLift + restStep), out);
             return;
         }
         if (weapon <= 0.0f || (left && paired < 0.5f))
@@ -11063,7 +11151,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                          0.5f * restBob + restLift - restLine +
                          // Turn 1041: the wrist cocks to keep a carried bottle upright; in first person, where the
                          // forearm points up, it tips forward instead.
-                         (throwable > 0.5f ? 0.35f * (1.0f - pv.fp) - 0.40f * pv.fp : 0.0f),
+                         (throwable > 0.5f ? 0.35f * (1.0f - pv.fp) - 0.40f * pv.fp + thrownWrist : 0.0f),
                      out);
         return;
     }
@@ -14490,12 +14578,37 @@ static void HandToGun(const PortModels3D::Model* pModel, int limit, float global
             rigid[r] = -rigid[r];
         }
     }
+    const float hangs = tPoseFirstPerson < 0.5f ? pHands->mHangs : 0.0f;
+    const bool tube = tPosed && tPosed->mWeaponModel == 2 && tPoseFirstPerson < 0.5f;
+    if (tube && hangs < 1.0f)
+    {
+        // Turn 1196: the launcher lies on the shoulder, beside his head, and the hands go up to it. The pose alone has it at the
+        // height of the chest, its tube through the shoulder. While he runs it is carried the same way, the muzzle a little up.
+        const float up = (1.0f - hangs) * held.mFitShare;
+        // On its way between the thigh and the shoulder it goes round the ribs.
+        const float round = 4.0f * hangs * up;
+        const float at[3] = {gun[12] - 0.004f * up - 0.045f * round, gun[13] + 0.045f * up, gun[14] - 0.028f * up - 0.030f * round};
+        float turn[16], turned[16];
+        MatRotationX(0.18f * up * (1.0f - tPosed->mAttack), turn);
+        MatMultiply(turn, gun, turned);
+        memcpy(gun, turned, sizeof(turned));
+        memcpy(&gun[12], at, sizeof(at));
+    }
+    if (hangs > 0.0f)
+    {
+        // Turn 1194: down at his side the arm just hangs, and the gun goes along with the hand. The hand brought to the gun pulled
+        // the elbow out to the side.
+        float hung[16], was[16];
+        MatMultiply(global[hand], rigid, hung);
+        memcpy(was, gun, sizeof(was));
+        MatBlend(was, hung, hangs, gun);
+    }
     RigidInverse(rigid, back);
     MatMultiply(gun, back, to);
     MatBlend(global[hand], to, held.mFitShare, placed);
     RigidInverse(placed, back);
     MatMultiply(back, gun, pHands->mGun[left ? 0 : 1]);
-    GunArm(pModel, left, true, limit, placed, held.mFitShare, global, pHands->mHangs);
+    GunArm(pModel, left, true, limit, placed, held.mFitShare * (1.0f - hangs), global, tube ? 1.0f : pHands->mHangs); // (the elbow under it)
 }
 
 // Where the left hand goes: on the gun in the right one, as it was fitted to it. False without a place of its own.
@@ -14689,6 +14802,117 @@ static void NoteGrips(const PortModels3D::Model* pModel, const Instance& instanc
     memcpy(sGripNotes.mPose, pose.mBones, sizeof(float) * 16 * static_cast<size_t>(pose.mBoneCount));
     memcpy(sGripNotes.mHand, pose.mHand, sizeof(pose.mHand));
     memcpy(sGripNotes.mLeftHand, pose.mLeftHand, sizeof(pose.mLeftHand));
+}
+
+// Only for the tests: with `pose on` the player's body seen from outside is kept as it was posed, and WritePose writes what of it
+// is drawn, with the gun in his hands: the faces of the groups `body`, `hand` and `gun` (tools/audit/gunclear.py).
+struct PoseNotes
+{
+    const PortModels3D::Model* mBody = nullptr;
+    Instance mInstance;
+    Pose mPose;
+};
+static std::atomic<bool> sNotePose{false};
+static std::mutex sPoseNotesLock;
+static std::unique_ptr<PoseNotes> sPoseNotes;
+
+static void NotePose(const PortModels3D::Model* pModel, const Instance& instance, const Pose& pose)
+{
+    std::lock_guard<std::mutex> lock(sPoseNotesLock);
+    sPoseNotes.reset(new PoseNotes{pModel, instance, pose});
+}
+
+void WatchPose(bool on)
+{
+    std::lock_guard<std::mutex> lock(sPoseNotesLock);
+    sPoseNotes.reset();
+    sNotePose = on;
+}
+
+bool WritePose(const char* pPath)
+{
+    std::lock_guard<std::mutex> lock(sPoseNotesLock);
+    FILE* pFile = sPoseNotes ? fopen(pPath, "w") : nullptr;
+    if (!pFile)
+    {
+        return false;
+    }
+    const PoseNotes& n = *sPoseNotes;
+    size_t base = 1;
+    for (const PortModels3D::Mesh& mesh : n.mBody->mMeshes)
+    {
+        if (mesh.mMaterial < 0 || mesh.mJoints.size() < mesh.mPos.size() / 3 * 4)
+        {
+            continue;
+        }
+        const char* pName = n.mBody->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName;
+        if (!PedWears(n.mInstance, PedPartOf(pName)))
+        {
+            continue;
+        }
+        const size_t count = mesh.mPos.size() / 3;
+        std::vector<char> hand(count);
+        for (size_t v = 0; v < count; v++)
+        {
+            const float* p = &mesh.mPos[v * 3];
+            float at[3] = {}, sum = 0.0f, most = 0.0f;
+            for (size_t w = 0; w < 4; w++)
+            {
+                const int b = mesh.mJoints[v * 4 + w];
+                const float weight = mesh.mWeights[v * 4 + w];
+                if (weight <= 0.0f || b < 0 || b >= n.mPose.mBoneCount)
+                {
+                    continue;
+                }
+                const float* m = &n.mPose.mBones[b * 16];
+                for (int i = 0; i < 3; i++)
+                {
+                    at[i] += weight * (m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
+                }
+                sum += weight;
+                if (weight > most)
+                {
+                    most = weight;
+                    hand[v] = (n.mBody->mJoints[static_cast<size_t>(b)].mPart & (kJointHand | kJointFinger)) != 0;
+                }
+            }
+            sum = fmaxf(sum, 1e-6f);
+            fprintf(pFile, "v %.5f %.5f %.5f\n", at[0] / sum, at[1] / sum, at[2] / sum);
+        }
+        for (int hands = 0; hands < 2; hands++)
+        {
+            fprintf(pFile, "g %s\nusemtl %s\n", hands ? "hand" : "body", pName);
+            for (size_t i = 0; i + 2 < mesh.mIdx.size(); i += 3)
+            {
+                if ((hand[mesh.mIdx[i]] != 0) == (hands == 1))
+                {
+                    fprintf(pFile, "f %zu %zu %zu\n", base + mesh.mIdx[i], base + mesh.mIdx[i + 1], base + mesh.mIdx[i + 2]);
+                }
+            }
+        }
+        base += count;
+    }
+    const int gun = n.mInstance.mWeapon > 0.5f ? PortModels3D::FindWeapon(n.mInstance.mWeaponModel) : -1;
+    const PortModels3D::Model* pGun = gun >= 0 ? PortModels3D::Get(gun) : nullptr;
+    for (size_t k = 0; pGun && k < pGun->mMeshes.size(); k++)
+    {
+        const PortModels3D::Mesh& mesh = pGun->mMeshes[k];
+        const float* m = n.mPose.mHand;
+        fprintf(pFile, "g gun\nusemtl %s\n", mesh.mMaterial >= 0 ? pGun->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName : "gun");
+        for (size_t v = 0; v + 2 < mesh.mPos.size(); v += 3)
+        {
+            const float* p = &mesh.mPos[v];
+            fprintf(pFile, "v %.5f %.5f %.5f\n", m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+                    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]);
+        }
+        for (size_t i = 0; i + 2 < mesh.mIdx.size(); i += 3)
+        {
+            fprintf(pFile, "f %zu %zu %zu\n", base + mesh.mIdx[i], base + mesh.mIdx[i + 1], base + mesh.mIdx[i + 2]);
+        }
+        base += mesh.mPos.size() / 3;
+    }
+    fclose(pFile);
+    return true;
 }
 
 // Every hold is worked out anew (the tests' REG2_VR_*TUNE have changed). Between two frames only.
@@ -15719,6 +15943,10 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
     if (sNoteGrips.load(std::memory_order_relaxed) && (instance.mFirstPerson || instance.mOwnHands) && instance.mWeapon > 0.5f)
     {
         NoteGrips(pModel, instance, pose);
+    }
+    if (sNotePose.load(std::memory_order_relaxed) && instance.mRest > 0.5f && !instance.mFirstPerson && !instance.mOwnHands)
+    {
+        NotePose(pModel, instance, pose);
     }
     if (!instance.mNoHead && !instance.mOwnHands)
     {
@@ -17214,6 +17442,15 @@ void Draw(const GLFuncs& gl)
                                 colour[c] = 0.55f * instance.mColours[3][c] + 0.45f * grey[c];
                             }
                         }
+                        if (instance.mHasColours && look.mPedDetail == 10)
+                        {
+                            // The short hair along the hairline: skin where it ends, the shade baked into the model darkens it
+                            // to the hair's colour where it goes under it.
+                            for (int c = 0; c < 3; c++)
+                            {
+                                colour[c] = 0.84f * instance.mColours[2][c] + 0.14f * instance.mColours[3][c];
+                            }
+                        }
                         if (instance.mHasColours && look.mPedDetail == 9)
                         {
                             // Ink under the skin: the skin shows through it.
@@ -17241,9 +17478,29 @@ void Draw(const GLFuncs& gl)
                             {
                                 // Stubble is a shadow, not a beard: the skin with a little of the hair in it. How dark
                                 // it is comes from the shade baked into the model, which fades out at its edge.
+                                // Cut hair under the skin is greyer than it: without that a dark shade on it reads as red.
+                                const float* pSkin = instance.mColours[2];
+                                const float grey = 0.299f * pSkin[0] + 0.587f * pSkin[1] + 0.114f * pSkin[2];
                                 for (int c = 0; c < 3; c++)
                                 {
-                                    colour[c] = 0.90f * instance.mColours[2][c] + 0.06f * instance.mColours[3][c];
+                                    colour[c] = 0.97f * (0.84f * pSkin[c] + 0.16f * grey);
+                                }
+                            }
+                            else if (brow)
+                            {
+                                // Skin with hair over it: the shade baked into the model is its thickness.
+                                for (int c = 0; c < 3; c++)
+                                {
+                                    colour[c] = 0.42f * instance.mColours[2][c] + 0.50f * instance.mColours[3][c];
+                                }
+                            }
+                            else if (iris && luma <= 0.16f)
+                            {
+                                // Under dark hair a brown eye, not a black one: it has to part from the pupil.
+                                const float brown[3] = {0.30f, 0.19f, 0.11f};
+                                for (int c = 0; c < 3; c++)
+                                {
+                                    colour[c] = 0.75f * brown[c] + 0.35f * colour[c];
                                 }
                             }
                             else if (iris && luma > 0.16f)
@@ -17255,7 +17512,7 @@ void Draw(const GLFuncs& gl)
                             }
                             else
                             {
-                                const float keep = beard ? 0.92f : (iris ? 0.85f : (brow ? 0.72f : 0.45f));
+                                const float keep = beard ? 0.92f : (iris ? 0.85f : 0.45f);
                                 for (int c = 0; c < 3; c++)
                                 {
                                     colour[c] *= keep;
@@ -17440,7 +17697,15 @@ void Draw(const GLFuncs& gl)
             // shader gives them a pattern instead of one flat colour — a tiling tile where one loaded (car_tyre,
             // car_trim, car_paint on unit 11), the model-space procedural fallback otherwise.
             // A pedestrian's skin is -1: its baked shade also carries the blood under it (models.frag.glsl).
-            const float matKind = look.mPedSkin ? -1.0f : look.mMatKind;
+            float matKind = look.mPedSkin ? -1.0f : look.mMatKind;
+            if (look.mPedDetail == 10 && instance.mHasColours)
+            {
+                // The hairline's fade: how dark the hair is beside the skin it begins on, for the shader to end in.
+                const auto luma = [&instance](int slot) {
+                    return 0.299f * instance.mColours[slot][0] + 0.587f * instance.mColours[slot][1] + 0.114f * instance.mColours[slot][2];
+                };
+                matKind = -6.0f - 0.5f * std::min(std::max(luma(3) / std::max(luma(2), 0.05f), 0.02f), 0.95f);
+            }
             ModelUniform1f(gl, uMatKind, matKind);
             // The detail tiles on unit 11 (uDetail), one for the range being drawn:
             //  - pedestrians: the renderer owns the textures (PedDetail). The fabric slots (shirt, pants, sleeve)
@@ -17526,7 +17791,7 @@ void Draw(const GLFuncs& gl)
                     }
                     else if (slot == 3)
                     {
-                        tile = kPedDetailHair;
+                        tile = look.mPedHat ? kPedDetailKnit : kPedDetailHair;
                         cloth = 1.0f;
                     }
                 }
@@ -17666,6 +17931,7 @@ void Draw(const GLFuncs& gl)
             {
                 const float turned = fmodf(instance.mAngle * 57.29578f + 90.0f, 360.0f); // 0 north, as on the map
                 const bool onMap = look.mTube == kTubeMap;
+                sTubesDrawn |= 1u << (look.mTube - 1);
                 if (onMap)
                 {
                     sTubeMap.mDrawn = SDL_GetTicks();

@@ -1415,9 +1415,9 @@ tools/build.sh all
 ```
 
 **Version and update check** (turn 1084). Every target of `tools/build.sh` takes the version from `$GTA2_VERSION` (or
-`$REG2_VERSION`), else from git: `0.1.3` on the tag `v0.1.3`, `0.1.3-dev` on a commit after it. A value left in a CMake
-cache is replaced. **Build a release on its tag, or set the variable**: a build made before the tag calls itself by the
-release before it, and once the new release is out its menu offers the update to itself. The start menu shows the version
+`$REG2_VERSION`), else from `port/version.txt` (turn 1195; git's tags before that, which upstream reG2 has under the same
+names). A value left in a CMake cache is replaced. **Raise the number there after each release**, and tag the release with the
+same number: a build with an older one offers the new release to itself in its menu. The start menu shows the version
 and what `api.github.com/repos/Kaczi249/reG2-3D/releases/latest` answered; drafts and pre-releases are not in that answer.
 A Linux build needs libcurl's headers; the game loads the library at run time.
 
@@ -2017,7 +2017,7 @@ look from the same table as the civilian block** — the game draws gang members
 groups, the FBI and every script-created ped on the character body, so before turn 971 the gang palettes and garments
 reached only the civilian body and a gangster in the street wore the sprite's own six colours with no garments): player
 (block 158, look 25) = the leather-jacket look of the reference sheet and
-render (`docs-3d/reference/hero-leather-jacket.png`, `hero-leather-render.png`, turn 728): `kPedJacket |
+render (two pictures, turn 728; no longer in the repository): `kPedJacket |
 kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` (black leather
 jacket zipped to the chest and open in a V over the white T-shirt, sleeves rolled below the elbow, dark cargo
 trousers, duty belt with pouches and drop-leg holster, black boots, watch on the left wrist; palette
@@ -2630,6 +2630,15 @@ MODERN LIGHTING only; the phones' lowest profile (`REG2_LOW`) and the classic lo
 - **People stand in the sun.** Their own light (`uSelfLit`) came from a fixed side at any hour, in the shade too. By day it now comes from the sun, in its
   colour, and goes out in a shadow. On skin the edge of the shadow is soft and red (`wrap`: light goes some way through flesh). Skin has a low gloss, cloth
   and hair next to none; a coat, a lens or a badge with a strength of its own keeps it.
+
+- **Cars and people (turn 1202, `models.frag.glsl`).** `StreetMirrorAt(r, soft, lift)` is the street in a mirror: `soft` blurs its outlines, `lift` brightens the
+  road and the houses. Chrome and rims (`carMetal`) use 0.20 and 3.0 and have hardly any colour of their own, unless the sprite's is strong; the varnish 0.12 and
+  2.0, mixed as light, 0.42 at most; windows 0.06 and 1.6. With PATH TRACING the varnish and the windows are traced as before.
+  A person's material with a strength of 0.15 or more (`ComputeGpuLook`: hair, leather, eyes) mirrors a quarter of that number, whatever its colour.
+
+- **Hair (turn 1204).** `uMatKind` tells the shader: -2 strands along the model's uv (cuts 5, 6, 9 and the beards but the stubble), -3 cropped (3), -4 curls (4), -5 strands from
+  the crown, for cuts whose uv is flat (0, 1, 8, 10), -6 the fade along the hairline (its fraction says how dark the hair is beside the skin). A cut with a uv along its locks belongs to -2
+  (`ComputeGpuLook`). The pattern is noise (`CoatNoise`) in the rest pose (`vPaintLocal`), and its finest part goes out with the distance. Cuts 2 and 7 are hats.
 
 ### Steps and relief far off (turn 1137)
 
@@ -7887,6 +7896,14 @@ path); TWIN STICK's aim in the top-down view is not a pitch and stays as it is.
 CLASSIC (0, the default: his sprite's zipped vest, the head of GTA2's cover) or NEW (1: the leather jacket, the head of GTA
 III's hero). The look cache in `frame3d.cpp` keeps the two looks apart, so a change
 shows as soon as the menu closes.
+In a mission's disguise (`PED_GRAPHIC`) only the clothes change: the head goes by this option, the skin and the hair by the
+player's own look (`KeepHeroHead`, turn 1192; not in a network game). `kPedOwnFace` (turn 1193) keeps the scientist's mask off him.
+
+**Diagnostics** (turn 1193). What a player reads in the log is in `port/README.md`. In the code: `LogLine` in `frame3d.cpp` and
+`PortLog3D` (`port/3D/log3d.hpp`) elsewhere in `port/3D` write to the log and stderr; start the text with `[part]` or `[part/piece]`.
+A plain `fprintf(stderr)` never reaches a player's log. `log.cpp` adds the time and the level; a text that tells of a failure
+becomes `WARN` (`TellsOfFailure`). `port/3D/diag3d.inl` writes the state, the stalls, the OpenGL errors (each code once) and the displays
+of the car he got into.
 
 **ANALOGUE WALK** (`port_analog_walk`, GAME > PLAYER) also works with the CLASSIC controls in the top-down view: the
 stick still presses the game's FORWARD or BACKWARD key, and `port_WalkPush` (`compat/src/pad.cpp`) gives how far it is
@@ -9367,6 +9384,15 @@ through the solved carry into the aim as `attack` comes on (`twoHand(arm, k) = c
 - `aimSway` — the give of the aimed gun with the step (0.016 launcher … 0.030 pistol).
 `tools/models/pedpose.py` mirrors all of it (`TWO_HAND_REST`, `WEAPON_MOTION`, `weapon_type=`), and its two-hand
 tables are synced with the renderer's (they were the pre-turn-753 solve).
+
+**The hand and the gun at rest (turn 1194).** In the rest hold the arm keeps its pose and the gun goes along with the hand;
+with the gun up the hand goes to the gun (`HandToGun`, `hangs`). Thrown weapons have a rest hold of their own, left while he aims.
+
+**The rocket launcher outside first person (turn 1196).** At rest the tube hangs beside the arm: `kTubeRest` turns the shoulder and the
+hand away from the body. Jogging, walking and aiming have it on the right shoulder beside the head, both hands on it (`kTubeAim`
+is the carry hold too). Between the two `HandToGun` takes it round the ribs. First person keeps its own hold.
+`pose on`, then `pose write <path>` (test API) writes the player's body and gun as they were drawn to an OBJ, and
+`tools/audit/gunclear.py` tells how deep the gun is in the body.
 
 **Running with a weapon (turn 979).** The rest hold of turn 790 points the carried gun at the road by the thigh,
 and `kWeaponMotion` gained a fourth column, `runLift` (radians at a full run: 0.36 pistol / dual pistol, 0.44 SMG

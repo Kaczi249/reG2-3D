@@ -72,6 +72,7 @@ enum PedOutfitBits
     kPedKrishna = 1u << 27,    // the mark on the forehead and the tract on the coat
     kPedZaibatsu = 1u << 28,   // the Z on the suit's breast
     kPedPlaid = 1u << 29,      // the checks of the overshirt, with the redneck's braces and cap
+    kPedOwnFace = 1u << 31,    // no mask over the face: the player in a mission's disguise (KeepHeroHead, turn 1193)
     kPedGilet = 1u << 30,      // the hero's sleeveless jacket and its strap, the arms bare from the shoulder
     kPedOvershirt = 1u << 18,  // the open overshirt worn over the tee: open front, shirt collar, flap chest pockets
 };
@@ -526,10 +527,18 @@ bool WriteJoints(const char* pPath);
 // The same for the hands on a gun: how deep their skin is in it and in each other (vr/grip_check.hpp).
 void WatchGrips(bool on);
 bool WriteGrips(const char* pPath);
+// Only for the tests (`pose write`, turn 1196): the player's body as drawn from outside and the gun in his hands, as an OBJ file.
+void WatchPose(bool on);
+bool WritePose(const char* pPath);
 void RefitGrips();
 void SetTubeRadio(int station, float megahertz);
 // The navigation's tube: PortRadar3D::Navigation's picture, kTubeMapSize texels square, the player's place and the target's or null.
 constexpr int kTubeMapSize = 64;
+// For the log: the displays a car's model has and those drawn since the last reset, a bit each (kTubePictures), and their names.
+unsigned int TubesOf(int model);
+unsigned int TubesDrawn(bool reset);
+bool TubeMapThere(); // the navigation has a picture to show
+void TubeNames(unsigned int tubes, char* pOut, size_t size);
 bool TubeMapShown(); // such a tube was in the picture a moment ago
 void SetTubeMap(const unsigned char* pPixels, unsigned int version, float x, float y, const float* pTarget);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the

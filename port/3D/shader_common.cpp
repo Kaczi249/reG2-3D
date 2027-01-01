@@ -1,3 +1,4 @@
+#include "log3d.hpp"
 #include "shader_common.hpp"
 #include "device_tier.hpp"
 
@@ -264,7 +265,7 @@ bool GuardAllows(const GLFuncs& gl)
             fclose(pFile);
             if (read == 1 && driver == sGuardDriver)
             {
-                fprintf(stderr, "[shader] the last start with cached programs did not finish: the cache is off for this driver\n");
+                PortLog3D("[shader] the last start with cached programs did not finish: the cache is off for this driver\n");
                 WriteGuard("off");
                 sGuard = kGuardOff;
             }
@@ -378,7 +379,7 @@ GLuint Compile(const GLFuncs& gl, GLenum type, const char* body, bool es, const 
     {
         char log[2048];
         gl.glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        fprintf(stderr, "[%s] shader error: %s\n", tag, log);
+        PortLog3D("[%s] shader error: %s\n", tag, log);
         NoteFailure(tag);
         gl.glDeleteShader(shader);
         return 0;
@@ -746,7 +747,7 @@ Program BuildProgram(const GLFuncs& gl, bool es, const char* vs, const char* fs,
     const char* pFail = getenv("REG2_3D_FAILSHADER");
     if (pFail && *pFail && strstr(tag, pFail) && (!LowProfileOn() || getenv("REG2_3D_FAILSHADER_LOW")))
     {
-        fprintf(stderr, "[%s] shader error: REG2_3D_FAILSHADER\n", tag);
+        PortLog3D("[%s] shader error: REG2_3D_FAILSHADER\n", tag);
         NoteFailure(tag);
         return program;
     }
@@ -800,7 +801,7 @@ Program BuildProgram(const GLFuncs& gl, bool es, const char* vs, const char* fs,
     {
         char log[2048];
         gl.glGetProgramInfoLog(program.mId, sizeof(log), nullptr, log);
-        fprintf(stderr, "[%s] link error: %s\n", tag, log);
+        PortLog3D("[%s] link error: %s\n", tag, log);
         NoteFailure(tag);
         return program;
     }

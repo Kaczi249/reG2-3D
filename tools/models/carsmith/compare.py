@@ -110,7 +110,9 @@ def main():
         import drawn as D
         glb = os.path.join(a.cars, "car_%03d.glb" % car)
         px = k * spec["art_px"][1] / (D.of_glb(spec, glb)["size_px"][1] / 64.0)
-        rgb, cls, depth = top(load(glb), w, h, px)
+        # (nose down the car's left is on the right; `top` has x run to the right, which drew the Cop Car's red lamps on
+        # the side of the sprite's blue ones)
+        rgb, cls, depth = (v[:, ::-1] for v in top(load(glb), w, h, px))
         big = art.resize((w, h), Image.NEAREST)
         base = Image.new("RGBA", (w, h), (96, 98, 108, 255))
         base.alpha_composite(big)

@@ -283,7 +283,9 @@ float Skyline(int i)
 
 // The street in a mirror (lacquer, chrome, glass): the road, the houses as high as they stand round this car, the sky over
 // them or the deck it is under. The road and the houses are lit by the hour and by the lamps that light the car.
-vec3 StreetMirror(vec3 r)
+// Turn 1202: `soft` is how far the outlines run into each other (a rough surface's mirror), `lift` how much brighter than the
+// dark street of turn 1052 the road and the houses are: metal is nothing but its mirror, and needs them as they look.
+vec3 StreetMirrorAt(vec3 r, float soft, float lift)
 {
   float az = atan(r.y, r.x + 1e-5);
   float roofs = 0.20;
@@ -304,9 +306,11 @@ vec3 StreetMirror(vec3 r)
   float daylight = clamp(dot(uAmbientLight, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
   vec3 sky = mix(uSkyColour * 1.75 + vec3(0.06) * daylight, uSkyColour * 0.85, smoothstep(0.15, 0.95, r.z));
   sky = mix(sky, hour * 0.15 + lamps * 0.12, uSkyOpen.y);
-  vec3 env = mix(road, house, smoothstep(-0.10, 0.03, r.z));
-  return mix(env, sky, smoothstep(roofs - 0.035, roofs + 0.035, r.z));
+  vec3 env = mix(road, house, smoothstep(-0.065 - soft, soft - 0.005, r.z));
+  env *= lift * mix(1.0, 0.55, (lift - 1.0) * 0.5 * smoothstep(0.35, 0.95, -r.z)); // straight below is the car's own shadow
+  return mix(env, sky, smoothstep(roofs - soft, roofs + soft, r.z));
 }
+vec3 StreetMirror(vec3 r) { return StreetMirrorAt(r, 0.035, 1.0); }
 #endif
 
 #if !defined(REG2_LOW)
@@ -869,7 +873,13 @@ void main()
     }
     else if (uMatKind < 2.5)
     {
-      albedo *= 0.88 + 0.12 * sin(vPaintLocal.x * 210.0 + vPaintLocal.y * 40.0);
+      // Turn 1202: a headlamp is clear glass before a silvered bowl, whatever pixel of the sprite its colour came from.
+      if (uModern > 0.5)
+      {
+        float lens = dot(albedo, vec3(0.299, 0.587, 0.114));
+        albedo = mix(albedo, vec3(0.93, 0.90, 0.80) * clamp(0.55 + 0.6 * lens, 0.60, 1.0), 0.85);
+      }
+      albedo *= 0.94 + 0.06 * sin(vPaintLocal.x * 210.0 + vPaintLocal.y * 40.0);
     }
     else if (uMatKind < 3.5)
     {
@@ -971,13 +981,77 @@ void main()
     albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);
   }
 #endif
+#if !defined(REG2_LOW)
+  // Turn 1204: hair. A cut is a smooth shell, and read as moulded plastic. Its surface is strands (or cropped stubble, or
+  // curls) now: a relief that leans the normal (hairLean), a tone for every lock, and an outline that frays.
+  bool hair = uSelfLit > 0.5 && uMatKind < -1.5 && uMatKind > -5.5;
+  vec3 hairLean = vec3(0.0);
+  if (hair)
+  {
+    vec3 at = vPaintLocal;
+    float relief, tone, fray, deep;
+    float foot = length(fwidth(at));
+    if (uMatKind > -2.5 || uMatKind < -4.5)
+    {
+      // Cut in locks of their own (-2), the model's uv runs along them. A combed cut (-5) has only a flat one: there the
+      // strands fall from the crown, round the axis of the head, with a slow swing. The place on the circle is a point of
+      // the noise, so there is no seam at the back.
+      vec3 run = vec3(vUv.x, 0.0, vUv.y * 1.2);
+      if (uMatKind < -4.5)
+      {
+        vec2 off = vec2(at.x, at.z - 0.002);
+        float r = length(off), down = (at.y - r * 0.7) * 16.0;
+        float swing = (CoatNoise(vec3(at.x * 130.0, down * 2.2, at.z * 130.0)) - 0.5) * 0.30;
+        vec2 dir = off / max(r, 1e-5);
+        run = vec3((dir + vec2(-dir.y, dir.x) * swing) * 0.36, down);
+      }
+      float broad = CoatNoise(run * vec3(24.0, 24.0, 1.1) + 3.0);
+      float lock = CoatNoise(run * vec3(95.0, 95.0, 1.7) + 11.0);
+      float strand = CoatNoise(run * vec3(300.0, 300.0, 2.6) + 23.0);
+      float near = 1.0 - smoothstep(0.00020, 0.00060, foot);
+      strand = mix(0.5, strand, near);
+      relief = broad * 0.8 + lock * 0.5 + strand * 0.22;
+      tone = 0.66 + 0.24 * broad + 0.24 * lock + 0.34 * strand;
+      fray = mix(lock, CoatNoise(run * vec3(300.0, 300.0, 9.0) + 41.0), 0.6);
+      deep = 0.00070;
+    }
+    else if (uMatKind > -3.5)
+    {
+      float near = 1.0 - smoothstep(0.00025, 0.00080, foot);
+      float stub = mix(0.5, CoatNoise(at * vec3(1900.0, 900.0, 1900.0)), near);
+      relief = stub * 0.5 + CoatNoise(at * 420.0) * 0.5;
+      tone = 0.72 + 0.50 * stub + 0.16 * CoatNoise(at * 130.0);
+      fray = stub;
+      deep = 0.00045;
+    }
+    else
+    {
+      vec3 turn = at + 0.0016 * vec3(CoatNoise(at * 310.0), CoatNoise(at * 310.0 + 7.0), CoatNoise(at * 310.0 + 19.0));
+      float curl = 1.0 - abs(2.0 * CoatNoise(turn * 420.0) - 1.0);
+      float small = mix(0.5, 1.0 - abs(2.0 * CoatNoise(turn * 980.0) - 1.0), 1.0 - smoothstep(0.00020, 0.00070, foot));
+      relief = curl * 1.0 + small * 0.6;
+      tone = 0.36 + 0.50 * curl + 0.44 * small;
+      fray = CoatNoise(at * 900.0);
+      deep = 0.00110;
+    }
+    albedo *= tone;
+    vec3 hn = normalize(vNrm), hv = normalize(uEye - vWorld);
+    float ndv = abs(dot(hn, hv));
+    if (fray > 0.30 + ndv * (abs(uMatKind + 4.0) < 0.5 ? 2.2 : 3.0)) { discard; }
+    vec3 px = dFdx(vWorld), py = dFdy(vWorld);
+    vec3 r1 = cross(py, hn), r2 = cross(hn, px);
+    float det = dot(px, r1);
+    hairLean = -sign(det) * deep * (dFdx(relief) * r1 + dFdy(relief) * r2) / max(abs(det), 1e-14);
+    hairLean *= min(1.0, 0.7 / max(length(hairLean), 1e-4));
+  }
+#endif
 // The shade baked into a pedestrian (build_ped.py, bake_shade): how much of the sky a point of the body sees — under
 // the chin, in the folds, at the roots of the hair. It comes as the length of the model's normal, and falls a little
 // warm, the way light that has bounced off skin and cloth does.
   if (uSelfLit > 0.001)
   {
     float sky = length(vLocalNrm);
-    if (uMatKind < -0.5)
+    if (abs(uMatKind + 1.0) < 0.5)
     {
 // Skin (uMatKind -1): four fifths of the range are the shade, what is over them the blood under the skin (the cheeks, the
 // nose, the ears), and light that has gone through flesh falls redder still.
@@ -987,6 +1061,12 @@ void main()
     }
     else
     {
+#if !defined(REG2_LOW)
+      // The short hair along a hairline (-6, the part behind it how dark the hair is beside the skin): it ends in the hair's
+      // own brown, not in black, which drew a line round the forehead.
+      float root = uMatKind < -5.5 ? clamp((-6.0 - uMatKind) * 2.8, 0.0, 1.0) : 0.0;
+      if (root > 0.0) { sky = root + (1.0 - root) * smoothstep(0.10, 1.0, sky); }
+#endif
       albedo *= pow(vec3(clamp(sky, 0.05, 1.0)), vec3(0.90, 1.04, 1.10));
     }
   }
@@ -1128,12 +1208,26 @@ void main()
       streak = smoothstep(0.52, 0.92, streak) * side * smoothstep(0.15, 0.55, high);
       float settled = smoothstep(0.45, 0.85, patchy) * max(ln.y, 0.0);
       // Turn 1052: the tiles of the map carry no dirt of their own, so a car wears a trace of it and not a crust.
-      coatDirt = clamp((splash * 0.75 + streak * 0.34 + settled * 0.30) * wear * (0.75 + 0.50 * fine) * 0.45, 0.0, 0.36);
-      albedo *= 1.0 + (patchy - 0.5) * 0.12 * wear + (fine - 0.5) * 0.05;
+      coatDirt = clamp((splash * 0.75 + streak * 0.34 + settled * 0.30) * wear * (0.75 + 0.50 * fine) * 0.26, 0.0, 0.22);
+      albedo *= 1.0 + (patchy - 0.5) * 0.07 * wear + (fine - 0.5) * 0.03;
       albedo = mix(albedo, vec3(0.200, 0.185, 0.155), coatDirt);
     }
 #endif
   }
+#if !defined(REG2_LOW)
+  // Turn 1202: a car's bright metal is steel. Its colour came from the sprite's palest pixels, which are as often pink or
+  // blue as grey; only a strong colour (gold, a painted rim) is the artist's own. What it mirrors is laid on below.
+  bool carMetal = uModern > 0.5 && uMetal > 1.4 && uMetal < 3.5 && uSkyOpen.x > 0.0;
+  vec3 steel = vec3(0.0);
+  if (carMetal)
+  {
+    float grey = dot(albedo, vec3(0.299, 0.587, 0.114));
+    float most = max(albedo.r, max(albedo.g, albedo.b));
+    float hue = (most - min(albedo.r, min(albedo.g, albedo.b))) / max(most, 0.02);
+    steel = mix(vec3(0.97, 0.985, 1.0) * mix(grey, 0.86, 0.6), albedo * 1.15, smoothstep(0.22, 0.45, hue));
+    albedo = steel * 0.42;
+  }
+#endif
   vec3 specBase = texel.a >= 0.4 ? texel.rgb : albedo;
   float shine = SceneSpecularMap(specBase, uSpecStrength);
 // A car's lacquer (uMetal of the painted panels) wears a clear coat, below: its highlights are the coat's own, so the
@@ -1153,6 +1247,7 @@ void main()
 // Folded metal: the normals are the whole body's, so the folds take theirs from the moved surface itself.
   vec3 nrm = normalize(vNrm);
 #if !defined(REG2_LOW)
+  if (hair) { nrm = normalize(nrm + hairLean); }
   if (dented > 0.0)
   {
     vec3 fold = cross(dFdx(vWorld), dFdy(vWorld));
@@ -1220,12 +1315,23 @@ void main()
   if (person && uSpecStrength < 0.15)
   {
     // Skin has a soft gloss of its own oil; cloth, hair and boots next to none, but for the edge the light runs along.
-    bool skin = uMatKind < -0.5;
-    mirrorF0 = vec3(skin ? 0.030 : 0.035);
-    polish = skin ? 16.0 : 5.0;
+    bool skin = abs(uMatKind + 1.0) < 0.5;
+    mirrorF0 = vec3(skin ? 0.045 : 0.040);
+    polish = skin ? 22.0 : 6.0;
+  }
+  else if (person)
+  {
+    // Hair, leather, an eye: the strength is the material's own, not its colour's, or dark hair would have no shine at all.
+    mirrorF0 = vec3(clamp(uSpecStrength * 0.25, 0.035, 0.15));
   }
   gHoldGlint = uSelfLit > 0.001;
 #if !defined(REG2_LOW)
+  if (hair || (person && uMatKind < -5.5))
+  {
+    // Turn 1204: next to no gloss: the strands break it up.
+    mirrorF0 = vec3(0.012);
+    polish = 2.0;
+  }
   {
     vec3 turnX = dFdx(nrm), turnY = dFdy(nrm);
     gNormalTurn = dot(turnX, turnX) + dot(turnY, turnY);
@@ -1243,7 +1349,7 @@ void main()
     vec3 around = mix(uAmbientLight * uSunColour * 0.16 + min(gLampLight, vec3(1.2)) * 0.12, uSkyColour * 1.15 * gModelSky,
                       smoothstep(-0.55, 0.65, reflect(-rv, rn).z));
     float baked = uSelfLit > 0.001 ? clamp(length(vLocalNrm), 0.0, 1.0) : 1.0;
-    vec3 rim = around * around * SceneSheen(mirrorF0, rough, dot(rn, rv)) * (bodyAo * baked * baked * (person ? 0.36 : 0.8));
+    vec3 rim = around * around * SceneSheen(mirrorF0, rough, dot(rn, rv)) * (bodyAo * baked * baked * (person && uMatKind < -1.5 ? 0.12 : person ? 0.62 : 0.8));
     if (gHoldGlint) { gGlint += rim; }
     else { lit = SceneAddGlint(lit, rim); }
   }
@@ -1275,11 +1381,34 @@ void main()
 #endif
     // Turn 1052: no more than three tenths of mirror at the grazing edge (was 0.45): the sky on a flank took the hour's
     // tint off the paint, and the street beside it has no mirror at all.
+    // Turn 1202: mixed as light and not as screen colour, the varnish may have its whole Fresnel: nothing of it is left
+    // straight on, where it was the wax, and the edges of the body carry the sky as they do in a traced picture.
+#ifdef REG2_PATH_LIT
     lit = mix(lit, cenv, clamp(cfres * 0.60, 0.0, 0.30) * gloss);
+#else
+    cenv = StreetMirrorAt(cr, 0.12, 2.0);
+    float mirror = clamp(cfres, 0.0, 0.42) * gloss;
+    lit = sqrt(lit * lit * (1.0 - mirror) + cenv * cenv * mirror);
+#endif
 // The sun: a small hard glint with a faint halo of the varnish round it.
     float s = max(dot(cr, uSunDir), 0.0);
-    lit += uSunColour * (pow(s, 420.0) * 0.55 + pow(s, 36.0) * 0.07) * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength);
+    lit += uSunColour * (pow(s, 420.0) * 0.55) * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength);
+    // The broad shine of the paint under the varnish, which shows how a panel curves.
+    lit = SceneAddGlint(lit, uAmbientLight * uSunColour * (pow(s, 26.0) * 0.13 * gloss * gSunReach * smoothstep(0.04, 0.30, uSunStrength)));
     lit += gCoatLamps * gloss * 0.60;
+  }
+  else if (carMetal)
+  {
+    // Turn 1202: steel is its mirror: the bright sky over the houses and the darker street under them, a little blurred.
+    vec3 mn = dot(nrm, uEye - vWorld) < 0.0 ? -nrm : nrm;
+    vec3 mview = normalize(uEye - vWorld);
+    vec3 mrefl = reflect(-mview, mn);
+    vec3 env = StreetMirrorAt(mrefl, 0.20, 3.0);
+    float sunLobe = gSunReach * smoothstep(0.04, 0.30, uSunStrength);
+    float s = max(dot(mrefl, uSunDir), 0.0);
+    vec3 f = mix(steel * steel, vec3(1.0), 0.6 * pow(1.0 - max(dot(mn, mview), 0.0), 5.0)) * 0.72 * mix(bodyAo, 1.0, 0.4);
+    lit = sqrt(lit * lit + env * env * f);
+    lit += uSunColour * (pow(s, 180.0) * 0.55 * sunLobe) + gCoatLamps * 0.9;
   }
   else if (uModern > 0.5 && uMetal > 0.001 && uMetal < 3.5)
   {
@@ -1334,13 +1463,14 @@ void main()
     vec3 grefl = reflect(-gview, gn);
     float gndv = max(dot(gn, gview), 0.0);
     float gfres = 0.04 + 0.96 * pow(1.0 - gndv, 5.0);
-    vec3 genv = StreetMirror(grefl);
+    vec3 genv = StreetMirrorAt(grefl, 0.06, 1.6);
 #ifdef REG2_PATH_LIT
     gPathMirror = min(0.16 + 0.84 * gfres, 1.0);
     genv = vec3(0.0);
 #endif
     genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * gSunReach * 1.80;
-    glassSheen = (genv * (0.16 + 0.84 * gfres) + gCoatLamps * 0.8) * gInside;
+    // Turn 1202: as light: a pane is dark and clear straight on, and a mirror only at its edge (a flat 0.16 was milk).
+    glassSheen = (genv * sqrt(0.02 + 0.98 * gfres * 0.8) * mix(0.55, 1.0, smoothstep(0.05, 0.5, gfres)) + gCoatLamps * 0.8) * gInside;
     lit += glassSheen;
   }
 #endif
@@ -1351,6 +1481,7 @@ void main()
   {
     vec3 n = normalize(vNrm);
 #if !defined(REG2_LOW)
+    if (hair) { n = nrm; }
     if (dot(n, uEye - vWorld) < 0.0) { n = -n; }
 #endif
     float up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
@@ -1372,9 +1503,12 @@ void main()
       // to look the same at nine, at noon and at five. Light goes some way through skin before it comes out, the red
       // furthest: the edge of the shadow on a face is soft and warm.
       float sunny = smoothstep(0.10, 0.45, uSunStrength) * (1.0 - uNight);
-      vec3 wrap = uMatKind < -0.5 ? vec3(0.42, 0.24, 0.17) : vec3(0.12);
+      vec3 wrap = abs(uMatKind + 1.0) < 0.5 ? vec3(0.42, 0.24, 0.17) : vec3(hair ? 0.35 : 0.12);
       vec3 lay = max((vec3(dot(n, uSunDir)) + wrap) / (vec3(1.0) + wrap), vec3(0.0));
-      vec3 day = vec3(0.42 + 0.27 * up) * vec3(0.97, 0.99, 1.04) + uSunColour * lay * (0.72 * gSunReach);
+      // Turn 1202: the sky and the sun are added as light. Summed as screen colours they left a body the same all round; the
+      // side away from the sun is the sky's alone now, and what looks down has the street's faint warm light.
+      vec3 sky = mix(vec3(0.47, 0.45, 0.42), vec3(0.67, 0.70, 0.75), up);
+      vec3 day = sqrt(sky * sky + uSunColour * uSunColour * lay * (0.86 * gSunReach));
       own = mix(own, day, sunny);
       share *= mix(0.92, 0.85, sunny);
     }

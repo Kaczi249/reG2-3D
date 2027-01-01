@@ -29,12 +29,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The last release's version (v0.9.0: 0.9.0); the build id adds the commit.
+      # The fork's version (port/version.txt); the build id adds the commit.
       - name: Version
         run: |
-          # reG2-3D (t524): the fork carries no release tags, so a missing tag falls back to CMake's default dev version
-          V=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
-          echo "GTA2_VERSION=${V#v}" >> "$GITHUB_ENV"
+          echo "GTA2_VERSION=$(cat port/version.txt)" >> "$GITHUB_ENV"
 
       - name: Emscripten
         run: |

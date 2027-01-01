@@ -61,7 +61,7 @@ everything else is keyed on the name:
   (the street's hash is `% 8`), without a beard. **8, CLASSIC**: the man of GTA2's cover: a slab of a jaw (`JAWS[3]`), brows
   drawn down over narrow eyes, deep folds, the corners of the mouth down; with hair 9. **9, NEW**: the hero of GTA III: a
   longer calm face (`JAWS[4]`), thick straight brows, a thin mouth; with hair 10. `DressHero` (`frame3d.cpp`) gives both a
-  skin of 0.86, 0.655, 0.535 and the NEW one auburn hair. Two traits are theirs alone (turn 1134, `skin_shade`): `stubble` darkens the jaw with a
+  skin of 0.86, 0.655, 0.535, CLASSIC the sprite's dark brown hair and NEW auburn hair. Two traits are theirs alone (turn 1134, `skin_shade`): `stubble` darkens the jaw with a
   soft edge and `worn` draws bags and lines by the eyes.
 - **The relief round the eyes** (turn 1139, `facemesh.shape`; 0 on every street face): `root` raises and narrows the root of the
   nose and notches it under the forehead, `orbit` sinks the skin beside the root and under the brow, so the crease of the upper lid
@@ -69,8 +69,8 @@ everything else is keyed on the name:
   (`tilt` under 0.012) and `cheek` below 1: these are what makes the two read as European. Wide cheekbones, a low root, narrow lids and
   a raised outer corner together undo it.
 - **Hair 0..10** (`ped_hair_0..10`): 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap
-  (beanie), 8 mop, 9 the CLASSIC hero's crop with the hairline climbed at the temples (`HAIR_RECEDE`; its cap has a
-  `dome`: over the skull's flat top a cap that only follows the skull reads as a knob), 10 the NEW hero's full hair swept over
+  (beanie), 8 mop, 9 the CLASSIC hero's very short crop with receding temples, a low rounded
+  tuft over the forehead and sideburns to the ears (`HAIR_RECEDE`; turns 1200, 1203), 10 the NEW hero's full hair swept over
   from a side parting, with sideburns (`HAIR_SWEPT`). The number of cuts and faces is `kPedHairCuts` / `kPedFaces`
   (`models3d_draw.hpp`); the shaven head is the number after the last cut.
 - **Beards 0..4**: 0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble (the skin's colour under a shade baked
@@ -249,11 +249,11 @@ Test switches: `REG2_3D_WOMEN=<percent>`, `REG2_3D_PHYSIQUE=<0..4>` for the whol
   ring; a strip of the cranium runs on inside it (in `STITCHES`, so that it takes no shade).
 - **Beards, masks and the balaclava are the face's own faces again** (`lay_on_face`), raised by a depth and cut exactly along the
   outline (`inside` above 0). Keep the outline function linear there: clamping it gives teeth.
-- **Hair**: the full cuts (0, 1, 8, 10) are `hair_mass`: one surface from the hairline to the crown. `volume(q)` is its depth over the
+- **Hair**: the full cuts (0, 1, 8, 9, 10) are `hair_mass`: one surface from the hairline to the crown. `volume(q)` is its depth over the
   scalp, `flow(q)` the combing direction, and each lock is a rounded ridge along the flow, drawn into the height; the highest one wins,
   so two locks meet in a groove. `ragged(a)` says where the edge hangs in points (nape, fringe) and where the hair is combed off the
   forehead. Below `fall` it leaves the scalp and hangs, closed on the inside by `tuck` rows. Loose blades on a cap, as before, read as scales.
-  The close cuts (5, 9) are still a thin cap under small locks (`hair_strand`): `edge`/`over` stop a lock at the hairline,
+  The close cut (5) is still a thin cap under small locks (`hair_strand`): `edge`/`over` stop a lock at the hairline,
   `under` is the first segment with an underside (a lock lying on the head needs none).
 - **The rolled sleeve is the one long sleeve with the bare arm drawn inside it** (t1150). The arm is the body's own, laid in after the sleeve was
   cut round a tube, so the sleeve is fitted to it at the end: `_eased`, `_off_the_arm`, `_roll_over`, in that order. A crease narrower
@@ -385,6 +385,37 @@ number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `R
   the mesh (≈13 000 tris of the 50 129 before the hair pass).
 - Coplanar-overlap sweep on five looks (hero h9, cop h0, mop h8, tail h5, long h1): 0 pairs (t885).
 - A hidden run at t885: `[models3d] 139 models, 765 962 triangles, 0 failed`.
+
+### The heroes' faces and hair, and the gun on the gilet (turn 1193)
+
+- Faces 8 (CLASSIC) and 9 (NEW) are `FACE_TRAITS`. What made them look worn and heavy was the wide nose, the sunken eyes and the
+  deep folds: smaller, more open and calmer now. CLASSIC glares again since turn 1203, after the picture of GTA2's cover the owner gave: brows drawn
+  down to the nose, narrow eyes, the corners of the mouth down, a broader jaw and nose. Keep `fold` near 1.6: at 2.2 the folds box the mouth in.
+- `hair_cap(thin=...)` lets a close cut grow out of the skin: its depth falls to nothing at the hairline. The clearance over
+  the skin is scaled with it; left whole, it stands off the forehead as a visor.
+- `slung_gun()` hangs a short submachine gun on the gilet's strap, on the right of the back, muzzle down, grip and magazine
+  outwards. In the hero's sprite it is the two dark stubs at the strap (the lying frames +72 and +80 show it best). Its material is
+  `ped_gilet_gun`, which belongs to the gilet: the gun goes when a disguise takes the gilet off, and it keeps the file's colour in the game.
+
+### Soft edges: hairline, brows, stubble (turn 1196)
+
+A hard edge between hair and skin reads as a cap or as paint. Three things on a head now fade out, all the same way: the renderer
+gives the material a colour close to the skin, and the shade baked into the model (`shade_of`) darkens it where the hair is thick.
+The colour and the shade belong together: change one and look at the other.
+
+- `hair_fade()` lays `ped_hair_9_fade` and `ped_hair_10_fade` on the skin of faces 8 and 9 along the hairline. It goes by the same angle
+  round the head as `hair_mass`. `skull_point`'s angle is another one: the two are apart at the temples.
+- The brows (`build_brow`) are thin at the edges and the ends. This holds for every pedestrian, so all four models have to be built
+  again when the colour in `models3d_draw.cpp` changes. `level` in `FACE_TRAITS` lays the heroes' brows down to a straight line.
+- CLASSIC's stubble is a shade in his skin (`stubble` in `FACE_TRAITS`), and a weak one: a dark shade on skin reads as red. Beard 4 as a layer of
+  its own was tried on him: its edge shows, and the thinned-out skin comes through it in specks.
+
+Dark-haired people have brown irises (they were the hair's black), so the iris parts from the pupil. CLASSIC's cut is a `hair_mass` of 620 short locks, thin at the hairline (turn 1203).
+
+Its shape and colour are the sprite's (block 158, remap 25): the hair runs from (17, 10, 4) to (42, 25, 0), and the frame of him lying on
+his back (72) shows hair down to the ears. The temples recede: the owner's
+word (turn 1200), do not close them again. Given to the renderer as drawn, that brown comes out
+black: `DressHero` lifts it to 0.210, 0.125, 0.060.
 
 ### The gilet's armhole (turn 1161)
 

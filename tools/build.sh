@@ -20,7 +20,7 @@
 #   --cmake-dir D   another CMake tree (default: build/build-<target>)
 #
 # The version (the start menu's corner, the update check, the packages): $GTA2_VERSION if set (0.2.0 or v0.2.0), else
-# from git: 0.1.3 on the tag v0.1.3, 0.1.3-dev on a commit after it. A release is built on its tag or with the variable.
+# port/version.txt. Raise the number there after each release; the tag of a release is the same number with a v.
 #
 # The folders, all inside the fork; nothing is written into the game's data folder:
 #   build/build-<target>     the CMake / Gradle build tree
@@ -41,11 +41,11 @@ FORK=$(dirname "$SCRIPT_DIR")
 TOOLS="$FORK/build/tools"
 J=$(getconf _NPROCESSORS_ONLN)
 
-# First parents only: the merges bring upstream reG2's own tags. As in port/CMakeLists.txt.
+# Not from git's tags (turn 1195): upstream reG2 has tags of the same names. As in port/CMakeLists.txt.
 version() {
     V=${GTA2_VERSION:-${REG2_VERSION:-}}
-    [ -n "$V" ] || V=$(git -C "$FORK" describe --tags --first-parent --match 'v[0-9]*' 2>/dev/null) || V=0.1.0-dev
-    echo "$V" | sed -E 's/^v//; s/-[0-9]+-g[0-9a-f]+$/-dev/'
+    [ -n "$V" ] || V=$(cat "$FORK/port/version.txt")
+    echo "$V" | tr -d '\r' | sed 's/^v//'
 }
 
 usage() { sed -n '2,/^# The folders/{/^# The folders/d;s/^# \{0,1\}//;p;}' "$0"; }

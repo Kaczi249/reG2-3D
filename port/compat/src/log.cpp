@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <algorithm> // reG2-3D
 #include <chrono> // reG2-3D
 #include <condition_variable>
 #include <deque>
@@ -65,6 +66,8 @@ struct State
     std::thread mWriter;
     bool mToFile = false; // lines go to mQueue, not to mFirst and mLast
     bool mEnding = false;
+    std::string mSame; // reG2-3D (turn 1193): the last line without its time, and how often it came again
+    unsigned mRepeats = 0;
 };
 
 // Not for ever: a crash may have left a lock held, and its report goes on without it.
@@ -164,15 +167,67 @@ void Keep(const std::string& line)
     s.mLast.push_back(line);
 }
 
-std::string Stamped(const char* level, const std::string& text) // reG2-3D
+// reG2-3D (turn 1193): one shape for every line, in columns: the time, the level, the part of the program, the text.
+//     [  12.343] INFO  [render3d] world baked: 288645 triangles
+// The part is the tag a line starts with ("[vr] ..."), else the engine. A plain line that tells of a failure is a WARN, so
+// that one search finds them all. Further lines of one message stand under its text.
+bool TellsOfFailure(const std::string& text)
+{
+    std::string low;
+    for (const char c : text)
+    {
+        low += (char)SDL_tolower((unsigned char)c);
+    }
+    for (const char* pWord : {"failed", "error", "could not", "cannot", "not loaded", "damaged", "context lost", "low on memory"})
+    {
+        const size_t at = low.find(pWord);
+        if (at != std::string::npos && (at < 2 || low.compare(at - 2, 2, "0 ") != 0 || (at > 2 && SDL_isdigit((unsigned char)low[at - 3]))))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+unsigned sWarnings, sErrors;
+
+std::string Stamped(const char* level, std::string text) // reG2-3D
 {
     const Uint64 ms = SDL_GetTicks();
-    char stamp[32];
-    snprintf(stamp, sizeof(stamp), "[%4u.%03u] ", (unsigned)(ms / 1000), (unsigned)(ms % 1000));
-    return stamp + (level + text); // reG2-3D
+    std::string part = "[engine]";
+    size_t tag = text.find(']');
+    if (text[0] == '[' && tag != std::string::npos && tag < 32)
+    {
+        part = text.substr(0, tag + 1);
+        text.erase(0, std::min(text.find_first_not_of(' ', tag + 1), text.size()));
+        const size_t sub = part.find('/'); // "[render3d/world] ...": a program of the part
+        if (sub != std::string::npos)
+        {
+            text = part.substr(sub + 1, tag - sub - 1) + ": " + text;
+            part = part.substr(0, sub) + "]";
+        }
+    }
+    if (!*level)
+    {
+        level = TellsOfFailure(text) ? "WARN" : "INFO";
+    }
+    sWarnings += strcmp(level, "WARN") == 0;
+    sErrors += strcmp(level, "ERROR") == 0;
+    char head[64];
+    const int indent = snprintf(head, sizeof(head), "[%4u.%03u] %-5s %-10s ", (unsigned)(ms / 1000), (unsigned)(ms % 1000), level, part.c_str());
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+    {
+        text.pop_back();
+    }
+    for (size_t eol = 0; (eol = text.find('\n', eol)) != std::string::npos; eol += 1 + indent)
+    {
+        text.insert(eol + 1, indent, ' ');
+    }
+    return head + text;
 }
 
 void OpenLog();
+void TellRepeats(State& s); // reG2-3D
 
 // The lines so far go to the file from here on, the start-up's first.
 void ToFile(State& s)
@@ -231,6 +286,7 @@ void EndWriter()
     State& s = S();
     {
         Guard lock(s.mLock);
+        TellRepeats(s);
         s.mEnding = true;
     }
     s.mSignal.notify_all();
@@ -241,6 +297,25 @@ void EndWriter()
     if (s.mToFile)
     {
         Drain();
+    }
+}
+
+// The count of the line that came again, before another one is written. Under mLock.
+void TellRepeats(State& s)
+{
+    if (s.mRepeats == 0)
+    {
+        return;
+    }
+    const std::string line = Stamped("INFO", "(the line above came " + std::to_string(s.mRepeats) + " more times)");
+    s.mRepeats = 0;
+    if (s.mToFile)
+    {
+        s.mQueue.push_back(line);
+    }
+    else
+    {
+        Keep(line);
     }
 }
 
@@ -255,6 +330,15 @@ void Add(const std::string& line, bool start)
         {
             ToFile(s);
         }
+        // reG2-3D (turn 1193): the same line again and again is counted, not written
+        const size_t text = line.find(']');
+        if (text != std::string::npos && line.compare(text, std::string::npos, s.mSame) == 0)
+        {
+            s.mRepeats++;
+            return;
+        }
+        TellRepeats(s);
+        s.mSame = text != std::string::npos ? line.substr(text) : "";
         if (!s.mToFile)
         {
             Keep(line);
@@ -283,7 +367,7 @@ void Add(const std::string& line, bool start)
 
 void SDLCALL LogOutput(void*, int category, SDL_LogPriority priority, const char* message)
 {
-    const char* level = priority >= SDL_LOG_PRIORITY_ERROR ? "ERROR: " : priority == SDL_LOG_PRIORITY_WARN ? "WARN: " : "";
+    const char* level = priority >= SDL_LOG_PRIORITY_ERROR ? "ERROR" : priority == SDL_LOG_PRIORITY_WARN ? "WARN" : ""; // reG2-3D (turn 1193)
     Add(Stamped(level, message), false);
     if (sDefaultOutput)
     {
@@ -303,7 +387,7 @@ std::string LastCrash(const std::string& path)
     char* pData = static_cast<char*>(SDL_LoadFile(path.c_str(), &size));
     const std::string old(pData ? pData : "", pData ? size : 0);
     SDL_free(pData);
-    const size_t crash = old.rfind("] CRASH: ");
+    const size_t crash = old.rfind("CRASH: ");
     if (crash == std::string::npos)
     {
         return "";
@@ -332,6 +416,11 @@ std::string LastCrash(const std::string& path)
 bool CreateLog(const std::string& path, bool carry = true)
 {
     const std::string crash = carry ? LastCrash(path) : "";
+    if (carry) // reG2-3D (turn 1193): the start before this one stays readable beside it: reG23D-previous.log
+    {
+        const size_t dot = path.rfind(".log");
+        SDL_RenamePath(path.c_str(), (path.substr(0, dot) + "-previous.log").c_str());
+    }
     S().mFile = Create(path.c_str());
     if (S().mFile == NoFile())
     {
@@ -457,11 +546,14 @@ void port_StartLog(int argc, char** argv)
         cmdLine += (i ? " " : "") + std::string(argv[i]);
     }
 #endif
-    SDL_Log("reG2 %s (%s), %s, exe %s, command line: %s", port_BuildId(), Arch(), OsVersion().c_str(), exePath.c_str(), cmdLine.c_str());
     char date[32] = "";
     const time_t now = time(NULL);
     strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", localtime(&now));
-    SDL_Log("Started %s", date);
+    // reG2-3D (turn 1193): what a report needs first, a line each
+    SDL_Log("===== reG2-3D %s, %s, started %s =====", port_BuildId(), Arch(), date);
+    SDL_Log("System: %s, %d processor threads, %d MB of memory", OsVersion().c_str(), SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+    SDL_Log("Program: %s", exePath.c_str());
+    SDL_Log("Command line: %s", cmdLine.c_str());
     char klid[KL_NAMELENGTH] = "";
     GetKeyboardLayoutNameA(klid);
     std::string locales;
@@ -528,7 +620,7 @@ void port_LogWrite(const char* text, size_t size)
 void port_LogExit(int code)
 {
     sMainReturned = true;
-    SDL_Log("Exit code %d", code);
+    SDL_Log("===== Exit code %d after %.0f s, %u warnings, %u errors in this log =====", code, SDL_GetTicks() / 1000.0, sWarnings, sErrors);
     // reG2-3D (turn 1026): Android ends the process without the exit handlers
     if (S().mToFile)
     {
