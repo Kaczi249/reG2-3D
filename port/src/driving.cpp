@@ -13,6 +13,7 @@
 #include "car_surface_type_more.hpp"
 #include "playextras.hpp"
 #include "winmain.hpp"
+#include "../vr/vr_play.hpp"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,7 +165,10 @@ bool Step(CarPhysics* p)
     p->mLinvel1.x = ToFix(car.mAlong * sine + car.mSide * cosine);
     p->mLinvel1.y = ToFix(car.mAlong * cosine - car.mSide * sine);
     // The step turns the car by whole Ang16 units and drops the rest: to the nearest one here, or a gentle turn is lost.
-    p->mAngVelRad = Fix16(static_cast<s32>(lroundf(car.mTurn * 16384.0f / kRawPerAngUnit)) * kRawPerAngUnit, 0);
+    // Under a wheel in a VR player's hands the rest is carried on instead (CarPhysics.cpp.patch).
+    p->mAngVelRad = PortVRPlay::SteersFinely(p->mpCar)
+        ? ToFix(car.mTurn)
+        : Fix16(static_cast<s32>(lroundf(car.mTurn * 16384.0f / kRawPerAngUnit)) * kRawPerAngUnit, 0);
     p->mPointingAngRad = ToFix(car.mWheels);
     // Spinning wheels leave their marks too.
     p->mFrontSkid = Skid(fabsf(car.mFrontSlip) + 0.05f * car.mSpin * s.mFrontDriveBias, gCarInfo_2C->mSkidThreshhold1);

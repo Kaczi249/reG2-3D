@@ -330,6 +330,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // matte tile stays matte and a lamp only glints where the art says the surface is shiny.
   vec3 viewDir = normalize(uEye - world);
   vec3 lampSpec = vec3(0.0);
+  float fogBlur = SceneFogBlur();
   float alpha = SceneAlpha(shininess);
   alpha = sqrt(min(alpha * alpha + min(0.8 * gNormalTurn, 0.20), 1.0));
 #if defined(REG2_LOW)
@@ -384,6 +385,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
       if (gCloudLit) { facing = 0.62; }
       if (headlamps) { lampRaw *= gHeadlampShare; }
       else { facing += gStreetFill * max(1.0 - facing, 0.0); }
+      // Turn 1162: in fog the light arrives from the lit air round the lamp, too: on every side of a thing, and into its shadow.
+      facing = mix(facing, max(facing * 0.75, 0.50), fogBlur);
       vec3 lamp = lampRaw * facing;
 // Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
@@ -401,7 +404,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
           float cmax = max(max(lc.r, lc.g), lc.b);
           float cmin = min(min(lc.r, lc.g), lc.b);
           float sat = cmax > 1e-4 ? (cmax - cmin) / cmax : 0.0;
-          lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, headlamps ? 0.96 : kLampShadowStrength * (1.0 - 0.22 * sat));
+          lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, (headlamps ? 0.96 : kLampShadowStrength * (1.0 - 0.22 * sat)) *
+                                                                      (1.0 - 0.70 * fogBlur));
         }
       }
 #endif
@@ -507,7 +511,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
     // Grass, brick and rough paving are deeper than any lobe: they hide most of what they mirror in themselves.
     float open = mix(1.0, 0.20, smoothstep(0.14, 0.36, alpha));
     gGlint = SceneGlint(n, viewDir, uSunDir, specular, alpha) * sunLight * sunLight * (1.7 * uSunStrength * shadow * mix(open, 1.0, 0.2));
-    gGlint += lampSpec * 1.55;
+    gGlint = (gGlint + lampSpec * 1.55) * (1.0 - 0.90 * fogBlur);
 #if defined(REG2_ENV_CUBE)
     // Water has its own reflection (SceneWater: gSkyLit 0).
     if (gSkyLit > 0.5)

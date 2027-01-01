@@ -1,4 +1,5 @@
 // Game state the platform layer asks about (declared in compat/src/port_platform.hpp).
+#include "step_input.hpp"
 #include "Frontend.hpp"
 #include "Game.hpp"
 #include "Player.hpp"
@@ -216,15 +217,17 @@ Fix16 PortViewHeightFactor()
 
 bool gPortScriptView;
 
+// A replay that has to go as the original's rules have it: a demo, or one the port did not make with its second file
+// (step_input.hpp). That one goes by the port's rules, as the game it is of did.
 bool PortReplaying()
 {
-    return PortSaves::Replaying();
+    return PortSaves::Replaying() && !PortStepInput::Playing();
 }
 
 Fix16 PortScriptViewWidthFactor(const Camera* pCam)
 {
     const Fix16 wide = Fix16(16 * 3) / Fix16(9 * 4); // a 16:9 screen's width over a 4:3 one's
-    if (PortSaves::Replaying())
+    if (PortReplaying())
     {
         return Fix16(1); // a demo or replay plays as recorded: the original's 4:3 box
     }

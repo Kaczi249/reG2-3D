@@ -43,6 +43,7 @@ enum Result
     kReadyChosen,
     kVotedYes,
     kVotedNo,
+    kToHeadset, // reG2-3D (turn 1165): the button back to the headset's own page (vr_menu.hpp)
 };
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): expose the full-screen pause-tab state to the pause renderer.
@@ -147,6 +148,11 @@ Result UpdateCapture();
 Result HandleMouse(f32 scale, f32 left, f32 top);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): a click at a screen point on the pause tab bar, for the pages that take the mouse
 // themselves (the MAP): the tab under it opens with the input in it, kNothing where no tab is.
+// reG2-3D (turn 1165): a finger on the page of MENU STYLE NEW: it lands (false if there is no page to drag), moves it by
+// its travel in canvas units, down positive, and lets it go, to run on.
+bool HoldPage();
+void DragPage(f32 travel);
+void DropPage();
 Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y);
 // reG2-3D (turn 1127): the tab the pointer is over is lit, for the page that takes the mouse itself (the MAP). Only a
 // click opens a tab.

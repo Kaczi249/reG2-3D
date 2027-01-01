@@ -22,7 +22,8 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "../3D/frame3d.hpp"
 // reG2-3D (turn 631): the shared effect particle layer (PortParticles) - one quad list for both views.
-#include "effect_looks.hpp" // reG2-3D (turn 1021)
+#include "../3D/models3d_draw.hpp" // reG2-3D (turn 1167)
+#include "../3D/particles3d.hpp" // reG2-3D (turn 1167)
 #include "particles.hpp"
 void port_ClearSmokeLights();
 #endif
@@ -153,10 +154,85 @@ f32 Noise3(u32 seed, f32 x, f32 y, f32 t)
     return a + (b - a) * sy;
 }
 
-// reG2-3D (turn 631): the wisps' size - the game's own smoke frames were a cell of 34 texels, so a wisp keeps that scale (cells):
-// 34 / 64 of a cell at scale 1. Turn 631 draws them with the shared effect textures (PortParticles: slot 0 smoke,
-// 1 fire, 2 spark) in both views instead of the game's pale frames in 2D and the soft puffs in 3D.
-const f32 kPuffScale = 34.0f / 64.0f;
+// reG2-3D (turn 631): upstream's atlas is a slot of the shared layer a frame here (PortParticles::kPuff), drawn in every view.
+// The wisps: the game's own smoke frames from the loaded style, the grey puffs the car fires' flames end in
+// (code_obj + 103 to 109) and the dark billows the burning wrecks' flames end in (+ 157 to 160), each in a cell of
+// 34 texels, colours from their palette greyed down to a dusty grey brown. Built at run time, never shipped.
+const s32 kSmallFrames = PortParticles::kSmallPuffs, kBigFrames = PortParticles::kBigPuffs, kFrames = kSmallFrames + kBigFrames;
+const s32 kCell = 34;
+const f32 kPuffScale = kCell / 64.0f;
+const void* sSmokeSource;
+
+// Whether the wisps' frames are in hand for the loaded style (rebuilt when it changes).
+bool MakeSmokeTexture()
+{
+    if (!gGtx_0x106C || !gObjectDefinitions)
+    {
+        return false;
+    }
+    const s32 base = gObjectDefinitions->mDef112BaseSpriteIdx;
+    const sprite_index* pFirst =
+        gGtx_0x106C->get_sprite_index(gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::code_obj2_8, static_cast<s16>(base + 103)));
+    if (!pFirst || !pFirst->mpData)
+    {
+        return false;
+    }
+    if (pFirst->mpData == sSmokeSource)
+    {
+        return true;
+    }
+    for (s32 f = 0; f < kFrames; f++)
+    {
+        u32 cell[kCell * kCell] = {};
+        const s16 idx = static_cast<s16>(base + (f < kSmallFrames ? 103 + f : 157 + f - kSmallFrames));
+        const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::code_obj2_8, idx);
+        const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
+        const u8* pPal = gGtx_0x106C->GetPalData(gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, trueIdx)));
+        const s32 w = pIndex->mWidth < kCell - 2 ? pIndex->mWidth : kCell - 2;
+        const s32 h = pIndex->mHeight < kCell - 2 ? pIndex->mHeight : kCell - 2;
+        const s32 x0 = (kCell - w) / 2, y0 = (kCell - h) / 2;
+        for (s32 y = 0; y < h; y++)
+        {
+            for (s32 x = 0; x < w; x++)
+            {
+                const u8 c = pIndex->mpData[y * 256 + x];
+                if (!c)
+                {
+                    continue;
+                }
+                // Palette entries are 64 dwords apart, 0x00RRGGBB.
+                u32 rgb;
+                memcpy(&rgb, pPal + c * 256, 4);
+                const f32 r = static_cast<f32>((rgb >> 16) & 0xFF), g = static_cast<f32>((rgb >> 8) & 0xFF), b = static_cast<f32>(rgb & 0xFF);
+                const f32 lum0 = 0.3f * r + 0.59f * g + 0.11f * b;
+                // A third of the colour kept, a little warm, the shading flattened towards a mid grey and the near
+                // black of the billows lifted, so that overlapping wisps merge into one smoke.
+                const f32 lum = 140.0f + (lum0 - 140.0f) * 0.6f;
+                const f32 k = 0.33f;
+                const f32 lift = 30.0f * (1.0f - lum / 255.0f);
+                const u32 ro = static_cast<u32>(fminf(lum + (r - lum) * k + lift + 6.0f, 255.0f));
+                const u32 go = static_cast<u32>(fminf(lum + (g - lum) * k + lift, 255.0f));
+                const u32 bo = static_cast<u32>(fminf(lum + (b - lum) * k + lift - 6.0f, 255.0f));
+                cell[(y0 + y) * kCell + x0 + x] = ro | go << 8 | bo << 16 | 0xFF000000u;
+            }
+        }
+        // A texel next to a transparent one is half opaque: a soft rim a texel wide, as the game's own filtering gives.
+        for (s32 y = 1; y < kCell - 1; y++)
+        {
+            for (s32 x = 1; x < kCell - 1; x++)
+            {
+                u32& px = cell[y * kCell + x];
+                if (px && (!cell[y * kCell + x - 1] || !cell[y * kCell + x + 1] || !cell[(y - 1) * kCell + x] || !cell[(y + 1) * kCell + x]))
+                {
+                    px = (px & 0xFFFFFFu) | 0x8C000000u;
+                }
+            }
+        }
+        PortModels3DDraw::SetPuff(f, cell, kCell);
+    }
+    sSmokeSource = pFirst->mpData;
+    return true;
+}
 // The embers' colours as they cool, in steps as a palette would have them.
 const u32 kEmberSteps[4] = {0xFFFFEC96u, 0xFFFFB432u, 0xFFEB6414u, 0xFF96280Au};
 
@@ -387,63 +463,59 @@ void BuildPuffs(f64 now)  // reG2-3D
         }  // reG2-3D
         const f32 size = kPuffScale * p.mScale * (1.25f + 0.45f * ease);
         const f32 z = sZ[sOrder[o]];
-        // Sooty where it leaves the fire, thinning to grey (turn 1021; it was a pale puff).
-        const f32 shade = 0.30f + 0.38f * u;  // reG2-3D (turn 631)
-        // Turned only a little: the lump is lit from above.
-        const f32 spin = (Hash(p.mSeed, 4) - 0.5f) * 1.2f + (Hash(p.mSeed, 5) - 0.5f) * 1.2f * u;
-        // Turn 631: one description of the wisp for both views (PortParticles, particles.cpp): the soft smoke puff
-        // of the shared effect textures, and over a fire the additive flame quad so it reads bright instead of
-        // olive smoke. The 3D views draw it as an effect quad, the classic top-down view projected at the same cell.
+        // The game's frames in turn as the wisp thins out, from a random one.
+        const s32 first = p.mBig ? kSmallFrames : static_cast<s32>(Hash(p.mSeed, 2) * 2.99f);
+        const s32 last = p.mBig ? kFrames - 1 : kSmallFrames - 1;
+        const s32 frame = first + static_cast<s32>(u * (last - first + 0.99f));
+        // A little darker where it leaves the fire.
+        const f32 shade = 0.78f + 0.22f * u;
+        const f32 spin = Hash(p.mSeed, 4) * 6.2831853f + (Hash(p.mSeed, 5) - 0.5f) * 1.2f * u;
+        // Turn 631: one description of the wisp for every view that shows sprites (PortParticles, particles.cpp).
         PortParticles::Quad q;
         q.mX = x;
         q.mY = y;
         q.mZ = z;
-        q.mWidth = size * 1.15f;
-        q.mHeight = size * 1.15f;
+        q.mWidth = size;
+        q.mHeight = size;
         q.mAngle = spin;
         q.mColour[0] = fminf(shade + 0.25f * warm, 1.0f);
         q.mColour[1] = shade * (1.0f - 0.45f * warm);
         q.mColour[2] = shade * (1.0f - 0.75f * warm);
         q.mColour[3] = alpha;
         q.mLayer = p.mLayer; // none under its fire's
-        q.mTexture = static_cast<u8>(PortParticles::kBillow + (p.mSeed & 3u)); // reG2-3D (turn 1021)
+        q.mTexture = static_cast<u8>(PortParticles::kPuff + frame);
         q.mAdditive = false;
         q.mFlat = false;
         q.mNoDepth = false;
         PortParticles::Emit(q);
-        if (warm > 0.03f)
-        {
-            PortParticles::Quad fire = q;
-            fire.mWidth = size * 1.05f;
-            fire.mHeight = size * 1.3f;
-            fire.mAngle = spin * 1.7f;
-            fire.mColour[0] = 1.0f;
-            fire.mColour[1] = 0.52f + 0.30f * warm;
-            fire.mColour[2] = 0.10f + 0.12f * warm;
-            fire.mColour[3] = fminf(1.0f, alpha * (0.20f + 0.40f * warm)); // reG2-3D (turn 1021): the flames are BuildFlames'
-            fire.mTexture = 1;
-            fire.mAdditive = true;
-            PortParticles::Emit(fire);
-        }  // reG2-3D
     }
 }
 
-// reG2-3D (turn 1021): the flames themselves, tongues over each burning fire, at the height it burns at (a car's on its
-// bonnet, a fire's on the road). The game's own flame sprites burn among them.
-void BuildFlames(f64 now)
+// reG2-3D (turn 1167): the eye views' fires are particles (port/3D/particles3d.hpp): the whole fire, its flames too, which with
+// the sprites are the game's own. FIRE EFFECTS keeps the smoke and the embers, as there.
+void BurnAsParticles()
 {
     for (s32 i = 0; i < sNumEmitters; i++)
     {
-        const Emitter& e = sEmitters[i];
-        if (!e.mSeen || e.mTarget <= 0.0f || e.mpKind == &kBlast)
-        {
-            continue;
-        }
-        const bool onRoad = e.mpKind == &kFire || e.mpKind == &kMolotov; // reG2-3D
-        PortEffectLooks::Flames(e.mX, e.mY, e.mZ + (onRoad ? 0.01f : 0.6f * e.mpKind->mHeight), e.mpKind->mSpread, e.mLevel, now,
-                                e.mSeed, e.mLayer);
-    } // reG2-3D
-} // reG2-3D
+        Emitter& e = sEmitters[i];
+        const Kind& k = *e.mpKind;
+        const bool blast = &k == &kBlast, onRoad = &k == &kFire || &k == &kMolotov;
+        const bool carFire = !blast && !onRoad;
+        PortParticles3D::Fire f;
+        f.mKey = e.mpKey;
+        f.mX = e.mX;
+        f.mY = e.mY;
+        f.mZ = e.mZ + (onRoad ? 0.01f : 0.6f * k.mHeight); // a car's on its bonnet
+        f.mSpread = k.mSpread;
+        f.mLevel = e.mLevel;
+        f.mMoved = e.mMoved;
+        f.mFlames = !blast && e.mSeen && e.mTarget > 0.0f;
+        f.mSmoke = PortSettings::FireEffects() && (!carFire || e.mSmokes);
+        f.mEmbers = PortSettings::FireEffects();
+        e.mMoved = 0.0f;
+        PortParticles3D::Burn(f);
+    }
+}
 
 void BuildEmbers(f64 now)
 {
@@ -545,7 +617,7 @@ void Update()
         {
             continue;
         }
-        if (step > 0.0f)
+        if (step > 0.0f && !PortParticles3D::On())  // reG2-3D (turn 1167)
         {
             Emit(e, now, step);
         }
@@ -579,8 +651,16 @@ void Update()
 #endif
     // reG2-3D (turn 631): the quads go to PortParticles (particles.cpp) - effect quads in the 3D views, projected quads of
     // the same textures per layer in the classic top-down view - so there is no per-layer 2D atlas here any more.
-    BuildFlames(now); // reG2-3D (turn 1021)
-    BuildPuffs(now);
+    if (PortParticles3D::On())  // reG2-3D (turn 1167)
+    {
+        sNumPuffs = sNumEmbers = 0;
+        BurnAsParticles();
+        return;
+    }
+    if (MakeSmokeTexture())
+    {
+        BuildPuffs(now);
+    }
     BuildEmbers(now);
 }
 } // namespace
@@ -588,6 +668,7 @@ void Update()
 void Reset()
 {
     Clear();
+    sSmokeSource = NULL;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the fires' places and strengths for the weather's fog
@@ -611,11 +692,24 @@ s32 Haze(f32 (*pOut)[5], s32 max)
     return n;
 }
 
+// reG2-3D (turn 1167)
+bool Knows(const void* pExplosion)
+{
+    for (s32 i = 0; pExplosion && i < sNumEmitters; i++)
+    {
+        if (sEmitters[i].mpKey == pExplosion)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void DrawLayer(s32 layer)
 {  // reG2-3D
     PortShotFlash::DrawLayer(layer); // with the same layers, whatever FIRE EFFECTS is set to
     PortGunFx::DrawLayer(layer);
-    if (!PortSettings::FireEffects() || !gGame_0x40 || !gGame_0x40->mDrawPlayer || layer < 1 || layer > 7)
+    if ((!PortSettings::FireEffects() && !PortParticles3D::On()) || !gGame_0x40 || !gGame_0x40->mDrawPlayer || layer < 1 || layer > 7)
     {
         Clear();
 #if defined(GTA2_PORT_SDL)

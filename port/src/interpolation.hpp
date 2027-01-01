@@ -28,6 +28,9 @@ void Apply(f32 alpha);
 // In its place at the original's 30 fps, nothing drawn in between: the shots sliding from a gun alone
 void ApplySlidesOnly(f32 alpha);
 void Restore();
+// The angle a sprite is drawn at, in quarters of a degree. The car the player sits in: with the part of one the game's
+// whole numbers have no place for, or the view from its seat goes round by jerks.
+f32 DrawnTurn(const Sprite* pSprite);
 // Whether a sprite turned no further this step than a car steers (its attached objects are then drawn on it)
 bool Steered(const Sprite* pSprite);
 // A network client's shot first shown late, mid-flight: drawn from pFrom's gun (muzzle blocks ahead of it) on its first

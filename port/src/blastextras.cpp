@@ -19,7 +19,7 @@
 
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (turn 633): the shared effect particle layer (PortParticles) - one quad list for both views.
-#include "effect_looks.hpp"
+#include "../3D/particles3d.hpp" // turn 1167
 #include "particles.hpp"
 #endif
 
@@ -29,6 +29,13 @@ namespace
 {
 const f32 kTick = 1.0f / 30.0f; // the game's tick: the rat port's numbers are per tick, 30 a second
 const f32 kTwoPi = 6.2831853f;
+const f32 kShockLife = 0.70f; // seconds until a blast's shock wave is spent
+
+// How far out its front is: fast at first, then braked by the air.
+f32 ShockRadius(f32 power, f32 age)
+{
+    return power * (0.35f + 5.2f * (1.0f - expf(-age * 3.4f)));
+}
 
 u32 sRng = 0x2545F491u;
 
@@ -288,6 +295,10 @@ void AddBlast(f32 x, f32 y, f32 z, f32 power = 1.0f)
     if (ScorchMarks())
     {
         AddScorch(x, y, z);
+    }
+    if (PortParticles3D::On())
+    {
+        PortParticles3D::Blast(x, y, z, power, sBlasts[k].mPlume != 2); // the mushroom raises its own ring of dust
     }
 }
 
@@ -938,18 +949,6 @@ void Build()
         emberN++;
     }
 
-    // --- what a blast throws out: the pressure ring, the dust along the ground and the splinters (turn 1021) ----
-    for (s32 i = 0; i < sNumBlasts; i++)
-    {
-        const Blast& b = sBlasts[i];
-        const f32 age = static_cast<f32>(sTicks - b.mBornTick) * kTick + static_cast<f32>(sAcc);
-        if (age < PortEffectLooks::kBlastWaveLife)
-        {
-            // The mushroom raises its own ring of dust.
-            PortEffectLooks::BlastWave(b.mX, b.mY, b.mZ, b.mPower, age, b.mPlume != 2, b.mId * 2654435761u);
-        }
-    }
-
     // --- the blast cloud: the column, the mushroom (stem, cap, ground ring) or the plume, lowest first -----------
     if (sNumPuffs > 0)
     {
@@ -1027,19 +1026,25 @@ void Build()
             r = r < 4.0f ? 4.0f : (r > 255.0f ? 255.0f : r);
             gg = gg < 4.0f ? 4.0f : (gg > 255.0f ? 255.0f : gg);
             bb = bb < 4.0f ? 4.0f : (bb > 255.0f ? 255.0f : bb);
+            if (PortParticles3D::On())
+            {
+                const f32 colour[3] = {r * (1.0f / 255.0f), gg * (1.0f / 255.0f), bb * (1.0f / 255.0f)};
+                PortParticles3D::Lump(x, y, z, size * 1.25f, p.mRot + p.mSpin * age, 0.15f + 0.75f * a, 0.9f * warm * warm, colour, Clamp01(dens));
+                cloudN++;
+                continue;
+            }
             PortParticles::Quad q;
             q.mX = x;
             q.mY = y;
             q.mZ = z;
             q.mWidth = size;
             q.mHeight = size;
-            // Turn 1021: a lit lump of smoke, one of four; turned only a little, as its light comes from above.
-            q.mAngle = sinf(p.mRot) * 0.7f + p.mSpin * age * 0.5f;
+            q.mAngle = p.mRot + p.mSpin * age;
             q.mColour[0] = r * (1.0f / 255.0f);
             q.mColour[1] = gg * (1.0f / 255.0f);
             q.mColour[2] = bb * (1.0f / 255.0f);
             q.mColour[3] = Clamp01(dens);
-            q.mTexture = static_cast<u8>(PortParticles::kBillow + (static_cast<s32>(p.mRot * 100.0f) & 3));
+            q.mTexture = static_cast<u8>(PortParticles::kPuff + PortParticles::kSmallPuffs + (static_cast<s32>(p.mRot * 100.0f) & 3)); // the game's dark billows
             q.mAdditive = false;
             q.mFlat = false;
             q.mNoDepth = false;
@@ -1238,12 +1243,12 @@ s32 ShockWaves(f32 (*pOut)[4], s32 max)
     {
         const Blast& b = sBlasts[i];
         const f32 age = static_cast<f32>(sTicks - b.mBornTick) * kTick + static_cast<f32>(sAcc);
-        const f32 u = age / PortEffectLooks::kShockLife;
+        const f32 u = age / kShockLife;
         if (u < 0.0f || u >= 1.0f || b.mPower <= 0.0f)
         {
             continue;
         }
-        const f32 radius = PortEffectLooks::ShockRadius(b.mPower, age);
+        const f32 radius = ShockRadius(b.mPower, age);
         f32* pRow = pOut[n * 2];
         f32* pFront = pOut[n * 2 + 1];
         pRow[0] = b.mX;

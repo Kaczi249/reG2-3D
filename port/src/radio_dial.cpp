@@ -592,6 +592,11 @@ bool Open()
     return sOpen;
 }
 
+f32 FrequencyOf(s32 station)
+{
+    return station > 0 && station < static_cast<s32>(sizeof(kFreq) / sizeof(kFreq[0])) ? kFreq[station] : 0.0f;
+}
+
 bool Enabled()
 {
     ReadOptions();

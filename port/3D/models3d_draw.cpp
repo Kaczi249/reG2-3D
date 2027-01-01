@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include "models3d_draw.hpp"
 #include "ped_clips.hpp"
+#include "joint_limits.hpp"
 #include "ped_physics.hpp"
 
 #include "cull3d.hpp"
@@ -99,6 +100,8 @@ struct GpuMesh
     int mTurret;
     int mSteering; // the steering wheel: turned by Instance::mSteering
     int mBrake;    // the handbrake's lever: pulled by Instance::mBrake
+    float mAspect; // a picture tube's glass: its width by its height
+    int mDial;     // a live needle: 1 the speed, 2 the car's state (Instance::mSpeed, mHealth)
     float mTurretPivot[2];
     PedPart mPed;
     // Turn 740: what the mesh's material looks like — the specular, the material kind and every flag the draw loop
@@ -129,6 +132,8 @@ struct GpuMesh
         bool mGrime;                // an authored object: the grime layer
         bool mEnclosed;             // a car's cabin, unseen from afar while its doors are shut
         bool mCabin;                // any part of a car's interior: its colour is the material's own
+        unsigned char mTube;        // the glass of a picture tube: which picture (kTubePictures), 0 none
+        bool mSet;                  // part of the tubes on a dashboard (tubes.py): there only in the player's own car
         bool mInside;               // the tank's room (carsmith/turret.py): there only while the eye is in it
         bool mLid;                  // what lies over that room, there only while the eye is not
         bool mEmblem;               // the gang icon's patch on a car's roof (Instance::mEmblemKey)
@@ -160,6 +165,8 @@ struct GpuModel
     float mRadius;
     float mHalf[3];  // half the size of the box around it, in the axes of mCenter
     bool mShut;      // its cabin is behind glass (extras `enclosed`), not under the open sky
+    float mTubeAt[3] = {0.0f, 0.0f, 0.0f};      // its first picture tube, a little before the glass, in the model's own axes
+    float mTubeLight[3] = {0.0f, 0.0f, 0.0f};   // and the light it throws, nought without one
     bool mHasCabin;  // a car with an interior to look into (GpuMesh::Look::mCabin)
     std::vector<ModelLod> mLods; // coarse copies, nearest first; empty until the worker has made them
     bool mLodBody = false;       // a pedestrian: its copies are half as coarse and start at half the distance
@@ -213,6 +220,7 @@ struct EffectQuad
     bool mNoDepth; // drawn over the bodies: a flash at the shooter's own gun would otherwise hide behind him
     bool mGlow;    // unlit, laid over the picture by its alpha instead of added (PortParticles::Quad::mGlow)
     bool mSharp;   // does not fade out where it nears a surface (PortParticles::Quad::mSharp)
+    float mNearer; // PortParticles::Quad::mNearer
     float mAxis[3] = {}; // the way it lies in the level (SetLastEffectAxis); all 0 for one that has only mAngle
     float mFull = 0.0f;  // and its length seen from the side
     const void* mMuzzle; // a shot's flash: the body whose gun it is at (SetLastEffectMuzzle), or null
@@ -226,18 +234,25 @@ float sFxRight[3], sFxUp[3];
 // (port/src/blastextras.cpp); slot 8 is the weather's rain streak and slot 9 a raindrop's splash ring
 // (port/src/weather.cpp); slot 10 is a lamp's light beam and slot 11 a lamp's glow (turn 605, frame3d.cpp
 // EmitLightShafts).
-// From 12 up: the fire, smoke and water of turn 1021 (effect_pixels.hpp).
+// 12..22 the game's puffs of smoke (SetPuff), then the rain's (effect_pixels.hpp).
 // After those the figures of the flying points (SetEffectDigit), which are the game's own art.
 const int kEffectSlots = PortParticles::kNumSlots + 10;
 // The smooth ones keep 64 texels a side; the ones from 12 up are ragged and take twice that (a phone does not).
 const int kEffectSizeMax = 128;
 int EffectSize(int slot)
 {
-    return slot >= PortParticles::kFireball ? kEffectSizeMax : 64;
+    return slot >= PortParticles::kCrown ? kEffectSizeMax : 64;
 }
 GLuint sEffectTex[kEffectSlots];
 std::vector<unsigned int> sEffectPixels[kEffectSlots];
 std::once_flag sEffectOnce[kEffectSlots];
+// The game's puffs come with the style (SetPuff): their size, and how often they were set.
+int sPuffSize;
+unsigned int sPuffVersion, sPuffShown;
+bool IsPuff(int slot)
+{
+    return slot >= PortParticles::kPuff && slot < PortParticles::kPuff + PortParticles::kSmallPuffs + PortParticles::kBigPuffs;
+}
 int sDigitWidth[10], sDigitHeight[10];
 bool sDigitNew[10];
 // Works the pictures out while the level loads (PrepareAhead); the first shot or splash used to, in 80 ms of its frame.
@@ -294,6 +309,12 @@ GLint sSpritePlain;
 GLint sSpriteDepthZ, sSpriteUnlit;
 PortPass3D::LightUniforms sSpriteLight;
 GLuint sSpriteVao, sSpriteVbo;
+// Turn 1167: the particles (particles3d.hpp): their program, picture and corners.
+GLuint sParticleProgram, sParticleVao, sParticleVbo, sParticleTex;
+GLint sParticleSheet = -1, sParticleDepth = -1, sParticleSoftFx = -1, sParticleScreen = -1;
+PortPass3D::LightUniforms sParticleLight;
+std::vector<PortParticles3D::Vertex> sParticleVerts;
+GLuint sSoftDepthNow; // the scene's depth DrawEffects copied for this view
 // The unit quad every single sprite is drawn with, then AddFlatQuad's of this frame.
 // The sprite pages are stored top row first and uploaded as they are, so row 0 is v=0: the top of the quad
 // (aCorner.y=+0.5) has to carry v=0 or the art is drawn upside down (the old v=0 at the bottom row turned a
@@ -825,6 +846,38 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
 
 #include "models3d_lod.inl"
 
+// The shape of a tube's glass off its own uv: how long the picture's width is on it, by its height.
+static float TubeAspect(const PortModels3D::Mesh& mesh)
+{
+    float best = 0.0f, aspect = 1.0f;
+    for (size_t t = 0; t + 2 < mesh.mIdx.size(); t += 3)
+    {
+        const size_t a = mesh.mIdx[t], b = mesh.mIdx[t + 1], c = mesh.mIdx[t + 2];
+        if (mesh.mUv.size() < 2 * (std::max(a, std::max(b, c)) + 1))
+        {
+            return 1.0f;
+        }
+        const float u1 = mesh.mUv[b * 2] - mesh.mUv[a * 2], v1 = mesh.mUv[b * 2 + 1] - mesh.mUv[a * 2 + 1];
+        const float u2 = mesh.mUv[c * 2] - mesh.mUv[a * 2], v2 = mesh.mUv[c * 2 + 1] - mesh.mUv[a * 2 + 1];
+        const float area = u1 * v2 - u2 * v1;
+        if (fabsf(area) <= best)
+        {
+            continue;
+        }
+        best = fabsf(area);
+        float wide = 0.0f, high = 0.0f;
+        for (size_t k = 0; k < 3; k++)
+        {
+            const float p1 = mesh.mPos[b * 3 + k] - mesh.mPos[a * 3 + k], p2 = mesh.mPos[c * 3 + k] - mesh.mPos[a * 3 + k];
+            const float du = (p1 * v2 - p2 * v1) / area, dv = (p2 * u1 - p1 * u2) / area;
+            wide += du * du;
+            high += dv * dv;
+        }
+        aspect = high > 0.0f ? sqrtf(wide / high) : 1.0f;
+    }
+    return aspect < 0.3f ? 0.3f : (aspect > 4.0f ? 4.0f : aspect);
+}
+
 void BuildModel(const GLFuncs& gl, int model)
 {
     if (model < 0 || static_cast<size_t>(model) >= sModels.size())
@@ -891,6 +944,8 @@ void BuildModel(const GLFuncs& gl, int model)
         range.mTurretPivot[1] = 0.0f;
         range.mSteering = 0;
         range.mBrake = 0;
+        range.mDial = 0;
+        range.mAspect = 1.0f;
         if (pModel->mKind == 1 && mesh.mMaterial >= 0 &&
             static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size())
         {
@@ -912,6 +967,10 @@ void BuildModel(const GLFuncs& gl, int model)
             // The steering wheel and its spokes (interior.py WHEEL).
             range.mSteering = pName && !pModel->mSeats.empty() && strncmp(pName, "car_trim_cabin_wheel", 20) == 0 ? 1 : 0;
             range.mBrake = pName && pModel->mBrakeTurn > 0.0f && strncmp(pName, "car_trim_cabin_brake", 20) == 0 ? 1 : 0;
+            if (pName && pModel->mDialTurn > 0.0f && strncmp(pName, "car_trim_cabin_needle_", 22) == 0)
+            {
+                range.mDial = strcmp(pName + 22, "speed") == 0 ? 1 : 2;
+            }
             if (pName && strstr(pName, "door_") != nullptr)
             {
                 const char* pDigit = strstr(pName, "door_");
@@ -971,6 +1030,19 @@ void BuildModel(const GLFuncs& gl, int model)
         const bool seen = range.mLook.mCabin && !range.mLook.mInside; // through the windows, from outside
         gpu.mHasCabin = gpu.mHasCabin || seen;
         gpu.mShut = gpu.mShut || (seen && range.mLook.mEnclosed);
+        if (range.mLook.mTube != 0)
+        {
+            range.mAspect = TubeAspect(mesh);
+        }
+        if (range.mLook.mTube != 0 && gpu.mTubeLight[0] + gpu.mTubeLight[1] + gpu.mTubeLight[2] <= 0.0f)
+        {
+            const float* pTone = pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mBaseColor;
+            for (int c = 0; c < 3; c++)
+            {
+                gpu.mTubeAt[c] = (mesh.mMin[c] + mesh.mMax[c]) * 0.5f + (c == 2 ? 0.012f : 0.0f);
+                gpu.mTubeLight[c] = pTone[c] * 0.0010f;
+            }
+        }
         range.mVao = 0;
         gpu.mMeshes.push_back(range);
     }
@@ -1173,6 +1245,7 @@ const char* const kSpriteAttributes[2] = {"aCorner", "aUv"};
 const char* kSpriteVS = PortShaderText::kModelsSpriteVert;
 
 const char* kSpriteFS = PortShaderText::kModelsSpriteFrag;
+const char* const kParticleAttributes[4] = {"aAt", "aTex", "aTint", "aFire"};
 
 // The car colour slots: the order of Instance::mCarColours, filled by ReadCarLook (frame3d.cpp) from the sprite.
 enum CarColourSlot
@@ -1493,6 +1566,12 @@ float PickupSelfLit(const char* pMat)
 
 namespace
 {
+// The pictures of the tubes in a car (tubes.py SIZE), in the order of the shader's Crt; uMatKind is 10 and the index.
+static const char* const kTubePictures[] = {"crt_speed", "crt_radar",   "crt_radio", "crt_arc",  "crt_car",
+                                            "crt_scope", "crt_compass", "crt_fare",  "crt_bars", "crt_big",  "crt_map"};
+
+const unsigned char kTubeRadio = 3, kTubeFare = 8, kTubeMap = 11;
+
 // Turn 740: the per-mesh material look (GpuMesh::Look), derived once per mesh from the same checks the draw loop
 // used to run inline: the specular from the material's name and its alpha, the car detail kind, the metal, the lamp
 // and glass flags. `kind` is the model's (0 car, 1 ped, 2 object); a mesh with no material gets the neutral look.
@@ -1514,6 +1593,11 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         look.mEnclosed = pMaterial && pMaterial->mEnclosed;
         look.mCabin = has("cabin");
         look.mInside = has("_inside");
+        look.mSet = look.mCabin && has("_set");
+        for (size_t t = 0; look.mCabin && t < sizeof(kTubePictures) / sizeof(kTubePictures[0]); t++)
+        {
+            look.mTube = has(kTubePictures[t]) ? static_cast<unsigned char>(t + 1) : look.mTube;
+        }
         look.mLid = has("_lid");
     }
     if (kind == 1 && pName)
@@ -1694,6 +1778,12 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
                 look.mShininess = metal ? 190.0f : (sheen ? 60.0f : 26.0f);
                 look.mMetal = metal ? 1.9f : 0.0f;
                 look.mMatKind = metal || sheen ? 0.0f : 4.0f;
+                if (look.mTube != 0)
+                {
+                    look.mMatKind = 9.0f + static_cast<float>(look.mTube);
+                    look.mSpec = 0.30f;
+                    look.mShininess = 160.0f;
+                }
             }
         }
         if (look.mPickup)
@@ -1792,6 +1882,11 @@ static PedPart PedPartOf(const char* pName)
         // The cigarette in the hand (the paper and its ember): the model has it weighted to Hand.R, and the smoking
         // arm pose brings its tip to the lips.
         part.mCigarette = true;
+    }
+    else if (has("ped_shirt"))
+    {
+        // Under the closed gilet nothing of it is seen, and it goes further with a raised arm than the gilet does (turn 1175).
+        part.mHides = kPedGilet;
     }
     else if (has("ped_sleeve_long"))
     {
@@ -2202,15 +2297,16 @@ void Clear()
     sPoses.clear();
     sEffects.clear();
     sSpriteVerts.resize(kUnitQuadFloats);
+    sParticleVerts.clear();
     // One frame is over: the muzzles recorded in it are a frame older now, and one the body was not drawn in is
     // dropped by PedMuzzle's own age check.
     sMuzzleSeq++;
 }
 
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
-               bool additive, bool flat, bool noDepth, bool glow, bool sharp)
+               bool additive, bool flat, bool noDepth, bool glow, bool sharp, float nearer)
 {
-    if (slot < 0 || slot >= kEffectSlots || sEffects.size() >= 4096u)
+    if (slot < 0 || slot >= kEffectSlots || (sEffects.size() >= 4096u && nearer <= 0.0f))
     {
         return;
     }
@@ -2230,6 +2326,7 @@ void AddEffect(int slot, float x, float y, float z, float width, float height, f
     e.mFlat = flat;
     e.mNoDepth = noDepth;
     e.mSharp = sharp;
+    e.mNearer = nearer;
     e.mGlow = glow && !additive;
     e.mMuzzle = nullptr;
     e.mMuzzleLeft = false;
@@ -2342,7 +2439,7 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
             const float r = sqrtf(nx * nx + ny * ny);
             float a = 0.0f;
             float rgb[3] = {1.0f, 1.0f, 1.0f};
-            if (slot >= PortParticles::kFireball)
+            if (slot >= PortParticles::kCrown)
             {
                 PortEffectPixels::Texel(slot, nx, ny, rgb, &a);
             }
@@ -2521,10 +2618,16 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
 
 void EnsureEffectTextures(const GLFuncs& gl)
 {
+    const bool newPuffs = sPuffShown != sPuffVersion;
+    sPuffShown = sPuffVersion;
     for (int slot = 0; slot < kEffectSlots; slot++)
     {
         const int digit = slot - PortParticles::kNumSlots;
-        if (digit >= 0 ? sEffectPixels[slot].empty() || (sEffectTex[slot] && !sDigitNew[digit]) : sEffectTex[slot] != 0)
+        if (IsPuff(slot) && !(newPuffs && sPuffVersion))
+        {
+            continue;
+        }
+        if (digit >= 0 ? sEffectPixels[slot].empty() || (sEffectTex[slot] && !sDigitNew[digit]) : sEffectTex[slot] != 0 && !IsPuff(slot))
         {
             continue;
         }
@@ -2571,11 +2674,31 @@ int SetEffectDigit(int digit, const unsigned int* pPixels, int width, int height
     return slot;
 }
 
+void SetPuff(int puff, const unsigned int* pPixels, int size)
+{
+    sEffectPixels[PortParticles::kPuff + puff].assign(pPixels, pPixels + size * size);
+    sPuffSize = size;
+    sPuffVersion++;
+}
+
+unsigned int EffectVersion(int slot)
+{
+    return IsPuff(slot) ? sPuffVersion : 1u;
+}
+
 const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight)
 {
     if (slot < 0 || slot >= PortParticles::kNumSlots)
     {
         return nullptr;
+    }
+    if (IsPuff(slot))
+    {
+        if (pWidth && pHeight)
+        {
+            *pWidth = *pHeight = sPuffSize;
+        }
+        return pWidth && sPuffVersion ? sEffectPixels[slot].data() : nullptr; // (the thread ahead of the level asks for no size)
     }
     // Turn 619: the classic top-down view draws a particle with this same texture (PortParticles, particles.cpp),
     // so the 2D picture and the 3D one are one description. Built on first use, independent of the GL context.
@@ -2834,6 +2957,14 @@ void SetLastBody(PortPedPhysics::Body* pBody, const PortPedPhysics::Motion& moti
     }
 }
 
+void SetLastGather(float gather)
+{
+    if (!sInstances.empty())
+    {
+        sInstances.back().mGather = gather;
+    }
+}
+
 int InstanceCount()
 {
     return static_cast<int>(sInstances.size());
@@ -2855,13 +2986,84 @@ void SetLastBrake(float pulled)
     }
 }
 
-// The steering wheel's turn in the model's own axes: about its column, through its centre. The driver sits at +x (the
-// car's left) and the axis points at him, so a turn to the left goes round it backwards.
-static void SteeringMatrix(const PortModels3D::Model& model, float angle, float out[16])
+void SetLastGauges(float speed, float health, float trip, float tubes)
 {
-    const float* n = model.mSteeringAxis;
-    const float* c = model.mSteeringWheel;
-    const float cs = cosf(-angle), sn = sinf(-angle), k = 1.0f - cs;
+    if (!sInstances.empty())
+    {
+        sInstances.back().mSpeed = speed;
+        sInstances.back().mHealth = health;
+        sInstances.back().mTrip = trip;
+        sInstances.back().mTubes = tubes;
+    }
+}
+
+namespace
+{
+// What the tubes show that is not the car's own: the station the radio plays and the streets round the player.
+float sTubeRadio = 0.0f;
+struct TubeMap
+{
+    const unsigned char* mPixels = nullptr;
+    unsigned int mVersion = 0, mUploaded = 0;
+    float mAt = 0.0f, mTo = -1.0f; // PlaceCode
+    GLuint mTexture = 0;
+    Uint64 mDrawn = 0; // when a tube last showed it
+};
+TubeMap sTubeMap;
+
+// A place of the level in one number a float still holds exactly: sixteenths of a cell, twelve bits each way.
+float PlaceCode(float x, float y)
+{
+    const auto part = [](float v) { return floorf(std::max(0.0f, std::min(255.9f, v)) * 16.0f); };
+    return part(x) * 4096.0f + part(y);
+}
+
+GLuint TubeMapTexture(const GLFuncs& gl)
+{
+    TubeMap& map = sTubeMap;
+    if (map.mPixels && map.mUploaded != map.mVersion)
+    {
+        const bool fresh = map.mTexture == 0;
+        if (fresh)
+        {
+            gl.glGenTextures(1, &map.mTexture);
+        }
+        UploadBindTexture(gl, map.mTexture);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kTubeMapSize, kTubeMapSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, map.mPixels);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        map.mUploaded = map.mVersion;
+#if defined(REG2_VK3D)
+        PortVkModels::RegisterTexture(map.mTexture, map.mPixels, kTubeMapSize, kTubeMapSize, PortVkModels::kNearest);
+#endif
+    }
+    return map.mTexture;
+}
+} // namespace
+
+void SetTubeRadio(int station, float megahertz)
+{
+    sTubeRadio = static_cast<float>(station) * 10000.0f + floorf(megahertz * 10.0f + 0.5f);
+}
+
+bool TubeMapShown()
+{
+    return sTubeMap.mDrawn != 0 && SDL_GetTicks() - sTubeMap.mDrawn < 1000;
+}
+
+void SetTubeMap(const unsigned char* pPixels, unsigned int version, float x, float y, const float* pTarget)
+{
+    static const unsigned char sNone[kTubeMapSize * kTubeMapSize * 4] = {};
+    sTubeMap.mPixels = pPixels ? pPixels : sNone;
+    sTubeMap.mVersion = version;
+    sTubeMap.mAt = PlaceCode(x, y);
+    sTubeMap.mTo = pTarget ? PlaceCode(pTarget[0], pTarget[1]) : -1.0f;
+}
+
+// A turn in the model's own axes: about `n`, through `c`.
+static void TurnMatrix(const float n[3], const float c[3], float angle, float out[16])
+{
+    const float cs = cosf(angle), sn = sinf(angle), k = 1.0f - cs;
     const float r[3][3] = {{cs + n[0] * n[0] * k, n[0] * n[1] * k - n[2] * sn, n[0] * n[2] * k + n[1] * sn},
                            {n[1] * n[0] * k + n[2] * sn, cs + n[1] * n[1] * k, n[1] * n[2] * k - n[0] * sn},
                            {n[2] * n[0] * k - n[1] * sn, n[2] * n[1] * k + n[0] * sn, cs + n[2] * n[2] * k}};
@@ -2875,6 +3077,26 @@ static void SteeringMatrix(const PortModels3D::Model& model, float angle, float 
         out[12 + row] = c[row] - (r[row][0] * c[0] + r[row][1] * c[1] + r[row][2] * c[2]);
     }
     out[15] = 1.0f;
+}
+
+// The steering wheel's turn: about its column, through its centre. The driver sits at +x (the car's left) and the axis points
+// at him, so a turn to the left goes round it backwards.
+static void SteeringMatrix(const PortModels3D::Model& model, float angle, float out[16])
+{
+    TurnMatrix(model.mSteeringAxis, model.mSteeringWheel, -angle, out);
+}
+
+// A live needle's turn. The dials' top speed is above what any car does, and the needle of a wreck lies at its start.
+const float kDialKmh = 140.0f;
+static float DialShare(const Instance& instance, int dial)
+{
+    const float share = dial == 1 ? instance.mSpeed / kDialKmh : 0.08f + 0.80f * instance.mHealth;
+    return share < 0.0f ? 0.0f : (share > 1.0f ? 1.0f : share);
+}
+
+static void DialMatrix(const PortModels3D::Model& model, const Instance& instance, int dial, float out[16])
+{
+    TurnMatrix(model.mDialAxis, model.mDials[dial - 1], model.mDialTurn * DialShare(instance, dial), out);
 }
 
 // The handbrake's lever, pulled: its end comes up and back about the pin across the car.
@@ -3056,6 +3278,12 @@ void SetLastEyeFade(float fade)
     }
 }
 
+static bool sNearSolid;
+void SetNearSolid(bool on)
+{
+    sNearSolid = on;
+}
+
 void SetLastEyeHidden()
 {
     if (!sInstances.empty())
@@ -3124,6 +3352,22 @@ void SetLastEyeHold(float hold, const float off[3])
     {
         sInstances.back().mEyeHold = hold;
         memcpy(sInstances.back().mEyeOff, off, sizeof(sInstances.back().mEyeOff));
+    }
+}
+
+void TurnEyeBody(float yaw, float tilt, const float move[3], const float turn[3], const float* moveLeft, const float* turnLeft)
+{
+    for (Instance& instance : sInstances)
+    {
+        if (instance.mNoHead && instance.mEyeHold > 0.0f)
+        {
+            instance.mAngle += remainderf(yaw - instance.mAngle, 6.2831853f) * instance.mEyeHold;
+            instance.mEyeTilt = tilt;
+            memcpy(instance.mEyeSwing, move, 3 * sizeof(float));
+            memcpy(instance.mEyeSwing + 3, turn, 3 * sizeof(float));
+            memcpy(instance.mEyeSwingLeft, moveLeft ? moveLeft : move, 3 * sizeof(float));
+            memcpy(instance.mEyeSwingLeft + 3, turnLeft ? turnLeft : turn, 3 * sizeof(float));
+        }
     }
 }
 
@@ -3506,6 +3750,16 @@ void SetLastSunLift(float lift)
     sInstances.back().mSunLift = lift > 0.0f ? lift : 0.0f;
 }
 
+void LayLastSprite()
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    Instance& last = sInstances.back();
+    last.mFlat = true;
+    last.mZ += 0.02f - last.mSpriteHeight * 0.5f; // AddSprite stood it on its lower edge
+}
 void SetLastDepthZ(float z)
 {
     if (sInstances.empty())
@@ -3683,6 +3937,11 @@ void DropSprite(const void* pTexture)
 const std::vector<float>& SpriteVerts()
 {
     return sSpriteVerts;
+}
+
+const std::vector<PortParticles3D::Vertex>& ParticleVerts()
+{
+    return sParticleVerts;
 }
 
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle)
@@ -4318,6 +4577,21 @@ bool Ensure(const GLFuncs& gl)
         gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
         gl.glBufferData(GL_ARRAY_BUFFER, sizeof(float) * kUnitQuadFloats, &sSpriteVerts[0], GL_STREAM_DRAW);
         gl.glGenVertexArrays(1, &sSpriteVao);
+
+        const std::string particleVs = WithIncludes(PortShaderText::kParticlesVert);
+        const PortShader::Program particles = PortShader::BuildWithAttributes(gl, es, particleVs.c_str(), PortShaderText::kParticlesFrag,
+                                                                              "render3d/particles", kParticleAttributes, 4);
+        if (particles.mOk)
+        {
+            sParticleProgram = particles.mId;
+            sParticleSheet = PortShader::Uniform(gl, particles, "uSheet");
+            sParticleDepth = PortShader::Uniform(gl, particles, "uSceneDepth");
+            sParticleSoftFx = PortShader::Uniform(gl, particles, "uSoftFx");
+            sParticleScreen = PortShader::Uniform(gl, particles, "uScreenSize");
+            PortPass3D::LookUpLight(gl, particles, &sParticleLight);
+            gl.glGenBuffers(1, &sParticleVbo);
+            gl.glGenVertexArrays(1, &sParticleVao);
+        }
     }
 
     if (PortModels3D::Count() > 0)
@@ -9951,7 +10225,7 @@ static const float kWeaponMotion[11][4] = {
     {0.55f, 0.70f, 0.030f, 0.30f},   // 7 electro baton
     {0.22f, 0.26f, 0.018f, 0.44f},   // 8 flamethrower
     {0.30f, 0.32f, 0.024f, 0.42f},   // 9 silenced smg
-    {0.42f, 0.75f, 0.030f, 0.30f},   // 10 dual pistol
+    {0.30f, 0.42f, 0.030f, 0.62f},   // 10 dual pistol: both arms are laden, they swing less and fold less (turn 1171)
 };
 
 // The cigarette drag (the smoke branches below): the right arm's pose with the cigarette at the lips, the same
@@ -10552,7 +10826,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 // carry/aim angles are what they were; a body with no rest (a pedestrian) keeps the old carry.
                 const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.14f * restHold;
                 // Turn 1068: below 0 is away from the body (it was 0.10..0.14, the arm inside the ribs).
-                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - 0.04f * restHold;
+                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - (0.04f + 0.07f * paired) * restHold;
                 // Turn 803: the rest hold swings with the step by the weapon's own share (restStep: a pistol at the
                 // thigh follows the walk, a baton more, a launcher barely) and the aimed gun gives a little.
                 MatTwistAndRoll(0.0f, left ? -roll : roll,
@@ -11314,16 +11588,103 @@ static void MoveHand(const PortModels3D::Model* pModel, int limit, int hand, con
     memcpy(global[hand], placed, sizeof(placed));
 }
 
+static int JointOf(const PortModels3D::Model* pModel, unsigned int part, bool left, int limit);
+static void RigidInverse(const float m[16], float out[16]);
+static thread_local const Instance* tPosed = nullptr;
 static const float* WheelPoint(const PortModels3D::Model* pModel);
 
-// The driver's hands on the steering wheel (PedClipPlay::mHold): each is closed round its point of the rim, the palm from
-// outside, the fingers over the far side, the thumb along the rim, and turns with it; the arm follows from the shoulder.
+// Turn 1172: two bones laid with their joint's own hinge across them, not only pointed: a bone that is swung keeps the turn it
+// had about itself, and an elbow or a knee then folds sideways. `folds`: 1 the elbow's way (ahead), -1 the knee's. Of a limb
+// that is nearly straight the hinge stays as it was. `share`: how much of it is done.
+static void LayHinge(float upper[16], float fore[16], const float upWay[3], const float foreWay[3], float folds, float share = 1.0f)
+{
+    const float side = upWay[0] * foreWay[0] + upWay[1] * foreWay[1] + upWay[2] * foreWay[2];
+    float across[3], hinge[3];
+    Cross(upWay, foreWay, across); // the elbow's: from hanging down (-y) to ahead (-z) is about +x
+    const float bent = Normalise(across);
+    const float sure = SmoothStep01(0.05f, 0.35f, side < 0.0f ? 1.0f : bent) * share;
+    float along = 0.0f;
+    for (int i = 0; i < 3; i++)
+    {
+        hinge[i] = across[i] * folds * sure + upper[i] * (1.0f - sure);
+        along += hinge[i] * upWay[i];
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        hinge[i] -= along * upWay[i];
+    }
+    if (Normalise(hinge) < 1e-3f)
+    {
+        return;
+    }
+    const auto lay = [&](float m[16], const float way[3]) {
+        float x[3], y[3] = {-way[0], -way[1], -way[2]}, z[3];
+        const float off = hinge[0] * way[0] + hinge[1] * way[1] + hinge[2] * way[2];
+        for (int i = 0; i < 3; i++)
+        {
+            x[i] = hinge[i] - off * way[i];
+        }
+        Normalise(x);
+        Cross(x, y, z);
+        for (int i = 0; i < 3; i++)
+        {
+            m[i] = x[i];
+            m[4 + i] = y[i];
+            m[8 + i] = z[i];
+        }
+    };
+    lay(upper, upWay);
+    lay(fore, foreWay);
+}
+
+// The collar bone goes with the shoulder that a reach has pulled along (turn 1172): only the upper arm's own joint used to go, and
+// the skin over the shoulder was stretched. `at`: where the upper arm begins now.
+static void AimCollar(const PortModels3D::Model* pModel, bool left, int limit, const float at[3], float global[PortVkModels::kMaxBones][16])
+{
+    const int collar = JointOf(pModel, kJointShoulder, left, limit), upper = JointOf(pModel, kJointUpperArm, left, limit);
+    if (collar < 0 || upper < 0)
+    {
+        return;
+    }
+    float from[3], to[3];
+    for (int i = 0; i < 3; i++)
+    {
+        from[i] = global[upper][12 + i] - global[collar][12 + i];
+        to[i] = at[i] - global[collar][12 + i];
+    }
+    if (Normalise(from) < 1e-4f || Normalise(to) < 1e-4f)
+    {
+        return;
+    }
+    // No further than a collar bone goes (about 30 degrees any way).
+    const float straight = fmaxf(-1.0f, fminf(1.0f, from[0] * to[0] + from[1] * to[1] + from[2] * to[2])), angle = acosf(straight);
+    if (angle < 0.002f)
+    {
+        return;
+    }
+    const float share = PortJoints::Ease(angle, -0.52f, 0.52f) / angle;
+    for (int i = 0; i < 3; i++)
+    {
+        to[i] = from[i] + (to[i] - from[i]) * share;
+    }
+    Normalise(to);
+    const float stays[3] = {global[collar][12], global[collar][13], global[collar][14]};
+    SwingJoint(global[collar], from, to, stays);
+}
+
+
+// The driver's hands on the steering wheel (PedClipPlay::mHold): each is closed round its point of the rim, the thumb along it,
+// and turns with it; the arm follows from the shoulder. The hand lies round the rim the way the forearm comes to it, and a little
+// across it, so that the wrist is as straight as it can be (turn 1170): it used to point ahead whatever the arm did, and the
+// wrist was bent at a right angle.
 static void HoldWheel(const PortModels3D::Model* pModel, const PedClipPlay& clip, int limit,
                       float global[PortVkModels::kMaxBones][16])
 {
     // Where the rim runs in the hand that is closed round it (WheelFit): the fingers were shut to a fixed fist and lay beside it.
     const float* pHeld = WheelPoint(pModel);
-    constexpr float kIn = 0.40f;                       // how far the fingers point to the hub, not straight ahead (radians)
+    constexpr float kIn = 0.40f, kInMost = 1.40f;      // how far the fingers point to the hub, not straight ahead (radians)
+    constexpr float kAcross = 0.70f;                   // how far the hand lies aslant on the rim
+    constexpr float kFollows = 0.50f;                  // of the forearm's way round the rim: all of it had the palms turned up
     constexpr float kPalm = 0.0085f, kPocket = 0.019f; // where the rim runs in the hand: out of the palm, down from the wrist
     for (int side = 0; side < 2; side++)
     {
@@ -11339,84 +11700,180 @@ static void HoldWheel(const PortModels3D::Model* pModel, const PedClipPlay& clip
         {
             continue;
         }
+        const int trunk[2] = {JointOf(pModel, kJointPelvis, false, limit), JointOf(pModel, kJointChest, false, limit)};
+        const int leg[2] = {JointOf(pModel, kJointThigh, side == 0, limit), JointOf(pModel, kJointCalf, side == 0, limit)};
         const float* pRim = clip.mRim[side];
         const float* pOut = clip.mRimOut[side];
-        // The hand's axes: the fingers run down its -y, the thumb is at -z, the left palm looks along -x, the right along x.
-        float x[3], y[3], z[3], newHand[16];
-        for (int i = 0; i < 3; i++)
-        {
-            y[i] = clip.mRimAxis[i] * cosf(kIn) + pOut[i] * sinf(kIn);
-            z[i] = -clip.mRimUp[side][i];
-        }
-        Cross(y, z, x);
-        MatIdentity(newHand);
+        float newHand[16], in = kIn, across = 0.0f;
         const float palm = side ? kPalm : -kPalm;
+        // The hand's axes: the fingers run down its -y, the thumb is at -z, the left palm looks along -x, the right along x.
+        const auto lay = [&] {
+            float x[3], y[3], z[3];
+            for (int i = 0; i < 3; i++)
+            {
+                const float round = clip.mRimAxis[i] * cosf(in) + pOut[i] * sinf(in);
+                y[i] = round * cosf(across) - clip.mRimUp[side][i] * sinf(across);
+                z[i] = -clip.mRimUp[side][i] * cosf(across) - round * sinf(across);
+            }
+            Cross(y, z, x);
+            MatIdentity(newHand);
+            for (int i = 0; i < 3; i++)
+            {
+                newHand[i] = x[i];
+                newHand[4 + i] = y[i];
+                newHand[8 + i] = z[i];
+                newHand[12 + i] = pHeld ? pRim[i] - x[i] * (side ? pHeld[0] : -pHeld[0]) - y[i] * pHeld[1] - z[i] * pHeld[2]
+                                        : pRim[i] - x[i] * palm + y[i] * kPocket;
+            }
+        };
+        lay();
+        // The two bones: the shoulder stays, the elbow goes where both lengths meet.
+        using PortVRArm::V3;
+        float oldUpper[3], oldFore[3];
         for (int i = 0; i < 3; i++)
         {
-            newHand[i] = x[i];
-            newHand[4 + i] = y[i];
-            newHand[8 + i] = z[i];
-            newHand[12 + i] = pHeld ? pRim[i] - x[i] * (side ? pHeld[0] : -pHeld[0]) - y[i] * pHeld[1] - z[i] * pHeld[2]
-                                    : pRim[i] - x[i] * palm + y[i] * kPocket;
+            oldUpper[i] = global[fore][12 + i] - global[upper][12 + i];
+            oldFore[i] = global[hand][12 + i] - global[fore][12 + i];
+        }
+        const float a = Normalise(oldUpper), b = Normalise(oldFore);
+        PortVRArm::Solved arm;
+        float missing = 0.0f;
+        const auto solve = [&](float swivel) {
+            float shoulder[3], reach[3];
+            for (int i = 0; i < 3; i++)
+            {
+                shoulder[i] = global[upper][12 + i];
+                reach[i] = newHand[12 + i] - shoulder[i];
+            }
+            float wanted = Normalise(reach);
+            // What the arm lacks the shoulder gives, up to five centimetres.
+            const float give = fminf(fmaxf(wanted - (a + b) * 0.99f, 0.0f), 0.012f);
+            for (int i = 0; i < 3; i++)
+            {
+                shoulder[i] += reach[i] * give;
+            }
+            wanted -= give;
+            const float d = fmaxf(fminf(wanted, (a + b) * 0.999f), fabsf(a - b) + 0.001f);
+            missing = fmaxf(wanted - d, 0.0f);
+            const float along = (a * a - b * b + d * d) / (2.0f * d);
+            const float off = sqrtf(fmaxf(a * a - along * along, 0.0f));
+            // The elbow hangs out from the body, so that the forearm comes to the rim's side from below and beside it.
+            float hang[3] = {side ? -0.80f : 0.80f, -1.0f, 0.15f};
+            for (int i = 0; i < 3 && clip.mHoldMix < 1.0f; i++)
+            {
+                // Not at the wheel yet: from where the pose has it.
+                const float posed = global[fore][12 + i] - 0.5f * (global[upper][12 + i] + global[hand][12 + i]);
+                hang[i] = hang[i] * clip.mHoldMix + posed / fmaxf(a, 1e-3f) * (1.0f - clip.mHoldMix);
+            }
+            const float dot = hang[0] * reach[0] + hang[1] * reach[1] + hang[2] * reach[2];
+            float bend[3] = {hang[0] - reach[0] * dot, hang[1] - reach[1] * dot, hang[2] - reach[2] * dot};
+            Normalise(bend);
+            const V3 at = {shoulder[0], shoulder[1], shoulder[2]}, way = {reach[0], reach[1], reach[2]};
+            const V3 out = PortVRArm::About({bend[0], bend[1], bend[2]}, way, side ? -swivel : swivel);
+            const V3 wrist = at + way * d;
+            newHand[12] = wrist.x;
+            newHand[13] = wrist.y;
+            newHand[14] = wrist.z;
+            arm.mShoulder = at;
+            PortVRArm::Detail::Lay(at, way, out, along, off, wrist,
+                                   {{newHand[0], newHand[1], newHand[2]}, {newHand[4], newHand[5], newHand[6]}, {newHand[8], newHand[9], newHand[10]}}, &arm);
+        };
+        // The hand turned to the forearm moves the wrist, and that the forearm: a few rounds settle it.
+        const auto settleHand = [&](float swivel, int rounds) {
+            lay();
+            for (int round = 0; round < rounds; round++)
+            {
+                solve(swivel);
+                const V3 back = arm.mFore.y;
+                const float ahead = back.x * clip.mRimAxis[0] + back.y * clip.mRimAxis[1] + back.z * clip.mRimAxis[2];
+                const float outwards = back.x * pOut[0] + back.y * pOut[1] + back.z * pOut[2];
+                const float down = -(back.x * clip.mRimUp[side][0] + back.y * clip.mRimUp[side][1] + back.z * clip.mRimUp[side][2]);
+                in += (PortJoints::Ease(atan2f(outwards, ahead) * kFollows, -0.35f, kInMost) - in) * 0.7f;
+                across += (PortJoints::Ease(asinf(fmaxf(-1.0f, fminf(1.0f, down))), -kAcross, kAcross) - across) * 0.7f;
+                lay();
+            }
+        };
+        // Turn 1172: the elbow goes round the line from the shoulder to the hand to where the wrist and the forearm are the
+        // furthest from the ends of their ranges, out of the ribs and off the thigh.
+        const auto complaint = [&](float swivel) {
+            settleHand(swivel, 2); // on from the last look, which was near
+            solve(swivel);
+            const float x[3] = {newHand[0], newHand[1], newHand[2]}, y[3] = {newHand[4], newHand[5], newHand[6]}, z[3] = {newHand[8], newHand[9], newHand[10]};
+            const float back[3] = {arm.mFore.y.x, arm.mFore.y.y, arm.mFore.y.z}, elbow[3] = {arm.mElbow.x, arm.mElbow.y, arm.mElbow.z};
+            float toPalm, toThumb;
+            PortJoints::WristOf(x, y, z, back, side == 0, &toPalm, &toThumb);
+            const float wrist = PortJoints::WristLoad(toPalm, toThumb), turned = arm.mTwist * PortJoints::kDegrees / 80.0f;
+            float cost = wrist * wrist + turned * turned * (1.0f + turned * turned) * 0.5f + 0.30f * swivel * swivel;
+            const auto clear = [&](float apart, float wanted) {
+                const float in_ = fmaxf(wanted - apart, 0.0f) / 0.010f;
+                cost += in_ * in_;
+            };
+            if (trunk[0] >= 0 && trunk[1] >= 0)
+            {
+                clear(PortJoints::Between(elbow, &newHand[12], &global[trunk[0]][12], &global[trunk[1]][12]), PortJoints::kTrunkRadius + PortJoints::kForeRadius);
+            }
+            if (leg[0] >= 0 && leg[1] >= 0)
+            {
+                clear(PortJoints::Between(elbow, &newHand[12], &global[leg[0]][12], &global[leg[1]][12]), PortJoints::kThighRadius + PortJoints::kForeRadius);
+            }
+            return cost;
+        };
+        // Far from the camera nobody sees a wrist: the elbow hangs where it did.
+        const float dx = tPosed ? tPosed->mX - PortPass3D::GetCamera().mEye.mX : 0.0f, dy = tPosed ? tPosed->mY - PortPass3D::GetCamera().mEye.mY : 0.0f;
+        const bool looks = dx * dx + dy * dy < 7.0f * 7.0f;
+        settleHand(0.0f, looks ? 3 : 5);
+        float swivel = 0.0f, step = 0.45f, least = looks ? complaint(0.0f) : 0.0f;
+        for (int look = 0; looks && look < 5; look++)
+        {
+            const float less = complaint(swivel - step), more = complaint(swivel + step);
+            if (less < least || more < least)
+            {
+                swivel += less < more ? -step : step;
+                least = fminf(less, more);
+            }
+            step *= 0.55f;
+        }
+        if (looks)
+        {
+            in = kIn;
+            across = 0.0f;
+            settleHand(swivel, 5);
         }
         if (clip.mHoldMix < 1.0f)
         {
             float onItsWay[16];
             MatBlend(global[hand], newHand, clip.mHoldMix, onItsWay);
             memcpy(newHand, onItsWay, sizeof(newHand));
+            swivel *= clip.mHoldMix;
         }
-        // The two bones: the shoulder stays, the elbow goes where both lengths meet.
-        float shoulder[3], oldUpper[3], oldFore[3], reach[3];
-        for (int i = 0; i < 3; i++)
-        {
-            shoulder[i] = global[upper][12 + i];
-            oldUpper[i] = global[fore][12 + i] - shoulder[i];
-            oldFore[i] = global[hand][12 + i] - global[fore][12 + i];
-            reach[i] = newHand[12 + i] - shoulder[i];
-        }
-        const float a = Normalise(oldUpper), b = Normalise(oldFore);
-        float wanted = Normalise(reach);
-        // What the arm lacks the shoulder gives, up to five centimetres.
-        const float give = fminf(fmaxf(wanted - (a + b) * 0.99f, 0.0f), 0.012f);
-        for (int i = 0; i < 3; i++)
-        {
-            shoulder[i] += reach[i] * give;
-        }
-        wanted -= give;
-        const float d = fmaxf(fminf(wanted, (a + b) * 0.999f), fabsf(a - b) + 0.001f);
-        const float along = (a * a - b * b + d * d) / (2.0f * d);
-        const float off = sqrtf(fmaxf(a * a - along * along, 0.0f));
-        // The elbow hangs beside the body: held out from it, it went through the door of a narrow car.
-        float hang[3] = {side ? 0.10f : -0.10f, -1.0f, 0.15f};
-        for (int i = 0; i < 3 && clip.mHoldMix < 1.0f; i++)
-        {
-            // Not at the wheel yet: from where the pose has it.
-            const float posed = global[fore][12 + i] - 0.5f * (global[upper][12 + i] + global[hand][12 + i]);
-            hang[i] = hang[i] * clip.mHoldMix + posed / fmaxf(a, 1e-3f) * (1.0f - clip.mHoldMix);
-        }
-        const float dot = hang[0] * reach[0] + hang[1] * reach[1] + hang[2] * reach[2];
-        float bend[3] = {hang[0] - reach[0] * dot, hang[1] - reach[1] * dot, hang[2] - reach[2] * dot};
-        Normalise(bend);
-        float elbow[3], newUpper[3], newFore[3];
-        for (int i = 0; i < 3; i++)
-        {
-            elbow[i] = shoulder[i] + reach[i] * along + bend[i] * off;
-            newHand[12 + i] = shoulder[i] + reach[i] * d;
-            newUpper[i] = elbow[i] - shoulder[i];
-            newFore[i] = newHand[12 + i] - elbow[i];
-        }
-        Normalise(newUpper);
-        Normalise(newFore);
+        solve(swivel);
         static const bool sHoldDbg = getenv("REG2_3D_HOLDDBG") != nullptr;
         if (sHoldDbg)
         {
-            fprintf(stderr, "[hold] %s hand: %.4f cells short of the rim; shoulder %.3f %.3f %.3f elbow %.3f %.3f %.3f hand %.3f %.3f %.3f\n",
-                    side ? "right" : "left", fmaxf(wanted - d, 0.0f), shoulder[0], shoulder[1], shoulder[2], elbow[0], elbow[1], elbow[2],
-                    newHand[12], newHand[13], newHand[14]);
+            fprintf(stderr, "[hold] %s hand: %.4f cells short of the rim; wrist bent %.0f, to the thumb %.0f, turned %.0f, swivel %.0f; in %.0f, across %.0f; shoulder %.3f %.3f %.3f elbow %.3f %.3f %.3f hand %.3f %.3f %.3f\n",
+                    side ? "right" : "left", missing, arm.mBend * 57.3f, arm.mThumb * 57.3f, arm.mTwist * 57.3f, swivel * 57.3f, in * 57.3f, across * 57.3f, arm.mShoulder.x,
+                    arm.mShoulder.y, arm.mShoulder.z, arm.mElbow.x, arm.mElbow.y, arm.mElbow.z, newHand[12], newHand[13], newHand[14]);
         }
+        // The bones lie along the joint's own hinge, and the forearm takes its share of the hand's turn.
+        const float turn = fmaxf(fminf(arm.mTwist, 1.5f), -1.5f) * PortVRArm::kShare;
+        arm.mFore.x = PortVRArm::About(arm.mFore.x, arm.mFore.y, turn);
+        arm.mFore.z = PortVRArm::About(arm.mFore.z, arm.mFore.y, turn);
+        const float begins[3] = {arm.mShoulder.x, arm.mShoulder.y, arm.mShoulder.z};
+        AimCollar(pModel, side == 0, limit, begins, global);
         MoveHand(pModel, limit, hand, newHand, global);
+        const float newUpper[3] = {-arm.mUpper.y.x, -arm.mUpper.y.y, -arm.mUpper.y.z}, newFore[3] = {-arm.mFore.y.x, -arm.mFore.y.y, -arm.mFore.y.z};
+        const float shoulder[3] = {arm.mShoulder.x, arm.mShoulder.y, arm.mShoulder.z}, elbow[3] = {arm.mElbow.x, arm.mElbow.y, arm.mElbow.z};
         SwingJoint(global[upper], oldUpper, newUpper, shoulder);
         SwingJoint(global[fore], oldFore, newFore, elbow);
+        const auto settle = [&](int joint, const PortVRArm::Axes& axes, const float at[3]) {
+            const float laid[16] = {axes.x.x, axes.x.y, axes.x.z, 0.0f, axes.y.x, axes.y.y, axes.y.z, 0.0f,
+                                    axes.z.x, axes.z.y, axes.z.z, 0.0f, at[0], at[1], at[2], 1.0f};
+            float mixed[16];
+            MatBlend(global[joint], laid, clip.mHoldMix, mixed);
+            memcpy(global[joint], mixed, sizeof(mixed));
+        };
+        settle(upper, arm.mUpper, shoulder);
+        settle(fore, arm.mFore, elbow);
     }
 }
 
@@ -11485,9 +11942,19 @@ static void ReachFor(const PortModels3D::Model* pModel, const PedClipPlay& clip,
     Normalise(newFore);
     memcpy(newHand, global[hand], sizeof(newHand));
     SwingJoint(newHand, oldFore, newFore, wrist);
-    MoveHand(pModel, limit, hand, newHand, global);
     SwingJoint(global[upper], oldUpper, newUpper, shoulder);
     SwingJoint(global[fore], oldFore, newFore, elbow);
+    // The hinge lies across the arm as far as the hand has gone from its pose; the hand turns along with its forearm.
+    float laid[2][16], back[16], onFore[16];
+    memcpy(laid, global[upper], sizeof(laid[0]));
+    memcpy(laid[1], global[fore], sizeof(laid[1]));
+    RigidInverse(global[fore], back);
+    MatMultiply(back, newHand, onFore);
+    LayHinge(laid[0], laid[1], newUpper, newFore, 1.0f, weight);
+    memcpy(global[upper], laid[0], sizeof(laid[0]));
+    memcpy(global[fore], laid[1], sizeof(laid[1]));
+    MatMultiply(global[fore], onFore, newHand);
+    MoveHand(pModel, limit, hand, newHand, global);
 }
 
 // PLAN-VR: the player's own hands (SetOwnBody), in the space of the body being posed; null for every other body.
@@ -11937,7 +12404,7 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
     const V3 pull = turn(trigger);
     const V3 rest = turn({across + 0.8f * hand.mThumbThick, trigger.y * 0.85f, trigger.z * 0.55f});
     const Uint64 began = SDL_GetTicksNS();
-    fit.mGrasp = PortVRHand::Close(hand, mesh, {0.0f, goes.y - centre.y, goes.z - centre.z}, fit.mTrigger ? &pull : nullptr, fit.mTrigger ? &rest : nullptr, press);
+    fit.mGrasp = PortVRHand::Close(hand, mesh, {0.0f, goes.y - centre.y, goes.z - centre.z}, fit.mTrigger ? &pull : nullptr, fit.mTrigger ? &rest : nullptr, press, kind == kFitWell);
     const V3 shift = fit.mGrasp.mShift;
     const V3 rows[3] = {x, y, z};
     for (int r = 0; r < 3; r++)
@@ -12031,6 +12498,12 @@ static const float* WheelPoint(const PortModels3D::Model* pModel)
     return pFit ? pFit->mPoint : nullptr;
 }
 
+// Where the left hand holds a gun that takes two: round the magazine of a machine pistol and the launcher, under the rest.
+static FitKind SupportFit(int weaponType)
+{
+    return weaponType == 1 || weaponType == 2 || weaponType == 9 ? kFitWell : kFitPump;
+}
+
 // A finger of a hand that is closed round something, over the free hand's pose in `anim`.
 static void FitFinger(unsigned int part, const HeldHand& held, bool left, float anim[16])
 {
@@ -12062,6 +12535,10 @@ static void FitFinger(unsigned int part, const HeldHand& held, bool left, float 
             const float on = fmaxf(0.0f, fminf(1.0f, (0.95f - held.mOpen[0]) / 0.80f));
             const float pull = fmaxf(0.0f, fminf(1.0f, (0.15f - held.mOpen[0]) / 0.65f));
             angle += (grasp.mTrigger[joint] + (joint == 1 ? 0.16f : (joint == 2 ? 0.10f : 0.0f)) * pull - angle) * on;
+        }
+        if (joint > 0)
+        {
+            angle = PortJoints::Ease(angle, -1.0f, PortJoints::RangeOf(joint == 1 ? PortJoints::kFinger : PortJoints::kFingerTip).mHigh / PortJoints::kDegrees);
         }
         MatRotationZ(left ? -angle : angle, pose);
     }
@@ -12104,8 +12581,8 @@ static void OwnHandsOf(const Instance& instance, const PortModels3D::Model* pMod
         out[side].mFit = out[side].mFore = nullptr;
         out[side].mFitShare = 0.0f;
         const bool gun = hand.mGun && instance.mWeaponModel >= 0 && instance.mWeaponModel <= 10;
-        const int thing = gun ? instance.mWeaponModel : (side == 0 ? hand.mHolds : -1);
-        if (hand.mOn && thing >= 0)
+        const int thing = gun ? instance.mWeaponModel : hand.mHolds;
+        if (hand.mOn && thing >= 0 && thing != 26) // the cigarette lies between two fingers, nothing closes round it
         {
             out[side].mFit = FitOf(pModel, kFitFist, thing);
             out[side].mFitShare = 1.0f;
@@ -12117,7 +12594,7 @@ static void OwnHandsOf(const Instance& instance, const PortModels3D::Model* pMod
         }
         else if (out[side].mSupport > 0.0f && instance.mWeaponModel > 0 && instance.mWeaponModel != 10)
         {
-            out[side].mFore = FitOf(pModel, kFitFore, instance.mWeaponModel);
+            out[side].mFore = FitOf(pModel, SupportFit(instance.mWeaponModel), instance.mWeaponModel);
         }
         const float recoil = hand.mKicks ? hand.mKick : (side == 1 ? instance.mRecoil : 0.0f);
         if (recoil != 0.0f && instance.mWeapon > 0.5f)
@@ -12171,6 +12648,14 @@ static void PoseOwnArm(const PortModels3D::Model* pModel, int side, int limit, c
         // Seen from outside, sleeve and all: a shoulder that stays in its socket.
         arm.mGive = 0.005f;
         arm.mElastic = 0.04f;
+        const int pelvis = JointOf(pModel, kJointPelvis, false, limit), chest = JointOf(pModel, kJointChest, false, limit);
+        if (pelvis >= 0 && chest >= 0 && !pLoose)
+        {
+            // Out of the ribs (turn 1172).
+            arm.mTrunk[0] = {global[pelvis][12], global[pelvis][13], global[pelvis][14]};
+            arm.mTrunk[1] = {global[chest][12], global[chest][13], global[chest][14]};
+            arm.mTrunkAway = PortJoints::kTrunkRadius + PortJoints::kForeRadius;
+        }
     }
     if (pLoose)
     {
@@ -12216,6 +12701,11 @@ static void PoseOwnArm(const PortModels3D::Model* pModel, int side, int limit, c
             global[joint][r * 4 + 3] = r == 3 ? 1.0f : 0.0f;
         }
     };
+    if (!pLoose)
+    {
+        const float begins[3] = {solved.mShoulder.x, solved.mShoulder.y, solved.mShoulder.z};
+        AimCollar(pModel, side == 0, limit, begins, global);
+    }
     lay(upper, solved.mUpper, solved.mShoulder);
     lay(fore, solved.mFore, solved.mElbow);
     memcpy(global[hand], newHand, sizeof(float) * 16);
@@ -12296,7 +12786,7 @@ static void WeaponIntoHand(const PortModels3D::Model* pModel, int hand, float m[
 
 // ---- the bodies' physics laid over the pose (ped_physics.hpp) --------------------------------------------------------
 // The body being posed (MakePose), for the parts that need more than the pose's numbers; null for a pose of its own.
-static thread_local const Instance* tPosed = nullptr;
+// tPosed, declared before HoldWheel.
 
 static void RigidInverse(const float m[16], float out[16])
 {
@@ -12349,6 +12839,202 @@ static void CarryJoint(const PortModels3D::Model* pModel, int limit, float globa
     }
 }
 
+// Turn 1172: a joint's swing eased into its range (PortJoints::Ease), with all that hangs on it: the clips, the blends between
+// them and a hold laid over a pose each keep to it, their sum does not. `share`: how much of what is too much is taken off.
+static void EaseSwing(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], int parent, int joint,
+                      const float low[2], const float high[2], float share)
+{
+    if (parent < 0 || joint < 0 || share <= 0.0f)
+    {
+        return;
+    }
+    // The twist first and the swing in the joint's own axes, as TurnOf takes them apart.
+    const PortJoints::Turn is = PortJoints::TurnOf(global[parent], global[joint], false);
+    const float x = is.mX + (PortJoints::Ease(is.mX, low[0], high[0]) - is.mX) * share;
+    const float z = is.mZ + (PortJoints::Ease(is.mZ, low[1], high[1]) - is.mZ) * share;
+    if (fabsf(x - is.mX) + fabsf(z - is.mZ) < 0.05f)
+    {
+        return;
+    }
+    float swing[16], twist[16], turned[16], to[16];
+    const float angle = sqrtf(x * x + z * z), c = cosf(angle / PortJoints::kDegrees), n = sinf(angle / PortJoints::kDegrees);
+    const float ax = angle > 1e-4f ? x / angle : 1.0f, az = angle > 1e-4f ? z / angle : 0.0f, k = 1.0f - c;
+    MatIdentity(swing);
+    swing[0] = c + ax * ax * k, swing[1] = az * n, swing[2] = ax * az * k;
+    swing[4] = -az * n, swing[5] = c, swing[6] = ax * n;
+    swing[8] = ax * az * k, swing[9] = -ax * n, swing[10] = c + az * az * k;
+    const float t = is.mY / PortJoints::kDegrees;
+    MatIdentity(twist);
+    twist[0] = twist[10] = cosf(t);
+    twist[2] = -sinf(t);
+    twist[8] = sinf(t);
+    MatMultiply(global[parent], twist, turned);
+    MatMultiply(turned, swing, to);
+    memcpy(&to[12], &global[joint][12], sizeof(float) * 3);
+    CarryJoint(pModel, limit, global, joint, to);
+}
+
+static void EaseWrist(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], bool left, float share)
+{
+    const PortJoints::Range &palm = PortJoints::RangeOf(PortJoints::kWristPalm), &thumb = PortJoints::RangeOf(PortJoints::kWristThumb);
+    // To the thumb is about +x, to the palm about -z of the left hand and +z of the right one.
+    const float low[2] = {thumb.mLow, left ? -palm.mHigh : palm.mLow}, high[2] = {thumb.mHigh, left ? -palm.mLow : palm.mHigh};
+    EaseSwing(pModel, limit, global, JointOf(pModel, kJointForeArm, left, limit), JointOf(pModel, kJointHand, left, limit), low, high, share);
+}
+
+static void EaseAnkle(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], bool left)
+{
+    // On a ramp it goes further up than the range says, under the weight of the body: 30 degrees.
+    const float in = 30.0f, out = 18.0f;
+    const float low[2] = {-45.0f, left ? -in : -out}, high[2] = {30.0f, left ? out : in};
+    EaseSwing(pModel, limit, global, JointOf(pModel, kJointCalf, left, limit), JointOf(pModel, kJointFoot, left, limit), low, high, 1.0f);
+}
+
+// Blends of poses leave an elbow that is bent across its hinge: past a few degrees the two bones are laid along it again. The hand
+// stays where it is and as it is.
+static void AlignElbow(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], bool left)
+{
+    const int upper = JointOf(pModel, kJointUpperArm, left, limit), fore = JointOf(pModel, kJointForeArm, left, limit);
+    const int hand = JointOf(pModel, kJointHand, left, limit);
+    if (upper < 0 || fore < 0 || hand < 0)
+    {
+        return;
+    }
+    const PortJoints::Turn is = PortJoints::TurnOf(global[upper], global[fore], true);
+    const float wrong = fmaxf(fabsf(is.mZ), fmaxf(-is.mX, 0.0f)), share = SmoothStep01(4.0f, 14.0f, wrong);
+    if (share <= 0.0f)
+    {
+        return;
+    }
+    float upWay[3], foreWay[3], laid[2][16], mixed[16];
+    for (int i = 0; i < 3; i++)
+    {
+        upWay[i] = global[fore][12 + i] - global[upper][12 + i];
+        foreWay[i] = global[hand][12 + i] - global[fore][12 + i];
+    }
+    if (Normalise(upWay) < 1e-5f || Normalise(foreWay) < 1e-5f)
+    {
+        return;
+    }
+    memcpy(laid[0], global[upper], sizeof(laid[0]));
+    memcpy(laid[1], global[fore], sizeof(laid[1]));
+    LayHinge(laid[0], laid[1], upWay, foreWay, 1.0f);
+    // The forearm keeps its share of the hand's turn.
+    const PortJoints::Turn turned = PortJoints::TurnOf(laid[1], global[hand], false);
+    const float turn = fmaxf(-86.0f, fminf(86.0f, turned.mY)) / PortJoints::kDegrees * PortVRArm::kShare;
+    const PortVRArm::V3 about = {laid[1][4], laid[1][5], laid[1][6]};
+    for (int r = 0; r < 3; r += 2)
+    {
+        const PortVRArm::V3 v = PortVRArm::About({laid[1][r * 4], laid[1][r * 4 + 1], laid[1][r * 4 + 2]}, about, turn);
+        laid[1][r * 4] = v.x, laid[1][r * 4 + 1] = v.y, laid[1][r * 4 + 2] = v.z;
+    }
+    MatBlend(global[upper], laid[0], share, mixed);
+    memcpy(global[upper], mixed, sizeof(mixed));
+    MatBlend(global[fore], laid[1], share, mixed);
+    memcpy(global[fore], mixed, sizeof(mixed));
+}
+
+// An arm that goes up takes its shoulder along (turn 1172): from 50 degrees on the collar bone rises, and the whole arm with it,
+// keeping the way it points.
+static void LiftCollar(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], bool left)
+{
+    const int chest = JointOf(pModel, kJointChest, false, limit), collar = JointOf(pModel, kJointShoulder, left, limit);
+    const int upper = JointOf(pModel, kJointUpperArm, left, limit);
+    if (chest < 0 || collar < 0 || upper < 0)
+    {
+        return;
+    }
+    const PortJoints::Turn is = PortJoints::TurnOf(global[chest], global[upper], true);
+    const float raised = sqrtf(is.mX * is.mX + is.mZ * is.mZ) - 50.0f;
+    if (raised <= 0.0f)
+    {
+        return;
+    }
+    const float up = PortJoints::Ease(raised * 0.28f, -30.0f, 30.0f) / PortJoints::kDegrees;
+    float turned[16], arm[16];
+    // About the chest's own axis ahead: up for either side.
+    const float* m = global[collar];
+    const float* ahead = &global[chest][8];
+    const PortVRArm::V3 axis = {ahead[0], ahead[1], ahead[2]};
+    memcpy(turned, m, sizeof(turned));
+    for (int r = 0; r < 3; r++)
+    {
+        const PortVRArm::V3 to = PortVRArm::About({m[r * 4], m[r * 4 + 1], m[r * 4 + 2]}, axis, left ? up : -up);
+        turned[r * 4] = to.x, turned[r * 4 + 1] = to.y, turned[r * 4 + 2] = to.z;
+    }
+    memcpy(arm, global[upper], sizeof(arm));
+    const PortVRArm::V3 at = PortVRArm::About({arm[12] - m[12], arm[13] - m[13], arm[14] - m[14]}, axis, left ? up : -up);
+    arm[12] = m[12] + at.x, arm[13] = m[13] + at.y, arm[14] = m[14] + at.z;
+    CarryJoint(pModel, limit, global, upper, arm);
+    memcpy(global[collar], turned, sizeof(turned));
+}
+
+// Turn 1175: how far under the joint of the rig the middle of the shoulder lies, in cells. The rig's joint is at the very top of the
+// arm: an arm that came up about it stood out over the shoulder by its own thickness and left the armpit behind.
+static float ShoulderDeep()
+{
+    static const float sDeep = getenv("REG2_3D_SHOULDERDEEP") ? static_cast<float>(atof(getenv("REG2_3D_SHOULDERDEEP"))) : 0.007f;
+    return sDeep;
+}
+
+// A raised arm turned about the middle of its shoulder. An arm that swings by the side stays where it is.
+static void SeatShoulder(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], bool left)
+{
+    const int chest = JointOf(pModel, kJointChest, false, limit), upper = JointOf(pModel, kJointUpperArm, left, limit);
+    if (chest < 0 || upper < 0)
+    {
+        return;
+    }
+    const PortJoints::Turn is = PortJoints::TurnOf(global[chest], global[upper], true);
+    const float deep = ShoulderDeep() * SmoothStep01(30.0f, 75.0f, sqrtf(is.mX * is.mX + is.mZ * is.mZ));
+    if (deep <= 0.0f)
+    {
+        return;
+    }
+    float arm[16];
+    memcpy(arm, global[upper], sizeof(arm));
+    for (int i = 0; i < 3; i++)
+    {
+        arm[12 + i] += deep * (global[upper][4 + i] - global[chest][4 + i]);
+    }
+    CarryJoint(pModel, limit, global, upper, arm);
+}
+
+// Turn 1175: the skin between the trunk and a raised arm. Most of it hangs on the collar bone, which hardly moves, so it was
+// stretched over a right angle between two bones and folded into itself: a notch on the shoulder, a torn armpit. For the skin
+// alone the collar bone goes half of the arm's way, about the middle of the shoulder. `skin`: the matrices the vertices get.
+static void HalfwayShoulder(const PortModels3D::Model* pModel, int limit, const float global[PortVkModels::kMaxBones][16], bool left,
+                            float* skin)
+{
+    static const float sShare = getenv("REG2_3D_SHOULDERHALF") ? static_cast<float>(atof(getenv("REG2_3D_SHOULDERHALF"))) : 0.5f;
+    const int collar = JointOf(pModel, kJointShoulder, left, limit), upper = JointOf(pModel, kJointUpperArm, left, limit);
+    if (collar < 0 || upper < 0)
+    {
+        return;
+    }
+    const PortJoints::Turn is = PortJoints::TurnOf(global[collar], global[upper], true);
+    const float swing = sqrtf(is.mX * is.mX + is.mZ * is.mZ), share = sShare * SmoothStep01(30.0f, 75.0f, swing);
+    if (share <= 0.0f)
+    {
+        return;
+    }
+    const float* c = global[collar];
+    const float* u = global[upper];
+    PortVRArm::V3 axis = {c[0] * is.mX + c[8] * is.mZ, c[1] * is.mX + c[9] * is.mZ, c[2] * is.mX + c[10] * is.mZ};
+    axis = axis * (1.0f / swing);
+    const float deep = ShoulderDeep(), angle = swing * share / PortJoints::kDegrees;
+    const PortVRArm::V3 middle = {u[12] - u[4] * deep, u[13] - u[5] * deep, u[14] - u[6] * deep};
+    float turned[16];
+    memcpy(turned, c, sizeof(turned));
+    for (int r = 0; r < 4; r++)
+    {
+        const PortVRArm::V3 from = r == 3 ? middle : PortVRArm::V3{0.0f, 0.0f, 0.0f};
+        const PortVRArm::V3 to = PortVRArm::About({c[r * 4] - from.x, c[r * 4 + 1] - from.y, c[r * 4 + 2] - from.z}, axis, angle);
+        turned[r * 4] = from.x + to.x, turned[r * 4 + 1] = from.y + to.y, turned[r * 4 + 2] = from.z + to.z;
+    }
+    MatMultiply(turned, pModel->mJoints[static_cast<size_t>(collar)].mInverseBind, &skin[collar * 16]);
+}
+
 // A limb whose end is put at `to`: the two bones above it swing there, the middle joint towards `pole`; the root may give
 // by `give`. The bones keep their lengths, so the end stops where the limb does.
 static void BendLimb(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], int upper,
@@ -12393,7 +13079,14 @@ static float RaisedArm(const PortPedPhysics::Motion& m, bool left)
     return left ? m.mHandsUp : fmaxf(m.mHandsUp, m.mWave);
 }
 
+// How much of a raised arm is the wave and not the hands up, 0..1.
+static float WaveOnly(const PortPedPhysics::Motion& m, bool left)
+{
+    return left || m.mWave <= 0.0f ? 0.0f : SmoothStep01(0.0f, 1.0f, (m.mWave - m.mHandsUp) / m.mWave);
+}
+
 const float kArmRaise = 1.75f, kForeArmRaise = 0.9f; // radians: the upper arm out and up, the forearm on from it
+const float kWaveArm = 1.25f, kWaveForeArm = 1.35f;  // the same of a wave (turn 1175): the elbow stays under the shoulder
 
 // The springs of a living body (PortPedPhysics::Move) in the joint's own pose. `held` is 1 with a gun in the hands,
 // `aimed` with it on a target.
@@ -12442,7 +13135,7 @@ static void MotionAnim(unsigned int part, const PortPedPhysics::Motion& m, bool 
         const float raised = RaisedArm(m, left) * share;
         if (raised > 0.0f)
         {
-            MatTwistAndRoll(0.0f, (left ? 1.0f : -1.0f) * kArmRaise * raised, 0.0f, turn);
+            MatTwistAndRoll(0.0f, (left ? 1.0f : -1.0f) * (kArmRaise + (kWaveArm - kArmRaise) * WaveOnly(m, left)) * raised, 0.0f, turn);
             MatMultiply(turn, anim, turned);
             memcpy(anim, turned, sizeof(turned));
         }
@@ -12456,7 +13149,7 @@ static void MotionAnim(unsigned int part, const PortPedPhysics::Motion& m, bool 
         if (raised > 0.0f)
         {
             const float side = left ? 1.0f : -1.0f;
-            MatTwistAndRoll(0.0f, (side * kForeArmRaise + (left ? 0.0f : 0.35f * m.mWaveTurn * m.mWave)) * raised, 0.0f, turn);
+            MatTwistAndRoll(0.0f, (side * (kForeArmRaise + (kWaveForeArm - kForeArmRaise) * WaveOnly(m, left)) + (left ? 0.0f : 0.35f * m.mWaveTurn * m.mWave)) * raised, 0.0f, turn);
             MatMultiply(anim, turn, turned);
             memcpy(anim, turned, sizeof(turned));
         }
@@ -12465,8 +13158,13 @@ static void MotionAnim(unsigned int part, const PortPedPhysics::Motion& m, bool 
 
 static void PlaceFrom(const Instance& instance, const float at[3], float out[3]);
 
+// A foot looks for ground this far above or below the body's own (31 cm): a slope and a kerb are within it. The brink of a
+// ramp's side is not: a leg reached down it, pulled straight, for a ground it could not touch.
+static const float kFootStep = 0.075f;
+
 // The feet on the ground that is there: a standing body's stay where they are planted while its weight goes from one to
-// the other, bent knees keep them down, and on a ramp each finds its own height.
+// the other, bent knees keep them down, and on a ramp each finds its own height. On drawn steps (tile_steps.hpp) that is the
+// plane through their edges: it is what the depth buffer holds, and a sole put on a tread under it would be cut off.
 static void PlantFeet(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16], float still,
                       float aimed, float crouch)
 {
@@ -12499,7 +13197,7 @@ static void PlantFeet(const PortModels3D::Model* pModel, int limit, float global
                 float at[3];
                 PlaceFrom(instance, local, at);
                 if (instance.mFloorAt(at[0], at[1], instance.mZ, &heights[k]) != PortPedPhysics::Floor::kGround ||
-                    fabsf(heights[k] - instance.mZ) > 0.22f)
+                    fabsf(heights[k] - instance.mZ) > kFootStep)
                 {
                     heights[k] = instance.mZ;
                 }
@@ -12539,6 +13237,16 @@ static void PlantFeet(const PortModels3D::Model* pModel, int limit, float global
         }
         const PortPedPhysics::V pole = {k[0] - 0.5f * (h[0] + a[0]), k[1] - 0.5f * (h[1] + a[1]), k[2] - 0.5f * (h[2] + a[2]) - 0.02f};
         BendLimb(pModel, limit, global, thigh[side], calf[side], foot[side], to[side], pole, 0.0f);
+    }
+    // REG2_3D_FEETDBG=1: a line for every body whose feet stand on ground of another height than the body's own: where it
+    // is, and for each foot how high the walk lifts it, the ground under it and how far the ankle ends from both together.
+    static const bool sDbg = getenv("REG2_3D_FEETDBG") != nullptr;
+    if (sDbg && (up[0] != 0.0f || up[1] != 0.0f || slope[0] != 0.0f || slope[1] != 0.0f))
+    {
+        const float* a[2] = {global[foot[0]] + 12, global[foot[1]] + 12};
+        fprintf(stderr, "[feetdbg] %p at %.3f %.3f %.3f turn %.3f whole %.4f | %.4f %.4f %.2f %.4f | %.4f %.4f %.2f %.4f\n",
+                instance.mSource, instance.mX, instance.mY, instance.mZ, instance.mAngle, whole, to[0][13] - up[0], up[0],
+                slope[0], a[0][1] - to[0][13], to[1][13] - up[1], up[1], slope[1], a[1][1] - to[1][13]);
     }
 }
 
@@ -12736,6 +13444,103 @@ static void FrameOf(const float across[3], const float up[3], float out[16])
     }
 }
 
+// Getting up (turn 1172): `global` is the body as the doll left it, `standing` as the clip has it. Each joint goes its own way from
+// the one to the other, so every joint stays in its range all the way; the feet go to where they will stand and the knees bend
+// for it. `share`: what is left of the doll in the hips, the trunk, the arms and the legs.
+static void RiseFrom(const PortModels3D::Model* pModel, int limit, const float standing[PortVkModels::kMaxBones][16], const float share[4],
+                     float global[PortVkModels::kMaxBones][16])
+{
+    float lain[PortVkModels::kMaxBones][16];
+    memcpy(lain, global, sizeof(float) * 16 * static_cast<size_t>(limit));
+    const int hips = JointOf(pModel, kJointPelvis, false, limit);
+    bool done[PortVkModels::kMaxBones] = {};
+    for (int step = 0, left = limit; step < limit && left > 0; step++)
+    {
+        for (int j = 0; j < limit; j++)
+        {
+            const int parent = pModel->mJoints[static_cast<size_t>(j)].mParent;
+            const bool root = parent < 0 || parent >= limit;
+            if (done[j] || (!root && !done[parent]))
+            {
+                continue;
+            }
+            done[j] = true;
+            left--;
+            const unsigned int part = pModel->mJoints[static_cast<size_t>(j)].mPart;
+            if (root || j == hips)
+            {
+                const float by = share[0];
+                PortJoints::TurnBetween(standing[j], lain[j], by, global[j]);
+                for (int i = 0; i < 3; i++)
+                {
+                    global[j][12 + i] = standing[j][12 + i] + (lain[j][12 + i] - standing[j][12 + i]) * by;
+                }
+                continue;
+            }
+            const float by = IsArmJoint(part) || (part & kJointFinger) ? share[2] : (IsLegJoint(part) ? share[3] : share[1]);
+            float back[16], up[16], down[16], local[16];
+            RigidInverse(standing[parent], back);
+            MatMultiply(back, standing[j], up);
+            RigidInverse(lain[parent], back);
+            MatMultiply(back, lain[j], down);
+            memcpy(local, up, sizeof(local));
+            PortJoints::TurnBetween(up, down, by, local);
+            for (int i = 0; i < 3; i++)
+            {
+                local[12 + i] = up[12 + i] + (down[12 + i] - up[12 + i]) * by;
+            }
+            MatMultiply(global[parent], local, global[j]);
+        }
+    }
+    const float mid = 4.0f * share[3] * (1.0f - share[3]);
+    for (int side = 0; side < 2; side++)
+    {
+        const int thigh = JointOf(pModel, kJointThigh, side == 0, limit), calf = JointOf(pModel, kJointCalf, side == 0, limit);
+        const int foot = JointOf(pModel, kJointFoot, side == 0, limit);
+        if (thigh < 0 || calf < 0 || foot < 0)
+        {
+            continue;
+        }
+        float to[16], back[16], ankle[16];
+        RigidInverse(global[calf], back);
+        MatMultiply(back, global[foot], ankle);
+        memcpy(to, global[foot], sizeof(to));
+        for (int i = 0; i < 3; i++)
+        {
+            to[12 + i] = standing[foot][12 + i] + (lain[foot][12 + i] - standing[foot][12 + i]) * share[3];
+        }
+        const float *h = global[thigh] + 12, *k = global[calf] + 12, *a = global[foot] + 12;
+        float pole[3];
+        for (int i = 0; i < 3; i++)
+        {
+            pole[i] = k[i] - 0.5f * (h[i] + a[i]) - global[hips >= 0 ? hips : thigh][8 + i] * 0.05f * mid;
+        }
+        BendLimb(pModel, limit, global, thigh, calf, foot, to, {pole[0], pole[1], pole[2]}, 0.0f);
+        float upWay[3], foreWay[3], laid[2][16], mixed[16];
+        for (int i = 0; i < 3; i++)
+        {
+            upWay[i] = global[calf][12 + i] - global[thigh][12 + i];
+            foreWay[i] = global[foot][12 + i] - global[calf][12 + i];
+        }
+        if (Normalise(upWay) < 1e-5f || Normalise(foreWay) < 1e-5f)
+        {
+            continue;
+        }
+        memcpy(laid[0], global[thigh], sizeof(laid[0]));
+        memcpy(laid[1], global[calf], sizeof(laid[1]));
+        LayHinge(laid[0], laid[1], upWay, foreWay, -1.0f);
+        const float hinged = fminf(1.0f, 3.0f * share[3]);
+        MatBlend(global[thigh], laid[0], hinged, mixed);
+        memcpy(global[thigh], mixed, sizeof(mixed));
+        MatBlend(global[calf], laid[1], hinged, mixed);
+        memcpy(global[calf], mixed, sizeof(mixed));
+        // The foot keeps its turn on the shin.
+        MatMultiply(global[calf], ankle, to);
+        memcpy(&to[12], &global[foot][12], sizeof(float) * 3);
+        CarryJoint(pModel, limit, global, foot, to);
+    }
+}
+
 // A body off its feet: the doll (PortPedPhysics::Ragdoll) takes the skeleton over from the clip. Only its turns are taken:
 // every bone keeps the length it is built with. On his feet the joints are noted, for the fall to begin from.
 static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[PortVkModels::kMaxBones][16])
@@ -12778,7 +13583,17 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
             body.mNodesFrame = instance.mBodyFrame;
             return;
         }
-        doll.mWeight -= dt / 0.60f;
+        // The game puts him on his feet in one step and lets him walk and shoot from there (its sprite has no frames of getting
+        // up), so most of it is done by then: the last ticks of his lying gather him up (kGathered), the rest is a moment.
+        if (instance.mGather > 0.0f)
+        {
+            const float to = fminf(doll.mWeight, 1.0f - kGathered * instance.mGather);
+            doll.mWeight += (to - doll.mWeight) * (1.0f - expf(-dt * 40.0f));
+        }
+        else
+        {
+            doll.mWeight -= dt / 0.33f;
+        }
         if (doll.mWeight <= 0.0f)
         {
             doll = Ragdoll();
@@ -12797,7 +13612,7 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
     {
         body.mSerial++;
     }
-    if (instance.mFalls)
+    if (instance.mFalls || instance.mGather > 0.0f)
     {
         Tumble(doll, clip, instance.mZ, dt, instance.mFloorAt);
     }
@@ -12809,8 +13624,8 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
         const bool feet = n == kAnkleL || n == kAnkleR, hands = n == kHandL || n == kHandR;
         const bool hips = n == kPelvis || n == kHipL || n == kHipR;
         share[n] = instance.mFalls ? SmoothStep01(0.0f, 1.0f, doll.mWeight)
-                                   : 1.0f - (feet ? SmoothStep01(0.05f, 0.55f, up)
-                                                  : (hands ? SmoothStep01(0.40f, 1.0f, up) : (hips ? SmoothStep01(0.30f, 1.0f, up) : SmoothStep01(0.15f, 0.90f, up))));
+                                   : 1.0f - (feet ? SmoothStep01(0.05f, 0.80f, up)
+                                                  : (hands ? SmoothStep01(0.40f, 1.0f, up) : (hips ? SmoothStep01(0.10f, 0.90f, up) : SmoothStep01(0.15f, 0.90f, up))));
     }
     // Both bodies in the model's own space.
     float from[kNodes][3], to[kNodes][3];
@@ -12821,35 +13636,12 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
         PlaceToModel(instance, b, to[n]);
         for (int i = 0; i < 3; i++)
         {
-            to[n][i] = from[n][i] + (to[n][i] - from[n][i]) * share[n];
+            // Getting up is a blend of the two bodies' joints (RiseFrom): between the places of their joints there is no body.
+            to[n][i] = instance.mFalls ? from[n][i] + (to[n][i] - from[n][i]) * share[n] : to[n][i];
         }
     }
-    if (!instance.mFalls)
-    {
-        // The knees and the elbows go where the limbs bend to: he gets up through a crouch.
-        static const int kBends[4][3] = {{kHipL, kKneeL, kAnkleL}, {kHipR, kKneeR, kAnkleR}, {kShoulderL, kElbowL, kHandL}, {kShoulderR, kElbowR, kHandR}};
-        for (int b = 0; b < 4; b++)
-        {
-            const int root = kBends[b][0], middle = kBends[b][1], end = kBends[b][2];
-            const float share2 = 4.0f * share[middle] * (1.0f - share[middle]); // full half way up
-            float a[3], c[3];
-            for (int i = 0; i < 3; i++)
-            {
-                a[i] = from[middle][i] - from[root][i];
-                c[i] = from[end][i] - from[middle][i];
-            }
-            V pole = {to[middle][0] - 0.5f * (to[root][0] + to[end][0]), to[middle][1] - 0.5f * (to[root][1] + to[end][1]),
-                      to[middle][2] - 0.5f * (to[root][2] + to[end][2])};
-            pole.z += (b < 2 ? -0.12f : 0.05f) * share2;
-            V target = {to[end][0], to[end][1], to[end][2]}, bent;
-            if (Reach({to[root][0], to[root][1], to[root][2]}, Normalise(a), Normalise(c), pole, &target, &bent))
-            {
-                to[middle][0] = bent.x;
-                to[middle][1] = bent.y;
-                to[middle][2] = bent.z;
-            }
-        }
-    }
+    float standing[PortVkModels::kMaxBones][16];
+    memcpy(standing, global, sizeof(float) * 16 * static_cast<size_t>(limit));
     const auto way = [](const float p[kNodes][3], int a, int b, float d[3]) {
         for (int i = 0; i < 3; i++)
         {
@@ -12894,6 +13686,8 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
     float was[PortVkModels::kMaxBones][16];
     memcpy(was, global, sizeof(float) * 16 * static_cast<size_t>(limit));
     bool done[PortVkModels::kMaxBones] = {};
+    const int breastbone = JointOf(pModel, kJointChest, false, limit);
+    const float laidBy = instance.mFalls ? SmoothStep01(0.0f, 1.0f, doll.mWeight) : 1.0f;
     const auto spin = [](const float turn[16], const float m[16], const float at[3], float dst[16]) {
         float r[16];
         MatMultiply(turn, m, r);
@@ -12975,7 +13769,68 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
             {
                 SwingJoint(global[j], have, aim, at);
             }
+            // A bone that is only pointed keeps the turn it had about itself: the knee then bent sideways (turn 1172).
+            for (int l = 0; l < 8; l++)
+            {
+                const bool leg = l >= 4, second = (l & 3) >= 2;
+                if (j != joints[kLimbs[l][0]])
+                {
+                    continue;
+                }
+                const int first = second ? l - 2 : l;
+                float upWay[3], foreWay[3], other[16];
+                way(to, kLimbs[first][0], kLimbs[first][1], upWay);
+                way(to, kLimbs[first + 2][0], kLimbs[first + 2][1], foreWay);
+                if (Normalise(upWay) < 1e-5f || Normalise(foreWay) < 1e-5f)
+                {
+                    continue;
+                }
+                if (second)
+                {
+                    // Along the hinge the upper bone has been given.
+                    const float* pUpper = global[joints[kLimbs[first][0]]];
+                    float x[3], y[3] = {-foreWay[0], -foreWay[1], -foreWay[2]}, z[3];
+                    const float off = pUpper[0] * foreWay[0] + pUpper[1] * foreWay[1] + pUpper[2] * foreWay[2];
+                    for (int i = 0; i < 3; i++)
+                    {
+                        x[i] = pUpper[i] - off * foreWay[i];
+                    }
+                    if (Normalise(x) < 0.1f)
+                    {
+                        continue;
+                    }
+                    Cross(x, y, z);
+                    memcpy(other, global[j], sizeof(other));
+                    memcpy(&other[0], x, sizeof(x));
+                    memcpy(&other[4], y, sizeof(y));
+                    memcpy(&other[8], z, sizeof(z));
+                    float mixed[16];
+                    MatBlend(global[j], other, laidBy, mixed);
+                    memcpy(global[j], mixed, sizeof(mixed));
+                }
+                else
+                {
+                    memcpy(other, global[j], sizeof(other));
+                    LayHinge(global[j], other, upWay, foreWay, leg ? -1.0f : 1.0f, laidBy);
+                    // No further about itself than the ball joint turns: what is left shows at the elbow, not as a wrung arm.
+                    const float left = (l & 1) ? -1.0f : 1.0f;
+                    const PortJoints::Range& range = PortJoints::RangeOf(leg ? PortJoints::kHipTwist : PortJoints::kArmTwist);
+                    const float is = -PortJoints::TurnOf(global[leg || breastbone < 0 ? joints[kPelvis] : breastbone], global[j], true).mY * left;
+                    const float by = (PortJoints::Ease(is, range.mLow, range.mHigh) - is) * -left * laidBy / PortJoints::kDegrees;
+                    const PortVRArm::V3 about = {global[j][4], global[j][5], global[j][6]};
+                    for (int r = 0; r < 3; r += 2)
+                    {
+                        const PortVRArm::V3 v = PortVRArm::About({global[j][r * 4], global[j][r * 4 + 1], global[j][r * 4 + 2]}, about, by);
+                        global[j][r * 4] = v.x, global[j][r * 4 + 1] = v.y, global[j][r * 4 + 2] = v.z;
+                    }
+                }
+            }
         }
+    }
+    if (!instance.mFalls)
+    {
+        const float each[4] = {share[kPelvis], share[kChest], share[kHandL], share[kAnkleL]};
+        RiseFrom(pModel, limit, standing, each, global);
     }
 }
 
@@ -12993,7 +13848,10 @@ static void GunArm(const PortModels3D::Model* pModel, bool left, bool grip, int 
     // The way from the wrist to the elbow in the player's view (left, up, back) and the most the wrist gives for it: a hand under
     // the gun, and one on a grip.
     static const float kWay[2][4] = {{0.50f, -0.62f, 0.60f, 0.35f}, {0.34f, -0.52f, 0.78f, 0.62f}};
-    const float* k = kWay[grip ? 1 : 0];
+    // Two hands on a pistol (turn 1174): the forearms come up from the two lower corners of the picture, the left one's wrist bent
+    // over the other fist as far as such a hold has it. It lay across the picture before.
+    static const float kPistolWay[2][4] = {{0.60f, -0.70f, 0.50f, 1.10f}, {0.50f, -0.62f, 0.62f, 0.80f}};
+    const float* k = grip && tPosed && tPosed->mWeaponModel == 0 ? kPistolWay[left ? 0 : 1] : kWay[grip ? 1 : 0];
     const float way[4] = {left ? k[0] : -k[0], k[1], k[2], k[3]};
     float was[2][16], mixed[16];
     memcpy(was[0], global[upper], sizeof(was[0]));
@@ -13053,8 +13911,8 @@ static void SupportHand(const PortModels3D::Model* pModel, int limit, float glob
         {
             along += (global[left][12 + i] - target[12 + i]) * pGun->mFingers[i];
         }
-        // Fitted to one place of the gun, it goes no further than that place's shape does.
-        along = tOwnHands[0].mFore ? fmaxf(-0.004f, fminf(0.012f, along)) : fmaxf(-0.030f, fminf(0.040f, along));
+        // Fitted to one place of the gun, it stays there: a finger's breadth further on the hand would close round the air.
+        along = tOwnHands[0].mFore ? 0.0f : fmaxf(-0.030f, fminf(0.040f, along));
         for (int i = 0; i < 3; i++)
         {
             target[12 + i] += pGun->mFingers[i] * along;
@@ -13108,13 +13966,13 @@ struct GunSights
 
 static const GunSights* SightsOf(int weaponType)
 {
-    static const GunSights kPistol = {0.00252f, 0.02436f, 0.092f, 50.0f};
-    static const GunSights kSmg = {0.00680f, 0.03820f, 0.058f, 45.0f};
+    static const GunSights kPistol = {0.00252f, 0.02436f, 0.104f, 50.0f};
+    static const GunSights kSmg = {0.00680f, 0.03640f, 0.080f, 48.0f};
     static const GunSights kLauncher = {0.00240f, 0.04160f, 0.030f, 25.0f};
     static const GunSights kShocker = {0.00090f, 0.03420f, 0.092f, 52.0f};
     static const GunSights kShotgun = {0.00100f, 0.03005f, 0.066f, 46.0f};
     static const GunSights kFlamer = {-0.02520f, 0.03080f, 0.105f, 54.0f};
-    static const GunSights kPaired = {0.00270f, 0.02610f, 0.092f, 52.0f};
+    static const GunSights kPaired = {0.00270f, 0.02610f, 0.112f, 60.0f};
     switch (weaponType) // weapon_type (Source/enums.hpp)
     {
         case 0: return &kPistol;
@@ -13137,12 +13995,15 @@ float SightLens(int weaponType)
 // Where a gun is while the player looks through its sights: its fist's place and its axes (across, back along the barrel,
 // down), in the body's own space. `eye`, `ahead` and `up` are the view's there. The kick throws the muzzle up and the gun back at the
 // eye; breath and steps move the sights a little about the middle of the picture, where the shots go.
+// The paired pistols at the aim: each this far from the middle and under the line of sight (cells), and leant this much (radians).
+constexpr float kPairApart = 0.0165f, kPairUnder = 0.0100f, kPairLean = 0.10f;
+
 static void GunAtEye(const Instance& instance, const GunSights& sights, const float eye[3], const float ahead[3], const float up[3], bool left,
-                     float out[16])
+                     float out[16], float kicks = 1.0f)
 {
     const float inv = instance.mScale > 0.0f ? 1.0f / instance.mScale : 1.0f;
     const float size = OwnScale(instance.mWeaponModel);
-    const float kick = fmaxf(-0.3f, fminf(instance.mRecoil, 1.4f));
+    const float kick = fmaxf(-0.3f, fminf(instance.mRecoil, 1.4f)) * kicks;
     const float walk = fminf(instance.mWalkSwing, 1.0f);
     const float rise = 0.0011f * sinf(sClock * 1.3f) + 0.0045f * walk * sinf(instance.mWalkPhase * 2.0f);
     const float sway = 0.0009f * sinf(sClock * 0.8f + 1.0f) + 0.0045f * walk * sinf(instance.mWalkPhase);
@@ -13184,12 +14045,57 @@ static void GunAtEye(const Instance& instance, const GunSights& sights, const fl
         out[4 + i] = -f[i];
         out[8 + i] = -u[i];
         out[12 + i] = eye[i] + line[i] * away + f[i] * along - u[i] * high;
-        if (left)
-        {
-            // The second pistol waits beside the first one, a little lower.
-            out[12 + i] += (across[i] * 0.050f - u[i] * 0.016f) * inv;
-        }
     }
+    if (instance.mWeaponModel != 10)
+    {
+        return;
+    }
+    // Turn 1171: with a pistol in each hand he looks between them. Both come in towards the middle, side by side and a little
+    // under the line of sight, their tops leant to each other, and give with the steps by turns.
+    const float side = left ? 1.0f : -1.0f; // `across` goes to the body's left
+    const float step = walk * sinf(instance.mWalkPhase) * -side;
+    const float cc = cosf(kPairLean), sc = sinf(kPairLean) * side;
+    for (int i = 0; i < 3; i++)
+    {
+        out[i] = across[i] * cc + u[i] * sc;
+        out[8 + i] = -(u[i] * cc - across[i] * sc);
+        out[12 + i] += (across[i] * side * kPairApart - u[i] * (kPairUnder - 0.0011f * step) + f[i] * 0.0022f * step) * inv;
+    }
+}
+
+// Turn 1174: the pistol before the player's own eyes while he does not look through its sights. It is held the way a shooter shows
+// one, by its place in the view and not by the body's arms: low on the right and near, the barrel to the middle of the
+// picture, its top leant in a little. The rear sight's place from the eye (cells: right, down, ahead), the lean (radians), how many
+// times the kick at the sights.
+struct ReadyHold
+{
+    float mRight, mDown, mAhead, mLean, mKick;
+};
+
+static const ReadyHold* ReadyOf(int weaponType)
+{
+    static const ReadyHold kPistol = {0.0340f, 0.0210f, 0.0800f, 0.14f, 1.7f};
+    return weaponType == 0 ? &kPistol : nullptr;
+}
+
+static void GunReady(const Instance& instance, const ReadyHold& hold, const float eye[3], float out[16])
+{
+    // In the body's own space: x to its left, y up, -z ahead. Two cells and a half away the barrel's line meets the view's.
+    constexpr float kMeets = 2.5f;
+    const float inv = instance.mScale > 0.0f ? 1.0f / instance.mScale : 1.0f;
+    const float from[3] = {eye[0] - hold.mRight * inv, eye[1] - hold.mDown * inv, eye[2]};
+    float ahead[3] = {hold.mRight / kMeets, hold.mDown / kMeets, -1.0f};
+    Normalise(ahead);
+    float up[3] = {sinf(hold.mLean), cosf(hold.mLean), 0.0f};
+    const float over = up[0] * ahead[0] + up[1] * ahead[1] + up[2] * ahead[2];
+    for (int i = 0; i < 3; i++)
+    {
+        up[i] -= ahead[i] * over;
+    }
+    Normalise(up);
+    GunSights sights = *SightsOf(instance.mWeaponModel);
+    sights.mEye = hold.mAhead;
+    GunAtEye(instance, sights, from, ahead, up, false, out, hold.mKick);
 }
 
 // The eye of the first-person body in the pose being made, once it hangs on the camera (MakePose): the head's, less what the
@@ -13250,7 +14156,7 @@ static void FitGunHands(const PortModels3D::Model* pModel, float weapon, int wea
     bool pending = false;
     right.mFit = FitOf(pModel, kFitFist, weaponType, scale, &pending);
     const bool twoHands = weaponType != 0 && weaponType != 3 && weaponType != 10;
-    const Fitted* pFore = twoHands ? FitOf(pModel, weaponType == 1 || weaponType == 2 || weaponType == 9 ? kFitWell : kFitPump, weaponType, scale, &pending) : nullptr;
+    const Fitted* pFore = twoHands ? FitOf(pModel, SupportFit(weaponType), weaponType, scale, &pending) : nullptr;
     if (!right.mFit || pending)
     {
         return;
@@ -13300,7 +14206,15 @@ static void HandToGun(const PortModels3D::Model* pModel, int limit, float global
         }
     }
     const GunSights* pSights = tPosed && tPosed->mSights > 0.001f ? SightsOf(tPosed->mWeaponModel) : nullptr;
+    const ReadyHold* pReady = tPosed && tPoseFirstPerson > 0.5f && !left ? ReadyOf(tPosed->mWeaponModel) : nullptr;
     float eye[3];
+    if (pReady && PosedEye(pModel, limit, global, eye))
+    {
+        float at[16], was[16];
+        GunReady(*tPosed, *pReady, eye, at);
+        memcpy(was, gun, sizeof(was));
+        MatBlend(was, at, held.mFitShare, gun);
+    }
     if (pSights && PosedEye(pModel, limit, global, eye))
     {
         // Up before the eye, on the line of its sights. The body is leant by the look afterwards (Instance::mEyeTilt).
@@ -13370,6 +14284,122 @@ static void GunMatrix(const GunHands& hands, const float hand[16], bool left, fl
     MatMultiply(gun, file, out);
 }
 
+// ---- the joints' own ranges (turn 1172, joint_limits.hpp) --------------------------------------------------------------
+// Only for the tests: with `joints on` (frame3d.cpp's ApiCommand) every pose made is measured and what goes out of its range is
+// kept by what the body was doing; WriteJoints lists it.
+struct JointNotes
+{
+    int mPoses = 0;
+    struct One
+    {
+        int mOut = 0, mFar = 0; // out of its range at all, and by more than 20 degrees
+        float mLow = 1e9f, mHigh = -1e9f, mWorst = 0.0f;
+        double mSum = 0.0;
+        int mSeen = 0;
+    } mOf[PortJoints::kMeasures][2];
+};
+static std::atomic<bool> sNoteJoints{false};
+static std::mutex sJointNotesLock;
+static std::map<std::string, JointNotes> sJointNotes;
+
+static void BodyJoints(const PortModels3D::Model* pModel, int limit, const float global[PortVkModels::kMaxBones][16], PortJoints::Body* pOut)
+{
+    *pOut = PortJoints::Body();
+    for (int j = 0; j < limit; j++)
+    {
+        const unsigned int part = pModel->mJoints[static_cast<size_t>(j)].mPart;
+        PortJoints::Limb& limb = pOut->mLimb[part & kJointLeft ? 0 : 1];
+        const float* pAt = global[j];
+        if (part & kJointFinger)
+        {
+            const int finger = part & kJointIndex ? 0 : (part & kJointMiddle ? 1 : (part & kJointRing ? 2 : 3));
+            if (!(part & kJointThumb))
+            {
+                limb.mFinger[finger][part & kJointFirst ? 0 : (part & kJointSecond ? 1 : 2)] = pAt;
+            }
+        }
+        else if (part & kJointPelvis) { pOut->mPelvis = pAt; }
+        else if (part & kJointChest) { pOut->mChest = pAt; }
+        else if (part & kJointHead) { pOut->mHead = pAt; }
+        else if (part & kJointUpperArm) { limb.mUpperArm = pAt; }
+        else if (part & kJointForeArm) { limb.mForeArm = pAt; }
+        else if (part & kJointHand) { limb.mHand = pAt; }
+        else if (part & kJointThigh) { limb.mThigh = pAt; }
+        else if (part & kJointCalf) { limb.mCalf = pAt; }
+        else if (part & kJointFoot) { limb.mFoot = pAt; }
+        else if (part & kJointToe) { limb.mToe = pAt; }
+    }
+}
+
+static void NoteJoints(const PortModels3D::Model* pModel, int limit, const float global[PortVkModels::kMaxBones][16],
+                       const PedClipPlay& clip, float clipWeight, float weapon, int weaponType, bool doll, bool eyes, float aimed)
+{
+    PortJoints::Body body;
+    BodyJoints(pModel, limit, global, &body);
+    char key[64];
+    if (doll) { snprintf(key, sizeof(key), tPosed->mFalls ? "doll" : "doll up"); }
+    else if (clip.mHold) { snprintf(key, sizeof(key), "wheel"); }
+    else if (clipWeight > 0.5f) { snprintf(key, sizeof(key), "clip %d", clip.mClip); }
+    else if (weapon > 0.5f) { snprintf(key, sizeof(key), "weapon %d%s", weaponType, aimed > 0.5f ? " aimed" : ""); }
+    else { snprintf(key, sizeof(key), "free"); }
+    std::string name = key;
+    name += eyes ? " (own eyes)" : "";
+    std::lock_guard<std::mutex> lock(sJointNotesLock);
+    JointNotes& notes = sJointNotes[name];
+    notes.mPoses++;
+    for (int side = 0; side < 2; side++)
+    {
+        float is[PortJoints::kMeasures];
+        PortJoints::MeasureBody(body, side, is);
+        for (int m = 0; m < PortJoints::kMeasures; m++)
+        {
+            JointNotes::One& one = notes.mOf[m][side];
+            const float over = PortJoints::Beyond(m, is[m]);
+            one.mSeen++;
+            one.mSum += static_cast<double>(is[m]);
+            one.mOut += over > 0.5f ? 1 : 0;
+            one.mFar += over > 20.0f ? 1 : 0;
+            one.mWorst = fmaxf(one.mWorst, over);
+            one.mLow = fminf(one.mLow, is[m]);
+            one.mHigh = fmaxf(one.mHigh, is[m]);
+        }
+    }
+}
+
+void WatchJoints(bool on)
+{
+    std::lock_guard<std::mutex> lock(sJointNotesLock);
+    sJointNotes.clear();
+    sNoteJoints = on;
+}
+
+bool WriteJoints(const char* pPath)
+{
+    FILE* pFile = fopen(pPath, "w");
+    if (!pFile)
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(sJointNotesLock);
+    fprintf(pFile, "doing\tposes\tjoint\tside\tout%%\tfar%%\tworst\tlow\tmean\thigh\tfrom\tto\n");
+    for (const auto& [name, notes] : sJointNotes)
+    {
+        for (int m = 0; m < PortJoints::kMeasures; m++)
+        {
+            const PortJoints::Range& range = PortJoints::RangeOf(m);
+            for (int side = 0; side < (m <= PortJoints::kHeadTwist ? 1 : 2); side++)
+            {
+                const JointNotes::One& one = notes.mOf[m][side];
+                fprintf(pFile, "%s\t%d\t%s\t%s\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.0f\t%.0f\n", name.c_str(), notes.mPoses, range.mName,
+                        m <= PortJoints::kHeadTwist ? "-" : (side ? "R" : "L"), 100.0 * one.mOut / one.mSeen, 100.0 * one.mFar / one.mSeen, static_cast<double>(one.mWorst),
+                        static_cast<double>(one.mLow), one.mSum / one.mSeen, static_cast<double>(one.mHigh), static_cast<double>(range.mLow),
+                        static_cast<double>(range.mHigh));
+            }
+        }
+    }
+    fclose(pFile);
+    return true;
+}
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, float vault,
                       float weapon, float weaponPrev, float weaponBlend, float attack, float punch, float recoil,
                       float smoke, float idle, float guard, float out[PortVkModels::kMaxBones * 16], float* pHandMatrix,
@@ -13429,6 +14459,34 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                              look, weaponType, &previous[side]);
         }
     }
+    // Turn 1161: before the player's own eyes the stride is the legs' alone. A run leant the trunk 14 degrees, which put the
+    // open shoulder in the picture and the gun 8 cm nearer; the gun's motion is gun_swing.hpp's.
+    const bool ownCarry = tPoseFirstPerson > 0.5f && !tOwnHands && weapon > 0.0f;
+    JointPoseValues carried[2];
+    float carriedSpine[16];
+    if (ownCarry)
+    {
+        for (int side = 0; side < 2; side++)
+        {
+            PrepareJointPose(side == 1, phase, 0.0f, 0.0f, weapon, attack, -1.0f, recoil, smoke, idle, rest, look, weaponType,
+                             &carried[side]);
+            if (blending)
+            {
+                PrepareJointPose(side == 1, phase, 0.0f, 0.0f, weaponPrev, attack, -1.0f, recoil, smoke, idle, rest, look,
+                                 weaponType, &previous[side]);
+            }
+        }
+        // The waist takes the hips' turn and lean back out.
+        float hips[16], level[16], spine[16], upright[16];
+        JointPose(kJointPelvis, resting[0], hips);
+        JointPose(kJointPelvis, carried[0], level);
+        hips[12] = hips[13] = hips[14] = level[12] = level[13] = level[14] = 0.0f;
+        JointPose(kJointSpine, carried[0], spine);
+        MatMultiply(level, spine, upright);
+        float back[16];
+        RigidInverse(hips, back);
+        MatMultiply(back, upright, carriedSpine);
+    }
     // The gun in the hands: how far they are on it, and the left one's own share of a two-handed hold.
     GunHands gunHands;
     const float gunFree = clip.mClip == PedClips::kJump ? 0.0f : clipWeight;
@@ -13439,7 +14497,8 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     }
     if (tPosed && !tPosed->mProne && !tOwnHands && resting[0].twoHanded > 0.5f && !clip.mHold)
     {
-        const float lowered = resting[1].rest * (1.0f - attack) * (1.0f - resting[1].port);
+        const float port = ownCarry ? 0.0f : resting[1].port;
+        const float lowered = resting[1].rest * (1.0f - attack) * (1.0f - port);
         leftHold = SmoothStep01(0.0f, 1.0f, (1.0f - lowered) * (1.0f - gunFree) * (blending ? blend : 1.0f));
         gunHands.mHand[0].mSupport = leftHold;
     }
@@ -13466,8 +14525,13 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             float anim[16];
             const unsigned int part = pModel->mJoints[static_cast<size_t>(j)].mPart;
             const bool jointLeft = (part & kJointLeft) != 0;
-            JointAnim(part, resting[jointLeft ? 1 : 0], fighting[jointLeft ? 1 : 0], guard, anim);
-            if (blending)
+            const bool trunk = ownCarry && !IsLegJoint(part);
+            JointAnim(part, trunk ? carried[jointLeft ? 1 : 0] : resting[jointLeft ? 1 : 0], fighting[jointLeft ? 1 : 0], guard, anim);
+            if (trunk && (part & kJointSpine) && !(part & (kJointSpine2 | kJointSpine3))) // those two carry its mark as well
+            {
+                memcpy(anim, carriedSpine, sizeof(anim));
+            }
+            else if (blending && (trunk || !ownCarry))
             {
                 float prev[16];
                 float mixed[16];
@@ -13477,7 +14541,9 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             }
             float pose[16];
             float mixed[16];
-            const bool heldArm = clip.mClip == PedClips::kJump && weapon > 0.0f && IsArmJoint(part);
+            // Before the player's own eyes the trunk stays as well: the clip's twist threw the gun 17 cm across the picture.
+            const bool ownTrunk = ownCarry && (!IsLegJoint(part) || (part & kJointPelvis));
+            const bool heldArm = clip.mClip == PedClips::kJump && weapon > 0.0f && (IsArmJoint(part) || ownTrunk);
             const float share = heldArm ? 0.0f : clipWeight * (IsLegJoint(part) ? clip.mLegs : 1.0f);
             if (share > 0.0f && clipNow.Joint(part, pose))
             {
@@ -13536,7 +14602,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             // A gun stays in its hold over the car too: arms and fingers.
             const bool heldHand = weapon > 0.0f &&
                                   (IsArmJoint(part) || (part & kJointFinger));
-            if (vaultWeight > 0.0f && !heldHand)
+            // Before the player's own eyes the trunk stays where it is (turn 1179): the lift and the lean put the eye inside the
+            // shoulder and the collar. The eye itself goes up with the jump.
+            const bool heldTrunk = tPoseFirstPerson > 0.5f && !tOwnHands &&
+                                   ((part & kJointPelvis) || (!IsLegJoint(part) && !IsArmJoint(part) && !(part & kJointFinger)));
+            if (vaultWeight > 0.0f && !heldHand && !heldTrunk)
             {
                 VaultAnim(part, pose);
                 MatBlend(anim, pose, vaultWeight, mixed);
@@ -13558,6 +14628,17 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     if (tPosed && tPosed->mBody && !tPosed->mProne && clipWeight < 0.01f && jump <= 0.0f)
     {
         PlantFeet(pModel, limit, global, resting[0].still, resting[0].gunAim, tPosed->mMotion.mCrouch);
+    }
+    if (!tOwnHands && !clip.mHold && tPoseFirstPerson < 0.5f)
+    {
+        // A gun on its target stays on it, whatever the wrist says.
+        const float loose = weapon > 0.5f ? 1.0f - resting[0].gunAim : 1.0f;
+        for (int side = 0; side < 2; side++)
+        {
+            LiftCollar(pModel, limit, global, side == 0);
+            SeatShoulder(pModel, limit, global, side == 0);
+            EaseWrist(pModel, limit, global, side == 0, loose);
+        }
     }
     if (gunHands.mOn)
     {
@@ -13581,9 +14662,20 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     {
         ReachFor(pModel, clip, limit, global);
     }
+    if (!tOwnHands && !clip.mHold && tPoseFirstPerson < 0.5f)
+    {
+        for (int side = 0; side < 2; side++)
+        {
+            AlignElbow(pModel, limit, global, side == 0);
+        }
+    }
     if (tPosed && tPosed->mBody)
     {
         PoseDoll(pModel, limit, global);
+    }
+    for (int side = 0; side < 2; side++)
+    {
+        EaseAnkle(pModel, limit, global, side == 0);
     }
     if (tOwnHands)
     {
@@ -13597,9 +14689,20 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             SupportHand(pModel, limit, global, weaponType == 0 ? 0 : (weaponType == 2 ? 2 : 1), 1.0f, tOwnHands[0].mSupport, &tOwnHands[1]);
         }
     }
+    if (sNoteJoints.load(std::memory_order_relaxed) && tPosed)
+    {
+        NoteJoints(pModel, limit, global, clip, clipWeight, weapon, weaponType, tPosed->mBody && tPosed->mBody->mDoll.mOn,
+                   tPoseFirstPerson > 0.5f || tOwnHands, resting[0].gunAim);
+    }
     for (int j = 0; j < limit; j++)
     {
         MatMultiply(global[j], pModel->mJoints[static_cast<size_t>(j)].mInverseBind, &out[j * 16]);
+    }
+    // (The gilet's armhole was cut and weighted for a collar bone that stays: build_ped.py, seat_armholes.)
+    if (tPoseFirstPerson < 0.5f && !(tPosed && (tPosed->mOutfit & kPedGilet)))
+    {
+        HalfwayShoulder(pModel, limit, global, true, out);
+        HalfwayShoulder(pModel, limit, global, false, out);
     }
     if (pHandMatrix)
     {
@@ -13963,12 +15066,13 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
 #endif
 
 // The hand with the gun as the eye sees it: the chest and the shoulders rock it by 14 cm in a run, and the pose moves on in the
-// game's own steps, which shows at arm's length. Of the rocking a third is left, and the steps are smoothed out; a shot's kick
+// game's own steps, which shows at arm's length. The rocking is taken out (gun_swing.hpp has its own) and the steps are smoothed; a shot's kick
 // and a change of weapon come through whole. `off` is what the body is moved by (MakePose), in the level's axes.
 static void SteadyHand(const Instance& instance, const float handMatrix[16], float inv, const PortPass3D::Camera& camera, float off[3],
                        float* pNod)
 {
-    static float sMean[4], sShown[4];
+    static float sMean[4], sShown[4], sStill[4]; // sStill: as he stood last, where a run is to leave it (it leant the gun 8 cm into the eye)
+    static float sKnown = 0.0f;
     static Uint64 sLast;
     static int sWeapon = -2;
     const Uint64 now = SDL_GetTicksNS();
@@ -13986,24 +15090,91 @@ static void SteadyHand(const Instance& instance, const float handMatrix[16], flo
     {
         memcpy(sMean, hand, sizeof(sMean));
         memcpy(sShown, hand, sizeof(sShown));
+        sKnown = sWeapon == instance.mWeaponModel ? sKnown : 0.0f;
         sWeapon = instance.mWeaponModel;
     }
     const float kick = fminf(fabsf(instance.mRecoil) * 4.0f, 1.0f);
     const float change = instance.mWeaponBlend < 1.0f ? 1.0f : 0.0f;
     const float free = fmaxf(kick, change);
-    const float rock = 1.0f - 0.67f * fminf(instance.mWalkSwing, 1.0f) * (1.0f - free);
+    const float rock = 1.0f - fminf(instance.mWalkSwing, 1.0f) * (1.0f - free);
     const float slow = 1.0f - expf(-dt / 0.35f), quick = 1.0f - expf(-dt / (0.002f + 0.040f * (1.0f - free)));
     float moved[4];
+    const float walks = fminf(instance.mWalkSwing, 1.0f);
+    const bool stands = walks < 0.03f && free < 0.05f && instance.mSights <= 0.0f;
+    sKnown = stands ? fminf(sKnown + dt / 0.35f, 1.0f) : sKnown;
     for (int i = 0; i < 4; i++)
     {
         sMean[i] += (hand[i] - sMean[i]) * slow;
-        sShown[i] += (sMean[i] + (hand[i] - sMean[i]) * rock - sShown[i]) * quick;
+        sStill[i] = stands ? sMean[i] : sStill[i];
+        const float mean = sMean[i] + (sStill[i] - sMean[i]) * 0.75f * walks * (1.0f - free) * sKnown;
+        sShown[i] += (mean + (hand[i] - sMean[i]) * rock - sShown[i]) * quick;
         moved[i] = fmaxf(i < 3 ? -0.04f : -0.15f, fminf(i < 3 ? 0.04f : 0.15f, sShown[i] - hand[i]));
     }
     off[0] += moved[0] * rx - moved[1] * ry;
     off[1] += moved[0] * ry + moved[1] * rx;
     off[2] += moved[2];
     *pNod = moved[3];
+}
+
+// Where the gun in a hand is, from the matrix it is drawn with: its axes without the scale, its fist's place. The left one of
+// the paired pistols is a mirror image, its fist on the other side.
+static void HeldGunAt(const float hand[16], bool left, float out[16])
+{
+    MatIdentity(out);
+    for (int i = 0; i < 3; i++)
+    {
+        out[12 + i] = hand[i] * (left ? -kWeaponFist[0] : kWeaponFist[0]) + hand[4 + i] * kWeaponFist[1] + hand[8 + i] * kWeaponFist[2] +
+                      hand[12 + i];
+        for (int col = 0; col < 3; col++)
+        {
+            const float* v = hand + col * 4;
+            out[col * 4 + i] = v[i] / fmaxf(sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), 1e-6f);
+        }
+    }
+}
+
+// A posed arm of the first-person body moved by `by`: the hand, what it holds and the forearm swing, the trunk stays. Turned as one
+// piece, a run lifted the open shoulder into the picture. The upper arm reaches from the shoulder that stays to the elbow that moved.
+static void MoveArm(const PortModels3D::Model* pModel, Pose& pose, bool left, const float by[16])
+{
+    float reach[16];
+    MatIdentity(reach);
+    const int upper = JointOf(pModel, kJointUpperArm, left, pose.mBoneCount);
+    const int fore = JointOf(pModel, kJointForeArm, left, pose.mBoneCount);
+    if (upper >= 0 && fore >= 0)
+    {
+        float rest[16], shoulder[16], elbow[16], moved[16];
+        RigidInverse(pModel->mJoints[static_cast<size_t>(upper)].mInverseBind, rest);
+        MatMultiply(&pose.mBones[upper * 16], rest, shoulder);
+        RigidInverse(pModel->mJoints[static_cast<size_t>(fore)].mInverseBind, rest);
+        MatMultiply(&pose.mBones[fore * 16], rest, elbow);
+        MatMultiply(by, elbow, moved);
+        const float arm[3] = {elbow[12] - shoulder[12], elbow[13] - shoulder[13], elbow[14] - shoulder[14]};
+        const float size = fmaxf(arm[0] * arm[0] + arm[1] * arm[1] + arm[2] * arm[2], 1e-6f);
+        for (int row = 0; row < 3; row++)
+        {
+            const float step = (moved[12 + row] - elbow[12 + row]) / size;
+            for (int col = 0; col < 3; col++)
+            {
+                reach[col * 4 + row] += step * arm[col];
+                reach[12 + row] -= step * arm[col] * shoulder[12 + col];
+            }
+        }
+    }
+    for (int j = 0; j <= pose.mBoneCount; j++)
+    {
+        const unsigned int part = j < pose.mBoneCount ? pModel->mJoints[static_cast<size_t>(j)].mPart
+                                                      : static_cast<unsigned int>(kJointHand) | (left ? kJointLeft : 0u);
+        const bool swings = (part & kJointForeArm) || (part & kJointHand) || (part & kJointFinger);
+        if ((!swings && !(part & kJointUpperArm)) || ((part & kJointLeft) != 0) != left)
+        {
+            continue;
+        }
+        float* pM = j < pose.mBoneCount ? &pose.mBones[j * 16] : (left ? pose.mLeftHand : pose.mHand);
+        float before[16];
+        memcpy(before, pM, sizeof(before));
+        MatMultiply(swings ? by : reach, before, pM);
+    }
 }
 
 // The joints of a body for this frame, worked out in the first pass that needs them (Instance::mPose).
@@ -14165,44 +15336,110 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
                     open.mHand[12 + i] += move[i];
                     open.mLeftHand[12 + i] += move[i];
                 }
+                // The view's own axes in the body's space, before it is leant.
+                const float ct = cosf(instance.mEyeTilt), st = sinf(instance.mEyeTilt);
+                const auto toBody = [&](float x, float y, float z, bool way, float out[3]) {
+                    const float across = x * c - y * s, before = x * s + y * c;
+                    out[0] = across;
+                    out[2] = -(way ? before * ct + z * st : before);
+                    out[1] = way ? -before * st + z * ct : z;
+                };
+                float axes[3][3]; // the view's: to the right, up, ahead
+                toBody(camera.mRight.mX, camera.mRight.mY, camera.mRight.mZ, true, axes[0]);
+                toBody(camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ, true, axes[1]);
+                toBody(camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ, true, axes[2]);
+                float eye[3];
+                toBody((camera.mEye.mX - instance.mX) * inv, (camera.mEye.mY - instance.mY) * inv, (camera.mEye.mZ - instance.mZ) * inv,
+                       false, eye);
+                const bool pair = instance.mWeaponModel == 10 && !instance.mOwnHands;
+                float by[16];
+                if (pair)
+                {
+                    // Turn 1171: only the right hand was steadied (SteadyHand), so the left one rocked for both. It takes the right
+                    // one's mirror image instead, and each then swings by itself.
+                    float right[16], left[16], to[16], back[16];
+                    HeldGunAt(open.mHand, false, right);
+                    HeldGunAt(open.mLeftHand, true, left);
+                    memcpy(to, right, sizeof(to));
+                    for (int col = 0; col < 4; col++)
+                    {
+                        float* v = to + col * 4;
+                        float over = 0.0f;
+                        for (int i = 0; i < 3; i++)
+                        {
+                            over += (v[i] - (col == 3 ? eye[i] : 0.0f)) * axes[0][i];
+                        }
+                        for (int i = 0; i < 3; i++)
+                        {
+                            v[i] = (v[i] - 2.0f * over * axes[0][i]) * (col == 0 ? -1.0f : 1.0f);
+                        }
+                    }
+                    MatBlend(left, to, instance.mEyeHold, right);
+                    RigidInverse(left, back);
+                    MatMultiply(right, back, by);
+                    MoveArm(pModel, open, true, by);
+                }
+                for (int side = 0; side < 2; side++)
+                {
+                    const float* w = side ? instance.mEyeSwingLeft : instance.mEyeSwing;
+                    float is[3][3];
+                    memcpy(is, axes, sizeof(is));
+                    const auto turnTo = [&](int from, int to, float angle) { // the `from` axis goes over towards the `to` axis
+                        const float ca = cosf(angle), sa = sinf(angle);
+                        for (int i = 0; i < 3; i++)
+                        {
+                            const float a = is[from][i], b = is[to][i];
+                            is[from][i] = a * ca + b * sa;
+                            is[to][i] = b * ca - a * sa;
+                        }
+                    };
+                    turnTo(1, 0, w[5] * instance.mEyeHold);
+                    turnTo(2, 1, w[4] * instance.mEyeHold);
+                    turnTo(2, 0, w[3] * instance.mEyeHold);
+                    if (side == 0 || pair) // the other hand on a long gun goes with the first
+                    {
+                        MatIdentity(by);
+                        for (int col = 0; col < 3; col++)
+                        {
+                            for (int row = 0; row < 3; row++)
+                            {
+                                by[col * 4 + row] = is[0][row] * axes[0][col] + is[1][row] * axes[1][col] + is[2][row] * axes[2][col];
+                            }
+                        }
+                        const float* grip = side ? &open.mLeftHand[12] : &open.mHand[12];
+                        const float at[3] = {grip[0], grip[1], grip[2]};
+                        for (int i = 0; i < 3; i++)
+                        {
+                            by[12 + i] = at[i] - (by[i] * at[0] + by[4 + i] * at[1] + by[8 + i] * at[2]) +
+                                         (axes[0][i] * w[0] + axes[1][i] * w[1] + axes[2][i] * w[2]) * k;
+                        }
+                    }
+                    MoveArm(pModel, open, side == 1, by);
+                }
                 if (const GunSights* pSights = instance.mSights > 0.001f ? SightsOf(instance.mWeaponModel) : nullptr)
                 {
                     // The pose has brought the gun near the line of sight (HandToGun); here it is laid on it to the hair, with
-                    // the body behind it: the view's own axes in the body's space, before it is leant.
-                    const float ct = cosf(instance.mEyeTilt), st = sinf(instance.mEyeTilt);
-                    const auto toBody = [&](float x, float y, float z, bool way, float out[3]) {
-                        const float across = x * c - y * s, before = x * s + y * c;
-                        out[0] = across;
-                        out[2] = -(way ? before * ct + z * st : before);
-                        out[1] = way ? -before * st + z * ct : z;
-                    };
-                    float ahead[3], up[3], eye[3];
-                    toBody(camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ, true, ahead);
-                    toBody(camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ, true, up);
-                    toBody((camera.mEye.mX - instance.mX) * inv, (camera.mEye.mY - instance.mY) * inv, (camera.mEye.mZ - instance.mZ) * inv,
-                           false, eye);
-                    float now[16], to[16], placed[16], back[16], by[16];
-                    MatIdentity(now);
-                    for (int i = 0; i < 3; i++)
+                    // the body behind it. The second of a pair is laid beside it.
+                    for (int side = 0; side < (pair ? 2 : 1); side++)
                     {
-                        const float* m = open.mHand;
-                        now[12 + i] = m[i] * kWeaponFist[0] + m[4 + i] * kWeaponFist[1] + m[8 + i] * kWeaponFist[2] + m[12 + i];
-                        for (int col = 0; col < 3; col++)
+                        float now[16], to[16], placed[16], back[16];
+                        HeldGunAt(side ? open.mLeftHand : open.mHand, side == 1, now);
+                        GunAtEye(instance, *pSights, eye, axes[2], axes[1], side == 1, to);
+                        MatBlend(now, to, SmoothStep01(0.0f, 1.0f, instance.mSights), placed);
+                        RigidInverse(now, back);
+                        MatMultiply(placed, back, by);
+                        if (side)
                         {
-                            const float* v = m + col * 4;
-                            now[col * 4 + i] = v[i] / fmaxf(sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), 1e-6f);
+                            MoveArm(pModel, open, true, by);
+                            continue;
                         }
-                    }
-                    GunAtEye(instance, *pSights, eye, ahead, up, false, to);
-                    MatBlend(now, to, SmoothStep01(0.0f, 1.0f, instance.mSights), placed);
-                    RigidInverse(now, back);
-                    MatMultiply(placed, back, by);
-                    for (int j = 0; j < open.mBoneCount + 2; j++)
-                    {
-                        float* pM = j < open.mBoneCount ? &open.mBones[j * 16] : (j == open.mBoneCount ? open.mHand : open.mLeftHand);
-                        float was[16];
-                        memcpy(was, pM, sizeof(was));
-                        MatMultiply(by, was, pM);
+                        for (int j = 0; j < open.mBoneCount + 2; j++)
+                        {
+                            float* pM = j < open.mBoneCount ? &open.mBones[j * 16] : (j == open.mBoneCount ? open.mHand : open.mLeftHand);
+                            float was[16];
+                            memcpy(was, pM, sizeof(was));
+                            MatMultiply(by, was, pM);
+                        }
                     }
                 }
             }
@@ -14251,6 +15488,7 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
 #include "models3d_casters.inl"
 
 static void DrawEffects(const GLFuncs& gl, bool marks);
+static void DrawParticles(const GLFuncs& gl);
 
 void Draw(const GLFuncs& gl)
 {
@@ -14986,7 +16224,7 @@ void Draw(const GLFuncs& gl)
         {
             nearFade = 1.0f; // PLAN-VR stage 1: the cabin around the eye stays
         }
-        if (PortVR::EyesReady())
+        if (PortVR::EyesReady() || sNearSolid)
         {
             nearFade = 1.0f; // PLAN-VR: what a hand can touch does not turn to glass as the head comes near
         }
@@ -15257,10 +16495,10 @@ void Draw(const GLFuncs& gl)
         }
         // Damage scratches and soot are tied to the body's own space (models.frag.glsl); this per-instance seed,
         // taken from the car's game sprite key, keeps two cars of the same model from wearing the same pattern.
+        float seed = 0.0f;
         {
             const void* pSeedKey =
                 instance.mFadeKey ? instance.mFadeKey : (instance.mSource ? instance.mSource : instance.mPlanKey);
-            float seed = 0.0f;
             if (pSeedKey)
             {
                 seed = static_cast<float>((reinterpret_cast<std::uintptr_t>(pSeedKey) >> 5) & 0xFFu) / 255.0f;
@@ -15328,7 +16566,8 @@ void Draw(const GLFuncs& gl)
         {
             const GpuMesh& range = meshes[m];
             // The ped model carries every hair style, beard, face and garment; a body only wears its own.
-            if (!PedWears(instance, range.mPed) || (colorPass && instance.mNoHead && range.mPed.mHead))
+            if (!PedWears(instance, range.mPed) || (colorPass && instance.mNoHead && range.mPed.mHead) ||
+                (range.mLook.mSet && (instance.mTubes <= 0.0f || !colorPass)))
             {
                 continue;
             }
@@ -15713,7 +16952,7 @@ void Draw(const GLFuncs& gl)
                         carTile = kCarDetailTrim;
                         cloth = 0.20f;
                     }
-                    else if (matKind > 4.5f)
+                    else if (matKind > 4.5f && matKind < 5.5f)
                     {
                         carTile = kCarDetailPaint;
                         cloth = 0.22f;
@@ -15867,10 +17106,15 @@ void Draw(const GLFuncs& gl)
             // The steering wheel and the handbrake's lever turn as they stand.
             const bool steered = range.mSteering && instance.mSteering != 0.0f;
             const bool braked = range.mBrake && instance.mBrake != 0.0f;
-            if (steered || braked)
+            const bool dialled = range.mDial != 0;
+            if (steered || braked || dialled)
             {
                 float turn[16];
-                if (steered)
+                if (dialled)
+                {
+                    DialMatrix(*pModel, instance, range.mDial, turn);
+                }
+                else if (steered)
                 {
                     SteeringMatrix(*pModel, instance.mSteering, turn);
                 }
@@ -15896,6 +17140,40 @@ void Draw(const GLFuncs& gl)
                 ModelUniform1f(gl, uHasTexture, 1.0f);
                 ModelUniform1f(gl, uPlanTex, 0.0f);
                 ModelBindTexture(gl, emblemTex);
+            }
+            // A picture tube: the shader draws its picture (Crt) from the numbers in uPaint, which only a car's painted panels
+            // read otherwise, in the phosphor's colour. The clock starts over before a float loses its hundredths.
+            if (look.mTube != 0)
+            {
+                const float turned = fmodf(instance.mAngle * 57.29578f + 90.0f, 360.0f); // 0 north, as on the map
+                const bool onMap = look.mTube == kTubeMap;
+                if (onMap)
+                {
+                    sTubeMap.mDrawn = SDL_GetTicks();
+                    ModelBindTexture(gl, TubeMapTexture(gl));
+                    ModelUniform1f(gl, uSeed, sTubeMap.mTo);
+                }
+                const int heading = static_cast<int>(turned < 0.0f ? turned + 360.0f : turned) % 360;
+                // The heading's whole degrees and the car's state share a number, the picture and the glass's shape another.
+                ModelUniform3f(gl, uPaint, look.mTube == kTubeFare ? instance.mTrip : (look.mTube == kTubeRadio ? sTubeRadio : (onMap ? sTubeMap.mAt : instance.mSpeed)),
+                               static_cast<float>(heading) + 0.98f * std::min(1.0f, std::max(0.0f, instance.mHealth)),
+                               fmodf(static_cast<float>(sClock), 512.0f));
+                ModelUniform1f(gl, uMatKind, look.mMatKind + 0.1f * range.mAspect);
+                ModelUniform3f(gl, uGlowColour, colour[0], colour[1], colour[2]);
+                ModelUniform1f(gl, uGlow, instance.mTubes);
+            }
+            // What a tube throws on the cabin round it and on who sits there: strongest by night, when nothing else lights them.
+            const Instance& inCar = pHost ? *pHost : instance;
+            const GpuModel& litCar = pHost ? sModels[static_cast<size_t>(pHost->mModel)] : gpu;
+            const bool tubeLit = colorPass && viewDist < 6.0f && look.mTube == 0 && (pHost || look.mCabin) && inCar.mWreck == 0.0f &&
+                                 litCar.mTubeLight[0] + litCar.mTubeLight[1] + litCar.mTubeLight[2] > 0.0f && inCar.mTubes > 0.4f;
+            if (tubeLit)
+            {
+                float at[3];
+                CarLampWorld(inCar, litCar.mTubeAt, at);
+                ModelUniform3f(gl, uRimBand, at[0], at[1], at[2]);
+                ModelUniform3f(gl, uGlowColour, litCar.mTubeLight[0], litCar.mTubeLight[1], litCar.mTubeLight[2]);
+                ModelUniform1f(gl, uLampBroken, -1.0f);
             }
             const int code = lodLevel < 0 ? static_cast<int>(m) : LodCode(lodLevel, m);
             if (!sModelSkipGl)
@@ -15952,7 +17230,22 @@ void Draw(const GLFuncs& gl)
                 ModelUniform1f(gl, uPlanTex, planActive ? 1.0f : 0.0f);
                 ModelBindTexture(gl, sprite);
             }
-            if (steered || braked)
+            if (look.mTube != 0)
+            {
+                ModelUniform3f(gl, uPaint, carSheet ? 0.0f : instance.mCarColours[0][0], carSheet ? 0.0f : instance.mCarColours[0][1],
+                               carSheet ? 0.0f : instance.mCarColours[0][2]);
+                if (look.mTube == kTubeMap)
+                {
+                    ModelBindTexture(gl, sprite);
+                    ModelUniform1f(gl, uSeed, seed);
+                }
+            }
+            if (tubeLit)
+            {
+                ModelUniform3f(gl, uRimBand, rimReady ? bands.mRimColumns : 1.0f, rimReady ? bands.mEndRear : 1.0f,
+                               rimReady ? bands.mEndFront : 1.0f);
+            }
+            if (steered || braked || dialled)
             {
                 ModelUniform1f(gl, uAttach, 0.0f);
             }
@@ -15966,9 +17259,13 @@ void Draw(const GLFuncs& gl)
         const int stowed = instance.mOwnHands ? sOwnBody.mStowed : -1;
         // And the fourth for a magazine that falls.
         const int loose = instance.mOwnHands ? sOwnBody.mLoose : -1;
-        for (int held = 0; held < 4 && pModel && pModel->mKind == 1 && pPose && !instance.mProne; held++)
+        // And the fifth for what the right hand holds in place of a gun (a phone's receiver).
+        const int rightHolds = instance.mOwnHands ? sOwnBody.mHand[1].mHolds : -1;
+        // And the sixth for a cigarette thrown away.
+        const int stub = instance.mOwnHands ? sOwnBody.mStub : -1;
+        for (int held = 0; held < 6 && pModel && pModel->mKind == 1 && pPose && !instance.mProne; held++)
         {
-            const int variant = held == 0 ? (instance.mOwnHands && sOwnBody.mNoGun ? -1 : instance.mWeaponModel) : (held == 1 ? leftHolds : (held == 2 ? stowed : loose));
+            const int variant = held == 0 ? (instance.mOwnHands && sOwnBody.mNoGun ? -1 : instance.mWeaponModel) : (held == 1 ? leftHolds : (held == 2 ? stowed : (held == 3 ? loose : (held == 4 ? rightHolds : stub))));
             int weaponModel = variant >= 0 ? PortModels3D::FindWeapon(variant) : -1;
             if (held == 0 && instance.mOwnHands && sOwnBody.mGunOpen)
             {
@@ -15997,11 +17294,15 @@ void Draw(const GLFuncs& gl)
                     {
                         StowedMatrix(instance, sOwnBody.mLooseAt, sOwnBody.mLooseAhead, sOwnBody.mLooseTop, OwnScale(variant), pairedAttach);
                     }
+                    else if (held == 5)
+                    {
+                        StowedMatrix(instance, sOwnBody.mStubAt, sOwnBody.mStubAhead, sOwnBody.mStubTop, OwnScale(variant), pairedAttach);
+                    }
                     const int weaponHands = held == 0 && instance.mWeaponModel == 10 ? 2 : 1;
                     for (int weaponHand = 0; weaponHand < weaponHands; weaponHand++)
                     {
                         ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE,
-                                              weaponHand == 0 && held == 0 ? pPose->mHand : pairedAttach);
+                                              (weaponHand == 0 && held == 0) || held == 4 ? pPose->mHand : pairedAttach);
                         ModelUniform1f(gl, uHasTexture, 0.0f);
                         ModelUniform1f(gl, uPlanTex, 0.0f);
                         ModelUniform1f(gl, uPlanPaint, 0.0f);
@@ -16222,7 +17523,9 @@ void Draw(const GLFuncs& gl)
     }
     if (!shadowPass && !lampPass)
     {
+        sSoftDepthNow = 0;
         DrawEffects(gl, false);
+        DrawParticles(gl);
         static const bool sStats = getenv("REG2_3D_STATS") != nullptr;
         if (sStats)
         {
@@ -16333,7 +17636,7 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
         GLuint softDepth = 0;
         if (!marks && softFx > 0.0f && !PortPass3D::VulkanOnly() && !PortPass3D::ReflectionClipOn())
         {
-            softDepth = PortPass3D::CaptureSoftFxDepth(gl);
+            softDepth = sSoftDepthNow = PortPass3D::CaptureSoftFxDepth(gl);
         }
         // Vulkan has no depth copy inside the pass: the sprite program samples the previous shot's depth there
         // (binding 14), so the fade stays on; the mirror pass reads no depth at all (a half-size target).
@@ -16415,10 +17718,17 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
         // blast's far side was painted over its near one, which flattened it into a disc.
         static std::vector<std::pair<float, unsigned int>> sFxOrder;
         sFxOrder.clear();
+        static std::vector<unsigned int> fxKept; // the aim dots: past every budget, and over the other effects
+        fxKept.clear();
         const PortPass3D::Vec3 fxFwd = PortPass3D::GetCamera().mFwd;
         for (size_t i = 0; i < sEffects.size() && !sNoEffects; i++)
         {
             const EffectQuad& e = sEffects[i];
+            if (e.mNearer > 0.0f)
+            {
+                fxKept.push_back(static_cast<unsigned int>(i));
+                continue;
+            }
             sFxOrder.push_back({-((e.mX - fxEye.mX) * fxFwd.mX + (e.mY - fxEye.mY) * fxFwd.mY + (e.mZ - fxEye.mZ) * fxFwd.mZ),
                                 static_cast<unsigned int>(i)});
         }
@@ -16430,6 +17740,10 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
             {
                 sFxOrder.erase(sFxOrder.begin(), sFxOrder.end() - (sFxCount > 0 ? sFxCount : 0));
             }
+        }
+        for (const unsigned int kept : fxKept)
+        {
+            sFxOrder.push_back({0.0f, kept});
         }
         for (int pass = 0; pass < 2 && !sNoEffects; pass++)
         {
@@ -16454,9 +17768,13 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                         gl.glDisable(GL_DEPTH_TEST);
                     }
                 }
-                for (size_t i = 0; i < sFxOrder.size() && fxDrawn < sFxCount; i++)
+                for (size_t i = 0; i < sFxOrder.size(); i++)
                 {
                     const EffectQuad& e = sEffects[sFxOrder[i].second];
+                    if (fxDrawn >= sFxCount && e.mNearer <= 0.0f)
+                    {
+                        continue;
+                    }
                     if (e.mAdditive != additive || e.mNoDepth != (over == 1) || (e.mFlat && !e.mAdditive) != marks)
                     {
                         continue;
@@ -16465,7 +17783,7 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                     {
                         continue;
                     }
-                    if (fxReach2 > 0.0f)
+                    if (fxReach2 > 0.0f && e.mNearer <= 0.0f)
                     {
                         const float fx = e.mX - fxEye.mX, fy = e.mY - fxEye.mY, fz = e.mZ - fxEye.mZ;
                         if (fx * fx + fy * fy + fz * fz > fxReach2)
@@ -16490,8 +17808,15 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                     const float quadSoftFx = (softOn && !e.mFlat && !e.mSharp && over == 0) ? softFx : 0.0f;
                     float angle = 0.0f, width = 0.0f;
                     EffectInView(e, fxCamera, &angle, &width);
+                    float depth = 0.0f; // uSpriteDepthZ
+                    if (e.mNearer > 0.0f)
+                    {
+                        const float fx = e.mX - fxEye.mX, fy = e.mY - fxEye.mY, fz = e.mZ - fxEye.mZ;
+                        depth = -std::min(e.mNearer / std::max(sqrtf(fx * fx + fy * fy + fz * fz), 0.01f), 0.5f);
+                    }
                     if (!skipGl)
                     {
+                        gl.glUniform1f(sSpriteDepthZ, depth);
                         gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);
                         gl.glUniform2f(sSpriteSize, width, e.mH);
                         gl.glUniform1f(sSpriteAngle, angle);
@@ -16508,7 +17833,7 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
                     {
                         CaptureSpriteDraw(texture, e.mX, e.mY, e.mZ, width, e.mH, angle, e.mFlat,
                                           additive || e.mGlow ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f, e.mColour, additive ? 1 : 0, 0,
-                                          over == 0 ? 1 : 0, quadSoftFx);
+                                          over == 0 ? 1 : 0, quadSoftFx, depth);
                     }
 #endif
                     if (!PortPass3D::VulkanOnly())
@@ -16525,10 +17850,101 @@ static void DrawEffects(const GLFuncs& gl, bool marks)
             gl.glDisable(GL_BLEND);
             gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             gl.glUniform1f(sSpriteSoft, 0.0f);
+            gl.glUniform1f(sSpriteDepthZ, 0.0f);
             gl.glUniform1f(sSpriteEmissive, 0.0f);
             gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
         }
     }
+}
+
+// The particles of the eye views (turn 1167, particles3d.hpp), over everything else: one draw for all of them.
+static void DrawParticles(const GLFuncs& gl)
+{
+    static const bool sOff = getenv("REG2_3D_NOFX") != nullptr;
+    if (sOff || !sParticleProgram || !PortParticles3D::On())
+    {
+        return;
+    }
+    const size_t first = sParticleVerts.size();
+    PortParticles3D::Build(PortPass3D::GetCamera(), &sParticleVerts);
+    const int count = static_cast<int>(sParticleVerts.size() - first);
+    if (!count)
+    {
+        return;
+    }
+    if (!sParticleTex)
+    {
+        int width = 0, height = 0;
+        const unsigned int* pPixels = PortParticles3D::Atlas(&width, &height);
+        if (!pPixels)
+        {
+            return;
+        }
+        gl.glGenTextures(1, &sParticleTex);
+        UploadBindTexture(gl, sParticleTex);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pPixels);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5); // the tiles stay apart
+        gl.glGenerateMipmap(GL_TEXTURE_2D);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#if defined(REG2_VK3D)
+        PortVkModels::RegisterTexture(sParticleTex, pPixels, width, height, PortVkModels::kLinearMips);
+#endif
+    }
+    const float softFx = PortPass3D::ReflectionClipOn() ? 0.0f : PortPass3D::SoftFxDistance();
+#if defined(REG2_VK3D)
+    if (PortVkModels::Capturing())
+    {
+        const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        CaptureSpriteDraw(sParticleTex, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, false, 1.0f, 1.0f, 0.0f, 0.0f, white, 2, 0, 1, softFx, 0.0f, 0.0f,
+                          static_cast<int>(first), count);
+    }
+#endif
+    if (sModelSkipGl || PortPass3D::VulkanOnly())
+    {
+        return;
+    }
+    if (softFx > 0.0f && !sSoftDepthNow)
+    {
+        sSoftDepthNow = PortPass3D::CaptureSoftFxDepth(gl);
+    }
+    gl.glUseProgram(sParticleProgram);
+    PortPass3D::UploadLight(gl, sParticleLight);
+    int screenW = 0, screenH = 0;
+    PortPass3D::ScreenSize(&screenW, &screenH);
+    gl.glUniform2f(sParticleScreen, screenW > 0 ? static_cast<float>(screenW) : 1.0f, screenH > 0 ? static_cast<float>(screenH) : 1.0f);
+    gl.glUniform1f(sParticleSoftFx, sSoftDepthNow ? softFx : 0.0f);
+    gl.glUniform1i(sParticleSheet, 0);
+    gl.glUniform1i(sParticleDepth, 12);
+    gl.glBindSampler(12, 0);
+    gl.glActiveTexture(GL_TEXTURE12);
+    gl.glBindTexture(GL_TEXTURE_2D, sSoftDepthNow);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindSampler(0, 0);
+    ModelActiveTexture(gl, 0);
+    ModelBindTexture(gl, sParticleTex);
+    gl.glBindVertexArray(sParticleVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sParticleVbo);
+    const GLsizei stride = sizeof(PortParticles3D::Vertex);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(stride) * count, &sParticleVerts[first], GL_STREAM_DRAW);
+    const auto field = [&](GLuint index, GLint size, GLenum type, GLboolean unit, size_t at) {
+        gl.glEnableVertexAttribArray(index);
+        gl.glVertexAttribPointer(index, size, type, unit, stride, reinterpret_cast<const void*>(at));
+    };
+    field(0, 3, GL_FLOAT, GL_FALSE, offsetof(PortParticles3D::Vertex, mAt));
+    field(1, 2, GL_FLOAT, GL_FALSE, offsetof(PortParticles3D::Vertex, mUv));
+    field(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(PortParticles3D::Vertex, mTint));
+    field(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(PortParticles3D::Vertex, mFire));
+    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthMask(GL_FALSE);
+    gl.glEnable(GL_BLEND);
+    gl.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.glDrawArrays(GL_TRIANGLES, 0, count);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_BLEND);
+    gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void BeginCarShadowCapture()
@@ -16797,8 +18213,10 @@ void ContextLost()
     {
         texture = 0;
     }
+    sPuffShown = 0;
     sSpriteProgram = 0;
     sSpriteVao = sSpriteVbo = 0;
+    sParticleProgram = sParticleVao = sParticleVbo = sParticleTex = 0;
     sProgram = PortShader::Program{0, false};
     sUniformValues.clear();
     sReady = false;

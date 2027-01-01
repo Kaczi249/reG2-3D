@@ -10,6 +10,7 @@
 # them.
 set(RE_G2_3D_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/frame3d.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/particles3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/world3d_bake.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/face_fill.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/debug3d.cpp
@@ -143,6 +144,8 @@ set(REG2_SHADER_TEXT_ENTRIES
     ModelsFrag=${REG2_SHADER_TEXT_DIR}/models.frag.glsl
     ModelsSpriteVert=${REG2_SHADER_TEXT_DIR}/models_sprite.vert.glsl
     ModelsSpriteFrag=${REG2_SHADER_TEXT_DIR}/models_sprite.frag.glsl
+    ParticlesVert=${REG2_SHADER_TEXT_DIR}/particles.vert.glsl
+    ParticlesFrag=${REG2_SHADER_TEXT_DIR}/particles.frag.glsl
     SkyVert=${REG2_SHADER_TEXT_DIR}/sky.vert.glsl
     SkyFrag=${REG2_SHADER_TEXT_DIR}/sky.frag.glsl
     CloudMapFrag=${REG2_SHADER_TEXT_DIR}/cloud_map.frag.glsl
@@ -248,8 +251,9 @@ if(TARGET gta2gl)
         foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
                 ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag
                 PostVert:post.vert PostFrag:post.frag GatherComp:gather.comp BlurComp:blur.comp
-                GatherRtComp:gather_rt.comp ReduceComp:reduce.comp TaaComp:taa.comp JoinComp:join.comp CloudMapComp:cloud_map.comp
+                GatherRtComp:gather_rt.comp ReduceComp:reduce.comp TaaComp:taa.comp JoinComp:join.comp EyeBlurComp:eye_blur.comp CloudMapComp:cloud_map.comp
                 SkyCloudsComp:sky_clouds.comp SkyFrontFrag:sky_front.frag WorldPathFrag:world_path.frag ModelPathFrag:model_path.frag
+                ParticlesVert:particles.vert ParticlesFrag:particles.frag ParticlesPathFrag:particles_path.frag
                 SpritePathFrag:sprite_path.frag TraceRtComp:trace_rt.comp TraceBlurComp:trace_blur.comp
                 TraceSkinVert:trace_skin.vert)
             string(REPLACE ":" ";" parts "${shader}")

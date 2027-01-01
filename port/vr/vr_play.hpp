@@ -5,6 +5,7 @@
 
 #include "xr_session.hpp"
 
+class Car;
 class Object;
 class Ped;
 namespace PortPedPhysics
@@ -78,6 +79,11 @@ struct Scene
     int (*mBodies)(const float from[3], const float way[3], float reach, Ped** ppOut, int most) = nullptr;
 };
 
+// The receiver of a phone booth (obj_400 and obj_401, tools/models/propsmith/street.py) in the booth's own space, the
+// level's axes: the middle of its handle on the hook, and where its cord comes out of the box.
+const float kReceiver[3] = {0.076f, 0.1238f, 0.275f};
+const float kCordFrom[3] = {0.080f, 0.1238f, 0.223f};
+
 #if defined(REG2_VR)
 // Before the frame's camera is made: the sticks' turn (radians to the left, for the view), the leash, the cut into a car.
 float BeginFrame(const Scene& scene);
@@ -104,6 +110,14 @@ float Axis(int axis);
 bool Control(int control);
 // The pedals and the wheel, 0..1 each (the way is Control's 2 and 3). False on foot.
 bool Drive(float* pForward, float* pBackward, float* pSteer);
+// The player's hands on the wheel steer this car now: the ORIGINAL handling keeps its smallest turns (CarPhysics.cpp.patch).
+bool SteersFinely(const Car* pCar);
+
+// The whole quarters of a degree in an angle of `raw` 1/16384 radians, with what was left over the last time. One count for
+// each `of`: 0 the turn of the car, 1 its front wheels, 2 its rear ones.
+int WholeTurn(int of, int raw);
+// What is left of the car's own turn after the last step, in quarters of a degree (-1..1); 0 without the wheel in his hands.
+float TurnLeft();
 void Rumble(float low, float high, int ms);
 // A step's input word: the magazine lets the gun fire or not, a blow strikes, a hand at a holster draws.
 unsigned int InputWord(unsigned int inputs);
@@ -121,6 +135,14 @@ int TakeFlash();
 // itself; and, once it is made, how it flies.
 bool ThrowFrom(const Ped* pPed, float at[3]);
 void ThrowAs(const Ped* pPed, Object* pThing);
+// The phones (turn 1156): a hand takes the receiver off its hook, and at the ear it answers. frame3d.cpp tells where each
+// phone it draws has its hook, and asks whether the player holds that one's receiver and where the lower end of it is.
+void NotePhone(int id, const float hook[3], bool ringing);
+bool ReceiverHeld(int id, float mouth[3]);
+// He has hands to answer with: to walk into the booth does not do it (port/patches/char.cpp.patch).
+bool AnswersByHand(const Ped* pPed);
+// The smoke and the glow of his cigarette, among the frame's effects.
+void DrawSmoke(float dt);
 // A level starts (PortFrame3D::ResetLevel): what was thrown in the last one is forgotten.
 void ResetLevel();
 // The player's own fists in the headset knock a pedestrian down and take no health (port/patches/Ped.cpp.patch).
@@ -140,6 +162,7 @@ enum Hint
 {
     kNoHint = 0,
     kHintBelt,    // no magazine in the gun: take one from the belt
+    kHintBoth,    // the pair of pistols: both down to the belt
     kHintInsert,  // it is in the hand: bring it to the gun
     kHintEject,   // the one in the gun is empty
     kHintWait,    // the change runs by itself
@@ -169,6 +192,10 @@ bool PiePointer(float out[2]);
 // A movie or the credits are on: any button and either trigger ends them.
 bool Skips();
 #else
+inline void NotePhone(int, const float*, bool) {}
+inline bool ReceiverHeld(int, float*) { return false; }
+inline bool AnswersByHand(const Ped*) { return false; }
+inline void DrawSmoke(float) {}
 inline float BeginFrame(const Scene&) { return 0.0f; }
 inline void SetCabin(const Cabin&) {}
 inline bool HeadOut(const Scene&, float) { return false; }
@@ -186,6 +213,9 @@ inline bool Button(int) { return false; }
 inline float Axis(int) { return 0.0f; }
 inline bool Control(int) { return false; }
 inline bool Drive(float*, float*, float*) { return false; }
+inline bool SteersFinely(const Car*) { return false; }
+inline int WholeTurn(int, int raw) { return raw / 71; }
+inline float TurnLeft() { return 0.0f; }
 inline void Rumble(float, float, int) {}
 inline unsigned int InputWord(unsigned int inputs) { return inputs; }
 inline bool OnlyKnocksDown(const Ped*) { return false; }

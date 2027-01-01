@@ -18,10 +18,11 @@ const f32 kTitleY = 13.0f;
 const f32 kLogoWidth = 84.0f;       // the header's logo: its right edge on the content's
 const f32 kLogoMiddleY = 29.0f;
 const f32 kHeaderRuleY = 48.0f;     // the red rule under the header
-const f32 kTabsY = 57.0f;           // the pause menu's tab row: the labels' top
-const f32 kTabsRuleY = 79.0f;       // the faint rule under the tab row
-const f32 kContentTopTabs = 90.0f;  // the page's area under the tab row...
-const f32 kContentTop = 62.0f;      // ...or right under the header where there are no tabs
+const f32 kTabsY = 20.0f;           // the pause menu's tabs, in the header (turn 1165): the labels' top
+const f32 kTabsRuleY = kHeaderRuleY; // the rule under them: the header's
+const f32 kContentTopTabs = 57.0f;  // the page's area under the tabs...
+const f32 kContentTop = 57.0f;      // ...or under the title where there are no tabs
+const f32 kCloseWidth = 46.0f;      // the header's closing button, its right edge on the content's
 const f32 kContentBottom = 430.0f;
 const f32 kFooterRuleY = 438.0f;    // the faint rule over the footer's hints
 const f32 kFooterTextY = 452.0f;    // the hints' last line (as the pause menu's footer)
@@ -54,11 +55,19 @@ void Fade(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alphaStart, f32
 
 // The backdrop over the whole frame: near black with the pause menu's own art, darkened.
 void Backdrop();
-// The header's logo and red rule (the title is the caller's: its font needs the frontend's style); with band, a dark
+// The header's logo, left of the closing button, and red rule (the title is the caller's: its font needs the frontend's style); with band, a dark
 // band behind the header first (the main menu's pages, whose photo reaches up there).
 void Header(bool logo, bool band);
-// The faint rules of the pause menu's tab row and of the footer.
-void TabsRule();
+// The closing button at the header's right end, lit under the pointer; whether a canvas point is on it.
+void Close(bool lit);
+bool CloseAt(f32 x, f32 y);
+// The button back at the header's left end (the headset's pages), as large.
+void BackButton(bool lit);
+bool BackAt(f32 x, f32 y);
+// What is drawn next only shows between two heights in canvas units, until Unclip.
+void Clip(f32 top, f32 bottom);
+void Unclip();
+// The faint rule of the footer.
 void FooterRule();
 // A translucent panel with a hairline edge.
 void Panel(f32 left, f32 top, f32 right, f32 bottom);

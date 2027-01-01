@@ -1,0 +1,21 @@
+Game::UpdateGame() keeps the original's view box in a level's first six seconds: see Camera.cpp.patch and
+port/src/opening.hpp.
+
+--- a/Source/Game.cpp
++++ b/Source/Game.cpp
+@@ -1,6 +1,7 @@
+ #include "Game.hpp"
+ #include "ped_group_type.hpp"
+ #if defined(GTA2_PORT)
++#include "../port/src/opening.hpp" // reG2-3D
+ // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D frame is drawn from Game::Draw
+ #include "../port/3D/frame3d.hpp"
+ #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
+@@ -676,6 +677,7 @@
+ {
+ #if defined(GTA2_PORT)
+     PortRand::TickStart(gpRng->get_cur_rng()); // the owners' draws are numbered per tick
++    const PortOpening::OriginalBox opening(PortOpening::Running()); // reG2-3D: a level's opening goes as the original's
+ #endif
+     Player** ppPlayerIter = mPlayers;
+     u32 i = 0;

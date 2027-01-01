@@ -8,6 +8,8 @@
 namespace PortPauseMenu
 {
 bool IsOpen();
+// reG2-3D (PLAN-VR, turn 1165): closes the menu from whatever page it is on, at its next picture.
+void Dismiss();
 
 // Loads what the menu shows and plays as a city starts (fstyle.sty takes a quarter of a second on the
 // 3DS), and frees it as the city ends.
@@ -30,6 +32,9 @@ void Draw();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a station's name by its number (the game's data\gtaudio\<n>.wav), NULL
 // when there is none — the pause menu's RADIO line and the RADIO DIAL (port/src/radio_dial.cpp) show it.
 const wchar_t* StationNumberName(s32 number);
+// What the player's car radio is tuned to: a station's number, kMixtapeStation, kRadioOff, or 0 for none.
+const s32 kMixtapeStation = 12, kRadioOff = 13;
+s32 StationNow();
 
 // While the menu draws the original's pause screen lines (Hud_PauseScreen::DrawPause) or the HUD's briefs: true, and where
 // a position of the HUD layout goes on screen.

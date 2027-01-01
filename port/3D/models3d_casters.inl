@@ -121,7 +121,7 @@ static void WriteCasters(const GLFuncs& gl, const Instance& instance, const GpuM
     for (size_t m = 0; m < meshes.size(); m++)
     {
         const GpuMesh& range = meshes[m];
-        if (!PedWears(instance, range.mPed) || range.mLook.mEmblem ||
+        if (!PedWears(instance, range.mPed) || range.mLook.mEmblem || range.mLook.mSet ||
             (pModel && LodDrops(gpu, pModel->mKind, lodLevel, range, lodReach, viewDist)) ||
             (range.mLook.mEnclosed && shut && viewDist > gpu.mRadius * instance.mScale))
         {

@@ -7,10 +7,11 @@ leaves them out when the car is too far away to look into (extras `enclosed`). T
 
 Parts that move are materials of their own: `_wheel` (the steering wheel and nothing else, about `extras.cockpit.wheel`),
 `_brake` (the handbrake's lever and nothing else, about the first point of `extras.cockpit.brake`),
-`_needle` (the gauges) and everything with `_door_<n>`, which goes with the door.
+`_needle` (the gauges; `_needle_speed` and `_needle_state` turn), everything that ends in `_set` (tubes.py) and everything with `_door_<n>`, which goes with the door.
 """
 import numpy as np
 
+import tubes
 from core import circle, frame, lathe, rounded_box, rrect, sweep, unit
 from hull import BOOT, DECK, FLANK, HOOD, NOSE, REAR, ROOF, SCREEN, TOP, WALL
 
@@ -23,6 +24,8 @@ BRAKE = C + "_brake"
 
 EYE = .160                                      # cells from the cushion to the eyes of somebody sitting on it
 WHEEL_R = .044
+HEAD = .066                                     # his eyes are this far from the wall beside him (.012 of it are its lining): nearer, his head was in the door
+HIGHER = {11: .040, 69: .012, 86: .030}         # cabs where he sits high over the dashboard: the wheel comes up to his hands
 ARM = .092                                      # the wheel is no farther ahead of the seat's middle: his hands have to reach round it
 BRAKE_TURN = .45                                # how far the handbrake is pulled, radians
 THICK = .0105                                   # how far the lining stands inside the metal
@@ -61,8 +64,10 @@ def tints(car):
            LINING: tuple(.55 * a + .45 * b for a, b in zip(second, dash)), CARPET: carpet, **FIXED}
     if fam == "fifties" and kind in IVORY:
         out[WHEEL] = (.60, .55, .44)
+    out[NEEDLE + "_speed"] = out[NEEDLE + "_state"] = FIXED[NEEDLE]
     if fam == "sport":
         out[DIAL], out[MARK] = (.025, .026, .030), (.78, .78, .74)
+    out.update(tubes.tints(n, out))
     return out
 
 
@@ -163,8 +168,9 @@ def bench(m, x, y, z, w, top, style, l=.112):
 
 # ---------------------------------------------------------------- the driver's place
 
-def dial(m, c, n, r, at=.35, marks=9, rim=True):
-    """A round instrument on the board: face, chrome ring, marks and a needle at `at` of its travel."""
+def dial(m, c, n, r, at=.35, marks=9, rim=True, live=""):
+    """A round instrument on the board: face, chrome ring, marks and a needle at `at` of its travel. `live` names a needle the
+    renderer turns (NEEDLE_speed, NEEDLE_state): it is built at the start of its travel."""
     n = unit(n)
     u = X
     v = np.cross(n, u)
@@ -180,10 +186,10 @@ def dial(m, c, n, r, at=.35, marks=9, rim=True):
         lng = .22 if k % 2 == 0 else .13
         q = [c + d * r * .90 + s * r * .035, c + d * r * (.90 - lng) + s * r * .035, c + d * r * (.90 - lng) - s * r * .035, c + d * r * .90 - s * r * .035]
         m.poly(MARK, [p + n * .0010 for p in q], n)
-    a = turn(at)
+    a = turn(0 if live else at)
     d = np.cos(a) * u + np.sin(a) * v
     s = np.cross(n, d)
-    m.poly(NEEDLE, [c + n * .0016 + q for q in (d * r * .80, -d * r * .16 + s * r * .06, -d * r * .16 - s * r * .06)], n)
+    m.poly(NEEDLE + live, [c + n * .0016 + q for q in (d * r * .80, -d * r * .16 + s * r * .06, -d * r * .16 - s * r * .06)], n)
     lathe(m, METAL, c, n, [(r * .12, .0012), (r * .10, .0026), (.0002, .0028)], 8)
 
 
@@ -567,7 +573,9 @@ def places(car, room):
             half = min(half, room.half(z + .075) + .006)
         cushion = low
         top = min(cushion + .142, float(h.C(z + .06)) - .045)
-        sx = min(seat_x, half - .034)
+        head = low + (EYE / 1.15 if st["box"] else EYE) + .030      # (cabincheck.py `settle_eye` lifts it by up to that)
+        beside = min(room.half(z + d, min(head, float(h.C(z + d)) - .030)) for d in (.012, .040)) - HEAD
+        sx = min(seat_x, half - .034, max(beside, .060))
         w = min(.124, 2 * (half - sx) - .004, 2 * sx - (.020 if kind == "bench" else .036))
         if st["cone"]:
             sx, w = min(sx, half - w / 2), max(min(w, half * .8), .05)
@@ -603,6 +611,7 @@ def places(car, room):
     wheel = np.array([dx, dash_y + (.016 if fam == "van" else .008), zw])
     low = perch + .044 + WHEEL_R * .87                  # his knees go under it
     wheel[1] = max(wheel[1], min(low, wheel[1] + (.050 if st["box"] else .020)))
+    wheel[1] += HIGHER.get(n, 0)
     wheel = wheel_place(car, wheel, z0)
     dx = wheel[0]
     dashboard(car, room, zd, dash_y, dx)
@@ -635,11 +644,14 @@ def places(car, room):
     for d in car.doors:
         door_panel(car, room, d)
     seats.sort(key=lambda p: (round(p[2], 3), -p[0]))
+    if .003 < abs(seats[0][0] - wheel[0]) < .015:       # the wheel found no room before him: he sits behind it all the same
+        seats[0] = (float(wheel[0]), *seats[0][1:])
     sx, sy, sz = seats[0]
     eye = (sx, min(max(sy + (EYE / 1.15 if st["box"] else EYE), look), float(h.C(sz)) - .030), sz + .012)
     seats = settle(car, seats, z0)
-    m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([wheel]), "brake": np.array(brake) * (-1, 1, 1)}
-    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam) * small, 5), "brake_turn": BRAKE_TURN}
+    m.anchors = {"seats": np.array(seats), "eye": np.array([eye]), "wheel": np.array([wheel]), "brake": np.array(brake) * (-1, 1, 1), "dials": car.dials * (-1, 1, 1)}
+    m.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(rim_radius(fam) * small, 5), "brake_turn": BRAKE_TURN,
+               "dial_axis": [round(float(q), 4) for q in unit(np.array([0, .20, 1.0]))], "dial_turn": 4.7124}
 
 
 def wheel_place(car, c, z0):
@@ -929,8 +941,10 @@ def dashboard(car, room, zd, y, dx):
     m.grid(DASH, np.stack([ring(1.06, -.022), ring(1.06, .008), ring(1.02, .0115), ring(.97, .0100), ring(.95, .0008)], 0), close_v=True, crease=())
     m.poly(PANEL if n in WOOD else MARK if fam != "sport" else DASH, ring(.96, .0006), face)
     gap = min(room_l - r - .002, r * 1.30)
-    dial(m, pc + X * -gap + face * .0010, face, r, .22, 9)
-    dial(m, pc + X * gap + face * .0010, face, r, .30, 7)
+    dial(m, pc + X * -gap + face * .0010, face, r, .22, 9, live="_speed")
+    dial(m, pc + X * gap + face * .0010, face, r, .30, 7, live="_state")
+    # Where the two live needles turn (Model::mDials): the speed, the state of the car.
+    car.dials = np.array([pc + X * -gap + face * .0010, pc + X * gap + face * .0010])
     if fam in ("sport", "van"):
         for k in (-1, 0, 1):
             c = at(k * .021, mid + .008, .0006)
@@ -952,6 +966,7 @@ def dashboard(car, room, zd, y, dx):
     rounded_box(m, PANEL, c, (2 * lid, .030, .0040), .0016, B)
     sweep(m, MARK, [c + B @ np.array([sx * (lid + .0006), sy * .0156, .0006]) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))], N, circle(.0006, 4), closed=True)
     lathe(m, METAL, c + B[:, 1] * .009 + N * .0018, N, [(.0030, 0), (.0028, .0020), (.0002, .0024)], 9)
+    tubes.furnish(car, room, dx, zd, y, half, lambda px: at(px, mid + .001, .0012), B)
     if old:         # bright strips along the board
         for q in (y1 - .0030, y0 + .0045):
             for a, b in ((-half + .004, dx - room_l * 1.1), (dx + room_l * 1.1, half - .004)):
@@ -965,10 +980,6 @@ def dashboard(car, room, zd, y, dx):
             rounded_box(m, MARK, c, (.024, .013, .004), .0014, B)
             for k in (-1, 0, 1):
                 rounded_box(m, DASH, c + N * .0024 + B[:, 1] * k * .0038, (.022, .0012, .0012), .0005, B)
-    if n in (51, 56):               # the taximeter
-        c = np.array([.012, y + .013, zd - .006])
-        rounded_box(m, MARK, c, (.040, .024, .022), .003)
-        rounded_box(m, NEEDLE, c + [0, .003, .0112], (.030, .008, .0012), .0005)
     if n in (3, 12, 52, 84, 34, 17):    # a two-way radio and its curly lead
         c = np.array([.0, y0 - .012, z0 - .004])
         rounded_box(m, MARK, c, (.052, .016, .030), .002)

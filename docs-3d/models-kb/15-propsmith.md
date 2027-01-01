@@ -14,9 +14,9 @@ python3 tools/atlas/veg_atlas.py                          # the leaves (assets/a
 | file | models |
 | --- | --- |
 | `kit.py` | the tools: `plate` (bevelled outline), `turned` (lathe), `rod`, `box`, `pipe`, `write`; on `carsmith/core.py` |
-| `weapons.py` | `wpn_0..10` in the hand, `obj_200..210` and `obj_218` in the street: one drawing, two finishes |
+| `weapons.py` | `wpn_0..10` in the hand, `obj_200..210` and `obj_218` in the street: one drawing, two finishes; `wpn_26` a cigarette between a VR player's fingers, `wpn_27` the one thrown away |
 | `pickups.py` | medals `obj_228..240`, `215` dynamite, `216` jerrycan, `217` mine, `266` token, `286` skull; `10` laid mine, `138` molotov, `183` grenade and `128` rocket in the air |
-| `street.py` | `0` phone, `2` bollard, `3` cone, `53` fallen cone, `21` roadblock, `137` crane mast, `142`/`150` crusher, `170`/`255` traffic light |
+| `street.py` | `0` phone; for the headset `400` the booth with an empty hook, `401` the receiver on it, `402` a link of its cord, `wpn_25` the receiver in the fist; `2` bollard, `3` cone, `53` fallen cone, `21` roadblock, `137` crane mast, `142`/`150` crusher, `170`/`255` traffic light |
 | `plants.py` | `tree_0` |
 
 ## Contracts the renderer relies on

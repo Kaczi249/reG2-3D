@@ -278,12 +278,13 @@ float LightningBolt(vec3 ray, float seed)
 // seen there and none is marched. A hole thinner than the grid of the reads shows clear sky, which nobody can tell.
 bool SkyCovered()
 {
+  ivec2 size = textureSize(uSceneDepth, 0);
 #ifdef REG2_VK_UNIFORMS
-  return false; // drawn ahead of the world
+  vec2 at = vec2(vUv.x, 1.0 - vUv.y) * vec2(size); // Vulkan's rows start at the top
 #else
   if (uSceneDepthOn < 0.5) { return false; }
-  ivec2 size = textureSize(uSceneDepth, 0);
   vec2 at = vUv * vec2(size);
+#endif
   float furthest = 0.0;
   for (int y = 0; y < 4; y++)
   {
@@ -294,7 +295,6 @@ bool SkyCovered()
     }
   }
   return furthest < 1.0;
-#endif
 }
 #endif
 #if REG2_SKY_PART == 2

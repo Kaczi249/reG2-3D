@@ -12,6 +12,7 @@
 // V2 (docs-3d/VULKAN-3D.md): the captured model draws and the retained model meshes they name.
 #include "models3d.hpp"
 #include "models3d_draw.hpp"
+#include "particles3d.hpp"
 #include "vk_models.hpp"
 
 #include <SDL3/SDL.h>
@@ -133,6 +134,7 @@ namespace
     X(PFN_vkCreateGraphicsPipelines, vkCreateGraphicsPipelines) \
     X(PFN_vkCreateComputePipelines, vkCreateComputePipelines) \
     X(PFN_vkCmdDispatch, vkCmdDispatch)                    \
+    X(PFN_vkCmdDispatchBase, vkCmdDispatchBase)            \
     X(PFN_vkCmdUpdateBuffer, vkCmdUpdateBuffer)            \
     X(PFN_vkDestroyPipeline, vkDestroyPipeline)            \
     X(PFN_vkCreateQueryPool, vkCreateQueryPool)            \
@@ -926,9 +928,40 @@ void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect
     sVk.vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
+// The part of a picture of width x height that is drawn (WorldParams::mEyePart).
+VkRect2D PartOf(const WorldParams& params, int width, int height)
+{
+    VkRect2D rect = {{0, 0}, {static_cast<uint32_t>(width), static_cast<uint32_t>(height)}};
+    const float* p = params.mEyePart;
+    if (params.mEyeImage && !params.mReflectionMode && p[2] > p[0] && p[3] > p[1])
+    {
+        const auto side = [](float share, int size, bool up) {
+            const float at = share * static_cast<float>(size);
+            const int whole = static_cast<int>(up ? ceilf(at) : floorf(at));
+            return whole < 0 ? 0 : (whole > size ? size : whole);
+        };
+        const int x = side(p[0], width, false), y = side(p[1], height, false);
+        rect.offset = {x, y};
+        rect.extent = {static_cast<uint32_t>(side(p[2], width, true) - x), static_cast<uint32_t>(side(p[3], height, true) - y)};
+    }
+    return rect;
+}
+
+// A compute pass of 8 x 8 groups over a part of its picture. Its pipeline has VK_PIPELINE_CREATE_DISPATCH_BASE_BIT.
+void DispatchPart(VkCommandBuffer commands, const VkRect2D& part)
+{
+    const uint32_t x = static_cast<uint32_t>(part.offset.x) / 8, y = static_cast<uint32_t>(part.offset.y) / 8;
+    sVk.vkCmdDispatchBase(commands, x, y, 0, (static_cast<uint32_t>(part.offset.x) + part.extent.width + 7) / 8 - x,
+                          (static_cast<uint32_t>(part.offset.y) + part.extent.height + 7) / 8 - y, 1);
+}
+
 #include "vk3d_rays.inl"
 #include "vk3d_gather.inl"
 #include "vk3d_taa.inl"
+#include "vk3d_eye_blur.inl"
+#include "vk3d_eye_clock.inl"
+EyeClock sEyeClock;
+double sWaitedMs; // the processor's waits for the card (EyeFrameMs)
 #include "vk3d_clouds.inl"
 bool sTraceAvailable; // turn 1011: PATH TRACING: the device can do it (ray queries, vertex stages that write)
 bool sTaaRefused;     // the temporal anti-aliasing could not be built
@@ -2494,11 +2527,11 @@ bool Init()
             VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion),
             VK_VERSION_PATCH(properties.apiVersion));
     // Turn 479: the GPU timestamp pool for REG2_3D_VKGPU=1 (kGpuStamps stamps, rewritten every shot).
+    sGpuPeriodNs = properties.limits.timestampPeriod;
     sGpuTimeOn = getenv("REG2_3D_VKGPU") != nullptr && sGpuTimestampBits > 0 &&
                  properties.limits.timestampPeriod > 0.0f;
     if (sGpuTimeOn)
     {
-        sGpuPeriodNs = properties.limits.timestampPeriod;
         VkQueryPoolCreateInfo queryInfo = {};
         queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -2573,6 +2606,7 @@ void Shutdown()
         DestroyShotMeshes();
         DestroyModelTextureCache();
         DestroySharedFrame();
+        sEyeClock.Destroy();
         if (sGpuPool)
         {
             sVk.vkDestroyQueryPool(sDevice, sGpuPool, nullptr);
@@ -2932,6 +2966,7 @@ struct WorldObjects
     bool mModelTexturesBorrowed = false;
     VkRenderPass mRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mFramebuffer = VK_NULL_HANDLE;
+    VkRenderPass mSkyRenderPass = VK_NULL_HANDLE; // turn 1154: mRenderPass again, on top of the world it drew
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool mDescriptorPool = VK_NULL_HANDLE;
     VkPipelineLayout mWorldLayout = VK_NULL_HANDLE;
@@ -3001,7 +3036,12 @@ struct WorldObjects
     // V2 part 2: the sprite program's quads (cards, flames, effects) — its own pipeline per blend/depth state.
     VkShaderModule mSpriteVert = VK_NULL_HANDLE;
     VkShaderModule mSpriteFrag = VK_NULL_HANDLE;
-    VkPipeline mSpritePipelines[5] = {};
+    VkPipeline mSpritePipelines[6] = {}; // 5: the particles (turn 1167)
+    VkShaderModule mParticleVert = VK_NULL_HANDLE;
+    VkShaderModule mParticleFrag = VK_NULL_HANDLE;
+    VkBuffer mParticleBuffer = VK_NULL_HANDLE;
+    GpuMemory mParticleMemory = VK_NULL_HANDLE;
+    unsigned int mParticleCapacity = 0;
     VkBuffer mSpriteBuffer = VK_NULL_HANDLE;
     GpuMemory mSpriteMemory = VK_NULL_HANDLE;
     VkBuffer mSpriteVertexBuffer = VK_NULL_HANDLE;
@@ -3025,14 +3065,7 @@ struct WorldObjects
     VkImage mPostColour = VK_NULL_HANDLE;
     GpuMemory mPostMemory = VK_NULL_HANDLE;
     VkImageView mPostView = VK_NULL_HANDLE;
-    // The headset's picture behind the open menu, at a half to a sixteenth of its size (BlurPicture); made when first asked for.
-    struct BlurStep
-    {
-        VkImage mImage = VK_NULL_HANDLE;
-        GpuMemory mMemory = VK_NULL_HANDLE;
-        VkImageView mView = VK_NULL_HANDLE;
-    };
-    BlurStep mBlur[PortPass3D::kEyeBlurSteps];
+    EyeBlur mEyeBlur; // the headset's picture behind the open menu
     VkRenderPass mPostRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mPostFramebuffer = VK_NULL_HANDLE;
     VkDescriptorPool mPostPool = VK_NULL_HANDLE;
@@ -3117,10 +3150,14 @@ struct WorldObjects
                 DestroyWorldTexture(&mTileSpecs[i]);
             }
         }
-        for (int i = 0; i < 5; i++)
+        for (VkPipeline pipeline : mSpritePipelines)
         {
-            if (mSpritePipelines[i]) { sVk.vkDestroyPipeline(sDevice, mSpritePipelines[i], nullptr); }
+            if (pipeline) { sVk.vkDestroyPipeline(sDevice, pipeline, nullptr); }
         }
+        if (mParticleVert) { sVk.vkDestroyShaderModule(sDevice, mParticleVert, nullptr); }
+        if (mParticleFrag) { sVk.vkDestroyShaderModule(sDevice, mParticleFrag, nullptr); }
+        if (mParticleBuffer) { sVk.vkDestroyBuffer(sDevice, mParticleBuffer, nullptr); }
+        if (mParticleMemory) { FreeMemory(mParticleMemory); }
         if (mSpriteVert) { sVk.vkDestroyShaderModule(sDevice, mSpriteVert, nullptr); }
         if (mSpriteFrag) { sVk.vkDestroyShaderModule(sDevice, mSpriteFrag, nullptr); }
         if (mSpriteBuffer) { sVk.vkDestroyBuffer(sDevice, mSpriteBuffer, nullptr); }
@@ -3153,12 +3190,7 @@ struct WorldObjects
         if (mPostView) { sVk.vkDestroyImageView(sDevice, mPostView, nullptr); }
         if (mPostColour) { sVk.vkDestroyImage(sDevice, mPostColour, nullptr); }
         if (mPostMemory) { FreeMemory(mPostMemory); }
-        for (BlurStep& step : mBlur)
-        {
-            if (step.mView) { sVk.vkDestroyImageView(sDevice, step.mView, nullptr); }
-            if (step.mImage) { sVk.vkDestroyImage(sDevice, step.mImage, nullptr); }
-            if (step.mMemory) { FreeMemory(step.mMemory); }
-        }
+        mEyeBlur.Destroy();
         if (mModelPipeline) { sVk.vkDestroyPipeline(sDevice, mModelPipeline, nullptr); }
         if (mModelVert) { sVk.vkDestroyShaderModule(sDevice, mModelVert, nullptr); }
         if (mModelFrag) { sVk.vkDestroyShaderModule(sDevice, mModelFrag, nullptr); }
@@ -3229,6 +3261,7 @@ struct WorldObjects
         if (mSkyLayout) { sVk.vkDestroyPipelineLayout(sDevice, mSkyLayout, nullptr); }
         if (mFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mFramebuffer, nullptr); }
         if (mRenderPass) { sVk.vkDestroyRenderPass(sDevice, mRenderPass, nullptr); }
+        if (mSkyRenderPass) { sVk.vkDestroyRenderPass(sDevice, mSkyRenderPass, nullptr); }
         if (mDepthView) { sVk.vkDestroyImageView(sDevice, mDepthView, nullptr); }
         if (mDepth) { sVk.vkDestroyImage(sDevice, mDepth, nullptr); }
         if (mDepthMemory) { FreeMemory(mDepthMemory); }
@@ -3576,7 +3609,7 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
 // (SRC_ALPHA / ONE_MINUS_SRC_ALPHA, one / one_minus_src_alpha) or additive (SRC_ALPHA / ONE), depth write on for
 // the sprite cards and off for the flames and the effect quads, depth test off for the quads drawn over the bodies.
 VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
-                               bool additive, bool depthWrite, bool depthTest, unsigned int colourCount = 2)
+                               bool additive, bool depthWrite, bool depthTest, unsigned int colourCount = 2, bool particles = false)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -3589,20 +3622,26 @@ VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout,
     stages[1].pName = "main";
     VkVertexInputBindingDescription binding = {};
     binding.binding = 0;
-    binding.stride = sizeof(float) * 4;
+    binding.stride = particles ? sizeof(PortParticles3D::Vertex) : sizeof(float) * 4;
     binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attributes[2] = {};
+    VkVertexInputAttributeDescription attributes[4] = {};
     attributes[0].location = 0;
-    attributes[0].format = VK_FORMAT_R32G32_SFLOAT;
+    attributes[0].format = particles ? VK_FORMAT_R32G32B32_SFLOAT : VK_FORMAT_R32G32_SFLOAT;
     attributes[0].offset = 0;
     attributes[1].location = 1;
     attributes[1].format = VK_FORMAT_R32G32_SFLOAT;
-    attributes[1].offset = sizeof(float) * 2;
+    attributes[1].offset = particles ? offsetof(PortParticles3D::Vertex, mUv) : sizeof(float) * 2;
+    attributes[2].location = 2;
+    attributes[2].format = VK_FORMAT_R8G8B8A8_UNORM;
+    attributes[2].offset = offsetof(PortParticles3D::Vertex, mTint);
+    attributes[3].location = 3;
+    attributes[3].format = VK_FORMAT_R8G8B8A8_UNORM;
+    attributes[3].offset = offsetof(PortParticles3D::Vertex, mFire);
     VkPipelineVertexInputStateCreateInfo vertexInput = {};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.vertexAttributeDescriptionCount = particles ? 4 : 2;
     vertexInput.pVertexAttributeDescriptions = attributes;
     VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -3627,7 +3666,7 @@ VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout,
     depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
     VkPipelineColorBlendAttachmentState blendAttachment = {};
     blendAttachment.blendEnable = VK_TRUE;
-    blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    blendAttachment.srcColorBlendFactor = particles ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
     blendAttachment.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
     blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -3821,57 +3860,6 @@ VkPipeline BuildPostPipeline(VkRenderPass renderPass, VkPipelineLayout layout, V
         return VK_NULL_HANDLE;
     }
     return pipeline;
-}
-// The headset's picture behind the open menu: halved `steps` times and brought up again step by step, smoothed at each
-// (BlurEye in xr_session.cpp is OpenGL's). `picture` comes and goes as a transfer source.
-void BlurPicture(WorldObjects& o, VkImage picture, int width, int height, int steps)
-{
-    steps = steps > PortPass3D::kEyeBlurSteps ? PortPass3D::kEyeBlurSteps : steps;
-    for (int i = 0; i < PortPass3D::kEyeBlurSteps; i++)
-    {
-        WorldObjects::BlurStep& step = o.mBlur[i];
-        if (!step.mImage &&
-            !CreateImage(static_cast<unsigned int>(PortPass3D::EyeBlurSide(width, i + 1)), static_cast<unsigned int>(PortPass3D::EyeBlurSide(height, i + 1)),
-                         VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                         VK_IMAGE_ASPECT_COLOR_BIT, &step.mImage, &step.mMemory, &step.mView))
-        {
-            static bool sTold;
-            if (!sTold)
-            {
-                Log("no pictures for the blur behind the menu");
-            }
-            sTold = true;
-            return;
-        }
-        if (!step.mView)
-        {
-            return; // it failed before
-        }
-    }
-    const auto image = [&](int i) { return i ? o.mBlur[i - 1].mImage : picture; };
-    const auto draw = [&](int from, int to, bool fresh)
-    {
-        CmdTransition(o.mCommands, image(to), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                      VK_ACCESS_TRANSFER_WRITE_BIT);
-        VkImageBlit blit = {};
-        blit.srcSubresource.aspectMask = blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
-        blit.srcOffsets[1] = {PortPass3D::EyeBlurSide(width, from), PortPass3D::EyeBlurSide(height, from), 1};
-        blit.dstOffsets[1] = {PortPass3D::EyeBlurSide(width, to), PortPass3D::EyeBlurSide(height, to), 1};
-        sVk.vkCmdBlitImage(o.mCommands, image(from), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image(to), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
-                           VK_FILTER_LINEAR);
-        CmdTransition(o.mCommands, image(to), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-    };
-    for (int i = 0; i < steps; i++)
-    {
-        draw(i, i + 1, true);
-    }
-    for (int i = steps; i > 0; i--)
-    {
-        draw(i, i - 1, false);
-    }
 }
 
 } // namespace
@@ -4145,7 +4133,9 @@ void FlushDeferredWait()
     sDeferredCmd = VK_NULL_HANDLE;
     if (sQueue && sVk.vkQueueWaitIdle)
     {
+        const auto from = std::chrono::steady_clock::now();
         sVk.vkQueueWaitIdle(sQueue);
+        sWaitedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     }
     NoteStageTimes();
     ReleaseAfterShotWait();
@@ -4942,16 +4932,26 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         VkSubpassDependency dependencies[2] = {};
         dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
         dependencies[0].dstSubpass = 0;
-        dependencies[0].srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-        dependencies[0].dstStageMask =
-            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        dependencies[0].dstAccessMask =
+        // What the second pass below needs: the two must have the same dependencies to share the framebuffer.
+        dependencies[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                       VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT |
+                                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        dependencies[0].srcAccessMask =
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                       VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependencies[0].dstAccessMask =
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         dependencies[1].srcSubpass = 0;
         dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-        dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        dependencies[1].srcStageMask =
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependencies[1].srcAccessMask =
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
         VkRenderPassCreateInfo passInfo = {};
         passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
@@ -4964,6 +4964,18 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (sVk.vkCreateRenderPass(sDevice, &passInfo, nullptr, &o.mRenderPass) != VK_SUCCESS)
         {
             Log("world render pass failed");
+            return false;
+        }
+        // The same pass a second time, for the sky and all that comes after it: it goes on with the pictures as they are.
+        for (uint32_t i = 0; i < passInfo.attachmentCount; i++)
+        {
+            attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            attachments[i].initialLayout = attachments[i].finalLayout;
+        }
+        if (!params.mReflectionMode &&
+            sVk.vkCreateRenderPass(sDevice, &passInfo, nullptr, &o.mSkyRenderPass) != VK_SUCCESS)
+        {
+            Log("world sky render pass failed");
             return false;
         }
         VkFramebufferCreateInfo framebufferInfo = {};
@@ -5053,7 +5065,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         worldRange.size = sizeof(WorldPush);
         VkPipelineLayoutCreateInfo layoutInfo = {};
         layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        if (!o.mClouds.Create(width, height, PortPass3D::CloudScale()))
+        if (!o.mClouds.Create(width, height, PortPass3D::CloudScale(), o.mSceneDepthView))
         {
             return false;
         }
@@ -5201,7 +5213,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             if (!CreateImage(static_cast<unsigned int>(outWidth), static_cast<unsigned int>(outHeight), VK_FORMAT_R8G8B8A8_UNORM,
                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                                 (params.mEye > 0 ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0u), // BlurPicture
+                                 (params.mEye > 0 ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0u), // EyeBlur
                              VK_IMAGE_ASPECT_COLOR_BIT, &o.mPostColour, &o.mPostMemory, &o.mPostView))
             {
                 Log("post target failed");
@@ -5526,7 +5538,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                         true, false, true, targets);
             o.mSpritePipelines[4] = BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mSpriteVert, o.mSpriteFrag,
                                                         true, false, false, targets);
-            if (!o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
+            o.mParticleVert = ShaderModule("particles.vert", kParticlesVertSpv);
+            o.mParticleFrag = o.mTraced ? ShaderModule("particles_path.frag", kParticlesPathFragSpv) : ShaderModule("particles.frag", kParticlesFragSpv);
+            o.mSpritePipelines[5] = o.mParticleVert && o.mParticleFrag
+                                        ? BuildSpritePipeline(o.mRenderPass, o.mModelLayout, o.mParticleVert, o.mParticleFrag, false, false,
+                                                              true, targets, true)
+                                        : VK_NULL_HANDLE;
+            if (!o.mSpritePipelines[5] || !o.mSpritePipelines[0] || !o.mSpritePipelines[1] || !o.mSpritePipelines[2] ||
                 !o.mSpritePipelines[3] || !o.mSpritePipelines[4])
             {
                 Log("sprite pipeline failed");
@@ -5937,6 +5955,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             !UploadBuffer(o.mSpriteVertexBuffer, o.mSpriteVertexMemory, verts.data(), quadBytes))
         {
             Log("sprite quad buffer failed");
+            return false;
+        }
+        const std::vector<PortParticles3D::Vertex>& particles = PortModels3DDraw::ParticleVerts();
+        const unsigned int particleBytes = static_cast<unsigned int>(sizeof(particles[0]) * particles.size());
+        if (particleBytes > 0 && (!EnsureBuffer(particleBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mParticleBuffer, &o.mParticleMemory, &o.mParticleCapacity) ||
+                                  !UploadBuffer(o.mParticleBuffer, o.mParticleMemory, particles.data(), particleBytes)))
+        {
+            Log("particle buffer failed");
             return false;
         }
     }
@@ -6965,6 +6991,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sVk.vkCmdResetQueryPool(o.mCommands, sGpuPool, 0, static_cast<uint32_t>(kGpuStamps));
     }
     gpuStamp(0);
+    const int eyeShot = sEyeClock.Begin(o.mCommands);
 
     // Upload the textures first (staging copy + mip chain), then render. The cached world textures were uploaded by
     // the shot that built them; their staging buffers are freed once it finished.
@@ -7753,7 +7780,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
     const SkyPush skyPush = MakeSkyPush(params.mSky);
-    o.mClouds.Record(o.mCommands, o.mFrameBuffer, drawCloudMap, params.mReflectionMode ? nullptr : &skyPush);
+    o.mClouds.RecordMap(o.mCommands, o.mFrameBuffer, drawCloudMap);
     gpuStamp(1);
     VkClearValue clear[5] = {}; // the traced light's two pictures start at nothing
     if (params.mReflectionMode)
@@ -7788,9 +7815,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     viewport.height = static_cast<float>(height);
     viewport.maxDepth = 1.0f;
     sVk.vkCmdSetViewport(o.mCommands, 0, 1, &viewport);
-    VkRect2D scissor = {};
-    scissor.extent.width = static_cast<unsigned int>(width);
-    scissor.extent.height = static_cast<unsigned int>(height);
+    const VkRect2D scissor = PartOf(params, width, height);
     sVk.vkCmdSetScissor(o.mCommands, 0, 1, &scissor);
 
     if (o.mVertexBuffer)
@@ -7877,6 +7902,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // no sky: the water shader paints its own sky where the mirror holds no geometry.
     if (!params.mReflectionMode)
     {
+        // Turn 1154: the clouds are marched here, between two halves of the pass, and only where the world left a hole.
+        sVk.vkCmdEndRenderPass(o.mCommands);
+        o.mClouds.RecordSky(o.mCommands, skyPush, params);
+        passBegin.renderPass = o.mSkyRenderPass;
+        passBegin.clearValueCount = 0;
+        passBegin.pClearValues = nullptr;
+        sVk.vkCmdBeginRenderPass(o.mCommands, &passBegin, VK_SUBPASS_CONTENTS_INLINE);
         sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
         sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyLayout, 0, 1, &o.mClouds.mReadSet,
                                     0, nullptr);
@@ -7959,11 +7991,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 continue;
             }
-            const int pipelineIndex = pDraw->mDepthWrite ? 0
+            const bool particles = pDraw->mBlend == 2;
+            const int pipelineIndex = particles ? 5 : pDraw->mDepthWrite ? 0
                                                          : (pDraw->mBlend ? (pDraw->mDepthTest ? 3 : 4)
                                                                           : (pDraw->mDepthTest ? 1 : 2));
             VkPipeline pipeline = o.mSpritePipelines[pipelineIndex];
-            if (!pipeline)
+            if (!pipeline || (particles && !o.mParticleBuffer))
             {
                 continue;
             }
@@ -7972,7 +8005,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 boundPassPipeline = pipeline;
                 sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
                 VkDeviceSize spriteVertexOffset = 0;
-                sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mSpriteVertexBuffer, &spriteVertexOffset);
+                sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, particles ? &o.mParticleBuffer : &o.mSpriteVertexBuffer, &spriteVertexOffset);
             }
             VkDescriptorSet set =
                 spriteSets[static_cast<size_t>(spriteGroupOfDraw[static_cast<size_t>(item.mIndex)])];
@@ -8083,7 +8116,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             float rows[PortPass3D::kGatherRows][4];
             memcpy(rows, params.mGather, sizeof(rows));
             if (traced) { rows[0][0] = rows[0][1] = 0.0f; }
-            o.mGather.Record(o.mCommands, rows, rays, o.mClouds.mReadSet);
+            o.mGather.Record(o.mCommands, rows, rays, o.mClouds.mReadSet, params);
         }
         // The gather is in the picture before its history: the post pass finds uGatherOn 0 then (pass3d.cpp).
         if (params.mWithTaa && o.mTaa.Ready() &&
@@ -8108,9 +8141,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         postViewport.height = static_cast<float>(outHeight);
         postViewport.maxDepth = 1.0f;
         sVk.vkCmdSetViewport(o.mCommands, 0, 1, &postViewport);
-        VkRect2D postScissor = {};
-        postScissor.extent.width = static_cast<unsigned int>(outWidth);
-        postScissor.extent.height = static_cast<unsigned int>(outHeight);
+        const VkRect2D postScissor = PartOf(params, outWidth, outHeight);
         sVk.vkCmdSetScissor(o.mCommands, 0, 1, &postScissor);
         sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mPostPipeline);
         sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mPostLayout, 0, 1, &o.mPostSet,
@@ -8164,7 +8195,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             if (params.mEyeBlur > 0 && params.mWithPost)
             {
-                BlurPicture(o, readImage, width, height, params.mEyeBlur);
+                o.mEyeBlur.Record(o.mCommands, readImage, width, height, params.mEyeBlur);
             }
             CopyPicture(o.mCommands, readImage, params.mEyeImage, width, height, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -8223,6 +8254,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
     gpuStamp(5);
+    sEyeClock.End(o.mCommands, eyeShot);
     sVk.vkEndCommandBuffer(o.mCommands);
     // The shot's "gpu" time is the record of the command buffer plus the wait for it; the log splits the two so the
     // CPU side of the frame (the per-draw record) can be told from the GPU's own work (turn 476).
@@ -8469,6 +8501,13 @@ bool TaaRefused()
 // Turn 914: waits for a deferred shot (WorldParams::mDeferWait) and frees its upload staging — the caller does this
 // just before reading the result of the deferred submission: the composite of the frame picture, one frame later.
 // True when a deferred submission was pending.
+float EyeFrameMs(float* pWaitedMs)
+{
+    *pWaitedMs = static_cast<float>(sWaitedMs);
+    sWaitedMs = 0.0;
+    return sEyeClock.Frame();
+}
+
 bool WaitDeferredShot()
 {
     if (sDeferredCmd == VK_NULL_HANDLE)

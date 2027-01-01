@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../src/step_input.hpp"
 #include "port_platform.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the pedals' curve
 #include <math.h>
@@ -22,6 +23,12 @@
 #include "../../src/driving.hpp" // reG2-3D: VEHICLE HANDLING
 #include "../../src/modmenu.hpp" // reG2-3D: the mod menu from the pad (GitHub #65)
 #include "../../vr/vr_play.hpp"   // reG2-3D (PLAN-VR): the headset's controllers are one more pad
+
+namespace PortPauseMenu
+{
+bool IsOpen();
+void Dismiss();
+} // namespace PortPauseMenu
 
 // reG2-3D (turn 741): the 2D/3D view toggle the frame's PollToggle reads (port/3D/frame3d.cpp); V was its own key
 namespace PortFrame3D
@@ -755,6 +762,13 @@ bool PortReplaying(); // port/src/game_hooks.cpp
 
 void port_PadVehicleInput(float* pForward, float* pBackward, float* pSteer)
 {
+    if (const PortStepInput::Step* pStep = PortStepInput::Playing()) // reG2-3D: a replay that has them
+    {
+        *pForward = pStep->mPedals[0];
+        *pBackward = pStep->mPedals[1];
+        *pSteer = pStep->mPedals[2];
+        return;
+    }
     // reG2-3D: a replay has the controls alone, not how far they were pushed: the pad of who watches it is not in it
     if (PortReplaying())
     {
@@ -1699,9 +1713,17 @@ void port_UpdatePad()
     if (inGame)
     {
         // Start cancelling a binding's capture (port_CapturedPad) doesn't also go back from the page.
+        // reG2-3D (PLAN-VR, turn 1165): the headset's menu button closes the menu it opened, from any of its pages.
         if (start && !sPrevStart && !port_MenuCapturing())
         {
-            Tap(DIK_ESCAPE);
+            if (PortVR::Running() && PortPauseMenu::IsOpen())
+            {
+                PortPauseMenu::Dismiss();
+            }
+            else
+            {
+                Tap(DIK_ESCAPE);
+            }
         }
         if ((menuTaps || roundMenu) && a && !sPrevA)
         {

@@ -15,22 +15,16 @@ namespace PortParticles
 {
 // One particle, in world cells. mTexture is one of the shared effect textures (models3d_draw.cpp MakeEffectPixels,
 // 64x64 RGBA): 0 smoke puff, 1 fire blob, 2 spark, 3 water spray, 4 flash star, 5 spent casing, 6 soot mark,
-// 7 metal shard, 8 rain streak, 9 splash ring, 10 beam cone, 11 lamp glow. From kFireball up: fire, smoke and water in
-// frames (turn 1021, port/3D/effect_pixels.hpp), which port/src/effect_looks.cpp puts together into the effects.
+// 7 metal shard, 8 rain streak, 9 splash ring, 10 beam cone, 11 lamp glow. kPuff: the game's own frames of smoke, taken out
+// of the loaded style (port/src/fire_smoke.cpp). The last ones are the rain's (turn 1034, port/3D/effect_pixels.hpp).
 enum FxSlot
 {
-    kFireball = 12, // a ball of fire from white-hot to rags in soot, by age
-    kFireballFrames = 8,
-    kFlame = 20, // a tongue of flame standing on the quad's lower edge, by age
-    kFlameFrames = 8,
-    kBillow = 28, // a lump of smoke, four shapes
-    kBillowShapes = 4,
-    kMist = 32,   // fine spray
-    kDrops = 33,  // loose drops
-    kStream = 34, // a length of a jet, along the quad's x
-    kCrown = 35,  // water thrown up from the quad's lower edge
-    kRainSheet = 36, // many small falling drops at once (turn 1034)
-    kNumSlots = 37,
+    kPuff = 12, // the grey puffs a car fire's flames end in, by age, then the dark billows of a burning wreck's
+    kSmallPuffs = 7,
+    kBigPuffs = 4,
+    kCrown = 23,     // water thrown up from the quad's lower edge
+    kRainSheet = 24, // many small falling drops at once
+    kNumSlots = 25,
 };
 struct Quad
 {
@@ -50,6 +44,7 @@ struct Quad
     // slope the owner is drawn one layer up, after the slope's own blocks, which would cover what stays below.
     s32 mLayer = 0;
     bool mSharp = false; // keeps its strength right at a wall; the others fade out there (a gun's aim dot, PLAN-VR)
+    f32 mNearer = 0.0f;  // seen through what is this many cells or less before it, and never left out (the aim dot)
     const void* mMuzzle = nullptr; // a shot's flash in the 3D views: the sprite of the ped whose gun it is at
     bool mMuzzleLeft = false;      // the gun in the left hand
 };

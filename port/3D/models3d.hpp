@@ -182,6 +182,11 @@ struct Model
     float mBrakePin[3];
     float mBrakeGrip[3];
     float mBrakeTurn = 0.0f;
+    // Turn 1166: the two live needles on the board (interior.py `dial(live=)`): the middle of the speedometer and of the dial
+    // beside it, the axis they turn about (towards the driver) and their whole travel in radians, 0 without them.
+    float mDials[2][3];
+    float mDialAxis[3];
+    float mDialTurn = 0.0f;
     // PLAN-VR stage 1: the driver's eyes (extras `cockpit.eye`), the same axes; mHasEye false without one.
     float mEye[3];
     bool mHasEye = false;

@@ -13,12 +13,14 @@
 #include "menu.hpp"
 #include "minimap.hpp"
 #include "modmenu.hpp" // reG2-3D (GitHub #65)
+#include "options_menu.hpp"
 #include "pause_menu.hpp"
 #include "settings.hpp"
 // reG2-3D (turn 693): the touch CAMERA button toggles the 2D/3D camera (PortFrame3D).
 #include "../3D/frame3d.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <vector>
 
@@ -329,6 +331,7 @@ bool sHapticTried;
 // The frame's layout, in frame pixels.
 struct Layout
 {
+    f32 mDp;   // a density-independent pixel
     f32 mUnit; // a density-independent pixel at SIZE 100, times SIZE
     f32 mLeft, mTop, mRight, mBottom; // the safe area
     f32 mWindowScale; // window units per frame pixel
@@ -358,7 +361,10 @@ void MakeLayout()
     l.mWindowY = (l.mWindowH - frameH * l.mWindowScale) / 2;
     const f32 density = pWindow ? SDL_GetWindowDisplayScale(pWindow) / SDL_GetWindowPixelDensity(pWindow) : 1.0f;
     // reG2-3D: a pixel's size without SIZE apart, for what must not grow with it
-    const f32 dp = (density > 0 ? density : 1.0f) / l.mWindowScale;
+    // REG2_TOUCH_DENSITY: a phone's pixels to a dp, for a test in a window of a phone's size
+    static const char* const pTest = getenv("REG2_TOUCH_DENSITY");
+    const f32 dp = (pTest ? static_cast<f32>(atof(pTest)) : (density > 0 ? density : 1.0f)) / l.mWindowScale;
+    l.mDp = dp;
     l.mUnit = dp * PortSettings::TouchSize();
     SDL_Rect safe = {0, 0, l.mWindowW, l.mWindowH};
     if (pWindow && !SDL_GetWindowSafeArea(pWindow, &safe))
@@ -424,6 +430,12 @@ void ButtonPlace(const Button& b, f32* pX, f32* pY, f32* pR)
 // The button is on the screen in this mode.
 bool Active(const Button& b)
 {
+    // reG2-3D (turn 1165): MENU STYLE NEW's pages have a closing button of their own in the header
+    if ((b.mLabel == kBackLabel && TapMenu() && (PortPauseMenu::IsOpen() || PortOptionsMenu::ModernPage())) ||
+        (b.mLabel == kCloseLabel && PortSettings::MenuStyleNew()))
+    {
+        return false;
+    }
     if (b.mLabel == kOkLabel && TapMenu()) // reG2-3D (turn 1013)
     {
         return false;
@@ -657,6 +669,7 @@ enum MenuGesture
     kMenuHeld,
 };
 MenuGesture sMenuGesture;
+bool sMenuDrags; // the page follows the finger itself (PortMenu::DragPage), not a wheel's notches
 f32 sMenuScrollY;
 // A finger has to move this far, in dp, to be a drag; the options' touch row in the menus' 640x480 canvas.
 const f32 kMenuDragStart = 10.0f;
@@ -685,6 +698,12 @@ void MenuMove(Finger& f, const SDL_TouchFingerEvent& t, f32 x, f32 y)
     }
     int frameW = 640, frameH = 480;
     port_FrameSize(&frameW, &frameH);
+    if (sMenuDrags)
+    {
+        PortMenu::DragPage((y - sMenuScrollY) * 480.0f / frameH);
+        sMenuScrollY = y;
+        return;
+    }
     const f32 step = kMenuScrollStep * frameH / 480.0f;
     f32 notches = 0;
     for (; y - sMenuScrollY >= step; sMenuScrollY += step)
@@ -717,6 +736,10 @@ void MenuUp(Finger& f)
     if (sMenuGesture != kMenuScroll)
     {
         Mouse(SDL_EVENT_MOUSE_BUTTON_UP, f.mNx, f.mNy);
+    }
+    else if (sMenuDrags)
+    {
+        PortMenu::DropPage();
     }
     sMenuGesture = kMenuHeld;
 }
@@ -1015,6 +1038,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         Mouse(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
         // reG2-3D (turn 1057): the tap menu's finger clicks as it lifts (MenuMove)
         sMenuGesture = TapMenu() ? kMenuUndecided : kMenuHeld;
+        sMenuDrags = TapMenu() && PortMenu::HoldPage();
         if (sMenuGesture == kMenuHeld)
         {
             Mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, t.x, t.y);
@@ -1796,6 +1820,14 @@ void Update()
 bool Shown()
 {
     return sVisible;
+}
+
+f32 Dp()
+{
+    MakeLayout();
+    int frameW = 640, frameH = 480;
+    port_FrameSize(&frameW, &frameH);
+    return sLayout.mDp * 480.0f / static_cast<f32>(frameH > 0 ? frameH : 480);
 }
 
 f32 MenuButtonsLeft()

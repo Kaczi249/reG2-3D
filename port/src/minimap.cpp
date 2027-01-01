@@ -627,6 +627,12 @@ bool sHidesArrows;
 
 bool HidesArrows()
 {
+#if defined(REG2_VR)
+    if (PortVRPlay::WristHud() && !PortSettings::VrMessagesAhead()) // reG2-3D (PLAN-VR): the radar on the wrist has them
+    {
+        return true;
+    }
+#endif
     return sHidesArrows;
 }
 

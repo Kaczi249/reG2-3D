@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "sprite.hpp"
 #include "map_0x370.hpp" // reG2-3D: for LayerAt
+#include <string.h>
 
 namespace PortView
 {
@@ -22,7 +23,34 @@ f32 ToF(Fix16 v)
 {
     return v.mValue / 16384.0f;
 }
+// reG2-3D: the drawn one while a replay's step has the recorded one in its place
+Projection sDrawn;
+bool sStep;
 } // namespace
+
+void GetProjection(f32 out[6])
+{
+    memcpy(out, &sProj, sizeof(sProj));
+}
+
+void EnterStep(const f32 projection[6])
+{
+    if (!sStep)
+    {
+        sDrawn = sProj;
+        sStep = true;
+    }
+    memcpy(&sProj, projection, sizeof(sProj));
+}
+
+void LeaveStep()
+{
+    if (sStep)
+    {
+        sProj = sDrawn;
+        sStep = false;
+    }
+}
 
 void BeginDraw()
 {

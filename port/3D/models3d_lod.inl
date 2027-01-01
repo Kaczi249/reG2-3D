@@ -313,7 +313,10 @@ static void MakeLods(const PortModels3D::Model& model, LodSource* pOut)
         const int material = meshes[m].mMaterial;
         const bool seen = material < 0 || static_cast<size_t>(material) >= model.mMaterials.size() ||
                           !ComputeGpuLook(model.mKind, &model.mMaterials[static_cast<size_t>(material)]).mEnclosed;
-        if (home[m] != m || !seen)
+        // (nor the tubes on a dashboard, which are drawn for the player's own car alone, Look::mSet)
+        const bool set = !seen ? false : material >= 0 && static_cast<size_t>(material) < model.mMaterials.size() &&
+                                             ComputeGpuLook(model.mKind, &model.mMaterials[static_cast<size_t>(material)]).mSet;
+        if (home[m] != m || !seen || set)
         {
             continue;
         }

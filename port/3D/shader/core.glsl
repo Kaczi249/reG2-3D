@@ -491,7 +491,8 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
 // the bank noise at that point, which also moves in the height coordinate), so the near bank is thick and the
 // same bank far down the street is thin, the layers parallax as the camera moves, and the ground layer hugs the
 // street instead of being one mean over the whole ray. The in-scattered light of each layer is accumulated with
-// its own optical depth (single scattering: colour * exp(-tau) + sum(dtau * lit)).
+// its own optical depth. Turn 1159: what is lost of the surface is what comes of the air, colour * exp(-tau) + lit * (1 - exp(-tau));
+// the plain sum of dtau * lit burnt out in a thick fog.
 // Every term is proportional to uFogDensity: the top-down view passes 0 (its own haze is the game's cloud sprites,
 // port/src/weather.cpp), so it reads the very colours it did, and the 3D pass's weather sets it (pass3d.cpp).
 // The layers the ray is walked in: four on a desktop, one on the low profile; REG2_3D_FOGSTEPS overrides it for
@@ -552,10 +553,10 @@ vec3 SceneFog(vec3 colour, vec3 world)
   float glow = (0.55 * pow(cosSun, 6.0) + 1.05 * pow(cosSun, 40.0)) * thick;
   vec3 lit = mix(uSkyColour, colour, 0.40) + uSunColour * (glow * max(uSunStrength, 0.0) * uModern);
   // Nothing fogs within six cells of the eye: the character, the weapon and the wall next to the lens stay clear.
-  const float kFogStart = 6.0;
+  // Turn 1159: a thick fog comes nearer.
+  float kFogStart = mix(6.0, 2.5, smoothstep(0.022, 0.080, uFogDensity));
   float span = max(dist - kFogStart, 0.0);
   float tau = 0.0;
-  vec3 acc = vec3(0.0);
   if (span > 0.0)
   {
     const int kFogSteps = REG2_FOG_STEPS;
@@ -573,12 +574,11 @@ vec3 SceneFog(vec3 colour, vec3 world)
       }
       float dtau = uFogDensity * dens * stepLen;
       tau += dtau;
-      acc += lit * dtau;
     }
   }
-  vec3 outColour = colour * exp(-tau) + acc;
+  vec3 outColour = colour * exp(-tau) + lit * (1.0 - exp(-tau));
 #ifdef REG2_PATH
-  gFogKeep = exp(-tau) + 0.40 * tau;
+  gFogKeep = exp(-tau) + 0.40 * (1.0 - exp(-tau));
 #endif
 #ifndef REG2_VK_UNIFORMS
   // The GL far cut (WorldFarCut, a phone's reach): the Vulkan frame block has no such uniform and draws no cut.
@@ -668,6 +668,9 @@ const vec2 kVogelDisk[REG2_PCF_TAPS] = vec2[REG2_PCF_TAPS](
 #endif
 #define VogelTap(i) kVogelDisk[i]
 #endif
+// Turn 1162: how far the fog scatters the light before it lands, 0 in clear air and in rain, 1 in the thickest fog: a
+// shadow's edge widens and the shadow fades, a lamp lights from all round, a glint blurs away.
+float SceneFogBlur() { return uModern > 0.5 ? smoothstep(0.012, 0.070, uFogDensity) : 0.0; }
 float ShadowIgn()
 {
   return fract(52.9829189 * fract(dot(REG2_FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
@@ -722,7 +725,8 @@ vec2 ShadowGap(sampler2D map, vec2 p0, float z, vec2 slope, vec4 corner, float r
 float SkyLightSpread()
 {
   float low = clamp((0.78 - uSunDir.z) / 0.28, 0.0, 1.0);
-  return mix(0.026 + 0.016 * low, 0.050, uNight) + 0.075 * smoothstep(0.60, 1.0, uCloudCover);
+  return mix(0.026 + 0.016 * low, 0.050, uNight) + 0.075 * smoothstep(0.60, 1.0, uCloudCover) +
+         0.16 * SceneFogBlur();
 }
 float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl, float extent, vec2 depthRange,
                  float texel, float widen, out float edge)
@@ -766,7 +770,7 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
     {
       float cell = 1.0 / (2.0 * extent * texel); // texels to a cell
       float spread = SkyLightSpread();
-      float reach = clamp(spread * 6.0 * cell, 3.0, 6.5);
+      float reach = clamp(spread * 6.0 * cell, 3.0, 6.5 + 7.5 * SceneFogBlur());
       vec2 gap = ShadowGap(map, p0, z - bias, slope, corner, reach, texel, 0.004 / range);
       if (gap.y <= 0.0) { return 1.0; }
       if (gap.y > 0.999) { return 0.0; }

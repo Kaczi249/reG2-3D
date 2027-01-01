@@ -35,6 +35,11 @@ static Floor Level(float, float, float, float* pHeight)
     return Floor::kGround;
 }
 
+static Floor Covered(float, float, float, float*)
+{
+    return Floor::kWall;
+}
+
 static Floor Ramp(float, float y, float, float* pHeight)
 {
     *pHeight = y * 0.5f;
@@ -193,6 +198,17 @@ static void Run(FloorAt floor, const V& push, float speed, const char* pName, Ra
         const float rest = Far(kStanding[bone[0]], kStanding[bone[1]]), now = Far(doll.mAt[bone[0]], doll.mAt[bone[1]]);
         CHECK(fabsf(now - rest) < 0.06f * rest);
     }
+    // Turn 1172: however he lies, his thighs are not behind his back.
+    const V up = {doll.mAt[kChest].x - doll.mAt[kPelvis].x, doll.mAt[kChest].y - doll.mAt[kPelvis].y, doll.mAt[kChest].z - doll.mAt[kPelvis].z};
+    const V l = {doll.mAt[kHipL].x - doll.mAt[kHipR].x, doll.mAt[kHipL].y - doll.mAt[kHipR].y, doll.mAt[kHipL].z - doll.mAt[kHipR].z};
+    const V f = {up.y * l.z - up.z * l.y, up.z * l.x - up.x * l.z, up.x * l.y - up.y * l.x};
+    const float wide = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
+    for (int s = 0; s < 2; s++)
+    {
+        const V &h = doll.mAt[kHipL + s], &k = doll.mAt[kKneeL + s];
+        const float back = -((k.x - h.x) * f.x + (k.y - h.y) * f.y + (k.z - h.z) * f.z) / (wide * Far(h, k));
+        CHECK(back < sinf(0.45f) + 0.12f);
+    }
     printf("%s: down in %.2f s, asleep %d after %.2f s, chest %.3f head %.3f over the ground, pelvis %.3f %.3f\n", pName, down,
            doll.mAsleep ? 1 : 0, doll.mTime, doll.mAt[kChest].z - doll.mFloor[kChest], doll.mAt[kHead].z - doll.mFloor[kHead],
            doll.mAt[kPelvis].x, doll.mAt[kPelvis].y);
@@ -216,6 +232,7 @@ static void TestFall()
     {
         CHECK(doll.mAt[i].z > doll.mAt[i].y * 0.5f - 0.01f);
     }
+    Run(Covered, {0, 0.7f, 0}, 0.0f, "under a net", &doll);
     Run(Beside, {0.8f, 0, 0}, 0.0f, "against a wall", &doll);
     for (int i = 0; i < kNodes; i++)
     {

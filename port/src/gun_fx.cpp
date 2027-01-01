@@ -25,6 +25,7 @@
 #include "Player.hpp"
 // reG2-3D (turn 632): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
+#include "../3D/particles3d.hpp" // reG2-3D (turn 1168)
 #endif
 
 namespace PortGunFx
@@ -427,6 +428,15 @@ void EmitPuff(const Puff& p, f64 now)
     }
     // reG2-3D (turn 632): the puff widens and thins as it drifts - one quad of the shared smoke texture.
     const f32 age = Clamp01(ticks / static_cast<f32>(kPuffTicks));
+#if defined(GTA2_PORT_SDL)
+    if (PortParticles3D::On())  // reG2-3D (turn 1168)
+    {
+        const f32 colour[3] = {0.55f, 0.55f, 0.58f};
+        PortParticles3D::Lump(x, y, z + p.mHeight, 0.07f + 0.17f * age, static_cast<f32>(p.mSeed % 628u) * 0.01f, 0.15f + 0.8f * age, 0.0f, colour,
+                              0.30f * (1.0f - age));
+        return;
+    }
+#endif
     PortParticles::Quad q;
     q.mX = x;
     q.mY = y;

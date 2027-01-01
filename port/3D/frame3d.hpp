@@ -8,6 +8,8 @@
 struct STexture;
 struct Vert;
 
+class Sprite;
+
 namespace PortFrame3D
 {
 // Once, with the game folder, so the addons' models are loaded before anything is drawn.
@@ -31,6 +33,10 @@ bool ThroughSights();
 // the game's own top-down camera with the game's sprites, instead of the game's 2D frame. The weather's 3D effects
 // and its state push belong to the 3D pipeline there too, and the 2D overlay of MapRenderer::Draw is not seen.
 bool TopDown3D();
+// The height of the street or the roof under a place in the air.
+float StreetUnder(float x, float y, float z);
+// True while the game's own sprites stand for the bodies and the cars: from above, unless TOP-DOWN VIEW asks for the models.
+bool SpriteLook();
 
 // True when the behind-the-back view redraws the whole frame, so the game's own 2D picture under it - the map's
 // tiles and the 2D effects - is thrown away and need not be drawn. The sprites still walk the grid, because the
@@ -39,8 +45,8 @@ bool SkipsWorld2D();
 
 // How far ahead of the player, in cells, the game's own camera view box (Camera::mViewBounds — the 2D view rect that
 // also decides where traffic and pedestrians spawn and despawn) is stretched in the behind-the-back view; 0 when it is
-// left as the game has it (turn 615): in the other views, and in a demo, which only plays right with the box it was
-// recorded with. The game's box is about six cells around the player, so its spawn rings - traffic five cells outside
+// left as the game has it (turn 615): in the other views, in a level's opening (opening.hpp), and in a demo, which
+// only plays right with the box it was recorded with. The game's box is about six cells around the player, so its spawn rings - traffic five cells outside
 // the box - sat right inside the 3D picture: cars popped in and out a few cells from the camera, each despawn leaving a
 // fading 3D ghost copy behind. REG2_3D_VIEWBOX=<cells> overrides the reach.
 float ViewBoundsReach();
@@ -80,6 +86,28 @@ bool ViewTransitionInPicture();
 // the frame the movement keys are read in.
 float CameraYaw();
 
+// What a logic step reads of the 3D view, for a replay (port/src/step_input.hpp): where it looks, the point under the
+// crosshair, the locked body, the gun's muzzle. In a replay the recorded ones are in place from EnterStep to LeaveStep, and
+// the 3D view looks where the player looked.
+struct StepView
+{
+    bool mOn, mAiming, mPointValid, mFocusValid, mMuzzleValid;
+    float mYaw, mPitch, mSlope, mReach;
+    float mPoint[3], mPointZ, mPointYaw;
+    float mLock[3], mFocus[2];
+    int mLockPed; // its id, 0 none
+    float mMuzzle[3]; // from the body
+};
+void GetStepView(StepView* pView);
+void EnterStep(const StepView& view);
+void LeaveStep();
+// The muzzle of the gun the player's body holds, in a step; false without one. Where it was drawn when the step began
+// (HoldMuzzle), moved along with the body.
+void HoldMuzzle(const Sprite* pBody);
+bool StepMuzzle(const Sprite* pBody, float out[3]);
+// How steeply the view climbs, per cell.
+float ViewSlope();
+
 // The mission arrow as the 3D view shows it: drawn on the target itself instead of on a ring around the character,
 // and only while the character is close to it (REG2_3D_ARROW_RANGE cells, 30 by default) and the target is on
 // screen. `pScreenX/Y` come back in the HUD's own pixels and `pSin/pCos` are the arrow's own up axis there, which
@@ -92,6 +120,7 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
 // the player can tell what he is looking at (the 3D picture alone rarely says which car it is — and a pickup, a phone
 // booth or a traffic light seen from behind reads just as little). Turn 933: every model the 3D view draws, except
 // the bodies (peds); cars were the first. False when the middle of the screen meets no model this frame.
+// Turn 1158: in the top-down view with models, the one under its reticle (PortTwinStick::ReticleAt).
 bool TppAimedSprite(int* pType, short* pSprite, int* pPalette, short* pRemap);
 // PLAN-VR (turn 1119): the middle of that thing's top in the level; `pStands` for a part of the street, not a car or a pickup.
 bool TppAimedPlace(float top[3], bool* pStands);

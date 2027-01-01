@@ -201,11 +201,11 @@ CARS = {
     70: car("forties", (50.2, 58.3, 10), (100.6, 106.5, 5), 20.4, 16.5, (7, 19), H=.292, nose_h=.70, grille=TALL(.042, .036, .0, .10, 9, .006), mascot_z=True, rim="moon",
             strips=((0, 14, 48, .007, .004),), boot_h=.66, rear_h=.92, tail_h=.34, lamps=("stand", .024, 14, 18), ws_reach=3),
     71: car("forties", (58.3, 70.8, 11), (109.5, 115.5, 7), 21.5, 15.5, (15, 19), look=dict(cowl=.020), H=.285, nose_h=.60, valley_f=.44, grille=MOUTH(.07, .30, .50, 7),
-            stripe=True, ws_reach=3, rim="moon", skirt=True),
+            stripe=True, ws_reach=3, rim="moon", skirt=True, driver=(.048, .048, 1.0)),
     82: car("forties", (54.7, 60, 6), (92, 98.5, 4), 20.7, 16.5, (8, 20), split_front=.006, H=.282, nose_h=.60, grille=TALL(.016, .020, .0, .05, 5), valley_f=.50,
             fend_f=.60, fend_nose=.48, boot_h=.64, fend_r=.58, rim="wire", valley_r=.54, ws_reach=3),
     83: car("sport", (42.2, 56.5, 13), (93, 106.5, 0), 19.6, 14, (14, 19), H=.262, grille=MOUTH(.07, .32, .43, 3), lamps=("oval", .019, .53, .62),
-            tail_h=.54, door_swing=60),
+            tail_h=.54, door_swing=60, driver=(.078, .078, 1.0)),
     # saloons stretched
     28: car("forties", (21, 28.5, 1.5), (135, 139.5, 2), 21.5, 16.5, (13, 20), look=dict(cowl=.015, nose=.045), split_front=.007, valley_f=.52, fend_f=.58, fend_nose=.47, nose_h=.58,
             grille=MOUTH(.05, .34, .46, 5), valley_r=.52, step=.028),

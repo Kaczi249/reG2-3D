@@ -115,6 +115,7 @@ everything else is keyed on the name:
     turned edges. There is no skin under them, so nothing comes through in a stride.
   - The head, the hair, the beard, the neck and the hands are the ped's own: `PedPartOf` does not hide them under `kPedMannequin`. The
     throat and the wrists sink into that skin, so no edge shows. The skin colour is set in `DressHero`.
+    `under_the_hand` (turn 1155) tucks the edge of a bare arm under the last ring of the hand: a dotted crack showed at the wrist.
   - `mend()` drops the faces without an area and turns the ones wound the wrong way, over the whole ped, at the end of the build.
 
 Key builders inside `build_ped.py`: `body`, `loft`, `hood`, `box`, `sphere`, `trouser_shell`, `thigh_radius`,
@@ -384,6 +385,12 @@ number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `R
   the mesh (≈13 000 tris of the 50 129 before the hair pass).
 - Coplanar-overlap sweep on five looks (hero h9, cop h0, mop h8, tail h5, long h1): 0 pairs (t885).
 - A hidden run at t885: `[models3d] 139 models, 765 962 triangles, 0 failed`.
+
+### The gilet's armhole (turn 1161)
+
+`seat_armholes()` in `build_ped.py` weights the hero's gilet and the skin under it together. Hung on the chest alone, the cloth let an arm held out to a wheel come through it; following the arm fully, it was drawn out into strips.
+Now both go with the arm by at most `GILET_FOLLOWS` (0.36) on the armpit's side, the skin becomes the arm's own 0.026 further down, the weights are evened out over each surface, and the cloth stands off by 0.0016. Outwards of
+|x| = 0.046 to 0.058 the skin is not held back: there the upper arm would cave in.
 
 ## 6. Open points on the peds
 

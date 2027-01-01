@@ -7,7 +7,7 @@
 // REG2_MOCK_DUMP=<prefix> writes what the last frame before the first stop handed over (<prefix>_eye0.ppm, _eye1.ppm,
 // _quad.ppm). REG2_MOCK_LOST=1 answers "no headset connected" to the first three questions. REG2_MOCK_API=gl offers desktop OpenGL
 // only, es OpenGL ES only, vk Vulkan only: that is for the Windows game under Proton, whose OpenXR asks the runtime of Linux for a
-// Vulkan session (tools/vr/mock_proton.sh).
+// Vulkan session (tools/vr/mock_proton.sh). REG2_MOCK_WIDE, _TALL and _HZ: the pixels it recommends for an eye, and its frames a second.
 #include <EGL/egl.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
@@ -63,6 +63,11 @@ XrInstance const kInstance = reinterpret_cast<XrInstance>(0x11);
 int64_t Now()
 {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+int Number(const char* pName, int otherwise)
+{
+    const char* pValue = getenv(pName);
+    return pValue && atoi(pValue) > 0 ? atoi(pValue) : otherwise;
 }
 bool Vulkan()
 {
@@ -162,8 +167,8 @@ XRAPI_ATTR XrResult XRAPI_CALL ViewConfigurationViews(XrInstance, XrSystemId, Xr
     *pCount = 2;
     for (uint32_t i = 0; room >= 2 && i < 2; i++)
     {
-        pOut[i].recommendedImageRectWidth = 900;
-        pOut[i].recommendedImageRectHeight = 1000;
+        pOut[i].recommendedImageRectWidth = Number("REG2_MOCK_WIDE", 900);
+        pOut[i].recommendedImageRectHeight = Number("REG2_MOCK_TALL", 1000);
         pOut[i].maxImageRectWidth = pOut[i].maxImageRectHeight = 4096;
         pOut[i].recommendedSwapchainSampleCount = pOut[i].maxSwapchainSampleCount = 1;
     }
@@ -503,7 +508,7 @@ XRAPI_ATTR XrResult XRAPI_CALL WaitFrame(XrSession, const XrFrameWaitInfo*, XrFr
         return Bad("a second wait with no begin between", XR_ERROR_CALL_ORDER_INVALID);
     }
     static int64_t sNext;
-    const int64_t period = 11111111;
+    const int64_t period = 1000000000 / Number("REG2_MOCK_HZ", 90);
     sNext = sNext + period > Now() ? sNext + period : Now();
     std::this_thread::sleep_for(std::chrono::nanoseconds(sNext - Now()));
     pOut->predictedDisplayTime = Now() + 2 * period;

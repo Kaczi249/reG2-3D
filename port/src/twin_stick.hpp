@@ -26,6 +26,11 @@ void PedControls(Player* pPlayer, Ped* pPed);
 f32 MoveAmount();
 // The player walks with the CLASSIC controls: on foot in a single player's game, not by the move above.
 bool ClassicWalk();
+// A level starts: nothing of the last one's walk and aim is left, or a replay would begin with another than its game did.
+void Start();
+// For a replay's sample (step_input.hpp): the mouse has not moved lately; the touch controls' stick aims.
+bool MouseStill();
+bool TouchAim();
 // At the start of Char::UpdateWalking: true if this step walks along the move, the facing to end with in *pFacing.
 bool Walk(Char* pChar, Ang16* pFacing);
 // In Char::Update, after the velocity along the facing: the walk's velocity is along its own direction, as
@@ -76,6 +81,8 @@ Sprite* VerticalAssist(Ped* pShooter, Object* pBullet);
 Ped* OnFootPlayer();
 // With the HUD.
 void DrawReticle();
+// reG2-3D (turn 1158): where the top-down view's reticle was last drawn, in screen pixels; false when none is shown.
+bool ReticleAt(f32* pX, f32* pY);
 // reG2-3D (turn 1095): the 3D view's reticle is on the screen without AIM held: on foot with the touch controls.
 bool RestingReticle();
 // AIM CAMERA: after Camera::ApplyPanOffset in Camera::UpdateFollowPedCamera, the target moved along the aim.

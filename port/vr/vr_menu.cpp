@@ -614,6 +614,22 @@ PortMenu::Result Draw(f32 scale, f32 left, f32 top)
     const bool moved = port_TakeMouse(&frameX, &frameY, &clicks, &rights, &wheel);
     const f32 x = (frameX - left) / scale, y = (frameY - top) / scale;
     PortMenu::Result result = rights ? GoBack() : PortMenu::kNothing;
+    // reG2-3D (turn 1165): the header's buttons: X closes the menu from any page, the arrow goes back to the home page.
+    // On some headsets the menu button is the system's own, and B is not where one looks for a way out.
+    static bool sLitClose, sLitBack;
+    const bool onClose = PortMenuShell::CloseAt(x, y), onBack = sPage != kHome && PortMenuShell::BackAt(x, y);
+    sLitClose = moved ? onClose : sLitClose;
+    sLitBack = moved ? onBack : sLitBack;
+    if (clicks > 0 && onClose)
+    {
+        sDragging = false;
+        result = PortMenu::kClosed;
+    }
+    else if (clicks > 0 && onBack)
+    {
+        result = GoBack();
+        clicks = 0;
+    }
     if (result == PortMenu::kClosed)
     {
         return result;
@@ -632,8 +648,14 @@ PortMenu::Result Draw(f32 scale, f32 left, f32 top)
         PortMenuShell::Backdrop();
     }
     PortMenuShell::Header(true, false);
+    PortMenuShell::Close(sLitClose);
+    const f32 titleX = PortMenuShell::Left() + (sPage == kHome ? 0.0f : PortMenuShell::kCloseWidth + 14.0f);
+    if (sPage != kHome)
+    {
+        PortMenuShell::BackButton(sLitBack);
+    }
     PortMenu::DrawPageTitle(PortSettings::Translate(sPage == kSettings ? L"VR SETTINGS" : (sPage == kControls ? L"CONTROLS" : L"PAUSE")),
-                            left + PortMenuShell::Left() * scale, top + PortMenuShell::kTitleY * scale, scale);
+                            left + titleX * scale, top + PortMenuShell::kTitleY * scale, scale);
     const bool click = clicks > 0;
     if (sPage == kSettings)
     {

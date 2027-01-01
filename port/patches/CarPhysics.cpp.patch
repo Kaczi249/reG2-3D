@@ -1,0 +1,108 @@
+An angle is a whole number of quarters of a degree here, and what is less than one is dropped: from the turn of a step (and a
+turn of less than 1/256 radian with it), from the angle of the front wheels, from the speed the tyres feel. A key or a stick is
+past that at once, but the steering wheel in a VR player's hands is turned by a few degrees at a time: up to ten of them did
+nothing, and then the car turned by a whole quarter of a degree every step. While such a wheel steers a car, what is left over
+is carried on to the next step (PortVRPlay::SteersFinely, WholeTurn); never in a network game or a replay.
+
+The second thing: with the wheels straight the game turns a car to the road it is on, by up to 25 degrees and at once. It helps
+a key, which knows eight directions; under a wheel held in two hands it was a jerk each time the wheel passed its middle, so it
+is left out while the wheel is held.
+
+--- a/Source/CarPhysics.cpp
++++ b/Source/CarPhysics.cpp
+@@ -27,6 +27,7 @@
+ void port_PadVehicleInput(float* pForward, float* pBackward, float* pSteer);
+ // reG2-3D: VEHICLE HANDLING, the MODERN handling of the player's car
+ #include "../port/src/driving.hpp"
++#include "../port/vr/vr_play.hpp"
+ #endif
+ #if defined(GTA2_PORT)
+ // Port: skid marks drawn between logic steps (SpawnSkidSegment), BLOOD EFFECTS.
+@@ -2906,7 +2907,14 @@
+     if (dt != kFP16Zero_6FE20C)
+     {
+         // 9.6f: Ang16::Fix16_To_Ang16, written out so Normalize is inlined on a register
++#if defined(GTA2_PORT_SDL)
++        // reG2-3D (PLAN-VR): what is less than a quarter of a degree waits for the next step
++        const s32 turned = PortVRPlay::SteersFinely(mpCar) ? PortVRPlay::WholeTurn(0, (dt * mAngVelRad).GetRaw())
++                                                           : (dt * mAngVelRad).GetRaw() / 71;
++        Ang16 delta_theta(static_cast<s16>(turned), static_cast<u8>(0));
++#else
+         Ang16 delta_theta(static_cast<s16>((dt * mAngVelRad).GetRaw() / 71), static_cast<u8>(0));
++#endif
+         this->mTheta = Ang16(mTheta.rValue + delta_theta.rValue).Normalized();
+ 
+         // 9.6f: Fix16_Point operator+= (0x40F680, inlined)
+@@ -2940,6 +2948,17 @@
+     ResetForceAccumulators();
+ 
+     mLinvel1.ApplyDeadZone();
++#if defined(GTA2_PORT_SDL)
++    // reG2-3D (PLAN-VR): a steering wheel in the hands asks for turns smaller than this forgets
++    if (PortVRPlay::SteersFinely(mpCar))
++    {
++        if (mPointingAngRad == kFP16Zero_6FE20C && mAngVelRad.GetRaw() > -4 && mAngVelRad.GetRaw() < 4)
++        {
++            mAngVelRad = kFP16Zero_6FE20C;
++        }
++        return;
++    }
++#endif
+     mAngVelRad = mAngVelRad.ApplyDeadZone_482730(mAngVelRad);
+ }
+ 
+@@ -2976,6 +2995,13 @@
+ 
+         old_pos = local_pos;
+         old_pos.RotateByAngle(mTheta);
++#if defined(GTA2_PORT_SDL)
++        // reG2-3D (PLAN-VR): the tyres feel a slow turn too, or nothing would hold it back
++        if (PortVRPlay::SteersFinely(mpCar))
++        {
++            return Fix16_Point(old_pos.y * mAngVelRad + mLinvel1.x, mLinvel1.y - old_pos.x * mAngVelRad);
++        }
++#endif
+         old_pos += mCm1;
+ 
+         new_pos = local_pos;
+@@ -3209,7 +3235,13 @@
+ 
+         // 9.6f: theta + Fix16_To_Ang16(pointing_ang_rad). Written with the Ang16 ctor directly,
+         // since Normalize is too deep to inline through those helpers
++#if defined(GTA2_PORT_SDL)
++        const s32 wheels = PortVRPlay::SteersFinely(mpCar) ? PortVRPlay::WholeTurn(1, pointing_ang_rad.GetRaw())
++                                                           : pointing_ang_rad.GetRaw() / 71;
++        Ang16 rotation(wheels, 0);
++#else
+         Ang16 rotation(pointing_ang_rad.GetRaw() / 71, 0);
++#endif
+ 
+         return CarPhysics::ApplyDriveForce(point, Ang16(mTheta.rValue + rotation.rValue, 0), point2, front_torque);
+     }
+@@ -3307,7 +3339,12 @@
+     v = kFpPoint6 - mLinvel1.GetLength_inline_5620D0();
+     v = v / (kFpThreePoint8 * kFpPoint6);
+     {
++#if defined(GTA2_PORT_SDL)
++        Ang16 ang(PortVRPlay::SteersFinely(mpCar) ? PortVRPlay::WholeTurn(2, (pointing_ang_rad * v).GetRaw())
++                                                  : (pointing_ang_rad * v).GetRaw() / 71);
++#else
+         Ang16 ang((pointing_ang_rad * v).GetRaw() / 71);
++#endif
+         ang.Normalize_406C20();
+         Ang16 steer(mTheta.rValue - ang.rValue);
+         steer.Normalize_406C20();
+@@ -3460,6 +3497,13 @@
+     Fix16 theta_fp = Ang16::Ang16_to_Fix16(mTheta);
+     gArrowSteerAngVel = kFP16Zero_6FE20C;
+     CarAI* pAi = this->mpCar->mAI;
++#if defined(GTA2_PORT_SDL)
++    // reG2-3D (PLAN-VR): whoever holds the wheel says himself which way the car goes
++    if (PortVRPlay::SteersFinely(mpCar))
++    {
++        return;
++    }
++#endif
+     if ((!pAi || pAi->mBf24.bArrowSteerAssist) && this->mPointingAngRad == kFP16Zero_6FE20C)
+     {
+         if (IsGasPedalPressedEnough())

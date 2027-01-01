@@ -231,63 +231,36 @@ bool SteeringWheel::Update(const Vec hand[2], const bool hold[2], float radius, 
     return took;
 }
 
-float SteerFeel::Update(float angle, float lock, float fast, float dt)
+float SteerFeel::Update(float angle, float lock, float fast, float dt, float play, float calm, float light)
 {
-    const float kPlay = 0.045f; // 2.6 degrees to either side
-    if (dt <= 0.0f || lock <= kPlay)
+    if (dt <= 0.0f || lock <= play)
     {
         return mNow;
     }
-    const float away = fabsf(angle);
-    mTurned = away > (mTurned ? kPlay * 0.6f : kPlay);
-    const float share = Clamp((away - kPlay * 0.6f) / (lock - kPlay * 0.6f), 0.0f, 1.0f);
-    const float to = mTurned ? copysignf(powf(share, 1.35f + 0.45f * Clamp(fast, 0.0f, 1.0f)), angle) : 0.0f;
+    // From the edge of the play on, so that nothing jumps there, and to the whole turn at the stop.
+    const float share = Clamp((fabsf(angle) - play) / (lock - play), 0.0f, 1.0f);
+    // A straight line about the middle, so that a small turn is answered in proportion; steeper towards the stop.
+    const float fine = (0.60f - 0.25f * Clamp(fast, 0.0f, 1.0f)) * calm;
+    float way = share * (fine + (1.0f - fine) * share);
+    if (light > 0.0f)
+    {
+        // Below a hundredth of the way the car does not turn at all: that much comes at the edge of the play. Past it the faster it
+        // goes the more sharply it answers, by nearly a half at full speed: the way there is flatter, and steep only before the stop.
+        const float flat = 1.0f - 0.62f * light * fmaxf(Clamp(fast, 0.0f, 1.0f) - 0.3f, 0.0f);
+        const float sixth = way * way * way * way * way * way;
+        way = fminf(way * flat + (1.0f - flat) * sixth + 0.008f * light * fminf(way / 0.008f, 1.0f) * (1.0f - way), 1.0f);
+    }
+    const float to = copysignf(way, angle);
     const float speed = fabsf(angle - mWas) / (lock * dt);
     mWas = angle;
     mSlow += (fminf(speed, 4.0f) - mSlow) * (1.0f - expf(-dt / 0.05f));
-    const float ease = 0.13f - 0.09f * Clamp(mSlow / 1.2f, 0.0f, 1.0f);
+    const float ease = (0.060f - 0.030f * Clamp(mSlow / 1.2f, 0.0f, 1.0f)) * (1.0f + 0.25f * light); // it jerks straight otherwise
     // From the middle to the stop in a third of a second at the soonest, half a second at full speed; back twice as fast.
     const bool returning = fabsf(to) < fabsf(mNow) && to * mNow >= 0.0f;
     const float most = (returning ? 6.0f : 3.0f - Clamp(fast, 0.0f, 1.0f)) * dt;
     mNow += Clamp((to - mNow) * (1.0f - expf(-dt / ease)), -most, most);
-    mNow = to == 0.0f && fabsf(mNow) < 0.004f ? 0.0f : mNow;
+    mNow = to == 0.0f && fabsf(mNow) < 0.002f ? 0.0f : mNow;
     return mNow;
-}
-
-float SteerPush::Update(float wanted, float turning, bool rolls, float dt)
-{
-    const float side = wanted > 0.0f ? 1.0f : (wanted < 0.0f ? -1.0f : 0.0f);
-    if (side == 0.0f)
-    {
-        Reset();
-        return 0.0f;
-    }
-    const bool still = fabsf(turning) < 1.0f / 256.0f;
-    if (side != mSide)
-    {
-        mPush = 0.0f;
-        mSide = side;
-    }
-    const float least = kLeast + (1.0f - kLeast) * fminf(fabsf(wanted), 1.0f);
-    if (mPush == 0.0f && still && rolls)
-    {
-        mPush = 0.26f; // what sets most cars turning; one that needs more gets it
-        mAge = 0.0f;
-    }
-    if (mPush > 0.0f)
-    {
-        mAge += dt;
-        if (still)
-        {
-            mPush = fminf(mPush + 0.8f * dt, 0.5f);
-        }
-        else if (mAge > 0.10f)
-        {
-            mPush = 0.0f;
-        }
-        mPush = rolls ? mPush : 0.0f;
-    }
-    return side * fmaxf(least, mPush);
 }
 
 void BrakeLever::Reset()
@@ -1179,5 +1152,56 @@ Vec Leash(const Vec& middle, const Vec& head, float reach)
     }
     const Vec by = Scale(off, (length - reach) / length);
     return {middle.x + by.x, middle.y, middle.z + by.z};
+}
+
+bool EyeScale::Update(float gpuMs, float cpuMs, float periodMs)
+{
+    if (gpuMs <= 0.0f || gpuMs > 200.0f || periodMs < 4.0f || periodMs > 40.0f)
+    {
+        return false;
+    }
+    mGpu += gpuMs;
+    mCpu += cpuMs;
+    mFrames++;
+    mFor += fmaxf(periodMs, gpuMs);
+    if (mFor < 1000.0f)
+    {
+        return false;
+    }
+    const float gpu = mGpu / static_cast<float>(mFrames), cpu = mCpu / static_cast<float>(mFrames), was = mScale;
+    const float window = mFor;
+    mGpu = mCpu = mFor = 0.0f;
+    mFrames = 0;
+    // The pixels go with the square of the side. A fifth of the frame is left for the headset's own work on the same card.
+    const auto fit = [&](float share) { return floorf(mScale * sqrtf(share * periodMs / gpu) * 20.0f + 0.01f) / 20.0f; };
+    if (gpu > 0.86f * periodMs)
+    {
+        mCalm = 0.0f;
+        // A card that waits for the processor is not relieved by fewer pixels.
+        if (cpu < 0.9f * gpu)
+        {
+            mScale = Clamp(fminf(fit(0.76f), mScale - 0.05f), kLeast, 1.0f);
+        }
+        if (mRaised && mScale < was)
+        {
+            mWait = fminf(mWait * 2.0f, 60000.0f);
+        }
+        mRaised = false;
+    }
+    else if (mScale < 1.0f && fit(0.76f) > mScale + 0.04f)
+    {
+        mCalm += window;
+        if (mCalm >= mWait)
+        {
+            mCalm = 0.0f;
+            mScale = fminf(mScale + 0.05f, 1.0f);
+            mRaised = true;
+        }
+    }
+    else
+    {
+        mCalm = 0.0f;
+    }
+    return mScale != was;
 }
 } // namespace PortVR

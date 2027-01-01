@@ -1,0 +1,110 @@
+Not a fault of the original's, one of the port's: its view box (Camera::mViewBounds) is wider than the original's 4:3, and
+people, traffic and a gang member's own car are put just outside it. In a level's first six seconds the game's steps get
+the original's box, so that the scripts' openings go as they were staged (port/src/opening.hpp). UpdateBoundaries() makes
+it while a PortOpening::OriginalBox is alive, and the mouse's aim does not move the camera's target meanwhile.
+
+--- a/Source/Camera.cpp
++++ b/Source/Camera.cpp
+@@ -15,6 +15,9 @@
+ // reG2-3D: the behind-the-back view stretches the view box (ViewBoundsReach).
+ #include "../port/src/net_hooks.hpp"
+ #include "../port/3D/frame3d.hpp"
++#include "../port/src/opening.hpp"
++#include "Player.hpp"
++#include "rng.hpp"
+ #include <math.h>
+ #endif
+ 
+@@ -435,6 +438,53 @@
+     return 0;
+ }
+ 
++#if defined(GTA2_PORT)
++// reG2-3D: a level's opening sees the original's box (port/src/opening.hpp)
++static s32 sOriginalBoxes;
++
++bool PortOpening::Running()
++{
++    return !gPortAfterPlayersHook && gpRng && gpRng->get_cur_rng() < 180;
++}
++
++bool PortOpening::Boxed()
++{
++    return sOriginalBoxes > 0;
++}
++
++static void RefreshPlayersBoundaries()
++{
++    for (s32 i = 0; i < gGame_0x40->mNumPlayers; i++)
++    {
++        Player* pPlayer = gGame_0x40->mPlayers[i];
++        if (pPlayer && pPlayer->mInUse)
++        {
++            pPlayer->mGameCamera.RefreshBoundaries();
++            if (pPlayer->mAuxCamActive)
++            {
++                pPlayer->mAuxGameCamera.RefreshBoundaries();
++            }
++        }
++    }
++}
++
++PortOpening::OriginalBox::OriginalBox(bool on) : mOn(on && !gPortAfterPlayersHook)
++{
++    if (mOn && sOriginalBoxes++ == 0)
++    {
++        RefreshPlayersBoundaries();
++    }
++}
++
++PortOpening::OriginalBox::~OriginalBox()
++{
++    if (mOn && --sOriginalBoxes == 0)
++    {
++        RefreshPlayersBoundaries();
++    }
++}
++#endif
++
+ // https://decomp.me/scratch/YoPmg Is mScreenScale really a Fix16_Point ?
+ MATCH_FUNC(0x435B90)
+ void Camera::UpdateBoundaries()
+@@ -448,8 +498,16 @@
+     mScreenScale.y = Fix16(640) * zoom;
+ 
+     Fix16 v = (kFpSeven_676838 + mCurPos.mZ) * (kOne_67681C / zoom) * kFpHalf_67671C;
++    const bool original = PortOpening::Boxed(); // reG2-3D: the original's 4:3 box, without CAMERA ZOOM
++    if (original)
++    {
++        v = (kFpSeven_676838 + mCurPos.mZ) * (kOne_67681C / mCurPos.mZoom) * kFpHalf_67671C;
++    }
+     const Fix16 v_4_3 = v;
+-    v = v_4_3 * Fix16(mScreenPxWidth) / Fix16(width_4_3);
++    if (!original)
++    {
++        v = v_4_3 * Fix16(mScreenPxWidth) / Fix16(width_4_3);
++    }
+ #else
+     mScreenScale.x = Fix16(mScreenPxWidth) * mCurPos.mZoom;
+     mScreenScale.y = Fix16(640) * mCurPos.mZoom;
+@@ -479,7 +537,7 @@
+ 
+ #if defined(GTA2_PORT)
+     // Port: widescreen, the view's half height from the 4:3 width above, not three quarters of the screen's width.
+-    v = v_4_3 * Fix16(mScreenPxHeight) / Fix16(width_4_3);
++    v = original ? v_4_3 * kFpThreeQuarters_6768E0 : v_4_3 * Fix16(mScreenPxHeight) / Fix16(width_4_3);
+ #else
+     v *= kFpThreeQuarters_6768E0;
+ #endif
+@@ -774,7 +832,10 @@
+             zoom = PortCarCameraZoom(zoom);
+         }
+         // Port: TWIN STICK's AIM CAMERA moves the camera's target toward the aim on foot.
+-        PortTwinStick::AimCamera(this, pPed, xpos, ypos);
++        if (!PortOpening::Running()) // reG2-3D: the opening's box stays round the player
++        {
++            PortTwinStick::AimCamera(this, pPed, xpos, ypos);
++        }
+ #endif
+         SetPendingTarget(xpos, ypos, zposToUse, zoom);
+     }

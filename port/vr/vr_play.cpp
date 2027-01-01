@@ -21,6 +21,7 @@
 #include "input_bits.hpp"
 #include "models3d_draw.hpp"
 #include "modmenu.hpp"
+#include "particles.hpp"
 #include "pause_menu.hpp"
 #include "radio_dial.hpp"
 #include "saves.hpp"
@@ -111,7 +112,6 @@ int sBlowSteps;          // the steps a blow still holds the attack down
 StickTurn sTurn;
 SteeringWheel sSteer;
 SteerFeel sFeel;
-SteerPush sPush;
 float sWheels;           // what the front wheels get of the steering wheel, -1 (right) .. 1 (left)
 bool sByWheel;           // the wheel steers, else the stick
 struct Still
@@ -183,6 +183,53 @@ int sFlashCount;
 bool sNearHolster[2], sNearThing[2];
 bool sGrab[2];           // a hand closed on something in the street, for the next step
 float sGrabAt[2][3];
+// The phones whose hooks the last frame drew, and the receiver he holds.
+struct Phone
+{
+    int mId = 0;
+    Vec mHook; // in the level
+    bool mRings = false;
+};
+Phone sPhones[32];
+bool sPhoneRang[32];      // for the log
+int sPhoneCount;
+struct Call
+{
+    int mHand = -1; // -1: no receiver is off its hook
+    int mId = 0;
+    Vec mMouth;     // the lower end of the receiver, in the level
+    float mAtEar = 0.0f;
+    bool mAnswer = false; // for the next step
+};
+Call sCall;
+bool sAnswering;         // the game's touch of the phone comes from the hand
+bool sSqueezed[2];       // the grips as they are: sGrip leaves out the hand that holds a receiver
+// A cigarette, lit with the grip at the mouth; the hand's trigger draws on it, letting go of the grip throws it away.
+struct Cigarette
+{
+    int mHand = -1;       // -1: he has none
+    float mAge = 0.0f;    // since it was lit
+    bool mAtMouth = false;
+    bool mDraws = false;  // the trigger is pulled at the mouth
+    float mBreath = 0.0f; // seconds of smoke he has drawn in
+    Vec mLit;             // its two ends, in the level
+};
+Cigarette sSmoke;
+float sExhale;           // seconds of breath still to go
+Falling sStub;           // the one thrown away
+struct Puff
+{
+    Vec mAt, mSpeed;
+    float mAge = 0.0f, mLife = 0.0f, mFrom = 0.0f, mTo = 0.0f, mThick = 0.0f, mTurn = 0.0f;
+    int mPicture = 0;
+};
+Puff sPuffs[96];
+// The hand is taken: its grip and its trigger are not for anything else.
+bool Holds(int hand)
+{
+    return sCall.mHand == hand || sSmoke.mHand == hand;
+}
+const float kReceiverHalf = 0.10f; // metres from the fist to the middle of either cup
 bool sAtRadio, sRadioHeld, sAtBrake, sBrake;
 float sBrakeFrom;
 BrakeLever sLever;       // the handbrake's lever, where the vehicle has one
@@ -325,34 +372,75 @@ bool PieOpen()
     return PortWeaponWheel::Open() || PortRadioDial::Open();
 }
 
-// The next weapon of a holster after the one in the hand; the fists once there is no other.
-int NextOf(Player* p, const int* pTypes, int count, int now)
+// The places of ALL ON THE BODY: what hangs at each, and which of it the hand gets, the one it had there last.
+struct Place
 {
-    int at = -1;
-    for (int i = 0; i < count; i++)
+    Holster mAt;
+    int mCount;
+    int mTypes[6];
+    int mLast;
+};
+Place sPlaces[] = {
+    {kHipRight, 2, {weapon_type::pistol, weapon_type::dual_pistol}, -1},
+    {Holster::kBack, 6, {weapon_type::smg, weapon_type::silence_smg, weapon_type::shotgun, weapon_type::rocket, weapon_type::flamethrower, weapon_type::shocker}, -1},
+    {kChest, 2, {weapon_type::grenade, weapon_type::molotov}, -1},
+    {kHipLeft, 1, {weapon_type::electro_batton}, -1},
+};
+
+Place* PlaceOf(int weapon)
+{
+    for (Place& place : sPlaces)
     {
-        at = pTypes[i] == now ? i : at;
-    }
-    for (int step = 1; step <= count; step++)
-    {
-        const int type = pTypes[(at + step + count) % count];
-        if (type != now && p->mWeapons[type] && p->mWeapons[type]->HasAmmo())
+        for (int i = 0; i < place.mCount; i++)
         {
-            return type;
+            if (place.mTypes[i] == weapon)
+            {
+                return &place;
+            }
         }
     }
-    return at >= 0 ? -1 : -2;
+    return nullptr;
+}
+
+// -2: nothing hangs there.
+int WeaponAt(const Player* p, const Place& place)
+{
+    const auto has = [p](int type) { return type >= 0 && p->mWeapons[type] && p->mWeapons[type]->HasAmmo(); };
+    int found = has(place.mLast) ? place.mLast : -2;
+    for (int i = 0; found < 0 && i < place.mCount; i++)
+    {
+        found = has(place.mTypes[i]) ? place.mTypes[i] : -2;
+    }
+    return found;
+}
+
+// GRIP: HOLD, the gun is in the hand only while it is squeezed. Not in a network game (OneGun).
+bool HoldToKeep()
+{
+    return PortSettings::VrGripHold() && !IsNetworkGame() && sView == kViewEyes;
+}
+
+// The gun in the hand goes back to where it hangs, at the next step.
+void PutAway()
+{
+    if (OneGun())
+    {
+        sCarryAsk = kAskStow;
+        return;
+    }
+    sDraw = -1;
+    sSinceDraw = 0.0f;
+    Buzz(1, 0.55f, 0.05f);
 }
 
 // Whether a hand is where the gun hangs.
 bool AtGun(int hand)
 {
     const Holster at = HolsterAt(sRig.mHand[hand].mGrip.mAt, sRig.mHead, sBodyYaw);
-    return at == kBack || at == kHipRight;
+    return at == Holster::kBack || at == kHipRight;
 }
 
-// What lies in the street that a hand can take: a pickup within its reach, lower than the hand or as high, and a phone
-// that rings.
+// What lies in the street that a hand can take: a pickup within its reach, lower than the hand or as high.
 Object* InReach(const float at[3])
 {
     if (!gObject_2C_Pool)
@@ -369,15 +457,13 @@ Object* InReach(const float at[3])
             continue;
         }
         const int model = object.mModel;
-        const bool phone = model == objects::blue_phone_164 || model == objects::red_phone_177 ||
-                           model == objects::yellow_phone_179 || model == objects::green_phone_181;
-        if (!phone && model != objects::secret_token_266 && !object.IsPickup())
+        if (model != objects::secret_token_266 && !object.IsPickup())
         {
             continue;
         }
         const float dx = object.mSprite->mXy.x.ToFloat() - at[0], dy = object.mSprite->mXy.y.ToFloat() - at[1];
         const float above = at[2] - object.mSprite->mZpos.ToFloat();
-        // A booth holds the hand off, and what turns over the pavement is as large as a dustbin.
+        // What turns over the pavement is as large as a dustbin.
         const float away = sqrtf(dx * dx + dy * dy) / 0.28f;
         if (away < best && above > -0.08f && above < 0.38f)
         {
@@ -401,11 +487,6 @@ Object* InReach(const float at[3])
 
 void ReachForHolster()
 {
-    static const int kHip[] = {weapon_type::pistol, weapon_type::dual_pistol};
-    static const int kLongs[] = {weapon_type::smg, weapon_type::silence_smg, weapon_type::shotgun,
-                                 weapon_type::rocket, weapon_type::flamethrower, weapon_type::shocker};
-    static const int kThrown[] = {weapon_type::grenade, weapon_type::molotov};
-    static const int kBaton[] = {weapon_type::electro_batton};
     Player* p = Local();
     if (!p || !p->mPlayerPed)
     {
@@ -420,26 +501,20 @@ void ReachForHolster()
         }
         return;
     }
+    // At its own place the gun in the hand is put away (with GRIP: HOLD as the hand lets go), at another one it is changed
+    // for what hangs there. Which of several guns hangs there is the weapon wheel's to say: the last one in the hand.
     const int now = WeaponInHand(p);
+    const Holster at = HolsterAt(sRig.mHand[1].mGrip.mAt, sRig.mHead, sBodyYaw);
+    const Place* pOwn = PlaceOf(now);
     int want = -2;
-    switch (HolsterAt(sRig.mHand[1].mGrip.mAt, sRig.mHead, sBodyYaw))
+    for (const Place& place : sPlaces)
     {
-        case kHipRight:
-            want = NextOf(p, kHip, 2, now);
-            break;
-        case kBack:
-            want = NextOf(p, kLongs, 6, now);
-            break;
-        case kChest:
-            want = NextOf(p, kThrown, 2, now);
-            break;
-        case kHipLeft:
-            want = NextOf(p, kBaton, 1, now);
-            break;
-        default:
-            return;
+        if (place.mAt == at)
+        {
+            want = &place != pOwn ? WeaponAt(p, place) : (HoldToKeep() ? -2 : -1);
+        }
     }
-    if (sDbg)
+    if (sDbg && at != kNoHolster)
     {
         fprintf(stderr, "[vr] holster: weapon %d for %d\n", want, now);
     }
@@ -471,44 +546,51 @@ void LetFall(const Vec& at, const Vec& speed)
     sFalling.mTop = level(WayInLevel(Turn(gun.mTurn, {0.0f, 1.0f, 0.0f})));
 }
 
-void Fall(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
+bool FallStep(Falling* pFalling, const Scene& scene, float lies, float outAt[3], float outAhead[3], float outTop[3])
 {
-    if (sFalling.mModel < 0)
+    Falling& thing = *pFalling;
+    if (thing.mModel < 0)
     {
-        return;
+        return false;
     }
-    sFalling.mAge += scene.mDt;
-    if (!sFalling.mLies)
+    thing.mAge += scene.mDt;
+    if (!thing.mLies)
     {
-        sFalling.mSpeed.z -= 9.8f * kCellsPerMetre * scene.mDt;
-        const Vec next = Add(sFalling.mAt, Scale(sFalling.mSpeed, scene.mDt));
+        thing.mSpeed.z -= 9.8f * kCellsPerMetre * scene.mDt;
+        const Vec next = Add(thing.mAt, Scale(thing.mSpeed, scene.mDt));
         const float place[3] = {next.x, next.y, next.z};
-        if (sFalling.mAge > 0.10f && scene.mSolid && scene.mSolid(place, 0.006f) != kFree)
+        if (thing.mAge > 0.10f && scene.mSolid && scene.mSolid(place, 0.006f) != kFree)
         {
-            sFalling.mLies = true; // on its side
-            const Vec flat = {sFalling.mAhead.x, sFalling.mAhead.y, 0.0f};
-            sFalling.mTop = Length(flat) > 0.05f ? Unit(flat) : Vec{1.0f, 0.0f, 0.0f};
-            sFalling.mAhead = {-sFalling.mTop.y, sFalling.mTop.x, 0.0f};
+            thing.mLies = true; // on its side
+            const Vec flat = {thing.mAhead.x, thing.mAhead.y, 0.0f};
+            thing.mTop = Length(flat) > 0.05f ? Unit(flat) : Vec{1.0f, 0.0f, 0.0f};
+            thing.mAhead = {-thing.mTop.y, thing.mTop.x, 0.0f};
         }
         else
         {
-            sFalling.mAt = next;
+            thing.mAt = next;
         }
     }
-    if (sFalling.mAge > 6.0f)
+    if (thing.mAge > lies)
     {
-        sFalling.mModel = -1;
-        return;
+        thing.mModel = -1;
+        return false;
     }
-    const Vec* pFrom[3] = {&sFalling.mAt, &sFalling.mAhead, &sFalling.mTop};
-    float* pTo[3] = {pBody->mLooseAt, pBody->mLooseAhead, pBody->mLooseTop};
+    const Vec* pFrom[3] = {&thing.mAt, &thing.mAhead, &thing.mTop};
+    float* pTo[3] = {outAt, outAhead, outTop};
     for (int i = 0; i < 3; i++)
     {
         pTo[i][0] = pFrom[i]->x;
         pTo[i][1] = pFrom[i]->y;
         pTo[i][2] = pFrom[i]->z;
     }
-    pBody->mLoose = sFalling.mModel;
+    return true;
+}
+
+void Fall(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
+{
+    pBody->mLoose = FallStep(&sFalling, scene, 6.0f, pBody->mLooseAt, pBody->mLooseAhead, pBody->mLooseTop) ? sFalling.mModel : -1;
+    pBody->mStub = FallStep(&sStub, scene, 12.0f, pBody->mStubAt, pBody->mStubAhead, pBody->mStubTop) ? sStub.mModel : -1;
 }
 
 // The gun he holds, as the magazine's place in it goes by it, and where the middle of a magazine that is in it is.
@@ -559,6 +641,28 @@ void WorkMagazine()
 {
     const Controller& left = sRig.mHand[0];
     const int weapon = WeaponInHand(Local());
+    if (Pair() && Reload() != kReloadAuto && left.mOn && sRig.mHand[1].mOn)
+    {
+        // Both hands are taken: the two guns brought down to the belt load themselves there. Once each time, so that arms
+        // that hang down with full guns do nothing; empty ones load there without being lifted first.
+        static bool sWasUp = true;
+        const auto down = [](int hand) { return AtBelt(sRig.mHand[hand].mGrip.mAt, sRig.mHead, sBodyYaw); };
+        const bool both = down(0) && down(1);
+        const int before = sMagazine.Rounds();
+        if (both && (sWasUp || before <= 0) && sMagazine.Eject(kReloadSimple))
+        {
+            if (sDbg)
+            {
+                fprintf(stderr, "[vr] both guns load at the belt, %d rounds were in\n", before);
+            }
+            Buzz(0, 0.7f, 0.06f);
+            Buzz(1, 0.7f, 0.06f);
+        }
+        sWasUp = !both;
+        sPulling = false;
+        sGuide = 0.0f;
+        return;
+    }
     if (Reload() != kReloadManual || MagazineSize(weapon) <= 0 || !left.mOn || !sRig.mHand[1].mOn)
     {
         sMagazine.Drop();
@@ -699,6 +803,34 @@ void HoldThrown(int weapon, float dt)
     }
 }
 
+Vec Mouth()
+{
+    return Add(sRig.mHead.mAt, Turn(sRig.mHead.mTurn, {0.0f, -0.08f, -0.05f}));
+}
+
+// The hand that closes now is an empty one at the mouth.
+bool MayLight(int hand)
+{
+    const Controller& c = sRig.mHand[hand];
+    if (InMenu() || PieOpen() || sView != kViewEyes || sSmoke.mHand >= 0 || sCall.mHand == hand || Length(Sub(c.mGrip.mAt, Mouth())) > 0.14f)
+    {
+        return false;
+    }
+    if (sInCar)
+    {
+        return !sSteer.Held(hand) && sLever.Hand() != hand;
+    }
+    const int weapon = WeaponInHand(Local());
+    return hand == 0 ? !sMagazine.InHand() && !sTwoHands && weapon != weapon_type::dual_pistol
+                     : weapon != weapon_type::electro_batton && (IsBlow(weapon) || !sRig.mHand[0].mOn);
+}
+
+// Its trigger draws on the cigarette, so it is not the pedal.
+bool DrawsWith(int hand)
+{
+    return sSmoke.mHand == hand && sSmoke.mDraws;
+}
+
 // The edges of what is held and pressed, once for each of the headset's frames.
 void Poll(float dt)
 {
@@ -712,9 +844,21 @@ void Poll(float dt)
     for (int hand = 0; hand < 2; hand++)
     {
         const Controller& c = sRig.mHand[hand];
-        const bool grip = c.mOn && c.mInput.mSqueeze > (sGrip[hand] ? 0.35f : 0.60f);
-        sGripNew[hand] = grip && !sGrip[hand];
-        sGripOff[hand] = !grip && sGrip[hand];
+        const bool was = sSqueezed[hand];
+        sSqueezed[hand] = c.mOn && c.mInput.mSqueeze > (was ? 0.35f : 0.60f);
+        if (sSqueezed[hand] && !was && MayLight(hand))
+        {
+            sSmoke = Cigarette();
+            sSmoke.mHand = hand;
+            Buzz(hand, 0.5f, 0.06f);
+            if (sDbg)
+            {
+                fprintf(stderr, "[vr] the %s hand lights a cigarette\n", hand ? "right" : "left");
+            }
+        }
+        const bool grip = sSqueezed[hand] && !Holds(hand);
+        sGripNew[hand] = grip && !was;
+        sGripOff[hand] = !grip && sGrip[hand] && !Holds(hand);
         sGrip[hand] = grip;
         const bool trigger = sTrigger[hand];
         sTrigger[hand] = c.mInput.mTrigger > (trigger ? 0.40f : 0.60f);
@@ -812,14 +956,22 @@ void Poll(float dt)
     {
         ReachForHolster();
     }
-    else if (sGripOff[1] && OneGun() && PortSettings::VrGripHold() && sCarry.Drawn())
+    else if (sGripOff[1] && HoldToKeep() && (OneGun() ? sCarry.Drawn() : WeaponInHand(Local()) >= 0))
     {
         // Thrown by the grip it has to leave the hand first.
         sThrowStow = sThrowSteps > 0;
-        sCarryAsk = sThrowStow ? kAskNothing : kAskStow;
+        if (!sThrowStow)
+        {
+            PutAway();
+        }
+    }
+    if (Place* pPlace = PlaceOf(WeaponInHand(Local())))
+    {
+        pPlace->mLast = WeaponInHand(Local());
     }
     // He cannot see behind his back: a tick says that the hand has found the gun, or the place for it.
-    const bool atGun = OneGun() && sCarry.Weapon() >= 0 && AtGun(1);
+    const bool atGun = OneGun() ? sCarry.Weapon() >= 0 && AtGun(1)
+                                : Local() && HolsterAt(sRig.mHand[1].mGrip.mAt, sRig.mHead, sBodyYaw) == Holster::kBack && WeaponAt(Local(), sPlaces[1]) >= 0;
     if (atGun && !sNearHolster[1])
     {
         Buzz(1, 0.25f, 0.02f);
@@ -832,7 +984,7 @@ void Poll(float dt)
         const Vec away = Sub(c.mGrip.mAt, Add(sRig.mHead.mAt, {0.0f, -0.25f, 0.0f}));
         // A hand that comes back from the holster strikes nobody. With a gun drawn only a real blow counts, not the gun
         // coming up or a hand on its way to it.
-        const bool busy = (hand == 1 && sSinceDraw < 0.5f) ||
+        const bool busy = Holds(hand) || (hand == 1 && sSinceDraw < 0.5f) ||
                           (weapon >= 0 && weapon != weapon_type::electro_batton &&
                            (sSinceDraw < 0.7f || sGrip[hand] || sTrigger[hand] || Length(c.mSpeed) < 2.6f));
         sHardestAge[hand] += dt;
@@ -858,7 +1010,7 @@ void Poll(float dt)
         }
         // A greeting: the empty open hand beside the head.
         const Vec beside = Turn(Inverse(YawTurn(YawOf(sRig.mHead.mTurn))), Sub(c.mGrip.mAt, sRig.mHead.mAt));
-        sWaves[hand] = sWaving[hand].Update(beside.x, c.mOn && !sGrip[hand] && !sTrigger[hand] && (hand == 0 || weapon < 0) && beside.y > -0.22f &&
+        sWaves[hand] = sWaving[hand].Update(beside.x, c.mOn && !Holds(hand) && !sGrip[hand] && !sTrigger[hand] && (hand == 0 || weapon < 0) && beside.y > -0.22f &&
                                                           beside.z < 0.05f, dt);
     }
     const float speed = Length(sRig.mHand[1].mSpeed);
@@ -1048,12 +1200,14 @@ void PullLever(const Scene& scene, const Vec& right, PortModels3DDraw::OwnBody* 
 // bump, and steered. So the turn is measured on a wheel that comes after the drawn one slowly while a hand holds it.
 void StillWheel(const Vec& hub, const Vec& axis, const Vec& up, const Vec& right, float dt)
 {
-    if (!sStill.mOn || !sSteer.AnyHeld() || Length(Sub(hub, sStill.mHub)) > 0.07f || Dot(up, sStill.mUp) < 0.94f)
+    if (!sStill.mOn || !sSteer.AnyHeld() || Length(Sub(hub, sStill.mHub)) > 0.30f || Dot(up, sStill.mUp) < 0.70f)
     {
         sStill = {hub, axis, up, right, true};
         return;
     }
-    const float k = 1.0f - expf(-dt / 1.0f);
+    // Far off it comes sooner, but never at one stroke: that turned the wheel under the hands.
+    const bool away = Length(Sub(hub, sStill.mHub)) > 0.07f || Dot(up, sStill.mUp) < 0.94f;
+    const float k = 1.0f - expf(-dt / (away ? 0.25f : 1.0f));
     const auto after = [k](const Vec& now, const Vec& to) { return Add(now, Scale(Sub(to, now), k)); };
     sStill.mHub = after(sStill.mHub, hub);
     sStill.mAxis = Unit(after(sStill.mAxis, axis));
@@ -1370,27 +1524,37 @@ void PlacePie(float dt)
 // What the wheel in the hands gives the car.
 void Steer(const Scene& scene)
 {
-    sByWheel = scene.mInCar && sView == kViewEyes && (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f);
+    sByWheel = scene.mInCar && sView == kViewEyes && (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f || (sDbg && getenv("REG2_VR_FAKE_WHEEL")));
     if (!sByWheel)
     {
         sFeel.Reset();
-        sPush.Reset();
         sWheels = 0.0f;
         return;
     }
     Player* p = Local();
     Car* pCar = p && p->mPlayerPed ? p->mPlayerPed->get_car() : nullptr;
     const CarPhysics* pBody = pCar ? pCar->mPhysics : nullptr;
-    float speed = 0.0f, turning = 0.0f;
+    float speed = 0.0f;
     if (pBody)
     {
         const float x = pBody->mLinvel1.x.ToFloat(), y = pBody->mLinvel1.y.ToFloat();
         speed = sqrtf(x * x + y * y);
-        turning = pBody->mAngVelRad.ToFloat();
     }
     // Cells a step: 0.06 is a crawl, 0.22 as fast as most cars go.
-    const float asked = -sFeel.Update(sSteer.Angle(), sSteer.Lock(), (speed - 0.06f) / 0.16f, scene.mDt);
-    sWheels = PortDriving::Modern() ? asked : sPush.Update(asked, turning, speed > 0.01f, scene.mDt);
+    float angle = sSteer.Angle();
+    if (const char* pTest = sDbg ? getenv("REG2_VR_FAKE_WHEEL") : nullptr)
+    {
+        angle = static_cast<float>(atof(pTest)) * 0.01745329f; // the test's, in degrees
+    }
+    // At the same angle of the front wheels and the same speed these turn a quarter more than the others (measured at 30 degrees
+    // of the wheel): the two Land Roamers and the Truck Cab. And a smaller rim turns further for the same way of the hand.
+    const s32 model = pCar ? pCar->mCarInfoIdx : -1;
+    // The Schmidt (turn 1174) weighs half of what the others do and has a curve of its own (SteerFeel's `light`).
+    const float light = model == 36 ? 1.0f : 0.0f;
+    float calm = model == 22 || model == 30 || model == 63 ? 0.75f : 1.0f;
+    calm *= fmaxf(0.7f, fminf(sCabin.mRadius / 0.044f, 1.0f));
+    sWheels = -sFeel.Update(angle, sSteer.Lock(), (speed - 0.06f) / 0.16f, scene.mDt,
+                            static_cast<float>(PortSettings::VrWheelDead()) * 0.01745329f, calm, light);
 }
 } // namespace
 
@@ -1411,6 +1575,7 @@ void LetGo()
     sMagazine.Drop();
     sPulling = false;
     sFalling.mModel = -1;
+    sCall = Call();
 }
 
 // The frame's part from outside (VIEW behind the back and from above): the right stick turns the view behind him, and the
@@ -1429,8 +1594,15 @@ float Outside(const Scene& scene)
                             1.2f * static_cast<float>(PortSettings::VrTurnSpeed()));
         turning = snap == 0 && turn != 0.0f;
     }
-    const Vec middle = Leash({0.0f, 0.0f, 0.0f}, sRig.mHead.mAt, behind ? 0.30f : 0.55f);
-    if (middle.x != 0.0f || middle.z != 0.0f)
+    Vec middle = Leash({0.0f, 0.0f, 0.0f}, sRig.mHead.mAt, behind ? 0.30f : 0.10f);
+    if (!behind)
+    {
+        // From above the player's room lies on its back, and his standing up or sitting down moved the eyes along the street: the
+        // height is on the leash too, and the eyes stay over the character.
+        const float up = sRig.mHead.mAt.y;
+        middle.y = up > 0.10f ? up - 0.10f : (up < -0.10f ? up + 0.10f : 0.0f);
+    }
+    if (middle.x != 0.0f || middle.y != 0.0f || middle.z != 0.0f)
     {
         MoveOrigin(middle, 0.0f);
         ReadHands(&sRig);
@@ -1451,6 +1623,30 @@ float Outside(const Scene& scene)
 }
 } // namespace
 
+// A message that has come up over the wrist is felt there: two short shakes.
+static void TellMessage()
+{
+    static const Hud_BriefEntry* spLast;
+    static Uint64 sSecond;
+    const Hud_BriefEntry* pNow = gHud_2B00 ? gHud_2B00->mBrief.mCurrBriefs : NULL;
+    const Uint64 now = SDL_GetTicks();
+    if (pNow != spLast)
+    {
+        spLast = pNow;
+        sSecond = 0;
+        if (pNow && !HudAhead())
+        {
+            Buzz(0, 0.7f, 0.09f);
+            sSecond = now + 220;
+        }
+    }
+    if (sSecond && now >= sSecond)
+    {
+        sSecond = 0;
+        Buzz(0, 0.7f, 0.09f);
+    }
+}
+
 float BeginFrame(const Scene& scene)
 {
     if (!Running())
@@ -1459,7 +1655,10 @@ float BeginFrame(const Scene& scene)
     }
     // From outside the character is in the middle: the HUD hangs wider, round him.
     SetHud((scene.mView == kViewEyes ? 1.9f : 2.7f) * PortSettings::VrHudSize() * 0.01f, PortSettings::VrHudAway() * 0.1f);
+    // In the first-person view nothing hangs before the eyes but what waits for an answer, and the words of his end.
+    SetHudAhead(scene.mView != kViewEyes || PortSettings::VrMessagesAhead() || InMenu() || PortRadioDial::Open() || sAway);
     SetBuzz(PortSettings::VrRumble() * 0.01f);
+    TellMessage();
     SetHeight(scene.mView == kViewEyes ? PortSettings::VrHeight() * 0.01f : 0.0f);
     Poll(scene.mDt);
     sCabinAge += sCabinAge < 1000 ? 1 : 0;
@@ -1481,6 +1680,7 @@ float BeginFrame(const Scene& scene)
         sDraw = -2;
         sThrowStow = sPinTrigger = sPinGrip = sPutAway = false;
         sPutAwayWeapon = -1;
+        sSmoke = Cigarette();
         if (sDbg)
         {
             fprintf(stderr, "[vr] view %d\n", sView);
@@ -1868,6 +2068,184 @@ void ForThings()
     }
 }
 
+// The phones: a hand that closes on a receiver takes it off the hook; at the ear of a phone that rings it answers. Let go of,
+// or taken further than its cord goes, it is back on the hook.
+void ForReceivers(const Scene& scene, PortModels3DDraw::OwnBody* pBody, bool armed)
+{
+    static bool sNear[2];
+    const float kCord = 0.36f; // cells from the hook: a metre and a half
+    const bool may = !scene.mInCar && !scene.mBoarding && !scene.mDown && !IsNetworkGame() && !PortSaves::Replaying();
+    if (sCall.mHand >= 0)
+    {
+        const int hand = sCall.mHand;
+        const Phone* pPhone = nullptr;
+        for (int i = 0; i < sPhoneCount; i++)
+        {
+            pPhone = sPhones[i].mId == sCall.mId ? &sPhones[i] : pPhone;
+        }
+        const Controller& c = sRig.mHand[hand];
+        if (!may || !pPhone || !sSqueezed[hand] || !c.mOn || Length(Sub(InLevel(c.mGrip.mAt), pPhone->mHook)) > kCord)
+        {
+            if (sDbg)
+            {
+                fprintf(stderr, "[vr] the receiver is back on its hook\n");
+            }
+            sCall = Call();
+            Buzz(hand, 0.4f, 0.04f);
+        }
+        else
+        {
+            Vec fingers, thumb;
+            HandWays(c, &fingers, &thumb);
+            const Vec cup = Add(c.mGrip.mAt, Scale(thumb, kReceiverHalf));
+            float away = 1.0f;
+            for (const float side : {-0.075f, 0.075f})
+            {
+                away = fminf(away, Length(Sub(cup, Add(sRig.mHead.mAt, Turn(sRig.mHead.mTurn, {side, -0.02f, 0.08f})))));
+            }
+            const bool was = sCall.mAtEar > 0.2f;
+            sCall.mAtEar = away < (was ? 0.17f : 0.13f) ? sCall.mAtEar + scene.mDt : 0.0f;
+            if (!was && sCall.mAtEar > 0.2f)
+            {
+                Buzz(hand, 0.3f, 0.03f);
+                if (sDbg)
+                {
+                    fprintf(stderr, "[vr] the receiver is at the ear%s\n", pPhone->mRings ? ", the phone rings" : "");
+                }
+            }
+            sCall.mAnswer = pPhone->mRings && sCall.mAtEar > 0.2f;
+        }
+    }
+    for (int hand = 0; hand < 2 && may && sCall.mHand < 0 && !InMenu(); hand++)
+    {
+        // The right hand is the gun's, unless there is no other one.
+        const Controller& c = sRig.mHand[hand];
+        const bool free = c.mOn && (hand == 0 ? !sMagazine.InHand() && !sTwoHands : !armed || !sRig.mHand[0].mOn);
+        const Phone* pBest = nullptr;
+        float best = 0.045f;
+        for (int i = 0; i < sPhoneCount && free; i++)
+        {
+            const float away = Length(Sub(InLevel(c.mGrip.mAt), sPhones[i].mHook));
+            if (away < best)
+            {
+                best = away;
+                pBest = &sPhones[i];
+            }
+        }
+        if (pBest && !sNear[hand])
+        {
+            Buzz(hand, 0.25f, 0.02f);
+        }
+        sNear[hand] = pBest != nullptr;
+        if (sDbg && sGripNew[hand] && sPhoneCount > 0)
+        {
+            const Vec at = InLevel(c.mGrip.mAt);
+            fprintf(stderr, "[vr] the %s hand closes at %.2f %.2f z %.2f, %s, %d phones\n", hand ? "right" : "left", at.x, at.y, at.z,
+                    free ? "free" : "busy", sPhoneCount);
+        }
+        if (pBest && sGripNew[hand])
+        {
+            sCall = Call();
+            sCall.mHand = hand;
+            sCall.mId = pBest->mId;
+            sGrip[hand] = sGripNew[hand] = sGrab[hand] = false;
+            Buzz(hand, 0.7f, 0.05f);
+            if (sDbg)
+            {
+                fprintf(stderr, "[vr] the %s hand takes the receiver of phone %d\n", hand ? "right" : "left", sCall.mId);
+            }
+        }
+    }
+    sPhoneCount = 0; // the frame that is drawn now notes them again
+    if (sCall.mHand < 0)
+    {
+        return;
+    }
+    PortModels3DDraw::OwnHand& own = pBody->mHand[sCall.mHand];
+    own.mHolds = 25; // tools/models/propsmith/street.py, receiver
+    own.mGun = false;
+    pBody->mNoGun = pBody->mNoGun || sCall.mHand == 1;
+    for (float& open : own.mOpen)
+    {
+        open = 0.0f;
+    }
+    const float half = kReceiverHalf * 1.33f * kCellsPerMetre;
+    sCall.mMouth = {own.mAt[0] - own.mThumb[0] * half, own.mAt[1] - own.mThumb[1] * half, own.mAt[2] - own.mThumb[2] * half};
+}
+
+// The cigarette in the hand: where its ends are, what the trigger draws, and the flight of the one he lets go of.
+void ForCigarette(const Scene& scene, PortModels3DDraw::OwnBody* pBody, bool armed)
+{
+    if (sSmoke.mHand < 0)
+    {
+        return;
+    }
+    const int hand = sSmoke.mHand;
+    const Controller& c = sRig.mHand[hand];
+    PortModels3DDraw::OwnHand& own = pBody->mHand[hand];
+    // The two ends from the middle of the fist, in the hand's own measure (weapons.py, cigarette): across the palm, up along
+    // the hand and back from the thumb.
+    const Vec fingers = {own.mFingers[0], own.mFingers[1], own.mFingers[2]}, thumb = {own.mThumb[0], own.mThumb[1], own.mThumb[2]};
+    const Vec across = Scale(Unit(CrossOf(fingers, thumb)), hand ? 1.0f : -1.0f);
+    const Vec fist = {own.mAt[0], own.mAt[1], own.mAt[2]};
+    const auto end = [&](float x, float y) { return Add(fist, Add(Scale(across, x), Scale(fingers, y))); };
+    const Vec bite = end(-0.0094f, 0.0075f);
+    sSmoke.mLit = end(-0.0260f, 0.0158f);
+    sSmoke.mAge += scene.mDt;
+    const bool taken = hand == 1 ? armed && sRig.mHand[0].mOn : own.mGun || sMagazine.InHand();
+    if (!sSqueezed[hand] || !c.mOn || taken)
+    {
+        sStub = Falling();
+        sStub.mModel = 27;
+        sStub.mAt = Scale(Add(bite, sSmoke.mLit), 0.5f);
+        const PortPass3D::Vec3 speed = WayInLevel(Scale(c.mSpeed, kCellsPerMetre));
+        sStub.mSpeed = {speed.mX, speed.mY, speed.mZ};
+        sStub.mAhead = Unit(Sub(sSmoke.mLit, bite));
+        sStub.mTop = thumb;
+        sExhale = fmaxf(sExhale, sSmoke.mBreath > 0.15f ? 0.35f + 0.6f * sSmoke.mBreath : 0.0f);
+        sSmoke = Cigarette();
+        Buzz(hand, 0.3f, 0.03f);
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] the cigarette is thrown away\n");
+        }
+        return;
+    }
+    if (!own.mOn)
+    {
+        return; // he climbs into a car: his arms are the game's
+    }
+    sSmoke.mAtMouth = Length(Sub(c.mGrip.mAt, Mouth())) < (sSmoke.mAtMouth ? 0.20f : 0.16f);
+    const bool draws = sTrigger[hand] && (sSmoke.mDraws || sSmoke.mAtMouth) && !InMenu();
+    if (draws && !sSmoke.mDraws)
+    {
+        Buzz(hand, 0.2f, 0.05f);
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] he draws on the cigarette\n");
+        }
+    }
+    if (draws && sSmoke.mAtMouth)
+    {
+        sSmoke.mBreath = fminf(sSmoke.mBreath + scene.mDt, 2.0f);
+    }
+    else if (sSmoke.mBreath > 0.0f)
+    {
+        sExhale = sSmoke.mBreath > 0.15f ? 0.35f + 0.6f * sSmoke.mBreath : 0.0f;
+        sSmoke.mBreath = 0.0f;
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] he breathes the smoke out\n");
+        }
+    }
+    sSmoke.mDraws = draws;
+    own.mHolds = 26;
+    own.mGun = false;
+    pBody->mNoGun = pBody->mNoGun || hand == 1;
+    const float open[5] = {0.35f, 0.35f, 0.05f, -0.10f, 0.25f};
+    memcpy(own.mOpen, open, sizeof(open));
+}
+
 // The people in the street: whom the hands strike, push and greet, whom the gun is held at (vr_people.cpp).
 void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int weapon, const Vec aim[2])
 {
@@ -1882,7 +2260,7 @@ void ForPeople(const Scene& scene, const PortModels3DDraw::OwnBody& body, int we
         {
             continue;
         }
-        own.mOpen = !sGrip[hand] && !body.mHand[hand].mGun;
+        own.mOpen = !sGrip[hand] && !Holds(hand) && !body.mHand[hand].mGun;
         own.mTouches = sTouch[hand] == kBody;
         own.mWaves = sWaves[hand];
         memcpy(own.mAt, body.mHand[hand].mAt, sizeof(own.mAt));
@@ -2067,6 +2445,8 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
         }
     }
     body.mHand[0].mHolds = sMagazine.InHand() ? MagazineModel(weapon) : -1;
+    ForReceivers(scene, &body, armed);
+    ForCigarette(scene, &body, armed || baton);
     body.mGunOpen = armed && MagazineSize(weapon) > 0 && !sMagazine.In();
     Fall(scene, &body);
     if (scene.mInCar)
@@ -2349,9 +2729,9 @@ bool Held(int control)
         switch (control)
         {
             case kForward:
-                return right.mInput.mTrigger > 0.06f && !sAtGun;
+                return right.mInput.mTrigger > 0.06f && !sAtGun && !DrawsWith(1);
             case kBack:
-                return left.mInput.mTrigger > 0.06f;
+                return left.mInput.mTrigger > 0.06f && !DrawsWith(0);
             case kLeft:
                 return Steering() > SteerFrom();
             case kRight:
@@ -2416,7 +2796,7 @@ bool Control(int control)
         sStale[control] = held;
         return Playing() && Pulsing(control);
     }
-    sStale[control] = held && (sStale[control] || !Playing());
+    sStale[control] = held && (sStale[control] || !Playing() || (control == kAttack && !sInCar && Holds(1)) || (control == kAim && sSmoke.mHand == 0));
     return Playing() && (Pulsing(control) || (held && !sStale[control]));
 }
 
@@ -2426,14 +2806,42 @@ bool Drive(float* pForward, float* pBackward, float* pSteer)
     {
         return false;
     }
-    const float forward = sAtGun ? 0.0f : sRig.mHand[1].mInput.mTrigger, back = sRig.mHand[0].mInput.mTrigger;
+    const float forward = sAtGun || DrawsWith(1) ? 0.0f : sRig.mHand[1].mInput.mTrigger, back = DrawsWith(0) ? 0.0f : sRig.mHand[0].mInput.mTrigger;
     const float steer = fabsf(Steering());
-    // The ORIGINAL handling needs three fifths of a stick's way to begin with (port_UpdatePad); the wheel has SteerPush for that.
+    // The ORIGINAL handling needs three fifths of a stick's way to begin with (port_UpdatePad); not with the wheel (SteersFinely).
     const float least = PortDriving::Modern() || sByWheel ? 0.0f : 0.6f;
     *pForward = forward > 0.06f ? fminf((forward - 0.06f) / 0.90f, 1.0f) : 1.0f;
     *pBackward = back > 0.06f ? fminf((back - 0.06f) / 0.90f, 1.0f) : 1.0f;
     *pSteer = steer > SteerFrom() ? fminf(least + (1.0f - least) * steer, 1.0f) : 1.0f;
     return true;
+}
+
+bool SteersFinely(const Car* pCar)
+{
+    if (!sByWheel || !pCar || !Playing() || !sInCar || bStartNetworkGame || PortSaves::Replaying())
+    {
+        return false;
+    }
+    const Player* p = Local();
+    return p && p->mPlayerPed && p->mPlayerPed->get_car() == pCar;
+}
+
+namespace
+{
+const int kQuarter = 71; // as Ang16::Fix16_To_Ang16 counts them
+int sTurnLeft[3];
+} // namespace
+
+int WholeTurn(int of, int raw)
+{
+    const int all = raw + sTurnLeft[of];
+    sTurnLeft[of] = all % kQuarter;
+    return all / kQuarter;
+}
+
+float TurnLeft()
+{
+    return sByWheel && sInCar ? static_cast<float>(sTurnLeft[0]) / kQuarter : 0.0f;
 }
 
 void Rumble(float low, float high, int ms)
@@ -2630,8 +3038,156 @@ static void Fly()
 }
 
 // The level's objects are gone: nothing thrown in the last one is followed into the next.
+void NotePhone(int id, const float hook[3], bool ringing)
+{
+    int at = 0;
+    while (at < sPhoneCount && sPhones[at].mId != id)
+    {
+        at++;
+    }
+    if (at >= static_cast<int>(sizeof(sPhones) / sizeof(sPhones[0])))
+    {
+        return;
+    }
+    sPhoneCount = at == sPhoneCount ? at + 1 : sPhoneCount;
+    sPhones[at] = {id, {hook[0], hook[1], hook[2]}, ringing};
+    if (sDbg && ringing != sPhoneRang[at])
+    {
+        sPhoneRang[at] = ringing;
+        fprintf(stderr, "[vr] phone %d %s, its hook at %.2f %.2f z %.2f\n", id, ringing ? "rings" : "is still", hook[0], hook[1], hook[2]);
+    }
+}
+
+bool ReceiverHeld(int id, float mouth[3])
+{
+    if (sCall.mHand < 0 || sCall.mId != id)
+    {
+        return false;
+    }
+    mouth[0] = sCall.mMouth.x;
+    mouth[1] = sCall.mMouth.y;
+    mouth[2] = sCall.mMouth.z;
+    return true;
+}
+
+void DrawSmoke(float dt)
+{
+    if (!Running() || !sHaveRig || sView != kViewEyes)
+    {
+        return;
+    }
+    dt = fminf(dt, 0.1f);
+    static int sNext;
+    static float sWisp, sBreath;
+    static Vec sHeadWas;
+    static unsigned sSeed = 1;
+    const auto any = [] {
+        sSeed = sSeed * 1664525u + 1013904223u;
+        return static_cast<float>(sSeed >> 16) / 32767.5f - 1.0f; // -1..1
+    };
+    const auto puff = [&](const Vec& at, const Vec& speed, float life, float from, float to, float thick, int picture) {
+        Puff& p = sPuffs[sNext++ % 96];
+        p.mPicture = picture;
+        p.mAt = at;
+        p.mSpeed = speed;
+        p.mAge = 0.0f;
+        p.mLife = life;
+        p.mFrom = from;
+        p.mTo = to;
+        p.mThick = thick;
+        p.mTurn = any() * 3.14f;
+    };
+    const auto emit = [](const Vec& at, float size, float r, float g, float b, float a, int texture, bool light, float turn) {
+        PortParticles::Quad q = {};
+        q.mX = at.x;
+        q.mY = at.y;
+        q.mZ = at.z;
+        q.mWidth = q.mHeight = size;
+        q.mAngle = turn;
+        q.mColour[0] = r;
+        q.mColour[1] = g;
+        q.mColour[2] = b;
+        q.mColour[3] = a;
+        q.mTexture = static_cast<u8>(texture);
+        q.mAdditive = light;
+        PortParticles::Emit(q);
+    };
+    const Vec head = InLevel(sRig.mHead.mAt);
+    // In a car the air goes along with him.
+    const Vec along = sInCar ? Sub(head, sHeadWas) : Vec{0.0f, 0.0f, 0.0f};
+    sHeadWas = head;
+    const bool holds = sSmoke.mHand >= 0, glows = sStub.mModel >= 0 && sStub.mAge < 8.0f;
+    sWisp += dt;
+    if ((holds || glows) && sWisp > 0.07f)
+    {
+        sWisp = 0.0f;
+        const Vec from = holds ? sSmoke.mLit : Add(sStub.mAt, Scale(sStub.mAhead, 0.0093f));
+        puff(from, {any() * 0.006f, any() * 0.006f, 0.060f + any() * 0.012f}, 1.5f, 0.006f, 0.034f, 0.20f, 0);
+    }
+    if (sExhale > 0.0f)
+    {
+        sExhale -= dt;
+        sBreath += dt;
+        for (; sBreath > 0.03f; sBreath -= 0.03f)
+        {
+            const PortPass3D::Vec3 way = WayInLevel(Turn(sRig.mHead.mTurn, {any() * 0.28f, -0.22f + any() * 0.20f, -1.0f}));
+            const Vec go = {way.mX, way.mY, way.mZ};
+            puff(Add(InLevel(Mouth()), Scale(go, 0.022f)), Scale(go, 0.27f + any() * 0.12f), 1.9f + any() * 0.5f, 0.012f, 0.10f + any() * 0.03f, 0.20f,
+                 0);
+        }
+    }
+    for (Puff& p : sPuffs)
+    {
+        if (p.mLife <= 0.0f)
+        {
+            continue;
+        }
+        p.mAge += dt;
+        if (p.mAge >= p.mLife)
+        {
+            p.mLife = 0.0f;
+            continue;
+        }
+        // The air holds it back; warm, it climbs.
+        p.mSpeed = Scale(p.mSpeed, expf(-dt * 1.6f));
+        p.mSpeed.z += 0.035f * dt;
+        p.mAt = Add(Add(p.mAt, along), Scale(p.mSpeed, dt));
+        const float k = p.mAge / p.mLife;
+        emit(p.mAt, p.mFrom + (p.mTo - p.mFrom) * sqrtf(k), 0.80f, 0.80f, 0.83f, p.mThick * fminf(k * 12.0f, 1.0f) * (1.0f - k), p.mPicture, false, p.mTurn + 0.5f * k);
+    }
+    if (holds || glows)
+    {
+        const float draw = holds ? fminf(sSmoke.mBreath * 4.0f, 1.0f) : 0.0f;
+        const Vec at = holds ? sSmoke.mLit : Add(sStub.mAt, Scale(sStub.mAhead, 0.0093f));
+        emit(at, 0.004f + 0.008f * draw, 1.0f, 0.36f, 0.08f, 0.35f + 0.55f * draw, 11, true, 0.0f);
+    }
+    if (holds && sSmoke.mAge < 0.7f)
+    {
+        // The lighter's flame.
+        const float size = 0.011f * fminf((0.7f - sSmoke.mAge) * 5.0f, 1.0f);
+        emit(Add(sSmoke.mLit, {0.0f, 0.0f, size * 0.35f}), size, 1.0f, 0.75f, 0.35f, 0.9f,
+             1, true, 0.0f);
+    }
+}
+
+bool AnswersByHand(const Ped* pPed)
+{
+    const Player* p = Local();
+    return Running() && sHaveRig && !sAnswering && sView == kViewEyes && !IsNetworkGame() && !PortSaves::Replaying() && p && p->mPlayerPed == pPed &&
+           (sRig.mHand[0].mOn || sRig.mHand[1].mOn);
+}
+
 void ResetLevel()
 {
+    sCall = Call();
+    sSmoke = Cigarette();
+    sStub = Falling();
+    sExhale = 0.0f;
+    for (Puff& p : sPuffs)
+    {
+        p.mLife = 0.0f;
+    }
+    sPhoneCount = 0;
     for (Flight& flight : sFlights)
     {
         flight = Flight();
@@ -2819,6 +3375,25 @@ unsigned int InputWord(unsigned int inputs)
             Buzz(hand, 0.7f, 0.06f);
         }
     }
+    if (sCall.mAnswer && may && p->mPlayerPed->GetSprite())
+    {
+        // The game's own touch of the phone, as if he had walked into it.
+        sCall.mAnswer = false;
+        for (Object* pObject = gObject_2C_Pool ? gObject_2C_Pool->GetFirstUsed() : nullptr; pObject; pObject = pObject->mpNext)
+        {
+            if (pObject->mId == sCall.mId && pObject->mSprite && pObject->mDefinition)
+            {
+                sAnswering = true;
+                pObject->HandleImpact(p->mPlayerPed->GetSprite());
+                sAnswering = false;
+                if (sDbg)
+                {
+                    fprintf(stderr, "[vr] phone %d (object %d) answered: %d\n", sCall.mId, static_cast<int>(pObject->mModel), static_cast<int>(pObject->mTouchedResult));
+                }
+                break;
+            }
+        }
+    }
     if (OneGun() && may)
     {
         inputs = CarryStep(p, inputs);
@@ -2856,7 +3431,7 @@ unsigned int InputWord(unsigned int inputs)
     else if (sThrowStow)
     {
         sThrowStow = false;
-        sCarryAsk = kAskStow;
+        PutAway();
     }
     const int rounds = weapon >= 0 ? RoundsLeft(p->mWeapons[weapon], weapon) : 0;
     const int before = sMagazine.Rounds();
@@ -2939,6 +3514,7 @@ GunState Gun()
     gun.mBelt = sMagazine.Belt();
     gun.mHint = sMagazine.Changing() > 0.0f                        ? kHintWait
                 : sMagazine.InHand()                               ? kHintInsert
+                : Pair() && gun.mRounds <= 0 && gun.mBelt > 0 ? kHintBoth
                 : !gun.mIn && Reload() == kReloadManual            ? kHintBelt
                 : gun.mIn && gun.mRounds <= 0 && gun.mBelt > 0     ? kHintEject
                                                                    : kNoHint;

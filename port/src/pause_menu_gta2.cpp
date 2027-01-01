@@ -3,6 +3,7 @@
 #include "Draw.hpp"
 #include "gbh_graphics.hpp"
 #include "menu.hpp"
+#include "menu_shell.hpp"
 #include "minimap.hpp"
 #include "pause_menu.hpp"
 #include "png.hpp"
@@ -186,8 +187,8 @@ f32 kMapPageBottom = 360;
 f32 kMapButtonsTop = 366;
 f32 kMapButtonsBottom = 392;
 const f32 kMapButtonWidth = 30;
-const f32 kMapLegendButtonLeft = 120;
-const f32 kMapLegendButtonRight = 210;
+f32 kMapLegendButtonLeft = 120;
+f32 kMapLegendButtonRight = 210;
 const f32 kMapFrameThickness = 2;
 const s32 kMapFrameColour = 0xFFC0C0C0; // light grey frame round the whole map area (opaque ARGB)
 // The legend panel: kept inside the map area, two columns fitted to the longest name and the row count.
@@ -359,9 +360,11 @@ void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
 // NEW's header and tab row, down to its footer.
 void SetMapLayout(bool modern)
 {
-    kMapPageLeft = modern ? 24.0f : 20.0f;
-    kMapPageRight = modern ? 616.0f : 620.0f;
-    kMapPageTop = modern ? 90.0f : 34.0f;
+    kMapPageLeft = modern ? PortMenuShell::Left() : 20.0f;
+    kMapLegendButtonLeft = modern ? kMapPageLeft + 96.0f : 120.0f;
+    kMapLegendButtonRight = kMapLegendButtonLeft + 90.0f;
+    kMapPageRight = modern ? PortMenuShell::Right() : 620.0f;
+    kMapPageTop = modern ? PortMenuShell::kContentTopTabs : 34.0f;
     kMapPageBottom = modern ? 398.0f : 360.0f;
     kMapButtonsTop = modern ? 404.0f : 366.0f;
     kMapButtonsBottom = modern ? 430.0f : 392.0f;

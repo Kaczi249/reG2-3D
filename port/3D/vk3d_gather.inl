@@ -144,6 +144,7 @@ struct GatherPass
                                                    : ShaderModule(names[i], kGatherRtCompSpv);
             VkComputePipelineCreateInfo info = {};
             info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+            info.flags = VK_PIPELINE_CREATE_DISPATCH_BASE_BIT; // DispatchPart
             info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
             info.stage.module = module;
@@ -233,7 +234,7 @@ struct GatherPass
     }
 
     // The colour and the scene depth are already readable by a compute shader when this is recorded.
-    void Record(VkCommandBuffer cmd, const float pRows[PortPass3D::kGatherRows][4], bool rays, VkDescriptorSet clouds)
+    void Record(VkCommandBuffer cmd, const float pRows[PortPass3D::kGatherRows][4], bool rays, VkDescriptorSet clouds, const WorldParams& params)
     {
         if (mFresh)
         {
@@ -254,7 +255,9 @@ struct GatherPass
         {
             sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[i == 0 && rays ? 3 : i]);
             sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mLayout, 0, 1, &mSet[i], 0, nullptr);
-            sVk.vkCmdDispatch(cmd, (mWidth + 7) / 8, (mHeight + 7) / 8, 1);
+            // The half-size copy is whole: the bloom and the bounce look far round themselves.
+            const int wide = static_cast<int>(mWidth), tall = static_cast<int>(mHeight);
+            DispatchPart(cmd, i == 2 ? VkRect2D{{0, 0}, {static_cast<uint32_t>(wide), static_cast<uint32_t>(tall)}} : PartOf(params, wide, tall));
             Barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     i == 0 ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         }

@@ -25,6 +25,8 @@ void Draw();
 // A level starts (the remembered station and the dial go) and with the game.
 void Start();
 void Reset();
+// The frequency the port gives a station by its number (1..11), in MHz; 0 for any other.
+f32 FrequencyOf(s32 station);
 // The dial is up.
 bool Open();
 // The RADIO DIAL setting (port_radio_dial, default on).

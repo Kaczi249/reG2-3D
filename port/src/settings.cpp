@@ -1,3 +1,4 @@
+#include "step_input.hpp"
 #include "settings.hpp"
 #include <stdlib.h>
 #include "frame_loop.hpp"
@@ -92,7 +93,12 @@ const Id kMinimapSettings[] = {kMinimap, kMinimapScale, kMinimapZoom, kMinimapSk
 const s32 kNumMinimapSettings = sizeof(kMinimapSettings) / sizeof(kMinimapSettings[0]);
 // reG2-3D (turn 997): the CONTROLS page's GENERAL subpage: the scheme, VEHICLE HANDLING, MOUSE AIM, STRAFE ANIMATION
 // and PUNCH
-const Id kGeneralSettings[] = {kControls, kHandling, kMouseAim, kStrafeAnimation, kPunch};
+const Id kGeneralSettings[] = {kControls, kHandling, kMouseAim, kStrafeAnimation, kPunch,
+#if defined(__ANDROID__)
+                               // reG2-3D (turn 1165): the on-screen controls with the other controls, not under DISPLAY
+                               kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity,
+#endif
+};
 const s32 kNumGeneralSettings = sizeof(kGeneralSettings) / sizeof(kGeneralSettings[0]);
 // reG2-3D (turn 997): the CONTROLS page's PAD subpage: the rumble, the DualSense effects, the steering's feel and the
 // pedals' curve
@@ -130,8 +136,7 @@ const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, 
                                // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
                                // reG2-3D (turn 806): SPEEDOMETER and DAMAGE FLASH in the HUD group
                                // reG2-3D (turn 993): the MINIMAP group is the MINIMAP subpage now
-                               kHudGroup, kHudScale, kHudStyle, kMenuStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback,
-                               kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
+                               kHudGroup, kHudScale, kHudStyle, kMenuStyle, kFontStyle, kSafeArea, kSpeedometer, kDamageFeedback};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
@@ -142,7 +147,7 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 // reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
-const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kFireEffects, kGunEffects,
+const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kParticleEffects, kFireEffects, kGunEffects,
                                // reG2-3D (turn 1108): the bodies' physics of the 3D view
                                kPeopleGroup, kRagdoll, kBodyPhysics,
                                kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
@@ -163,19 +168,19 @@ const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
                              // reG2-3D: the cycle settings need SDL; 3D VIEW lives on the CAMERA page
                              kDayLength, kStartTime, kClock,
 #endif
-                             kWeatherGroup, kWeather};
+                             kWeatherGroup, kWeather, kWeatherKind, kWeatherFog};
 const s32 kNumWorldSettings = sizeof(kWorldSettings) / sizeof(kWorldSettings[0]);
 // reG2-3D: the CAMERA page: 3D VIEW (3D VIEW, CHASE CAMERA, CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD) and
 // 2D CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA)
 // reG2-3D (turn 806): the page's two groups say which view they move; 3D VIEW moved ahead of the 2D camera
 const Id kCameraSettings[] = {kCamera3DGroup, kView3D, kFollowCamera, kCamDistance, kSpeedDistance, kLookAhead,
-                              kCameraGroup, kZoom, kCarZoom, kCarCamera};
+                              kCameraGroup, kTopDownLook, kZoom, kCarZoom, kCarCamera};
 const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[0]);
 // reG2-3D (PLAN-VR, turn 1104): the VIRTUAL REALITY page
 const Id kVrSettings[] = {kVrView, kVrHeight, kVrComfort,
                           kVrMoveGroup, kVrTurn, kVrTurnSpeed, kVrMoveHand, kVrSticks, kVrRoomWalk,
-                          kVrHandsGroup, kVrCarry, kVrHolster, kVrGrip, kVrReload, kVrCollision, kVrBlows, kVrSteer, kVrWheelTurn, kVrRumble,
-                          kHudGroup, kVrLookedAt, kVrHudSize, kVrHudAway};
+                          kVrHandsGroup, kVrCarry, kVrHolster, kVrGrip, kVrReload, kVrCollision, kVrBlows, kVrSteer, kVrWheelTurn, kVrWheelDead, kVrRumble,
+                          kHudGroup, kVrMessages, kVrLookedAt, kVrHudSize, kVrHudAway};
 const s32 kNumVrSettings = sizeof(kVrSettings) / sizeof(kVrSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -210,7 +215,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
                                        L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
-                                       L"WEATHER",
+                                       L"DYNAMIC WEATHER", L"WEATHER", L"FOG",
                                        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot
                                        L"MOUSE AIM",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
@@ -266,7 +271,15 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (PLAN-VR, turn 1119)
                                        L"LOOKED-AT PICTURE",
                                        // reG2-3D (PLAN-VR, turn 1124)
-                                       L"VR VIEW"};
+                                       L"VR VIEW",
+                                       // reG2-3D (turn 1155)
+                                       L"TOP-DOWN LOOK",
+                                       // reG2-3D (PLAN-VR, turn 1164)
+                                       L"WHEEL DEAD ZONE",
+                                       // reG2-3D (PLAN-VR, turn 1165)
+                                       L"MESSAGES",
+                                       // reG2-3D (turn 1167)
+                                       L"PARTICLE EFFECTS"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -1674,6 +1687,39 @@ const Translation kTranslations[] = {
       L"WIE WEIT SICH DAS LENKRAD JE SEITE DREHT. MEHR IST RUHIGER",
       L"QUANTO GIRA IL VOLANTE PER LATO. DI PIÙ È PIÙ DOLCE",
       L"CUÁNTO GIRA EL VOLANTE A CADA LADO. MÁS ES MÁS SUAVE"}},
+    {L"WHEEL DEAD ZONE", NULL, "r2_792",
+     {L"ZONE MORTE DU VOLANT",
+      L"LENKRAD-TOTZONE",
+      L"ZONA MORTA DEL VOLANTE",
+      L"ZONA MUERTA DEL VOLANTE"}},
+    {L"HOW FAR THE STEERING WHEEL TURNS FROM ITS MIDDLE BEFORE THE CAR FOLLOWS", NULL, "r2_793",
+     {L"DE COMBIEN LE VOLANT TOURNE DEPUIS LE MILIEU AVANT QUE LA VOITURE SUIVE",
+      L"WIE WEIT SICH DAS LENKRAD AUS DER MITTE DREHT, BEVOR DER WAGEN FOLGT",
+      L"QUANTO GIRA IL VOLANTE DAL CENTRO PRIMA CHE L'AUTO LO SEGUA",
+      L"CUÁNTO GIRA EL VOLANTE DESDE EL CENTRO ANTES DE QUE EL COCHE LO SIGA"}},
+    {L"MESSAGES", NULL, "r2_794", {L"MESSAGES", L"MELDUNGEN", L"MESSAGGI", L"MENSAJES"}},
+    {L"AHEAD OF YOU", NULL, "r2_795", {L"DEVANT VOUS", L"VOR DIR", L"DAVANTI A TE", L"DELANTE DE TI"}},
+    {L"NOTHING HANGS AHEAD OF YOU. THE LEFT HAND SHAKES AT A MESSAGE: READ IT OVER THE WRIST", NULL, "r2_796",
+     {L"RIEN NE FLOTTE DEVANT VOUS. LA MAIN GAUCHE VIBRE À UN MESSAGE : LISEZ-LE SUR LE POIGNET",
+      L"NICHTS HÄNGT VOR DIR. DIE LINKE HAND VIBRIERT BEI EINER MELDUNG: LIES SIE AM HANDGELENK",
+      L"NIENTE DAVANTI A TE. LA MANO SINISTRA VIBRA A UN MESSAGGIO: LEGGILO SUL POLSO",
+      L"NADA FLOTA DELANTE DE TI. LA MANO IZQUIERDA VIBRA CON UN MENSAJE: LÉELO EN LA MUÑECA"}},
+    {L"THE GAME'S MESSAGES HANG AHEAD OF YOU AND TURN WITH YOU", NULL, "r2_797",
+     {L"LES MESSAGES DU JEU FLOTTENT DEVANT VOUS ET TOURNENT AVEC VOUS",
+      L"DIE MELDUNGEN DES SPIELS HÄNGEN VOR DIR UND DREHEN SICH MIT DIR",
+      L"I MESSAGGI DEL GIOCO STANNO DAVANTI A TE E GIRANO CON TE",
+      L"LOS MENSAJES DEL JUEGO FLOTAN DELANTE DE TI Y GIRAN CONTIGO"}},
+    {L"LOWER BOTH GUNS TO YOUR BELT", NULL, "r2_798",
+     {L"BAISSEZ LES DEUX ARMES À LA CEINTURE",
+      L"SENKE BEIDE WAFFEN ZUM GÜRTEL",
+      L"ABBASSA ENTRAMBE LE ARMI ALLA CINTURA",
+      L"BAJA LAS DOS ARMAS AL CINTURÓN"}},
+    {L"PARTICLE EFFECTS", NULL, "r2_799", {L"EFFETS DE PARTICULES", L"PARTIKELEFFEKTE", L"EFFETTI PARTICELLARI", L"EFECTOS DE PARTÍCULAS"}},
+    {L"FIRE, SMOKE, WATER AND BLOOD AS PARTICLES IN THE 3D VIEW. OFF: THE GAME'S SPRITES, AS FROM ABOVE", NULL, "r2_800",
+     {L"FEU, FUMÉE, EAU ET SANG EN PARTICULES DANS LA VUE 3D. NON : LES SPRITES DU JEU, COMME VU DE HAUT",
+      L"FEUER, RAUCH, WASSER UND BLUT ALS PARTIKEL IN DER 3D-ANSICHT. AUS: DIE SPRITES DES SPIELS, WIE VON OBEN",
+      L"FUOCO, FUMO, ACQUA E SANGUE COME PARTICELLE NELLA VISTA 3D. NO: GLI SPRITE DEL GIOCO, COME DALL'ALTO",
+      L"FUEGO, HUMO, AGUA Y SANGRE COMO PARTÍCULAS EN LA VISTA 3D. NO: LOS SPRITES DEL JUEGO, COMO DESDE ARRIBA"}},
     {L"LOOKED-AT PICTURE", NULL, "r2_760",
      {L"IMAGE DE L'OBJET VU",
       L"BILD DES ANGESEHENEN",
@@ -1749,6 +1795,33 @@ const Translation kTranslations[] = {
       L"HALTEN: ANSICHT",
       L"TIENI: VISTA",
       L"MANTÉN: VISTA"}},
+    // reG2-3D (turn 1155): TOP-DOWN LOOK
+    // reG2-3D (turn 1156): DYNAMIC WEATHER, and the weather that stays while it is off
+    {L"CLEAR SKY", NULL, "r2_780", {L"CIEL DÉGAGÉ", L"KLARER HIMMEL", L"SERENO", L"DESPEJADO"}},
+    {L"PARTLY CLOUDY", NULL, "r2_781", {L"PARTIELLEMENT NUAGEUX", L"TEILWEISE BEWÖLKT", L"PARZIALMENTE NUVOLOSO", L"PARCIALMENTE NUBLADO"}},
+    {L"OVERCAST", NULL, "r2_782", {L"COUVERT", L"BEDECKT", L"COPERTO", L"CUBIERTO"}},
+    {L"DRIZZLE", NULL, "r2_783", {L"BRUINE", L"NIESELREGEN", L"PIOGGERELLA", L"LLOVIZNA"}},
+    {L"LIGHT RAIN", NULL, "r2_784", {L"PLUIE FINE", L"LEICHTER REGEN", L"PIOGGIA LEGGERA", L"LLUVIA LIGERA"}},
+    {L"RAIN", NULL, "r2_785", {L"PLUIE", L"REGEN", L"PIOGGIA", L"LLUVIA"}},
+    {L"THUNDERSTORM", NULL, "r2_786", {L"ORAGE", L"GEWITTER", L"TEMPORALE", L"TORMENTA"}},
+    {L"FOG", NULL, "r2_787", {L"BROUILLARD", L"NEBEL", L"NEBBIA", L"NIEBLA"}},
+    {L"DYNAMIC WEATHER", NULL, "r2_788", {L"MÉTÉO DYNAMIQUE", L"DYNAMISCHES WETTER", L"METEO DINAMICO", L"CLIMA DINÁMICO"}},
+    {L"THE WEATHER STAYS AS IT IS SET BELOW", NULL, "r2_789", {L"LA MÉTÉO RESTE CELLE CHOISIE CI-DESSOUS", L"DAS WETTER BLEIBT, WIE ES DARUNTER EINGESTELLT IST", L"IL METEO RESTA QUELLO SCELTO QUI SOTTO", L"EL TIEMPO SE QUEDA COMO SE ELIGE ABAJO"}},
+    {L"THIS WEATHER HOLDS DAY AND NIGHT, UNTIL IT IS CHANGED HERE", NULL, "r2_790", {L"CETTE MÉTÉO DURE JOUR ET NUIT, JUSQU'À CE QU'ON LA CHANGE ICI", L"DIESES WETTER BLEIBT TAG UND NACHT, BIS ES HIER GEÄNDERT WIRD", L"QUESTO METEO DURA GIORNO E NOTTE, FINCHÉ NON SI CAMBIA QUI", L"ESTE TIEMPO DURA DÍA Y NOCHE, HASTA QUE SE CAMBIE AQUÍ"}},
+    {L"HOW MUCH FOG LIES IN THE STREETS, IN ANY WEATHER", NULL, "r2_791", {L"LA QUANTITÉ DE BROUILLARD DANS LES RUES, PAR TOUS LES TEMPS", L"WIE VIEL NEBEL IN DEN STRASSEN LIEGT, BEI JEDEM WETTER", L"QUANTA NEBBIA C'È NELLE STRADE, CON QUALSIASI METEO", L"CUÁNTA NIEBLA HAY EN LAS CALLES, CON CUALQUIER TIEMPO"}},
+    {L"TOP-DOWN LOOK", NULL, "r2_775", {L"ASPECT VU DU HAUT", L"STIL VON OBEN", L"ASPETTO DALL'ALTO", L"ASPECTO DESDE ARRIBA"}},
+    {L"SPRITES", NULL, "r2_776", {L"SPRITES", L"SPRITES", L"SPRITE", L"SPRITES"}},
+    {L"3D MODELS", NULL, "r2_777", {L"MODÈLES 3D", L"3D-MODELLE", L"MODELLI 3D", L"MODELOS 3D"}},
+    {L"FROM ABOVE THE PEOPLE, CARS AND STREET THINGS ARE THE GAME'S SPRITES, IN THE HEADSET TOO", NULL, "r2_778",
+     {L"VUS DU HAUT, LES GENS, LES VOITURES ET LES OBJETS SONT LES SPRITES DU JEU, DANS LE CASQUE AUSSI",
+      L"VON OBEN SIND LEUTE, AUTOS UND GEGENSTÄNDE DIE SPRITES DES SPIELS, AUCH IM HEADSET",
+      L"DALL'ALTO PERSONE, AUTO E OGGETTI SONO GLI SPRITE DEL GIOCO, ANCHE NEL VISORE",
+      L"DESDE ARRIBA LA GENTE, LOS COCHES Y LOS OBJETOS SON LOS SPRITES DEL JUEGO, TAMBIÉN EN EL VISOR"}},
+    {L"FROM ABOVE THE PEOPLE, CARS AND STREET THINGS ARE 3D MODELS, IN THE HEADSET TOO", NULL, "r2_779",
+     {L"VUS DU HAUT, LES GENS, LES VOITURES ET LES OBJETS SONT DES MODÈLES 3D, DANS LE CASQUE AUSSI",
+      L"VON OBEN SIND LEUTE, AUTOS UND GEGENSTÄNDE 3D-MODELLE, AUCH IM HEADSET",
+      L"DALL'ALTO PERSONE, AUTO E OGGETTI SONO MODELLI 3D, ANCHE NEL VISORE",
+      L"DESDE ARRIBA LA GENTE, LOS COCHES Y LOS OBJETOS SON MODELOS 3D, TAMBIÉN EN EL VISOR"}},
     {L"TRIGGER - QUIT THE GAME", NULL, "r2_755",
      {L"GÂCHETTE - QUITTER LE JEU",
       L"ABZUG - SPIEL BEENDEN",
@@ -1975,6 +2048,8 @@ const char* ScreenName(Id id)
             return "gl_ambient_occlusion";
         case kFireEffects:
             return "gl_fire_effects";
+        case kParticleEffects:
+            return "port_particle_effects"; // turn 1167
         case kGunEffects:
             return "port_gun_effects";
         case kBloodEffects:
@@ -2052,6 +2127,10 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
             return "port_weather";
+        case kWeatherKind:
+            return "port_weather_kind";
+        case kWeatherFog:
+            return "port_weather_fog";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
         case kScorchMarks:
             return "port_scorch_marks";
@@ -2111,7 +2190,7 @@ const char* ScreenName(Id id)
         case kVrHolster:
             return "port_vr_holster";
         case kVrGrip:
-            return "port_vr_grip";
+            return "port_vr_let_go"; // turn 1167: HOLD by default; port_vr_grip was written by every setup before
         case kVrCollision:
             return "port_vr_collision";
         case kVrBlows:
@@ -2120,6 +2199,10 @@ const char* ScreenName(Id id)
             return "port_vr_steer";
         case kVrWheelTurn:
             return "port_vr_wheel_turn";
+        case kVrWheelDead:
+            return "port_vr_wheel_dead";
+        case kVrMessages:
+            return "port_vr_messages";
         case kVrRumble:
             return "port_vr_rumble";
         case kVrHudSize:
@@ -2130,6 +2213,8 @@ const char* ScreenName(Id id)
             return "port_vr_looked_at";
         case kVrView:
             return "port_vr_view";
+        case kTopDownLook:
+            return "port_topdown_models";
         // reG2-3D: VEHICLE HANDLING (port/src/driving.cpp)
         case kHandling:
             return "port_handling";
@@ -2226,6 +2311,11 @@ s32 ScreenDefault(Id id)
     {
         return 1;
     }
+    // reG2-3D (turn 1167): the gun goes back to its place as the hand lets go
+    if (id == kVrGrip)
+    {
+        return 1;
+    }
     // reG2-3D (turn 1119): the picture of what is looked at is on the wrist, by the owner's wish
     if (id == kVrLookedAt)
     {
@@ -2238,6 +2328,10 @@ s32 ScreenDefault(Id id)
     if (id == kVrWheelTurn)
     {
         return 135;
+    }
+    if (id == kVrWheelDead)
+    {
+        return 6;
     }
     if (id == kVrRumble || id == kVrHudSize)
     {
@@ -2548,10 +2642,10 @@ const PresetValue kModeValues[] = {
     {kTrueColour, {0, 1, 1}},          {kBloom, {0, kReG2Bloom, kMaxBloom}} /* reG2-3D (turn 1049): RE-G2 (the default) has BLOOM at 2 on a desktop */,  {kShaders3D, {0, kReG2Lighting, 1}}, // reG2-3D (turn 1092): off on a phone
     {kTextureFilter, {0, 2, 4}},       {kAntiAliasing, {0, kReG2Msaa, 8}}, {kShadows, {0, 1, 1}},
     {kHeadlights, {0, 1, 1}},          {kLightEffects, {0, 1, 1}},   {kAmbientOcclusion, {0, 1, 1}},
-    {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
+    {kParticleEffects, {0, 1, 1}},     {kFireEffects, {0, 1, 1}},         {kGunEffects, {0, 1, 1}},     {kBlood, {1, 2, 2}},
     {kMotionBlur, {0, 1, 1}},
     // reG2-3D: the world and its time of day
-    {kLighting, {1, 2, 2}},            {kClock, {0, 1, 1}},          {kWeather, {0, 1, 1}}, // reG2-3D (turn 1049): RE-G2 has the WEATHER too
+    {kLighting, {1, 2, 2}},            {kClock, {0, 1, 1}},          {kWeather, {0, 1, 1}}, {kWeatherKind, {0, 0, 0}}, {kWeatherFog, {0, 0, 0}}, // reG2-3D (turn 1049): RE-G2 has the WEATHER too
     // reG2-3D: the 3D view and its camera extras
     {kView3D, {0, 1, 1}},              {kFollowCamera, {0, 1, 1}},   {kSpeedDistance, {0, 1, 1}},
     {kLookAhead, {0, 1, 1}},
@@ -2575,6 +2669,8 @@ const PresetValue kModeValues[] = {
     {kBlastCloud, {0, 2, 4}},
     // reG2-3D: the RADIO DIAL
     {kRadioDial, {0, 1, 1}},
+    // reG2-3D (turn 1164): PATH TRACING is in no mode; whoever wants it turns it on himself
+    {kPathTracing, {0, 0, 0}},
 };
 const s32 kNumModeValues = sizeof(kModeValues) / sizeof(kModeValues[0]);
 
@@ -2600,6 +2696,10 @@ s32 PresetSetting(Id id)
         // reG2-3D (turn 828): the other rows that are a level or a list rather than a switch
         case kLighting:
             return Clamp(Screen(id), 0, kNumLightings - 1);
+        case kWeatherKind: // it counts only while it shows
+            return Weather() ? 0 : WeatherKind();
+        case kWeatherFog:
+            return Weather() ? 0 : WeatherFog();
         // reG2-3D: HUD STYLE is a list (HYBRID is in no mode)
         case kHudStyle:
             return Clamp(Screen(id), 0, kNumHudStyles - 1);
@@ -3192,6 +3292,13 @@ s32 ControlsMode()
     return kControlsClassic;
 #endif
 }
+void CameraOptions(s32* pZoom, s32* pCarZoom, s32* pCarCamera)
+{
+    *pZoom = Zoom();
+    *pCarZoom = CarZoom();
+    *pCarCamera = CarCamera();
+}
+
 bool TwinStick()
 {
 #if defined(GTA2_PORT_SDL)
@@ -3429,6 +3536,26 @@ bool Weather()
     return Screen(kWeather) != 0;
 }
 
+// In the order of the simulation's stages (weather.cpp).
+const wchar_t* const kWeatherKinds[] = {L"CLEAR SKY", L"PARTLY CLOUDY", L"OVERCAST", L"DRIZZLE", L"LIGHT RAIN", L"RAIN", L"THUNDERSTORM"};
+const s32 kNumWeatherKinds = sizeof(kWeatherKinds) / sizeof(kWeatherKinds[0]);
+
+s32 WeatherKind()
+{
+    const s32 kind = Screen(kWeatherKind);
+    return kind == 7 ? 2 : Clamp(kind, 0, kNumWeatherKinds - 1); // 7 was FOG in turn 1156: a grey sky
+}
+
+s32 WeatherFog()
+{
+    return Clamp(Screen(kWeatherFog), 0, 100);
+}
+
+bool Listed(Id id)
+{
+    return (id != kWeatherKind && id != kWeatherFog) || !Weather();
+}
+
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
 bool ScorchMarks()
 {
@@ -3579,6 +3706,11 @@ s32 VrWheelTurn()
     return Clamp(Screen(kVrWheelTurn), 90, 270);
 }
 
+s32 VrWheelDead()
+{
+    return Clamp(Screen(kVrWheelDead), 0, 20);
+}
+
 s32 VrRumble()
 {
     return Clamp(Screen(kVrRumble), 0, 150);
@@ -3589,6 +3721,11 @@ s32 VrHudSize()
     return Clamp(Screen(kVrHudSize), 60, 140);
 }
 
+bool TopDownModels()
+{
+    return Screen(kTopDownLook) != 0;
+}
+
 s32 VrView()
 {
     return Clamp(Screen(kVrView), 0, 2);
@@ -3597,6 +3734,11 @@ s32 VrView()
 void SetVrView(s32 view)
 {
     gRegistry.Set_Screen_Setting(ScreenName(kVrView), Clamp(view, 0, 2));
+}
+
+bool VrMessagesAhead()
+{
+    return Screen(kVrMessages) != 0;
 }
 
 s32 VrLookedAt()
@@ -3737,7 +3879,12 @@ const wchar_t* Help(Id id)
                               : L"IN A CAR: THE RIGHT TRIGGER IS THE GAS, THE LEFT ONE THE BRAKE";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
-            return L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY";
+            return Weather() ? L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY"
+                             : L"THE WEATHER STAYS AS IT IS SET BELOW";
+        case kWeatherKind:
+            return L"THIS WEATHER HOLDS DAY AND NIGHT, UNTIL IT IS CHANGED HERE";
+        case kWeatherFog:
+            return L"HOW MUCH FOG LIES IN THE STREETS, IN ANY WEATHER";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL
         case kWeaponWheel:
             return L"HOLD THE WEAPON WHEEL KEY TO PICK A WEAPON FROM A RING OF ALL YOU CARRY";
@@ -3901,6 +4048,8 @@ const wchar_t* Help(Id id)
             return L"LIGHT FROM FIRES, EXPLOSIONS AND GUNFIRE";
         case kAmbientOcclusion:
             return L"SOFT SHADE IN CORNERS AND AT THE FOOT OF WALLS";
+        case kParticleEffects:
+            return L"FIRE, SMOKE, WATER AND BLOOD AS PARTICLES IN THE 3D VIEW. OFF: THE GAME'S SPRITES, AS FROM ABOVE";
         case kFireEffects:
             return L"HEAT HAZE, SMOKE AND EMBERS AROUND FIRES";
         case kGunEffects:
@@ -4042,10 +4191,15 @@ const wchar_t* Help(Id id)
             return L"HANDS AND GUNS STOP AT WALLS, CARS, STREET THINGS AND PEOPLE";
         case kVrBlows:
             return L"A FAST SWING OF THE HAND STRIKES. OFF: ONLY THE TRIGGER DOES";
+        case kTopDownLook:
+            return TopDownModels() ? L"FROM ABOVE THE PEOPLE, CARS AND STREET THINGS ARE 3D MODELS, IN THE HEADSET TOO"
+                                   : L"FROM ABOVE THE PEOPLE, CARS AND STREET THINGS ARE THE GAME'S SPRITES, IN THE HEADSET TOO";
         case kVrSteer:
             return L"TAKE THE RIM WITH THE GRIP AND TURN IT, OR STEER WITH THE STICK ALONE";
         case kVrWheelTurn:
             return L"HOW FAR THE STEERING WHEEL TURNS EACH WAY. MORE IS CALMER";
+        case kVrWheelDead:
+            return L"HOW FAR THE STEERING WHEEL TURNS FROM ITS MIDDLE BEFORE THE CAR FOLLOWS";
         case kVrRumble:
             return L"HOW HARD THE HEADSET'S CONTROLLERS SHAKE";
         case kVrHudSize:
@@ -4056,6 +4210,9 @@ const wchar_t* Help(Id id)
             return VrView() == 0 ? L"YOU ARE THERE YOURSELF, WITH YOUR OWN HANDS. HOLD Y IN THE GAME TO CHANGE THE VIEW"
                                  : (VrView() == 1 ? L"YOU STAND BEHIND HIM AND PLAY WITH THE BUTTONS. HOLD Y TO CHANGE THE VIEW"
                                                   : L"THE CITY LIES BELOW YOU LIKE A MODEL. THE RIGHT STICK AIMS. HOLD Y TO CHANGE THE VIEW");
+        case kVrMessages:
+            return VrMessagesAhead() ? L"THE GAME'S MESSAGES HANG AHEAD OF YOU AND TURN WITH YOU"
+                                     : L"NOTHING HANGS AHEAD OF YOU. THE LEFT HAND SHAKES AT A MESSAGE: READ IT OVER THE WRIST";
         case kVrLookedAt:
             return VrLookedAt() == 0 ? L"REST YOUR EYES ON A CAR OR A PICKUP AND ITS PICTURE COMES UP OVER IT"
                                      : (VrLookedAt() == 1 ? L"WHAT YOU LOOK AT IS SHOWN BESIDE THE RADAR ON YOUR LEFT WRIST" : L"NO PICTURE OF WHAT YOU LOOK AT");
@@ -4112,6 +4269,11 @@ bool AmbientOcclusion()
 bool FireEffects()
 {
     return Screen(kFireEffects) != 0;
+}
+
+bool ParticleEffects()
+{
+    return Screen(kParticleEffects) != 0;
 }
 
 bool GunEffects()
@@ -4288,6 +4450,11 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
             *pMax = 100;
             *pValue = BigPools();
             return true;
+        case kWeatherFog:
+            *pMin = 0;
+            *pMax = 20;
+            *pValue = (WeatherFog() + 2) / 5;
+            return true;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE, in percent of the view's own boom
         case kCamDistance:
             *pMin = 60;
@@ -4329,6 +4496,15 @@ void MigrateDefaults()
         if (gRegistry.Get_Screen_Setting("gl_preset", -1) == kReG2 && Screen(kShaders3D) != 0)
         {
             gRegistry.Set_Screen_Setting(ScreenName(kShaders3D), 0);
+        }
+    }
+    // reG2-3D (turn 1164): PATH TRACING is off in every mode; a profile that has it on loses it once, a later pick of ON stays.
+    if (gRegistry.Get_Screen_Setting("port_path_tracing_1164", 0) == 0)
+    {
+        gRegistry.Set_Screen_Setting("port_path_tracing_1164", 1);
+        if (gRegistry.Get_Screen_Setting("port_3d_path_tracing", 0) != 0)
+        {
+            gRegistry.Set_Screen_Setting("port_3d_path_tracing", 0);
         }
     }
     // reG2-3D (turn 838): AIM LEAD is MODERN's alone now (the original game has no lead), so an old RE-G2 profile
@@ -4457,6 +4633,12 @@ void Value(Id id, wchar_t* pOut)
             break;
         case kDayLength:
             Format(pOut, kValueLength, TranslatePlural(L"%d MIN", DayLength()), DayLength());
+            break;
+        case kWeatherKind:
+            Format(pOut, kValueLength, L"%ls", Translate(kWeatherKinds[WeatherKind()]));
+            break;
+        case kWeatherFog:
+            swprintf(pOut, L"%d%%", WeatherFog());
             break;
         case kStartTime:
             swprintf(pOut, L"%d:00", StartTime());
@@ -4700,11 +4882,17 @@ void Value(Id id, wchar_t* pOut)
         case kVrGrip:
             Format(pOut, kValueLength, L"%ls", Translate(VrGripHold() ? L"HOLD" : L"PRESS TO DRAW"));
             break;
+        case kTopDownLook:
+            Format(pOut, kValueLength, L"%ls", Translate(TopDownModels() ? L"3D MODELS" : L"SPRITES"));
+            break;
         case kVrSteer:
             Format(pOut, kValueLength, L"%ls", Translate(VrSteer() ? L"BY STICK" : L"BY HAND"));
             break;
         case kVrWheelTurn:
             Format(pOut, kValueLength, Translate(L"%d DEGREES"), VrWheelTurn());
+            break;
+        case kVrWheelDead:
+            Format(pOut, kValueLength, Translate(L"%d DEGREES"), VrWheelDead());
             break;
         case kVrComfort:
             Format(pOut, kValueLength, L"%ls", Translate(VrComfort() == 0 ? L"OFF" : (VrComfort() == 1 ? L"LIGHT" : L"STRONG")));
@@ -4720,6 +4908,9 @@ void Value(Id id, wchar_t* pOut)
             break;
         case kVrView:
             Format(pOut, kValueLength, L"%ls", Translate(VrView() == 0 ? L"FROM THE EYES" : (VrView() == 1 ? L"BEHIND THE BACK" : L"FROM ABOVE")));
+            break;
+        case kVrMessages:
+            Format(pOut, kValueLength, L"%ls", Translate(VrMessagesAhead() ? L"AHEAD OF YOU" : L"ON THE WRIST"));
             break;
         case kVrLookedAt:
             Format(pOut, kValueLength, L"%ls", Translate(VrLookedAt() == 0 ? L"AT THE THING" : (VrLookedAt() == 1 ? L"ON THE WRIST" : L"OFF")));
@@ -4898,6 +5089,7 @@ void Change(Id id, s32 delta)
         case kVrCollision:
         case kVrBlows:
         case kVrSteer:
+        case kTopDownLook:
         case kKeepBodies:
         case kLongBlood:
         case kRagdoll: // reG2-3D (turn 1108): read every frame (port/3D/frame3d.cpp)
@@ -4916,6 +5108,7 @@ void Change(Id id, s32 delta)
         // reG2-3D: MOTION BLUR on/off (port/3D/pass3d.cpp reads it every frame)
         case kMotionBlur:
         case kFireEffects:
+        case kParticleEffects:
         case kGunEffects:
         case kBloodEffects:
         case kMinimap:
@@ -5067,6 +5260,9 @@ void Change(Id id, s32 delta)
         case kVrWheelTurn:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrWheelTurn() + delta * 15, 90, 270));
             break;
+        case kVrWheelDead:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(VrWheelDead() + delta * 2, 0, 20));
+            break;
         case kVrTurnSpeed:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrTurnSpeed() - 1 + delta, 3) + 1);
             break;
@@ -5081,6 +5277,9 @@ void Change(Id id, s32 delta)
             break;
         case kVrView:
             SetVrView(Wrap(VrView() + delta, 3));
+            break;
+        case kVrMessages:
+            gRegistry.Set_Screen_Setting(ScreenName(id), VrMessagesAhead() ? 0 : 1);
             break;
         case kVrLookedAt:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(VrLookedAt() + delta, 3));
@@ -5199,6 +5398,12 @@ void Change(Id id, s32 delta)
             PortDayNight::KeepHour();
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(DayLength() + delta, kMinDayLength, kMaxDayLength));
             break;
+        case kWeatherKind:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(WeatherKind() + delta, kNumWeatherKinds));
+            break;
+        case kWeatherFog:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(WeatherFog() + delta * 5, 0, 100));
+            break;
         case kStartTime:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(StartTime() + delta, 0, 23));
             PortDayNight::ForgetSavedHour();
@@ -5225,6 +5430,10 @@ Fix16 PortCameraZoom(Fix16 zoom)
     {
         return zoom * PortSettings::sNetworkZoomFactor; // the server's, for every player (port/docs/netcode.md)
     }
+    if (const PortStepInput::Step* pStep = PortStepInput::Playing()) // reG2-3D: the box it was played with
+    {
+        return zoom * PortSettings::ZoomFactor(pStep->mZoom);
+    }
     PortSettings::Zoom();
     return zoom * PortSettings::sZoomFactor;
 }
@@ -5237,11 +5446,20 @@ void PortSetNetworkCameraZoom(s32 step)
 // The camera decides where traffic spawns: a network game's ends and a replay's recording must have the same.
 s32 PortCarCamera()
 {
+    if (const PortStepInput::Step* pStep = PortStepInput::Playing()) // reG2-3D
+    {
+        return pStep->mCarCamera;
+    }
     return bStartNetworkGame || PortSaves::Replaying() ? kPortCarCameraOriginal : PortSettings::CarCamera();
 }
 
 Fix16 PortCarCameraZoom(Fix16 zoom)
 {
+    if (const PortStepInput::Step* pRecorded = PortStepInput::Playing()) // reG2-3D
+    {
+        const s32 step = PortSettings::Clamp(pRecorded->mZoom + pRecorded->mCarZoom, PortSettings::kMinZoom, PortSettings::kMaxZoom);
+        return pRecorded->mCarZoom ? zoom * PortSettings::ZoomFactor(step) / PortSettings::ZoomFactor(pRecorded->mZoom) : zoom;
+    }
     if (bStartNetworkGame || PortSaves::Replaying() || !PortSettings::CarZoom())
     {
         return zoom;

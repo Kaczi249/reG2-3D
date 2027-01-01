@@ -6,7 +6,7 @@
 // skid marks, the sounds and every per-model number (data/nyc.gci) stay the game's.
 //
 // MODERN drives the car the player sits in, in single player. Traffic, a cab with its trailer, the trains, a car in the
-// air, in water or spinning on oil, a recorded replay and network games keep the original handling.
+// air, in water or spinning on oil, and network games keep the original handling. A replay has the one it was recorded with.
 #pragma once
 
 #include "types.hpp"

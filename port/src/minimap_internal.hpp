@@ -93,6 +93,10 @@ extern bool sWater[kMapBlocks][kMapBlocks];
 // The level of each column's top lid as the map shows it (1 and 2 the ground, 3 up roofs).
 extern s8 sHeights[kMapBlocks][kMapBlocks];
 
+// Each block's kind for a map in one colour, row by row: 0 open ground, 1 a road or a rail, 2 a house, 3 water; NULL without a
+// level's map (minimap_look.cpp).
+const u8* GroundKinds();
+
 struct Pin
 {
     f32 mX, mY;

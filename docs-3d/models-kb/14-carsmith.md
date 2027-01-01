@@ -156,6 +156,7 @@ before `vehicles.taller`, which makes everything above the wheels 1.15 times as 
 | `hull.py` | `Outline2D` (the silhouette), `Hull` (the body as one smooth grid: FLANK, DECK, WALL, TOP) |
 | `car.py` | cuts windows, doors, arches out of the hull; frames, gaps; hangs the parts on |
 | `interior.py` | everything behind the glass |
+| `tubes.py` | the picture tubes on the dashboards: which car has which |
 | `turret.py` | the tank's room, seen only from its driver's eyes; built on the finished body, with the hole for it cut out |
 | `parts.py`, `extras.py` | lamps, bumpers, wheels, mirrors, grilles / light bars, beacons, taxi signs, wings, guns |
 | `footprint.py` | the rule above |
@@ -372,6 +373,8 @@ the taxi's partition and meter, the limousines' lounge, the ambulance's ward, th
   `fit` or `taller` stretches the car: use them around any new stretch.
 - `driver=(seat, wheel, size)` (turn 1094, the Schmidt): the driver's seat and the wheel in cells from the middle, and the wheel's
   size, for a cabin whose door leaves his arm no room. Eye, dashboard and pedals follow; the chairs stay.
+- **Room beside the head** (turn 1155): a row's seats move inwards until the eyes are `HEAD` (.066) from the wall at the height of the head, .054 from its
+  lining, but no nearer the middle than .060. In the Cop Car they were .035 from it. `HIGHER` raises the wheel of the cabs whose driver sits high over the dashboard.
 - **The back of a truck's cab** (`interior.back_wall`) is one wall from side to side and floor to roof, round the rear window if there is one:
   the linings of the sides and of the tail do not meet, and a wall that ends short of them leaves a black slit. A cab with its load
   right behind it takes `BLIND` (`trucks.py`): no rear window. What stands on the load must not reach through the cab's roof (`hotdog`'s `bun`).
@@ -425,7 +428,24 @@ of the grip as it lies let go, `cockpit.brake_turn` = its whole way in radians a
 - `BrakeMatrix` (`models3d_draw.cpp`) turns it by `Instance::mBrake`, 0..1. `CarBrakeLever` (`frame3d.cpp`) sets that from
   `CarPhysics::mIsHandBrakeOn` for every car; in a headset the hand that holds it does (`PullLever`).
 
-To do: moving needles.
+**The needles move** (turn 1166). `interior.dial(live=)` builds the speedometer's needle and the one beside it as
+`car_trim_cabin_needle_speed` and `_needle_state`, at the start of their travel; `cockpit.dials`, `dial_axis` and `dial_turn` say where
+and how far they turn. `DialMatrix` (`models3d_draw.cpp`) turns them by `Instance::mSpeed` (0 to 140 km/h) and `mHealth`. A model
+built before has neither and its needles stand still.
+
+**Picture tubes** (turns 1166 and 1169). Every car with a cabin has its own set. `SETS` in `tubes.py` says which: a line per car, the
+case (`CASES`: bakelite, steel, cream, brass, slim, chrome) and up to three tubes as `place.picture.tone`. The head of the file lists
+the places; `SIZE` lists the pictures and `TONES` the colours. The tank's two are in `turret.py`.
+
+- Everything of a set is in materials that end in `_set` (`car_trim_cabin_crt_<picture>_<tone>_set`). The renderer neither draws nor
+  uploads them but for the car the player sits in, so the board has to look finished without them.
+- `monitor` builds a set on the dashboard or under the roof, `built_in` the one over the glove box. `in_sight` sends sight lines from
+  the driver's eyes to the rim of the glass: the set comes nearer, then gets smaller, until the windscreen's frame stops none of
+  them. The build prints a line for a set that had to shrink or is still partly hidden.
+- The cabin is mirrored after it is built, so u of the glass grows with +x there.
+- But for the navigation's streets nothing is stored in a texture: `Crt` in `models.frag.glsl` draws the picture (REFERENCE-3D.md, "Picture tubes and live needles").
+- A new picture needs a size in `SIZE`, a name in `kTubePictures` (`models3d_draw.cpp`) and a page in `Crt` with the width it is drawn
+  for (`ref`), all in the same order.
 
 ## Glass and hardware
 

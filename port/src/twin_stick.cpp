@@ -1,3 +1,4 @@
+#include "step_input.hpp"
 #include "twin_stick.hpp"
 #include "Camera.hpp"
 #include "Car.hpp"
@@ -164,6 +165,33 @@ f32 EdgeReach(f32 dx, f32 dy)
     return fmaxf(fminf(tx, ty), 0.0f);
 }
 
+#if defined(GTA2_PORT_SDL)
+// The sticks and the movement keys, and the mouse: in a replay those of the step (step_input.hpp).
+bool StickInput(f32* pMoveX, f32* pMoveY, f32* pAimX, f32* pAimY)
+{
+    if (const PortStepInput::Step* pStep = PortStepInput::Playing())
+    {
+        *pMoveX = pStep->mMove[0];
+        *pMoveY = pStep->mMove[1];
+        *pAimX = pStep->mAim[0];
+        *pAimY = pStep->mAim[1];
+        return (pStep->mFlags & PortStepInput::kMouse) != 0;
+    }
+    return port_TwinStickInput(pMoveX, pMoveY, pAimX, pAimY);
+}
+
+void MousePos(f32* pX, f32* pY)
+{
+    if (const PortStepInput::Step* pStep = PortStepInput::Playing())
+    {
+        *pX = pStep->mMouse[0];
+        *pY = pStep->mMouse[1];
+        return;
+    }
+    port_MousePos(pX, pY);
+}
+#endif
+
 // From b to a, -720 to 719.
 s32 Diff(s32 a, s32 b)
 {
@@ -175,7 +203,8 @@ Player* ControlledPlayer()
 {
     // Single player only: a network game's server gets the input bits alone, so it would neither see nor predict these
     // controls (also with --players 1)
-    Player* pPlayer = gGame_0x40 && !gFrontend && gGame_0x40->mNumPlayers == 1 && !bStartNetworkGame && !PortSaves::Replaying()
+    Player* pPlayer = gGame_0x40 && !gFrontend && gGame_0x40->mNumPlayers == 1 && !bStartNetworkGame &&
+            (!PortSaves::Replaying() || PortStepInput::Playing()) // reG2-3D: a replay that has the controls
         ? gGame_0x40->mLocalPlayer
         : NULL;
     return pPlayer && !pPlayer->mDisableAllControls ? pPlayer : NULL;
@@ -193,12 +222,12 @@ Ped* ControlledPed()
 bool TwinStickActive()
 {
 #if defined(GTA2_PORT_SDL)
-    if (PortSettings::Hybrid())
+    if (PortStepInput::Option(PortStepInput::kHybrid, PortSettings::Hybrid()))
     {
-        return port_PadMode();
+        return PortStepInput::Option(PortStepInput::kPadMode, port_PadMode());
     }
 #endif
-    return PortSettings::TwinStick();
+    return PortStepInput::Option(PortStepInput::kTwinStick, PortSettings::TwinStick());
 }
 
 Ped* PlayerPed()
@@ -220,7 +249,7 @@ Ped* OnFootPed()
 // STICK (the mouse aims there already) or in a car (the original's driving and roof gun).
 Ped* ClassicPed()
 {
-    if (!PortSettings::MouseAim() || TwinStickActive() || PortFrame3D::TppActive())
+    if (!PortStepInput::Option(PortStepInput::kMouseAim, PortSettings::MouseAim()) || TwinStickActive() || PortFrame3D::TppActive())
     {
         return NULL;
     }
@@ -285,7 +314,7 @@ void Aim(const Sprite* pSprite, f32 ax, f32 ay)
     if (sMouse)
     {
         f32 x, y;
-        port_MousePos(&x, &y);
+        MousePos(&x, &y);
         PortView::ScreenToGround(x, y, ToF(pSprite->mZpos), &x, &y);
         SetAim(pSprite, x, y);
     }
@@ -745,7 +774,7 @@ void ClassicMouseAim(Player* pPlayer, Ped* pPed)
         return;
     }
     f32 mx, my, ax, ay;
-    sMouse = port_TwinStickInput(&mx, &my, &ax, &ay);
+    sMouse = StickInput(&mx, &my, &ax, &ay);
     // A gamepad's input turns him instead, as when TWIN STICK is on; the last aim fades with its reticle.
     if (!sMouse)
     {
@@ -801,7 +830,7 @@ void PedControls(Player* pPlayer, Ped* pPed)
     }
     Char* pChar = pPed->mGameObject;
     f32 mx, my, ax, ay;
-    sMouse = port_TwinStickInput(&mx, &my, &ax, &ay);
+    sMouse = StickInput(&mx, &my, &ax, &ay);
     // The movement keys too: forward is up the screen.
     mx += pPlayer->mNowRightPressed - pPlayer->mNowLeftPressed;
     my += pPlayer->mNowDownPressed - pPlayer->mNowForwardPressed;
@@ -838,9 +867,7 @@ void PedControls(Player* pPlayer, Ped* pPed)
     // Walking with the keys while the mouse is still: the aim is the walk's own direction, so W points the character
     // (and shows a marker on screen) where he is heading. The frame of the last real mouse motion decides, not the
     // cursor position: a position the game quantises or pins would read as "still" and freeze the reticle.
-    const unsigned long long nowFrame = port_FrameCount();
-    const unsigned long long movedFrame = port_MouseMovedFrame();
-    const bool mouseStill = movedFrame == 0 || nowFrame > movedFrame + 30;
+    const bool mouseStill = PortStepInput::Option(PortStepInput::kMouseStill, MouseStill());
     // reG2-3D: not while he attacks, nor before the stick's last aim faded: those keep the aim the crosshair shows.
     sKeyAim = moving && !sAimHeld && !ax && !ay && mouseStill && !tpp && (sMouse || !sAimSteps);
     if (sKeyAim)
@@ -896,6 +923,27 @@ f32 MoveAmount()
     return sMoveAmount;
 }
 
+bool MouseStill()
+{
+#if defined(GTA2_PORT_SDL)
+    const unsigned long long nowFrame = port_FrameCount();
+    const unsigned long long movedFrame = port_MouseMovedFrame();
+    return movedFrame == 0 || nowFrame > movedFrame + 30;
+#else
+    return true;
+#endif
+}
+
+void Start()
+{
+    spWalker = spWalked = NULL;
+    spTracked = NULL;
+    sMoving = sBackward = sMouse = sKeyAim = sAimHeld = false;
+    sMoveAmount = 1.0f;
+    sMove = sJumpTurn = sAim = sAimSteps = sTrackedCycle = 0;
+    sPadX = sPadY = sAimDirX = sAimDirY = sLookX = sLookY = sMovedX = sMovedY = 0.0f;
+}
+
 bool ClassicWalk() // reG2-3D
 {
     const Ped* pPed = ControlledPed();
@@ -945,7 +993,7 @@ Fix16_Point ShotLead(const Char* pChar)
 
 bool AimedShots(const Ped* pPed)
 {
-    return pPed && PortSettings::AimedShots() && (pPed == OnFootPed() || pPed == ClassicPed());
+    return pPed && PortStepInput::Option(PortStepInput::kAimedShots, PortSettings::AimedShots()) && (pPed == OnFootPed() || pPed == ClassicPed());
 }
 
 Fix16_Point ShotSpeed(const Ped* pPed, const Fix16_Point& speed, Ang16 angle)
@@ -1053,7 +1101,7 @@ bool DrawLegs(const Sprite* pSprite, STexture* pTexture, u32 flags, const Vert* 
     const f32 sway = kSway * (1.0f - keep) * sinf((step - 2) * (3.14159265f / 4.0f));
     DrawTorso(pS, flags, pVerts, count, top, 1.0f - keep, sway, bx, by);
     // reG2-3D: on the top-down view's 3D picture these quads stand in for the card that HideSprite has put there.
-    if (pVerts == gSpriteVerts && PortFrame3D::TopDown3D())
+    if (pVerts == gSpriteVerts && PortFrame3D::SpriteLook())
     {
         PortModels3DDraw::DropSprite(pTexture);
     }
@@ -1084,7 +1132,7 @@ void AimTurret(Car* pCar)
     else
     {
         f32 mx, my, ax, ay;
-        sMouse = port_TwinStickInput(&mx, &my, &ax, &ay);
+        sMouse = StickInput(&mx, &my, &ax, &ay);
         Aim(pCar->mCarSprite, ax, ay);
     }
     if (sAimSteps > 0)
@@ -1151,13 +1199,22 @@ Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation)
     return pPed == PlayerPed() ? FreeAimAngle(bodyRotation) : bodyRotation;
 }
 
-bool FreeAim(const Ped* pPed)
+bool TouchAim()
 {
 #if defined(GTA2_PORT_SDL)
     // The touch controls' aiming stick (a virtual pad, android/ and web/) is too coarse for it: the lock stays.
     SDL_Gamepad* pPad = port_PadMode() ? port_ActivePad() : NULL;
     const char* pName = pPad ? SDL_GetGamepadName(pPad) : NULL;
-    if (pName && strcmp(pName, "Touch controls") == 0)
+    return pName && strcmp(pName, "Touch controls") == 0;
+#else
+    return false;
+#endif
+}
+
+bool FreeAim(const Ped* pPed)
+{
+#if defined(GTA2_PORT_SDL)
+    if (PortStepInput::Option(PortStepInput::kTouchAim, TouchAim()))
     {
         return false;
     }
@@ -1292,9 +1349,26 @@ bool RestingReticle()
     return PortSettings::Crosshair() && TouchShown() && !port_InVehicle();
 }
 
+// reG2-3D (turn 1158): the top-down view's reticle as last drawn, and when
+static f32 sReticleX, sReticleY;
+static Uint64 sReticleTicks;
+
+bool ReticleAt(f32* pX, f32* pY)
+{
+    // Drawn with the HUD, once a frame: older than this it is gone (a menu, a cutscene, no aim).
+    if (!sReticleTicks || SDL_GetTicks() - sReticleTicks > 250)
+    {
+        return false;
+    }
+    *pX = sReticleX;
+    *pY = sReticleY;
+    return true;
+}
+
 void DrawReticle()
 {
 #if defined(GTA2_PORT_SDL)
+    sReticleTicks = 0;
     const Sprite* pSprite = AimFrom();
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     const bool tpp = PortFrame3D::TppActive();
@@ -1368,6 +1442,7 @@ void DrawReticle()
         port_MousePos(&x, &y);
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
         reticle(x, y, size, 1.0f);
+        sReticleX = x, sReticleY = y, sReticleTicks = nowTicks;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     else if (sAimSteps > 0)
@@ -1375,6 +1450,7 @@ void DrawReticle()
         PortView::GroundToScreen(ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), ToF(pSprite->mZpos), &x, &y);
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
         reticle(x + sPadX, y + sPadY, size, static_cast<f32>(sAimSteps) / kAimSteps);
+        sReticleX = x + sPadX, sReticleY = y + sPadY, sReticleTicks = nowTicks;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     // Walking with the keys: a smaller marker where the character is heading, next to the aim.
@@ -1384,6 +1460,10 @@ void DrawReticle()
         PortView::GroundToScreen(ToF(pSprite->mXy.x) + sAimDirX * kKeyMark,
                                  ToF(pSprite->mXy.y) + sAimDirY * kKeyMark, ToF(pSprite->mZpos), &x, &y);
         reticle(x, y, size * 0.55f, 0.7f);
+        if (!sReticleTicks)
+        {
+            sReticleX = x, sReticleY = y, sReticleTicks = nowTicks;
+        }
     }
 #endif
 }
@@ -1395,14 +1475,14 @@ void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
     {
         return;
     }
-    if (PortSaves::Replaying() || bStartNetworkGame)
+    if ((PortSaves::Replaying() && !PortStepInput::Playing()) || bStartNetworkGame)
     {
         // A lead left from the last game would move the demo's or a network game's view, and with it where traffic appears.
         sLookX = sLookY = 0.0f;
     }
     f32 wantX = 0.0f;
     f32 wantY = 0.0f;
-    if (PortSettings::AimCamera() && pPed == OnFootPed())
+    if (PortStepInput::Option(PortStepInput::kAimCamera, PortSettings::AimCamera()) && pPed == OnFootPed())
     {
         const f32 z = ToF(pPed->GetSprite()->mZpos);
         const f32 cx = static_cast<f32>(gViewCamera->mScreenPxCenterX);
@@ -1413,14 +1493,14 @@ void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
         PortView::ScreenToGround(0.0f, cy, z, &lx, &ly);
         const f32 half = sqrtf((tx - x0) * (tx - x0) + (ty - y0) * (ty - y0));
         const f32 halfWidth = sqrtf((lx - x0) * (lx - x0) + (ly - y0) * (ly - y0));
-        if (port_LookFurther() && (sMouse || sAimSteps))
+        if (PortStepInput::Option(PortStepInput::kLookFurther, port_LookFurther()) && (sMouse || sAimSteps))
         {
             // Measured on the screen, not from the aim's world point, which moves with the camera.
             f32 sx = cx + sPadX;
             f32 sy = cy + sPadY;
             if (sMouse)
             {
-                port_MousePos(&sx, &sy);
+                MousePos(&sx, &sy);
             }
             f32 x1, y1;
             PortView::ScreenToGround(sx, sy, z, &x1, &y1);
@@ -1444,7 +1524,7 @@ void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
             if (sMouse && !sKeyAim)
             {
                 f32 sx, sy, x1, y1;
-                port_MousePos(&sx, &sy);
+                MousePos(&sx, &sy);
                 PortView::ScreenToGround(sx, sy, z, &x1, &y1);
                 x1 -= x0;
                 y1 -= y0;

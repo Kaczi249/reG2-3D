@@ -1,5 +1,6 @@
 // reG2-3D (turn 806, turn 831): 3D SHOTS and BULLET MAGNET — the flight's z and heading, see shot3d.hpp.
 #include "shot3d.hpp"
+#include "step_input.hpp"
 #include "ObjectDefinitions.hpp"
 #include "ObjectPool.hpp"
 #include "explosion_type.hpp"
@@ -187,8 +188,8 @@ bool Register(Ped* pShooter, Object* pBullet)
     Ped* pTarget = static_cast<Ped*>(PortFrame3D::TppAimTargetPed());
     const Sprite* pTargetSprite = pTarget && pTarget != pShooter ? pTarget->GetSprite() : nullptr;
     const bool playerBullet = pBullet->mModel == objects::pistol_bullet_265 || pBullet->mModel == objects::machine_gun_bullet_254;
-    const bool magnet = PortSettings::BulletMagnet() && playerBullet && pTargetSprite != nullptr;
-    const bool shot3d = PortSettings::Shot3D();
+    const bool magnet = PortStepInput::Option(PortStepInput::kBulletMagnet, PortSettings::BulletMagnet()) && playerBullet && pTargetSprite != nullptr;
+    const bool shot3d = PortStepInput::Option(PortStepInput::kShot3D, PortSettings::Shot3D());
     if (sNumShots == kMaxShots)
     {
         // A full table: the oldest flight goes (it keeps flying level, as the original's did)
@@ -418,7 +419,7 @@ s32 Hand(const Sprite* pSprite)
 
 bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, Fix16* pPicture)
 {
-    if (!PortSettings::Shot3D() || !PortFrame3D::TppActive() || !pShooter || pShooter != PortTwinStick::OnFootPlayer())
+    if (!PortStepInput::Option(PortStepInput::kShot3D, PortSettings::Shot3D()) || !PortFrame3D::TppActive() || !pShooter || pShooter != PortTwinStick::OnFootPlayer())
     {
         return false;
     }
@@ -429,7 +430,11 @@ bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, F
     {
         const f32 away = hypotf(aim[0] - body[0], aim[1] - body[1]);
         f32 muzzle[3] = {body[0], body[1], ToF(pBody->mZpos) + 0.22f};
-        PortModels3DDraw::PedMuzzle(pBody, muzzle, false, body);
+        float from[3];
+        if (PortFrame3D::StepMuzzle(pBody, from)) // in a replay the recorded gun's
+        {
+            memcpy(muzzle, from, sizeof(muzzle));
+        }
         const f32 left = away - hypotf(muzzle[0] - body[0], muzzle[1] - body[1]);
         slope = (hitZ - ToF(pFlame->mZpos)) / fmaxf(away, 0.15f);
         picture = (aim[2] - muzzle[2]) / fmaxf(left, 0.15f);
@@ -437,8 +442,7 @@ bool FlameWay(Ped* pShooter, const Sprite* pFlame, Fix16* pRun, Fix16* pClimb, F
     else
     {
         // Nothing under the crosshair to aim at (right at his feet): along the view.
-        const PortPass3D::Camera camera = PortPass3D::GetCamera();
-        picture = camera.mFwd.mZ / fmaxf(hypotf(camera.mFwd.mX, camera.mFwd.mY), 0.01f);
+        picture = PortFrame3D::ViewSlope();
         slope = picture;
     }
     slope = fmaxf(-kMaxSlope, fminf(kMaxSlope, slope));

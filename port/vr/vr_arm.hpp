@@ -47,6 +47,8 @@ struct Arm
     bool mRight = false;
     float mGive = kGive;    // how far the shoulder comes along with a reach (kGive)
     float mElastic = 0.30f;  // how much shorter or longer the upper arm may be; small for an arm that is seen whole
+    V3 mTrunk[2];            // the line inside the trunk that the elbow and the forearm keep `mTrunkAway` from; 0: not asked
+    float mTrunkAway = 0.0f;
 };
 struct Solved
 {
@@ -55,6 +57,7 @@ struct Solved
     float mStretch = 1.0f;
     float mTwist = 0.0f; // the hand's turn about the forearm against its middle (the thumb up at a bent elbow), radians
     float mBend = 0.0f;  // the wrist's own bend, radians
+    float mThumb = 0.0f; // the part of it towards the thumb, radians; the little finger's side is negative
 };
 
 // The part of the hand's turn that the forearm shows at its middle.
@@ -62,6 +65,19 @@ constexpr float kShare = 0.55f;
 
 namespace Detail
 {
+// Turn 1172: a wrist goes far to the palm and to its back, and only a little to the sides: 18 degrees to the thumb and 32 to the
+// little finger. `back`: the forearm's own +y.
+inline float ToThumb(const Axes& hand, const V3& back)
+{
+    const float x = Dot(back, hand.x), z = Dot(back, hand.z), off = sqrtf(x * x + z * z);
+    return off > 1e-6f ? -z * atan2f(off, Dot(back, hand.y)) / off : 0.0f;
+}
+inline float SideCost(float thumb)
+{
+    const float over = fmaxf(fmaxf(thumb - 0.26f, -0.46f - thumb), 0.0f);
+    return 5.0f * over * over;
+}
+
 inline void Lay(const V3& shoulder, const V3& reach, const V3& out, float along, float off, const V3& wrist, const Axes& hand,
                 Solved* pOut)
 {
@@ -83,6 +99,27 @@ inline void Lay(const V3& shoulder, const V3& reach, const V3& out, float along,
     const float sine = Length(axis);
     const V3 thumb = sine > 1e-4f ? About(hand.z, axis * (1.0f / sine), pOut->mBend) : hand.z;
     pOut->mTwist = atan2f(Dot(Cross(pOut->mFore.z, thumb), to), Dot(pOut->mFore.z, thumb));
+    pOut->mThumb = ToThumb(hand, to);
+}
+
+// How deep the forearm is in the trunk, as a cost: four places along it.
+inline float TrunkCost(const Arm& arm, const V3& elbow)
+{
+    if (arm.mTrunkAway <= 0.0f)
+    {
+        return 0.0f;
+    }
+    const V3 line = arm.mTrunk[1] - arm.mTrunk[0];
+    const float size = fmaxf(Dot(line, line), 1e-9f);
+    float cost = 0.0f;
+    for (int i = 0; i < 4; i++)
+    {
+        const V3 at = elbow + (arm.mWrist - elbow) * (0.25f * static_cast<float>(i));
+        const float along = fmaxf(0.0f, fminf(1.0f, Dot(at - arm.mTrunk[0], line) / size));
+        const float in = fmaxf(arm.mTrunkAway - Length(at - arm.mTrunk[0] - line * along), 0.0f) / 0.012f;
+        cost += 0.4f * in * in;
+    }
+    return cost;
 }
 
 inline float Cost(const Arm& arm, const V3& shoulder, const Solved& s, const V3& out, const V3& hang)
@@ -92,7 +129,7 @@ inline float Cost(const Arm& arm, const V3& shoulder, const Solved& s, const V3&
     float cost = 1.0f - Dot(out, hang);
     cost += 1.6f * (1.0f - cosf(s.mBend)) + 0.9f * (1.0f - cosf(s.mTwist));
     const float over = fmaxf(fabsf(s.mTwist) - 1.4f, 0.0f), bent = fmaxf(s.mBend - 1.0f, 0.0f);
-    cost += 2.0f * over * over + 2.0f * bent * bent;
+    cost += 2.0f * over * over + 2.0f * bent * bent + SideCost(s.mThumb) + TrunkCost(arm, s.mElbow);
     const float side = arm.mRight ? -s.mElbow.x : s.mElbow.x, own = arm.mRight ? -shoulder.x : shoulder.x;
     const float in = fmaxf(own * 0.92f - side, 0.0f) / 0.03f, high = fmaxf(s.mElbow.y - shoulder.y + 0.004f, 0.0f) / 0.03f;
     cost += in * in * (s.mElbow.z > -0.030f ? 1.0f : 0.35f) + 0.8f * high * high;
@@ -132,7 +169,7 @@ inline void Straighten(const Arm& arm, float upper, Solved* pOut)
         const float high = fmaxf(elbow.y - shoulder0.y - 0.010f, 0.0f) / 0.04f;
         const float fold = Dot(Cross(Unit(elbow - shoulder), Unit(wrist - elbow)), hinge0);
         const float over = fmaxf(0.10f - fold, 0.0f) / 0.15f; // an elbow does not fold the other way
-        return 2.2f * left * left + off * off + in * in + high * high + over * over;
+        return 2.2f * left * left + off * off + in * in + high * high + over * over + TrunkCost(arm, elbow);
     };
     float best = 0.0f, least = cost(0.0f);
     const float kStep = bend / 24.0f;
@@ -179,6 +216,7 @@ inline void Straighten(const Arm& arm, float upper, Solved* pOut)
     const float rest = Length(turned);
     const V3 thumb = rest > 1e-4f ? About(arm.mHand.z, turned * (1.0f / rest), pOut->mBend) : arm.mHand.z;
     pOut->mTwist = atan2f(Dot(Cross(pOut->mFore.z, thumb), to), Dot(pOut->mFore.z, thumb));
+    pOut->mThumb = ToThumb(arm.mHand, to);
 }
 } // namespace Detail
 

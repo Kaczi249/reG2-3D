@@ -109,8 +109,17 @@ The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PL
 OPTIONS > DISPLAY > MENU STYLE picks the menus' layout (`PortSettings::MenuStyleNew()`, registry `port_menu_style`,
 `REG2_3D_MENUSTYLE=0/1`). NEW is one shell for the main menu, the options and the pause menu
 (`port/src/menu_shell.cpp`: backdrop, header with title and logo, panels, selected-row bar, footer hints) with the
-pages laid out by `port/src/menu_modern.inl` (included in `menu.cpp`): the pause menu's tabs in one row under the
-header, the options as a column of categories beside the category's settings, lists and questions in a centred panel.
+pages laid out by `port/src/menu_modern.inl` (included in `menu.cpp`): the pause menu's tabs in the header, the options
+as a column of categories beside the category's settings, lists and questions in a centred panel. Since turn 1165:
+`kModernCategories` groups the options pages into GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS and VIRTUAL REALITY;
+a category's pages are a row of buttons in the panel's head (`sPartFocus`: up from the first setting, left and right
+between them). `ModernSizes Sizes()` holds every size: 22-unit rows for keys, pad and mouse, 34 for the headset's ray, up
+to 46 (44 dp) for a finger, whose pages also take the footer's room. A setting ends in two buttons that step it, with the
+value or a rail between them (`ModernControlOf`); a finger or a ray that taps the name only selects it. A finger drags the
+page by its own travel, and it runs on (`PortMenu::HoldPage/DragPage/DropPage`). The header's X
+(`PortMenuShell::Close/CloseAt`) closes the menu from any page and answers a question with no; in the headset an arrow at
+the left goes back to its own page (`kToHeadset`). The on-screen controls' settings are under CONTROLS on Android.
+`REG2_TOUCH_DENSITY=2.75` gives a test window a phone's pixels to a dp.
 CLASSIC is everything described in the sections around this one — the 3x2 tab grid, the options' list of pages with
 subpages and BACK rows, the red title bar, the art stretched over a wide screen — and its code is unchanged:
 `menu.cpp`'s `Draw`, `HandleInput`, `HandleMouse`, `Back` and `Items` branch to the `Modern*` functions only when
@@ -395,7 +404,7 @@ the pass, and `EffectiveVec` then reads the pass's state back so the 2D wisps, r
 `REG2_3D_FOG` and `REG2_3D_WET` override the vector for measurements (a fixed fog density or rain/storm stage, the
 rest of the vector pulled along). In the sky shader a closed deck now hides the sun disc entirely
 (`sunClear *= 1 − 0.95·smoothstep(0.50, 0.80, uClouds)`), on top of the cloud directly at the sun's spot.
-**One switch (turn 515).** The WEATHER group of the WORLD page holds a single **WEATHER** row, ON/OFF
+**One switch (turn 515; since turn 1156 it is DYNAMIC WEATHER, and off shows a second row, see "One chosen weather").** The WEATHER group of the WORLD page holds a single **WEATHER** row, ON/OFF
 (`port_weather`, default OFF): on runs the whole simulation (sun, clouds, rain, thunderstorms and fog are chosen,
 blended and timed by `weather.cpp` itself), off fades the sky back to clear over ~16-80 s and nothing new is chosen.
 The old **WEATHER MODE** and **FOG STRENGTH** rows are gone (`kWeatherMode` / `kFogStrength` in `settings.hpp`,
@@ -467,7 +476,7 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   volume is `rain^0.9 × 112` (6..118) times the SOUND EFFECTS setting, half of that in the pause, a hiss for a drizzle
   and a roar for a storm; the splashes' chance is 0.06 + 0.26·rain. Counts, sizes and splashes: replaced in turn 1034.
 - **Rain of turn 1034** (`AdvanceRain`, `DrawDrop`, `RainLoops` in `weather.cpp`):
-  - near the eye single drops (box ±7.5 cells, at most 420, `rain^0.62`), farther off **sheets** (`kRainSheet`, effect slot 36,
+  - near the eye single drops (box ±7.5 cells, at most 420, `rain^0.62`), farther off **sheets** (`kRainSheet`, effect slot 24,
     `effect_pixels.hpp`): 13 thin streaks to a quad, box ±17 cells, at most 330, `rain^0.85`. Android 170 and 110. Seen from
     above (both top-down views) only the single drops, over the street the lens sees;
   - a drop looks up the height it ends at (`FindEnd`) when it starts, not each frame; it wraps round at the box's sides;
@@ -5738,6 +5747,9 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `cullaudit <x> <y> <z> <yaw> <pitch>` | turn 1000 (`REG2_3D_CULLAUDIT=1`): rasterises the level in software from that eye with and without the culling and answers how many pixels a culled batch would have shown, and which test (cluster, frustum, occlusion) dropped it |
 | `car <model>` | turn 1000: that car in front of the player on foot |
 | `carweapon [<kind> <clips>]` | in a car: gives it that weapon (`weapon_type`: 16 oil, 17 mines, 18 machine guns; a clip is 10 shots) and answers which weapon ATTACK fires and its ammo; without arguments it only answers |
+| `waypoint <x> <y>` | the MAP's waypoint at that place (turn 1171) |
+| `joints on\|off\|write <file>` | turn 1172: measures every body the game poses and writes the table that `tools/audit/jointcheck.py` reads |
+| `knock front\|behind` | turn 1172: throws the player off his feet, hit from that side |
 | `pad <button or axis> <value>` | a virtual gamepad (attached at the first use) by SDL's names: `pad a 1`, `pad rightshoulder 0`, `pad righttrigger 0.5`, `pad lefty -1`; it stays as set. With `REG2_3D_PADDBG=1` the log shows the controls it presses |
 | `respect <a> <b> <c>` | turn 1121: the player's respect with the district's gangs, -100 to 100, in the order the wrist shows them |
 | `people` | turn 1119: the people drawn in the last frame, each as `id:x,y,z,rotation,t<type>,r<reaction>,o<objective>/<internal>,s<state 1>/<state 2>,h<health>` |
@@ -6308,7 +6320,7 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   captured casters so a missing model shadow shows up in the dump.
 - **The shared particle layer (turn 619, open item 38).** `PortParticles` (`port/src/particles.{hpp,cpp}`) is the
   one description of an effect particle for both pictures: a `Quad` in world cells (centre, size, angle, RGBA tint,
-  one of the 36 shared procedural textures (`PortParticles::kNumSlots`, 12 until turn 1021), additive / flat / no-depth flags). `Emit` sends it
+  one of the 25 shared textures (`PortParticles::kNumSlots`), additive / flat / no-depth flags). `Emit` sends it
   to `PortModels3DDraw::AddEffect` while a 3D view draws (behind the back and the top-down 3D camera), and in the
   classic top-down view queues it for its layer (`Draw2DLayer`, called from `MapRenderer::Draw` per layer), where it
   is projected with `PortView::GroundToScreen` and drawn through `port_DrawParticles` with the *same* texture
@@ -6316,14 +6328,8 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   So a particle looks the same in both views instead of each view having its own copy of the numbers. First effect
   moved: `PortShotFlash` (a shot's muzzle flash, the network game's); `REG2_3D_PARTICLES=0` turns the classic
   top-down picture off, `REG2_3D_TESTPART=1` draws a test row of every texture in the current view.
-- **Fire and water as several quads (turn 1021).** `PortEffectLooks` (`port/src/effect_looks.{hpp,cpp}`) turns one moment
-  of an effect into a few quads of the shared layer, without state: the details come from a seed, so a particle looks the
-  same at the same age in every view. `EmitParticleLook` (`frame3d.cpp`) calls it for the game's fireballs (20..36, 56..72),
-  a fire's flames (147..163), the water jet (111..126) and the splash (132..145); `FlameJet` replaces the flamethrower's
-  sprites while FIRE EFFECTS is on; `fire_smoke.cpp` uses `Flames`, `blastextras.cpp` `BlastWave`. The textures are slots
-  12..35 of the layer (`FxSlot` in `particles.hpp`), made by `port/3D/effect_pixels.hpp`: an 8 frame fireball, an 8 frame
-  tongue of flame, 4 smoke billows, mist, drops, stream, crown; 128 px, 64 on Android. Laid-over quads are drawn farthest
-  first; over the budget the far ones go. The flashes (37..40, 96, 197..204) stay one quad.
+- **Fire and water as several quads (turn 1021):** gone. The eye views have particles since turn 1167, see "The particles of
+  the eye views"; from above the game's own sprites show.
 - **The game's own particle sprites on the same layer (turn 626).** The game's placeholder particle sprites — the
   explosion fireball (frames 20..36 / 56..72 / 147..163), the explosion flash (37..40), the single burst (96), the
   water cannon's jet (111..123) and splash (132), the muzzle flash (197..204) and the two cigarette-smoke sprites
@@ -6423,7 +6429,14 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   `net_hooks.hpp`, the way a network server does it for its players; more would run the ped pool out). Not in a demo,
   which only plays right with the box it was recorded with, and in a network game only for the camera that draws: the
   players' have the same bounds on both ends. `REG2_3D_VIEWBOX=<cells>` sets the reach, `0` = the game's own box; the 2D
-  and top-down views are untouched.
+  and top-down views are untouched. **A level's opening (turn 1163):** for the
+  first 180 steps (6 s) the game's steps see the original's 4:3 box, with no reach, CAMERA ZOOM or mouse aim in it
+  (`PortOpening`, `port/src/opening.hpp`, defined in `port/patches/Camera.cpp.patch`, held by `Game::UpdateGame`);
+  drawing keeps the port's box. The scripts' openings are staged on who spawns in the original's view, and every spawn
+  draws from the one random stream. `Ped::GotoAreaByAnyMeans` places a gang member's own car by the same box at any
+  time. Neither applies in a network game. To compare with an original `gta2.exe`: a level seeds the random stream with
+  1, so runs are repeatable tick by tick, but `skip_audio` must be off (the sound step draws from the stream too), and
+  the port reads the scripts as the V10.3 patch has them (`script_versions.cpp`), an older exe the older ones.
 - **Puddle reflections (turn 597).** The wet street's standing water (`wet`/`puddle`, turn 573) now reflects the
   city, not just the analytic sky: the puddle block of `world_frag_main.glsl` calls the water's own lookup
   `SceneMirrorReflection` (factored out of `SceneWater` in `core.glsl` — five premultiplied taps, half-size blur,
@@ -7514,8 +7527,8 @@ in MODERN.
 - **Unchanged in both**: collisions, damage, slopes, skid marks and squeal (fed through `mFrontSkid` / `mRearSkid`), the
   engine's sound.
 - **Still the original's with MODERN on**: traffic and police, a cab with its trailer, trains, a car in the air, in water
-  or spinning on oil, and network games (`Applies`, `Modern`). A replay is driven as it was recorded (turn 1086), but with
-  full pedals and steering: how far a trigger or the stick was pushed is not in it.
+  or spinning on oil, and network games (`Applies`, `Modern`). A replay is driven as it was recorded (turn 1086), pedals
+  and steering included (turn 1176, "Replays").
 - `REG2_3D_DRIVEDBG=1` logs a line per step of the player's car, for either handling: position, speed along and across
   the car, turn, wheels, inputs, skids.
 
@@ -7737,7 +7750,8 @@ The classic top-down view keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CA
 New module `port/src/weather.{hpp,cpp}` and a **WEATHER** page of OPTIONS (its own page — DISPLAY was at the 24-row
 cap):
 
-- **WEATHER** (`port_weather`, default OFF, network games off): the weather simulation runs at all. Since turn 515
+- **DYNAMIC WEATHER** (`port_weather`, called WEATHER until turn 1156, default OFF, network games off): the weather simulation runs at all. Off, the row below it
+  chooses one weather (see "One chosen weather" at the end of this file). Since turn 515
   it is the group's only row — the simulation picks the sun, clouds, rain, thunderstorms and fog itself (see
   "Unified continuous simulation" under Sky). Turn 515 removed the two rows it had since turn 442: **WEATHER MODE**
   (`port_weather_mode`: ALWAYS / RANDOM / NIGHT) and **FOG STRENGTH** (`port_fog_strength`: LIGHT / MEDIUM / THICK —
@@ -7851,8 +7865,20 @@ pushed; under two thirds he walks, past that he runs, and a key always runs. Wit
 the input word (`PortPlayExtras::kWalkInput`, 0x400000, above the original's 22 bits; `Player::SetInputs` takes it out):
 a replay's records carry its changes, and `mFlags[31]` = '1' or '2' in the replay's header says so (without it the bit is not
 read, so older files play as before; '2', since turn 1086: SPRINT, JUMP ASSIST and MODERN handling too, `kExtraInputs`), and a network game's commands carry it once every client has announced it
-(`port/docs/netcode.md`, "Wire format"). The 3D view's and TWIN STICK's walk (its direction, not only its pace) is
-still in no recording. On a phone the CLASSIC controls' touch stick passes the thumb's travel on.
+(`port/docs/netcode.md`, "Wire format"). The 3D view's and TWIN STICK's walk (its direction, not only its pace) is in
+the replay's second file (turn 1176, below). On a phone the CLASSIC controls' touch stick passes the thumb's travel on.
+
+**Replays** (turn 1176, `port/src/step_input.cpp/.hpp`). `mFlags[31]` = '3' says that `test\replay.step` lies beside
+`test\replay.rep`: a sample a logic step of what the step reads and the original's buttons do not say (`PortStepInput::Step`).
+- It starts with the magic `reG2step`, a version, the words in a sample and a copy of the replay's header. If that does not
+  match or the file is missing, the buttons alone are played and the log has a `[replay]` line. Each step writes a 64-bit mask
+  and the words that changed; every 30 steps the file is flushed.
+- In a replay's step `port_TwinStickInput`, the mouse, the pedals, `PortView`'s projection and the 3D view's direction, aim
+  point and muzzle (`PortFrame3D::EnterStep`/`LeaveStep`) give the recorded values; the picture between steps is the viewer's own.
+- `PortReplaying()` is false for such a replay, as the port's rules were on when it was recorded. To ask whether any replay
+  plays, use `PortSaves::Replaying`.
+- Single player only, without a headset's hands; the window's shape should be the same as in the recording.
+- Check: `REG2_3D_STEPTRACE=<file>` writes a line a step in both games, `tools/audit/replaycheck.py` compares the two.
 
 **Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
 LIGHTING option turned on (`ApplyRenderOptions` gives its value to `port_SetRenderOptions` too); the PIXEL LIGHTING row
@@ -10583,7 +10609,8 @@ games and replays stay the original's. `REG2_3D_SHOTDBG=1` logs what each shot t
 
 - *Springs* (`Move`): the trunk leans into its acceleration and into a bend, shoulders and gun follow the hips a moment later, the knees give at a
   landing, a body turning on the spot steps round. The gun's kick is a spring too. None of this moves the view in VR.
-- *Feet* (`PlantFeet`): each foot stands on the ground under it, on slopes and kerbs, with the knee bent to fit (`Reach`).
+- *Feet* (`PlantFeet`): each foot stands on the ground under it, on slopes and kerbs, with the knee bent to fit (`Reach`). Ground
+  further than `kFootStep` (31 cm) above or below the body does not count (turn 1178). `REG2_3D_FEETDBG=1` logs each foot's ground and its distance from it.
 - *The left hand* (`SupportHand`): put on the gun after everything else has moved the arms. On a long gun it is where the solved holds have it; the
   pistol's hold is set out in `SupportHold`, the left palm over the fingers of the right fist. The arm behind it is laid by `GunArm` (turn 1147).
 - *Falls* (`Tumble`, `PoseDoll`): a body knocked down or killed falls by its own weight, from the pose and at the speed it had, over the ground that is
@@ -10825,12 +10852,34 @@ the runtime offers only that (`NeedsDesktopGl`).
   buttons, `REG2_VR_DUMP=<prefix>` writes the pictures (`REG2_VR_DUMP_AFTER=<frames>` waits first, for the main menu), `REG2_VR_DEBUG=1` logs what the hands do. All can be set in the running game by
   the test API's `env`. With `REG2_VR_DEBUG`, `REG2_VR_REACHDBG=<cells>` lists the things near the hand and `REG2_VR_STOWAT=<x,y,z>` moves the
   holstered gun, to look at it. The test API answers only in a game: `REG2_VR_FAKE_FILE=<path>`, a file of `NAME value` lines read each time it is new, sets them in the main menu,
-  the movies and the credits. The pretended headset takes OpenGL's pictures only: with the Vulkan renderer its eyes stand still.
-- `REG2_VR_LOOKFROM=<yaw,pitch,roll,x,y,z>` moves the picture and leaves the body, to look at the hands from outside. `REG2_VR_FITDBG=1` logs each fit,
+  the movies and the credits. The pretended headset takes OpenGL's pictures only and ignores RENDERER; with `REG2_3D_VULKAN=1` its eyes stand still.
+  A real headset runs on Vulkan in the Windows build only (`REG2_VR_VULKAN`), on Linux and Android always on OpenGL.
+- `REG2_VR_LOOKFROM=<yaw,pitch,roll,x,y,z>` moves the picture and leaves the body, to look at the hands from outside. `REG2_VR_FAKE_WHEEL=<degrees>` (with `REG2_VR_DEBUG`) stands for the angle of the
+  steering wheel in the hands. `REG2_VR_FITDBG=1` logs each fit,
   `REG2_VR_FITTUNE=<yaw>,<y>,<z>,<press>` tries another place for the guns, `REG2_VR_HANDDBG=1` logs the elbows and wrists.
 - `sh tools/vr/mock.sh <reG23D> --vr`: a pretended OpenXR runtime behind the real loader and Khronos' validation layer. The session starts, stops,
   comes back and ends; calls out of order and bindings a controller does not have are errors. `REG2_MOCK_API=es` checks the OpenGL ES path,
   which the validation layer does not know, `REG2_VR_NOLOADER=1` the path without the loader, `REG2_MOCK_NOPLUS=1` a runtime without the Touch Plus profile.
+
+## The headset: dead zone, aim dot, lights, the eyes' pixels (turn 1164)
+
+- **WHEEL DEAD ZONE** (`port_vr_wheel_dead`, 0 to 20 degrees, 6): the play about the wheel's middle. The steering starts at 0 at its edge. `calm` in `vr_play.cpp` (`Steer`) makes the cars that answer more sharply than the others gentler
+  (models 22, 30, 63) and the ones with a small rim.
+- **The Schmidt's wheel (model 36, turn 1174)** has a curve of its own, `light` in `SteerFeel::Update`. Its mass is half the others' and its rear end holds on: it did not turn at all below some 12 degrees of the wheel, then turned
+  nearly half as much again as the others at full speed, and jerked straight. A small step at the edge of the play, a flatter way at speed, a slightly slower hand; the game's physics are not touched and a pad or keys steer as before.
+  A driver sits behind his wheel: `places` (`carsmith/interior.py`) moves his seat's point to the wheel where that found no room before him (it was 3.8 cm to the side in the Schmidt, 1.8 in the Wellard).
+- **Aim dot:** `PortParticles::Quad::mNearer` = cells. The quad stays where it is, but its depth is that of a place so much nearer to the eye (`uSpriteDepthZ` below zero is the share of the way). It is past every effect budget.
+- **Lights:** `sUnseenLights` holds what the view cull left out. Such a light is lit at once when it comes back, and one out of the view gives up its place at once. `REG2_3D_LIGHTCULLDBG=2` logs every frame how many are still rising.
+- **An eye's part of the picture:** `PortPass3D::SetEyePart`, a scissor in the passes of an eye. `REG2_VR_WHOLE=1` draws all of it again. Off under an open menu, whose blur would bring the undrawn part in. With Vulkan (Windows, turn 1165) it is `WorldParams::mEyePart`: a scissor in the main and the last pass, and the compute stages dispatch only that part (`DispatchPart`).
+- **The eyes' size:** `EyeScale` (`vr_logic.cpp`) with the card's own clock (`CardClock`, timer queries; with Vulkan `PortVk3D::EyeFrameMs`, `vk3d_eye_clock.inl`, less the time the card waited). Not with RENDER SCALE at 50 or 75 %; `REG2_VR_PACE=0` turns it off. The log says `[vr] eyes at 80% of their size`.
+- **Test aids:** `REG2_VR_FAKE_SIZE=<width>x<height>` gives the pretended headset a real one's pixels, `REG2_VR_FAKE_HZ=<rate>` its frame. With `REG2_3D_PROF=2` the `[gpuprof]` lines say what an eye costs.
+  The pretended runtime takes `REG2_MOCK_WIDE`, `REG2_MOCK_TALL` (an eye's pixels) and `REG2_MOCK_HZ`.
+
+## The headset: the HUD's layer and the way out of the menu (turn 1165)
+
+- **First person has no layer before the eyes.** `SetHudAhead` (`vr_play.cpp`, `BeginFrame`) turns the layer on for the menu, the radio dial and the views from outside only. The aimed sprite is on the wrist alone.
+- **MESSAGES** (`port_vr_messages`): ON THE WRIST (0, to begin with) puts the briefs and the game's words on a sheet over the left wrist while it is looked at, and the left hand shakes twice at a new brief; AHEAD OF YOU (1) is the old layer.
+- **Closing the menu:** the controller's menu button closes it from any page (`PortPauseMenu::Dismiss`), and so does the X in the header of every page. SteamVR keeps the left menu button for itself: there the X is the way.
 
 ## Temporal anti-aliasing (turn 1135)
 
@@ -10862,15 +10911,22 @@ thrown have none, and AIM does nothing with them. Each has the place of its rear
 - The kick lifts the muzzle off the line; breath and steps move the sights by a quarter of a degree at most. The shots keep to the middle of the picture (`TppShotAim`).
 - The look is slowed by the same share as the picture is enlarged (`LookScale`), for the mouse, the stick and a finger.
 - A change of weapon takes the old gun down before the new one comes up. The reticle is hidden from a third of the way (`ThroughSights`).
-- The second of the paired pistols waits lower at the left.
+- The paired pistols (turn 1171) come in side by side, each `kPairApart` from the middle and `kPairUnder` below the line of sight. Neither is on it, so
+  the reticle stays (`ThroughSights`).
 - Not in a vehicle and not in a headset, where the player raises the gun himself.
+
+### The pistol at the hip (turn 1174)
+
+The pistol is not where the body's arms have it, but at its own place in the view: `ReadyOf` and `GunReady` in `models3d_draw.cpp` give the rear sight's place from the eye (right, down, ahead),
+the lean of its top and how many times the kick at the sights it gets. The barrel's line meets the middle of the picture 2.5 cells away. `HandToGun` moves the gun there, then on to `GunAtEye` for the aim, and the hands and arms
+follow; the swing of `gun_swing.hpp` comes on top. `kPistolWay` (`GunArm`) has the forearms come from the two lower corners. Only the single pistol has such a place; another gun gets one with a row in `ReadyOf` (it must have sights in `SightsOf`).
 
 ### Shock waves, flying points and lit spray (turn 1145)
 
 - **Spray, smoke and dust** set `gCloudLit` before `Shade`: the normal stays up whatever side the eye is on, and every lamp counts 0.62 of what it gives a street. Flat quads keep the road's light.
 - **The jet** of the fire truck starts from the height of the car that throws it and falls on the street under it (`StreetUnder`); the rings of a splash lie there too.
 - **Shock wave.** `PortBlastExtras::ShockWaves` hands the post pass up to four fronts (`uWave`, rows 25 to 32 of the post frame: middle and radius, strength and thickness). `PostWaveOffset` bends the
-  picture at the rim of the shell and where the front runs over the road and the walls, and brightens it a little. Radius: `PortEffectLooks::ShockRadius`, 0.7 s. What stands within a cell or two of the eye
+  picture at the rim of the shell and where the front runs over the road and the walls, and brightens it a little. Radius: `ShockRadius` (`blastextras.cpp`), 0.7 s. What stands within a cell or two of the eye
   is left alone. The LOW profile and the tiers without a post pass have only the ring on the road. `REG2_3D_SHOCKWAVE=0` turns it off.
 - **Flying points:** see turn 1146 below.
 - **Test commands:** `score <points> <ahead>` and `blast <ahead>` (cells before the camera).
@@ -10884,7 +10940,7 @@ thrown have none, and AIM does nothing with them. Each has the place of its rear
 - **Flames up and down.** With 3D SHOTS on, each flame of the player's on foot asks `PortShot3D::FlameWay` once for its way: from the muzzle to the point the crosshair is on, 68 degrees at most, as long a stream at any
   slope. `Particle_4C.cpp.patch` moves the flame itself (`mUnused34` is its state, `mSpeed8` and `mAdditionalSpeed.z` hold the way), so what it burns is where it is seen. On the ground it runs on along it
   (`FlameFloor`); at a wall or a car it stops climbing. Flames of other people and of cars stay level.
-- **The jet** (`PortEffectLooks::FlameJet`) is a narrow stream for its whole length and rolls up only at its end. `AngleAlong` takes the place of a quad as well: near the eye a stream runs towards the vanishing point.
+- **The jet's look** is that of turn 1167, see "The particles of the eye views".
 - **The left hand under a pump or a tank.** In the space of a gun +z is down; the lean of the fingers in `WorkFit` had the wrong sign and turned the palm away from the arm. The arm behind the hand is laid by
   `GunArm` since turn 1147, see below.
 - **INFINITE AMMO** in the mod menu fills only weapons the game has (`InfiniteFor`): not the types of `PortWeaponWheel::Cut`, which are letters in the HUD, and the pair of pistols only for a player who has it. Cut types that
@@ -10918,3 +10974,207 @@ thrown have none, and AIM does nothing with them. Each has the place of its rear
 - **Aim:** `PlaceHands` gives a second camera along the left barrel, `ResolveLeftAim` finds its point before the right one's. While `FiringHand()` is 0, `TppShotAim` and `TppAimYaw` answer with the left point.
 - **Picture:** `PortShot3D::Hand` tells the tracer its gun, `TakeFlash` the flash; `PedMuzzleRay(.., left)` is the left barrel, `OwnHand::mKick` the kick of one gun.
 - **Test aid:** `REG2_VR_DEBUG=1` logs `the left pistol fires`. With the fake headset, `weapon 10 50` puts the pair in the holster; `REG2_VR_FAKE_KEYS x` draws it, `lt` and `rt` fire.
+
+## The headset: steering, seats, the view from above, the menu's blur, the grip (turn 1155)
+
+- **Small turns of the wheel.** The game's angles are whole quarters of a degree, and it drops the rest at every step: from the car's turn, from the angle of its front wheels and from the speed its tyres feel. Up to 10
+  degrees of the wheel did nothing, and then the car turned by a whole quarter a step. While the wheel is in the hands (`PortVRPlay::SteersFinely`) the rest is carried on to the next step (`WholeTurn`,
+  `CarPhysics.cpp.patch`, `driving.cpp`). `PortInterp::DrawnTurn` gives the car and the seat's view the part of a quarter that the sprite has no place for. Not in a network game or a replay.
+- **No pull to the road.** With its wheels straight, the game turns a car to the road's direction by up to 25 degrees. While the wheel is held it does not.
+- **`SteerFeel`:** some play (WHEEL DEAD ZONE, see turn 1164 below), a straight line about the middle, steeper towards the stop. The push of the first steps (`SteerPush`) is gone.
+- **One distance to the wheel.** `DriverBack` (`frame3d.cpp`) puts the driver's eyes and body 0.088 cells (36 cm) behind the middle of the wheel in every vehicle, in the headset only. The cars' own eye points are 0.046 to
+  0.107 away (the longest reach stays at 0.095, for its roof is low); flat first person keeps them.
+- **From above.** The view from above stands straight over the character. TOP-DOWN LOOK (CAMERA page, registry `port_topdown_models`, off) chooses sprites or 3D models, in the headset and on the screen. `sSpriteLook` is
+  that choice in `frame3d.cpp`; the cards lie flat in the headset (`LayLastSprite`).
+- **The blur behind the menu** is a dual Kawase blur of each eye's picture: `vk3d_eye_blur.inl` and `eye_blur.comp.glsl`, `BlurEye` in `xr_session.cpp` for OpenGL.
+- **The left hand on the pistol and the SMGs** is `kFitWell` (`SupportFit`): it closes about the right fist bone by bone (`Close(.., wrap)` in `hand_fit.hpp`). The wrist bends by 4 to 7 degrees; it was about 90.
+
+## One chosen weather (turn 1156)
+
+- **Rows:** WORLD page: DYNAMIC WEATHER (`port_weather`). On, the simulation runs as before. Off, the row WEATHER (`port_weather_kind`, 0..6) and since turn 1159 the slider FOG appear below it. The kinds: CLEAR SKY, PARTLY CLOUDY, OVERCAST, DRIZZLE, LIGHT RAIN,
+  RAIN, THUNDERSTORM, in the order of the simulation's stages (`kStages`, `weather.cpp`). `PortSettings::Listed(id)` says whether a page shows a row.
+- **Off:** `TickWeather(dt, on, fixed)` blends in 5 s to the stage's vector and stays there, by day and night. A level starts in it. The default is CLEAR SKY, which is what WEATHER OFF gave before.
+- **The modes** (MODE of the GAME page) set the kind to 0 only while the dynamic weather is off; while it is on, the kind has no say in which mode is shown.
+- **Test aid:** `REG2_3D_WEATHERDBG=1` logs `off: starts rain`.
+
+## The telephone in the headset (turn 1156)
+
+- **When:** `PortVRPlay::AnswersByHand` : the view from the eyes, on foot, not in a network game or a replay. There `Char::PhoneTouched` (`char.cpp.patch`) no longer answers when the player walks into the booth. Everywhere else it does.
+- **How:** close the grip within 0.045 cells (18 cm) of the receiver, bring the hand to within 13 cm of the ear and hold it there for 0.2 s. Then `InputWord` calls the game's own `HandleImpact`, so the mission script sees an
+  ordinary answer. The left hand always can; the right one when it holds no gun, or when there is no left controller.
+- **Letting go** of the grip, or stretching the cord beyond 0.36 cells (1.5 m), puts the receiver back on its hook. A receiver put back before it was at the ear leaves the phone ringing.
+- **The grip is the phone's** while the hand holds a receiver (`sSqueezed`): no holster, no blow, no shot from that hand.
+- **Models:** `obj_400` the booth with an empty hook, `obj_401` the receiver on it, `wpn_25` the receiver in the fist, `obj_402` one link of the cord. `AddCord` (`frame3d.cpp`) hangs 34 links, 0.38 cells of cord, between the
+  booth and the hand. Without a headset the booth is still `obj_0`. `HOOK` in `propsmith/street.py` and `kReceiver` in `vr_play.hpp` have to agree.
+- **Test aid:** `REG2_VR_DEBUG=1` logs `phone N rings, its hook at`, `takes the receiver`, `at the ear`, `answered`, `back on its hook`.
+
+## A car stays solid before the eyes, and the cigarette in the headset (turn 1157)
+
+- **Near fade.** A vehicle within 0.16 cells of the camera and a person within 0.45 fade out of its way (`kVehicleFadeEnd`, `kNearFadeEnd`), which the camera behind the back needs. In the view from the eyes that made a car
+  he stood beside see-through. `SetNearSolid` (`PresentTpp`: `EyeViewNow()` and no dive under way) switches it off there, as it already was in the headset. On the camera's way into the head and out of it the fade remains.
+- **Lighting up** (`MayLight`, `Poll`, `vr_play.cpp`): the grip closed within 14 cm of the mouth, with an empty hand, seen from the eyes. The left hand can beside a gun, but not with the pair of pistols or a magazine; the
+  right one can without a weapon, or when there is no left controller. In a car too, with a hand that is not on the wheel. The grip is then the cigarette's (`Holds`): no holster, door, blow or greeting.
+- **Drawing on it:** that hand's trigger, pulled at the mouth: the lit end glows, and when the trigger is let go or the hand goes away the smoke is breathed out ahead, 0.35 s and 0.6 s more for each second drawn (2 s at most).
+  On foot the trigger does not aim or fire meanwhile. In a car it is a pedal unless it was pulled at the mouth (`DrawsWith`).
+- **Letting go of the grip** throws it with the hand's own speed; it lies for 12 s and smokes for 8.
+- **Drawn by** `wpn_26` in the hand (hung on the hand's joint, no fingers fitted round it) and `wpn_27` thrown (`OwnBody::mStub`), both from `cigarette` in `propsmith/weapons.py`; `ForCigarette` has the same two ends.
+  `DrawSmoke` emits smoke, glow and the lighter's flame. It is for the eye only: the game's state, network games and replays know nothing of it.
+- **Test aid:** `REG2_VR_DEBUG=1` logs `lights a cigarette`, `draws on the cigarette`, `breathes the smoke out`, `thrown away`.
+
+## The gun follows the view, fire seen from the cabin, the card from above (turn 1158)
+
+- **The gun follows the view.** Sprites are handed in before `BuildCamera`, so the first-person body had the last frame's look and the game's own heading. `SwayWithLook` (`frame3d.cpp`) runs after `BuildCamera` and calls
+  `PortModels3DDraw::TurnEyeBody(yaw, tilt)`, which turns the body by `mEyeHold`. The trail is 30 ms of the look's speed, at most 0.07 rad, through a critically damped spring (16 / s); it is 0 through the sights.
+  Not used in the headset, in a vehicle or while boarding.
+- **Drawing.** In first person `mWeaponBlend` runs at 3.2 / s with a smooth step (9 / s elsewhere and while attacking); a new weapon model starts 0.10 cells lower and rises in 0.4 s. The player's animation clock there is
+  `sWalkDt`, not whole milliseconds.
+- **Fire from the cabin.** `PostHeatOffset` (`post.frag.glsl`) fades the shimmer in between 0.7 and 1.6 cells from the eye. `EmitParticleLook` shrinks flames near the eye in a vehicle, and skips those within 0.32 cells of it,
+  or within 0.95 and less than 0.56 cells ahead along the car.
+- **The card from above.** `PortTwinStick::ReticleAt` gives the reticle last drawn; `ResolveAimedSprite` sends its ray through that pixel when `sTopDown3D && !sSpriteLook`.
+- **Test command:** `cardamage <n>` sets the damage of the player's car: it smokes from 16000, burns from 25000 and explodes at 31500.
+
+## Fog over any weather (turn 1159)
+
+- **No stage of its own.** The simulation had a FOG stage (turn 515); now fog lies over whatever the sky does. `WithFog` (`weather.cpp`) lays it over the blended stage: more haze, a paler sun and sky, as bright as that weather is.
+- **DYNAMIC WEATHER on:** `FogTarget` = `mMist` + `mDawn` x `DawnShare()` x `sFogLuck`. `mMist` and `mDawn` are two columns of `kStages`: the fog a weather brings at any hour (none under a fair sky, most in drizzle) and what
+  dawn adds. `DawnShare` begins at 23:00, is whole from 3:00 to 7:00 and gone by 11:00. `sFogLuck` is drawn each noon: one morning in four is nearly clear. The fog follows with a time constant of 10 s.
+- **Off:** the slider FOG (`port_weather_fog`, 0..100 %, steps of 5) sets it, constant by day and night, 100 % = density 2.6. The modes hold it at 0. A registry with the old kind 7 (FOG) reads as OVERCAST.
+- **The haze** (`mFog3D`) is 0.0100 + 0.0042 d + 0.0102 d2 of the density d: up to 0.09, where it ended at 0.021 before. What that needed in the shaders:
+  `SceneFog` ends at the air's own colour (`lit * (1 - exp(-tau))`; the plain sum burnt out) and a thick fog begins 2.5 cells from the eye, not 6; in `gather.glsl` the shafts of the sun and the moon lose their direction and
+  are rolled off in a thick fog, the lamps' glow stops growing at 0.022, and the fog seen from above is compressed (`thick`; the wisps in `Add3D` too) so that the street stays readable.
+- **Test aid:** `REG2_3D_WEATHERDBG=1` logs `fog 1.42 at 4.0 h, partly cloudy, luck 0.83`. The test API's `hour` moves the light only; the fog goes by the game's clock (`day_start`).
+- **Scattered light (turn 1162):** `SceneFogBlur()` (`core.glsl`) says how far the fog scatters the light before it lands: 0 in clear air and in rain, 1 from density 0.070 of the haze. By it the shadows' edges widen (`SkyLightSpread`, the
+  search in `ShadowTaps`), a lamp lights every side of a thing and more of its own shadow, glints fade by up to nine tenths, the glow round a lamp gets wider and duller, and the shafts lose their dark gaps. `WithFog` leaves a tenth of
+  the sun's shape in the thickest fog, so a shadow is hardly seen by day. The moon's follows the same way.
+- **Weather sounds in the pause (turn 1162):** `PortWeather::HoldSounds()`, from `PortFrameLoop::BeginDraw`, turns the rain's loops off while the game is paused or its menu is open. The views that set their volume are not drawn there, so
+  the loops ran on as they were. They come back with the next frame of play. `REG2_3D_WEATHERDBG=1` logs `sounds off: the pause` and `sounds on`.
+
+## How the gun swings (turn 1161)
+
+- **The motion** is `PortGunSwing::Swing::Step` (`gun_swing.hpp`): no game state, springs stepped at 4 ms at most, so 30 and 300 frames a second agree (`test_vr.cpp`). `SwayWithLook` (`frame3d.cpp`) feeds it the look's speed, the walk's
+  speed in the view, the jump, the stride and whether he shoots or aims, and hands the result to `TurnEyeBody(yaw, tilt, move, turn)`. Not used in the headset or in a vehicle.
+- **Where it is applied:** in `MakePose`, as a turn about the grip in the view's axes. The hands and forearms take all of it, the upper arm reaches from the still shoulder to the moved elbow, the trunk stays: turned as one piece, the
+  open shoulder came into the picture. The sights are laid on the eye afterwards, so through them nothing sways.
+- **The trunk keeps still.** In `BuildBones`, `ownCarry` (first person, a weapon, not the headset) poses everything above the hips as if he stood; the waist takes the hips' turn back out (`carriedSpine`), and the jump's clip moves only
+  the legs. `Spine2` and `Spine3` carry the mark `kJointSpine` too: test for them when only the lowest is meant.
+- **`SteadyHand`** draws what is left of the walk towards where the hand was when he last stood (`sStill`); a long frame does not forget it, a change of weapon does.
+- **To look at it:** `REG2_3D_FPDBG=1` prints the hand and the gun's direction in the eye's axes for every frame.
+
+## Picture tubes and live needles in the cars (turns 1166, 1169)
+
+* **What feeds them:** `CarSpeed` (`frame3d.cpp`) is the game's own speed as SPEEDOMETER shows it (2.2 m a cell, 30 steps a second),
+  eased over 0.12 s; the state is 1 - `mDamage` / 16000. `SetLastGauges` hands both to the car's instance.
+* **Only the player's car has them:** `CarTubes` (`frame3d.cpp`) gives the car he sits in `Instance::mTubes`, 0 for all others. Meshes
+  of a set (`Look::mSet`) are skipped while it is 0, and in every shadow pass and coarse copy. A mesh is uploaded when it is first drawn,
+  so a set costs nothing until somebody gets into that model. In first person the set stands there dark while he gets in and comes on
+  as he sits down: a line, which opens into the picture (1.3 s); it goes out in 0.35 s.
+* **What the shader is told:** `uMatKind` is 10 + the picture + a tenth of the glass's width by its height (`TubeAspect`); `uPaint` is the
+  speed (for the taximeter the km since the player got in), the heading's whole degrees + 0.98 of the car's state, and the clock.
+* **The pictures:** speed, radar, radio, arc, car, scope, compass, fare, bars, big, map. 0 on the compass is the map's north. The radar and the
+  oscilloscope are decoration, and so are the radio's columns (its name and the map: turn 1171, below); the wave follows the speed.
+* **The picture:** `Crt` (`models.frag.glsl`), on both renderers and in the low profile. Below about half its state a car's tube
+  snows, slips sideways in bands and blinks. Its lines fade out where they are finer than the pixels, so there is no moire from afar.
+* **Its light:** the first tube lights the cabin and the people in it (`uLampBroken` -1, `uRimBand` the place in the world,
+  `uGlowColour` the light) within 6 cells of the eye. Not in the low profile. It is no lamp of the scene: nothing casts a shadow in it
+  and the street gets none of it.
+
+## The particles of the eye views (turn 1167)
+
+`port/3D/particles3d.{hpp,cpp}` (`PortParticles3D`) draws fire, smoke, blasts, the flamethrower's and the water cannon's jets, splashes and blood in every view from the eyes or from behind the back, in the headset too.
+
+- **Which picture where.** `On()` is an eye view with PARTICLE EFFECTS on (`port_particle_effects`, 1 to begin with, 0 in the CLASSIC mode). The classic view and the top-down 3D view always show the game's own sprites, and
+  so do the eye views with the option off; reG2's puffs of smoke and embers go with the sprites. `EmitAsParticles` (`frame3d.cpp`) turns the game's sprites into calls, `BurnAsParticles` (`fire_smoke.cpp`) hands over whole
+  fires, `blastextras.cpp` the blasts.
+- **Cost.** One pool of 4000 particles (Android 1200, and 0.55 of the rate), stepped once a frame on the world's clock, so a pause holds it still. `Build` sorts them for a camera and makes one draw call.
+  Light is looked up at a particle every 0.12 s, not every frame. At the headset's size, with four blasts at once, the pass with the models took 1.1 to 1.25 ms of GPU time, and 2.0 to 2.15 with the effects before.
+- **The picture** is `port/resources/particles.png`, 8 by 8 tiles, made by `tools/effects/make_particles.py`: red is heat, green the light from above, alpha the thickness. Rows 0 to 3 are a loop of flames, 4 and 5 a lump of gas
+  as it ages, 6 sprays, 7 glow, spark, star, ring, three stains and a drop. The shader makes the colour from the heat, so a lump is fire while it is hot and lit smoke once it is cold.
+- **Blending** is ONE, ONE_MINUS_SRC_ALPHA: what glows and what covers share the sorted draw. `mAdd` is the share of a glow that covers nothing; from 0.75 on, what is cold is not there at all.
+  Flames get no light: lit, they turned white.
+- **Jets** leave in `JetsLeave`, at the first `Build` of the frame, from this frame's `PedMuzzleRay`. The game's own flames say only that the weapon fires and where to. With the sprites, the cards start at the muzzle too
+  and open along the jet.
+- **Walls and ground** stop lumps, drops and sparks. Blood and water leave stains, 160 at most.
+- **Shots (turn 1168)**, with GUN EFFECTS on: `Muzzle` is a flash at the mouth of the gun as drawn this frame: a glow, a star, tongues ahead, sparks and smoke, by the weapon (`FlashPower`), smaller before one's own eyes. `Tracer` is a
+  streak behind the bullet, never longer than its way so far; the game's flat bullet card is not drawn beside it. `EndShots` (`frame3d.cpp`) sees each shot that is gone and looks along its way: metal throws sparks, a wall or
+  the street dust, crumbs and a few sparks, a body only the blood, the air nothing. The game's own sparks (127 to 131) near a bullet's end are left out; those of a scraping car are `Scrape`. Casings stay solid quads.
+- **Test aids:** `flames <ahead>`, `blood <ahead>` and `blast <ahead>` in the test API; `REG2_3D_PARTDBG=1` logs how many are alive; `REG2_3D_NOFX` turns them off.
+
+## Where a lamp's shadow is seen from (turn 1167)
+
+Many of the map's lamps are in the plane of a house's front, behind it or half a cell under the pavement. The original has no walls for light, so it did not matter there; with shadow maps every wall and corner threw a long
+wedge, as if the light stood in the house. **The lamps stay where the map has them**, with the same light on the street. Only the eye of the shadow map moves: `LampEyeAt` (`frame3d.cpp`) puts it on the open side of the wall
+or onto the pavement, and a lamp shut in a block casts no shadow. `PortPass3D::LampEye` carries the place.
+
+## The headset: holsters by the grip, reloading the pair (turn 1167)
+
+- **Letting go puts the gun away.** GRIP (`port_vr_let_go`) is HOLD to begin with: the gun is in the hand while the grip is squeezed. With TOGGLE a squeeze draws and a squeeze at the holster puts away. The old value
+  `port_vr_grip` is not read: every setup had written it.
+- **Putting a gun behind the back** no longer takes the next one: a hand that holds a gun puts it away first.
+- **The pair of pistols** has no free hand for a magazine. When both are down at the belt (`AtBelt` for each grip), both load, with a sound and a shake, in every reload mode. The wrist says LOWER BOTH GUNS TO YOUR BELT when
+  they are empty. `REG2_VR_DEBUG=1` logs `both guns load at the belt`.
+
+## The driver's hands on the steering wheel (turn 1170)
+
+* **Where:** `GripWheel` (`frame3d.cpp`). At the wheel's far left and right, nine and three o'clock (turn 1171). A hand follows the wheel by
+  0.62 radians downwards (`kSteerHands`) and 0.36 upwards (`kSteerUp`); past that the rim runs through it.
+* **How it lies:** `HoldWheel` (`models3d_draw.cpp`). Five rounds of: solve the arm, turn the hand after the forearm. It goes 0.50 of the way
+  round the rim (all of it had the palms turned up) and up to 0.50 radians across it. The elbow hangs 0.8 out for 1 down: closer in, the
+  forearm comes up along the rim and the wrist bends.
+* `REG2_3D_HOLDDBG=1` logs the wrist's bend and turn for each hand.
+
+## Two pistols, the navigation and the radio's name (turn 1171)
+
+**A pistol in each hand, first person.** `SteadyHand` steadies the right hand only, and the left one used to rock for both. `MakePose` now gives the
+left hand the right one's mirror image about the view's middle; each arm is then moved by itself (`MoveArm`) with a swing of its own
+(`Swing::Pair` in `gun_swing.hpp`): the hands take turns with the steps and the barrels lie side by side. Seen from outside the pair swings and folds less
+than a single pistol and hangs further from the body (`kWeaponMotion`, row 10). Not for a VR player's own hands.
+
+**The navigation's tube** (`crt_map`, page 10 of `Crt`). The one tube that reads a texture.
+- `PortRadar3D::Navigation` makes 64 x 64 cells round the car: road, house, water, and the distance to the way in alpha. The kinds of ground are the
+  minimap's (`GroundKinds`), the way is the radar's own route to the MAP's waypoint, else to the mission's target.
+- A cell lies at its place modulo 64, so nothing has to be moved and the shader needs no origin; it reads the four texels and mixes them itself
+  (`CrtStreets`). The picture is made anew every 5 cells, and four times a second while the way changes, and only while such a tube is drawn (`TubeMapShown`).
+- `uPaint.x` is the car's place and `uSeed` the target's, each one number: sixteenths of a cell, twelve bits each way (`PlaceCode`). `uSeed` is put back after.
+- The number at the lower left is the way as the crow flies, in metres. In a network game there is no map and the tube stays empty.
+
+**The radio's tube** shows the station that plays: `uPaint.x` is the station's number times 10000 plus the frequency times ten (`SetTubeRadio`). The names are
+packed in `CrtStation`; they must stay the same as `kStations` in `pause_menu.cpp`. MIXTAPE is 12, RADIO OFF 13, none is NO SIGNAL (also with
+`GTA2_NO_SOUND=1`, where the game's radio does not run).
+
+## How far a joint goes (turn 1172)
+
+**The ranges** are in `port/3D/joint_limits.hpp` (`RangeOf`), in a doctor's terms: the wrist towards the palm and towards the thumb are two measures, not
+one angle. The rig's rest pose is the anatomical zero, so there is nothing to calibrate. `Ease` takes the place of a clamp: 1:1 up to 82 % of the range, then a tanh
+to its end, so nothing stops dead. `port/tests/test_joints.cpp` covers it.
+
+**The checker.** `joints on`, play, `joints write <file>`, then `python3 tools/audit/jointcheck.py <file>...`. It measures the finished pose, whoever made
+it, and sorts by what the body does. The last two measures are the clearance of the forearm from the trunk and the thigh in millimetres. Run it after a change to a clip, a grip or a solver.
+
+**Where the limits are used** (`models3d_draw.cpp`):
+- `HoldWheel` turns the elbow round the line from shoulder to hand and takes the place with the least complaint: wrist, forearm, trunk, thighs. Only within
+  7 cells of the camera (about 10 us for a driver); further off the elbow stays at its usual place and a few poses are up to 11 degrees out.
+- `LayHinge` puts the upper arm so that the elbow bends about its hinge only. `AimCollar` and `LiftCollar` let the collar bone take its share of a reach and of a raised arm.
+- `EaseSwing`, `EaseWrist`, `EaseAnkle` hold the clips and the swing of the guns inside the ranges.
+- `port/vr/vr_arm.hpp`: the solver has costs for the wrist to its sides (`SideCost`) and for a forearm inside the trunk (`TrunkCost`).
+- The trunk does not lean after a reach: in the vehicles measured the hands always got to the wheel.
+
+**The rag doll** (`ped_physics.cpp`).
+- `Hinge` goes round with the upper bone, so knees and elbows fold one way only. `Cone` and `Swing` hold the hips, the shoulders and the head.
+- A limit moves a point with `Shift`, which moves its last place along. Without that every correction is also a push, and the limits throw the body about.
+- Under a roof or a net each cell reads as a wall, also the one the body is in. `covered` leaves those out; before it the body froze half way down.
+- **It keeps to the game's own frames (turn 1173).** The sprite has no frames of getting up: it lies until `Char::mLyingOnFloorTimer` is 0 (20 ticks for a
+  player, 60 for the others) and walks from that tick on, so he can walk and shoot at once. `PedGathers` reads that count, and `kGathered` (55 %) of getting up is done in the last 7
+  ticks of lying; the rest takes 0.15 s. Whoever stays down (dead, arrested) does not stir. The fall needs no help: the doll is flat by the sprite's frame 6 of 7, within
+  0.02 of a cell of the game's place. The drawing only reads the game's state; do not give a body's action a clock of its own.
+- Getting up (`RiseFrom`) blends the joints' turns (`TurnBetween`), not matrices: a matrix blend turns the trunk inside out at large angles.
+
+**Out of range on purpose or left:** the shoulders in first person (not in the picture); an aimed submachine gun's forearm touches the trunk by 2 to 5 cm;
+a passenger's hands lie inside the thigh's capsule; the short clips of being pulled out of a car twist the arm too far.
+
+### The skin of a raised shoulder (turn 1175)
+
+- `SeatShoulder` (`models3d_draw.cpp`) turns an arm raised past 30-75 degrees about a point 0.007 cells under the rig's joint, which lies at the very top of the arm. It runs with `LiftCollar`, so not for hands on a wheel, in first person or the player's own hands in VR. `REG2_3D_SHOULDERDEEP=<cells>` tries another depth.
+- `HalfwayShoulder` changes the skinning matrix of the collar bone alone: half of the arm's swing (`REG2_3D_SHOULDERHALF=<0..1>`). No joint moves by it, hands and guns stay. Not in first person and not with the gilet, whose armhole was weighted for a collar bone that stays (`seat_armholes` in `build_ped.py`).
+- The weights that go with it come from `tools/models/pedshoulders.py`: trunk (1-t)^2, collar bone 2t(1-t), arm t^2. Order for a new pedestrian: `build_ped.py`, `pedslim.py`, `pedshoulders.py`. It marks the file (`asset.extras.shoulders`) and leaves a marked one alone, so to change its numbers start again from the output of `pedslim.py`.
+- The gilet hides the shirt (`ped_shirt`), which would go further with the arm than the gilet does.
+- `REG2_3D_TESTWAVE=<wave>[,<hands up>[,<turn>]]` holds the test body in the gesture.

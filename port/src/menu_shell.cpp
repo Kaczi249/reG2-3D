@@ -8,6 +8,7 @@
 
 #if defined(GTA2_PORT_SDL)
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
+void port_ClipMinimap(const f32* pRect);
 #endif
 
 namespace PortMenuShell
@@ -87,6 +88,17 @@ f32 Right()
     return sWide ? fmaxf(kRight, fminf(sFrame[2] - kMargin, 320.0f + kWideHalf)) : kRight;
 }
 
+// The button takes the header's whole corner: a finger is wider than its picture.
+bool CloseAt(f32 x, f32 y)
+{
+    return x >= Right() - kCloseWidth - 6.0f && x < Right() + kMargin && y >= -20.0f && y < kHeaderRuleY + 4.0f;
+}
+
+bool BackAt(f32 x, f32 y)
+{
+    return x >= Left() - kMargin && x < Left() + kCloseWidth + 6.0f && y >= -20.0f && y < kHeaderRuleY + 4.0f;
+}
+
 #if defined(GTA2_PORT_SDL)
 void Fill(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alpha)
 {
@@ -150,16 +162,49 @@ void Header(bool logo, bool band)
     }
     if (logo)
     {
-        Logo(Right() - kLogoWidth * 0.5f, kLogoMiddleY, kLogoWidth);
+        Logo(Right() - kCloseWidth - 12.0f - kLogoWidth * 0.5f, kLogoMiddleY, kLogoWidth);
     }
     // The rule: dark red across the content, bright over its first stretch (under the title).
     Fill(Left(), kHeaderRuleY, Right(), kHeaderRuleY + 1.5f, kDarkRed);
     Fill(Left(), kHeaderRuleY, Left() + 120.0f, kHeaderRuleY + 1.5f, kRed);
 }
 
-void TabsRule()
+void Close(bool lit)
 {
-    Fill(Left(), kTabsRuleY, Right(), kTabsRuleY + 1.0f, kLine, 0.14f);
+    const f32 left = Right() - kCloseWidth, top = 7.0f, bottom = kHeaderRuleY - 5.0f;
+    Fill(left, top, Right(), bottom, lit ? kRed : 0x2E3038, 0.9f);
+    // The cross: two bars, each a quad on the slant.
+    const f32 x = sLeft + (left + Right()) * 0.5f * sScale, y = sTop + (top + bottom) * 0.5f * sScale;
+    const f32 reach = 8.0f * sScale, half = 1.4f * sScale;
+    const u32 white = Rgba(0xFFFFFF, 1.0f);
+    const u32 colours[6] = {white, white, white, white, white, white};
+    for (s32 i = 0; i < 2; i++)
+    {
+        const f32 s = i ? -1.0f : 1.0f;
+        const f32 ax = x - reach + half, ay = y - s * (reach + half), bx = x + reach + half, by = y + s * (reach - half);
+        const f32 cx = x + reach - half, cy = y + s * (reach + half), dx = x - reach - half, dy = y - s * (reach - half);
+        const f32 xyuv[24] = {ax, ay, 0, 0, bx, by, 0, 0, cx, cy, 0, 0, ax, ay, 0, 0, cx, cy, 0, 0, dx, dy, 0, 0};
+        port_DrawPicture(-1, 0, 0, NULL, xyuv, colours, 6, false);
+    }
+}
+
+void BackButton(bool lit)
+{
+    const f32 top = 7.0f, bottom = kHeaderRuleY - 5.0f;
+    Fill(Left(), top, Left() + kCloseWidth, bottom, lit ? kRed : 0x2E3038, 0.9f);
+    Arrow(Left() + kCloseWidth * 0.5f - 1.0f, (top + bottom) * 0.5f, 17.0f, true, 0xFFFFFF);
+}
+
+void Clip(f32 top, f32 bottom)
+{
+    // The frontend's page is shifted sideways as it is drawn, which the clip is not: only the height is clipped.
+    const f32 rect[4] = {0.0f, sTop + top * sScale, 1.0e6f, sTop + bottom * sScale};
+    port_ClipMinimap(rect);
+}
+
+void Unclip()
+{
+    port_ClipMinimap(NULL);
 }
 
 void FooterRule()
@@ -214,7 +259,19 @@ void Header(bool, bool)
 {
 }
 
-void TabsRule()
+void Close(bool)
+{
+}
+
+void BackButton(bool)
+{
+}
+
+void Clip(f32, f32)
+{
+}
+
+void Unclip()
 {
 }
 

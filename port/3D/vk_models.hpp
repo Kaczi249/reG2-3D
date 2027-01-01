@@ -100,7 +100,9 @@ struct SpriteDraw
     float mDepthZ;
     float mUnlit;
     float mTint[4];
-    int mBlend;       // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE)
+    // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE), 2 = the particles (turn 1167): multiplied
+    // already, their own program, and mFirstVert in PortModels3DDraw::ParticleVerts()
+    int mBlend;
     int mDepthWrite;  // 1 = on (the sprite cards), 0 = off (flames, effects)
     int mDepthTest;   // 1 = on, 0 = off (the effect quads drawn over the bodies)
     int mFirstVert, mNumVerts; // its triangles in PortModels3DDraw::SpriteVerts()

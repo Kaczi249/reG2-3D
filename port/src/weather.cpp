@@ -29,6 +29,7 @@
 #include "../3D/models3d_draw.hpp"
 // reG2-3D (turn 637): the shared effect particle layer (PortParticles) - one quad list for both views.
 #include "particles.hpp"
+#include "pause_menu.hpp"
 #include "../3D/pass3d.hpp"
 // The weather's own sounds in the mixer (compat/src/miles.cpp): looping WAVs (rain) and one-shot WAVs (thunder)
 // under the runtime's assets/audio.
@@ -51,12 +52,13 @@ namespace
 // wisps, cloud cover, rain, thunderstorm and the two sky colours — that wanders through logical stages. A stage is
 // a complete, consistent picture (clear sun and blue sky, overcast without rain, rain under full cloud, a storm),
 // the stage graph only joins neighbours (clear -> partly cloudy -> overcast -> drizzle -> light rain -> rain -> storm
-// and back; fog forms from a calm sky at night or dawn and lifts again), and every change blends the whole vector
+// and back), and every change blends the whole vector
 // from the old stage to the new one over tens of seconds. The weather is therefore always one thing: the sun never
 // shines through rain, rain arrives only after the sky has clouded over, and thunder only in a storm. Rain comes in
 // intensities from a fine drizzle (a few faint, short streaks, hardly any splash) through light rain and rain up to
 // a driving storm (dense, long, wind-slanted streaks, big splashes), and every wet visit draws its own intensity
-// inside its stage's range.
+// inside its stage's range. Fog is no stage of its own: it lies over whatever the sky does, as thick as the hour and
+// that weather make it (FogTarget), or as the FOG setting has it while DYNAMIC WEATHER is off.
 // -------------------------------------------------------------------------------------------------------------------
 const f32 kMaxDensity = 3.0f; // the 2D fog wisps' density, 0 none .. 3 thick
 
@@ -69,24 +71,24 @@ enum Stage
     kLightRain,
     kRain,
     kStorm,
-    kFog,
     kStageCount
 };
 
-const char* const kStageNames[kStageCount] = {"clear", "partly cloudy", "overcast", "drizzle", "light rain", "rain", "storm",
-                                              "fog"};
+const char* const kStageNames[kStageCount] = {"clear", "partly cloudy", "overcast", "drizzle", "light rain", "rain", "storm"};
 
 struct WeatherVec
 {
     f32 mSun;        // what the pass keeps of the sun (1 full sun .. 0.12 storm)
     f32 mAmbient;    // the pass's ambient scale
     f32 mFog3D;      // the pass's world fog density (SceneFog)
-    f32 mFog;        // the 2D fog wisps' density, 0..kMaxDensity
     f32 mCloud;      // cloud cover, 0..1
     f32 mRain;       // rain intensity, 0..1
     f32 mStorm;      // thunderstorm intensity, 0..1 (the lightning)
     f32 mTop[3];     // sky zenith colour
     f32 mHorizon[3]; // sky horizon colour
+    f32 mMist;       // the fog this weather brings at any hour, as a density of the 2D wisps (0..kMaxDensity)
+    f32 mDawn;       // and what comes on top of it at dawn
+    f32 mFog;        // the fog there is (WithFog), 0 in the stages' own
 };
 
 struct StageDef
@@ -95,23 +97,21 @@ struct StageDef
     f32 mDurLo, mDurHi; // how long the stage holds before the next one is picked, seconds
 };
 
-// The stages, each a complete and consistent weather picture. The Fog stage's density is picked per visit
-// (0.9..2.6) and its 3D haze follows that thickness, so one fog is a thin mist and the next a thick bank; the rain
-// stages draw their own mRain per visit too (StageVec), so the wet stages cover the whole scale from drizzle to a
-// storm. The mRain column here is the stage's midpoint (what REG2_3D_WET=<stage> shows).
+// The stages, each a complete and consistent weather picture. The rain stages draw their own mRain per visit (StageVec),
+// so the wet stages cover the whole scale from drizzle to a storm. The mRain column here is the stage's midpoint (what
+// REG2_3D_WET=<stage> shows). The last two columns are its fog: at any hour, and at dawn.
 // turn 920: the holds are about a third of what they were (they were 90..300 s for a clear sky and 35..240 s for the
 // others with a 20..110 s blend on top, so a player could sit through a whole visit without the sky ever changing).
 // Now a stage lasts some 20..110 s and the blend into the next one at most 48 s: a clear sky clouds over, rains and
 // clears again inside a few minutes of play.
 const StageDef kStages[kStageCount] = {
-    {{1.00f, 1.00f, 0.0024f, 0.0f, 0.18f, 0.00f, 0.00f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}, 45.0f, 150.0f},
-    {{0.85f, 0.94f, 0.0030f, 0.0f, 0.45f, 0.00f, 0.00f, {0.44f, 0.53f, 0.68f}, {0.74f, 0.79f, 0.85f}}, 30.0f, 100.0f},
-    {{0.45f, 0.80f, 0.0060f, 0.0f, 0.88f, 0.00f, 0.00f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}, 30.0f, 100.0f},
-    {{0.36f, 0.76f, 0.0066f, 0.0f, 0.93f, 0.15f, 0.00f, {0.45f, 0.48f, 0.53f}, {0.57f, 0.60f, 0.65f}}, 25.0f, 70.0f},
-    {{0.30f, 0.72f, 0.0072f, 0.0f, 0.97f, 0.35f, 0.00f, {0.40f, 0.43f, 0.48f}, {0.52f, 0.55f, 0.60f}}, 22.0f, 65.0f},
-    {{0.20f, 0.60f, 0.0100f, 0.0f, 1.00f, 0.72f, 0.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}, 22.0f, 75.0f},
-    {{0.12f, 0.52f, 0.0140f, 0.0f, 1.00f, 1.00f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}}, 18.0f, 50.0f},
-    {{0.30f, 0.70f, 0.0200f, 1.8f, 0.80f, 0.00f, 0.00f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}}, 35.0f, 110.0f},
+    {{1.00f, 1.00f, 0.0024f, 0.18f, 0.00f, 0.00f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}, 0.00f, 2.00f}, 45.0f, 150.0f},
+    {{0.85f, 0.94f, 0.0030f, 0.45f, 0.00f, 0.00f, {0.44f, 0.53f, 0.68f}, {0.74f, 0.79f, 0.85f}, 0.00f, 1.70f}, 30.0f, 100.0f},
+    {{0.45f, 0.80f, 0.0060f, 0.88f, 0.00f, 0.00f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}, 0.15f, 1.70f}, 30.0f, 100.0f},
+    {{0.36f, 0.76f, 0.0066f, 0.93f, 0.15f, 0.00f, {0.45f, 0.48f, 0.53f}, {0.57f, 0.60f, 0.65f}, 0.70f, 2.00f}, 25.0f, 70.0f},
+    {{0.30f, 0.72f, 0.0072f, 0.97f, 0.35f, 0.00f, {0.40f, 0.43f, 0.48f}, {0.52f, 0.55f, 0.60f}, 0.55f, 1.40f}, 22.0f, 65.0f},
+    {{0.20f, 0.60f, 0.0100f, 1.00f, 0.72f, 0.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}, 0.45f, 0.90f}, 22.0f, 75.0f},
+    {{0.12f, 0.52f, 0.0140f, 1.00f, 1.00f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}, 0.30f, 0.50f}, 18.0f, 50.0f},
 };
 
 u32 sRng = 0x2545F491u;
@@ -163,17 +163,15 @@ f32 HourDistance(f32 hour, f32 peak)
     return d > 12.0f ? 24.0f - d : d;
 }
 
-// How likely fog is to form: radiation fog at night and dawn (highest in the small hours), rare in the afternoon
-// sun. A smooth bell of the hour (peaked at 02:00: full by 21:00, lifting through the morning to the afternoon
-// floor by 12:00) instead of a step at fixed phase boundaries — the weather simulation drifts with the clock
-// rather than changing its mind at 8:00 or 21:00.
-f32 FogLikelihood()
+// How much of the dawn's fog lies at this hour: it gathers after midnight, is thickest from 3:00 to 7:00 and has lifted
+// by 11:00. Smooth in the hour, so it comes and goes with the clock.
+f32 DawnShare()
 {
     if (!PortSettings::DayNightCycle())
     {
-        return 0.30f; // no day-night cycle: any time
+        return 0.30f; // no day-night cycle: a little of it at any time
     }
-    return 0.06f + 0.94f * (1.0f - SmoothF(5.0f, 9.0f, HourDistance(PortDayNight::Hour(), 2.0f)));
+    return 1.0f - SmoothF(2.0f, 6.0f, HourDistance(PortDayNight::Hour(), 5.0f));
 }
 
 // How likely a storm is to grow out of rain: most in the warm afternoon and evening (peaked at 18:00, full from
@@ -193,6 +191,8 @@ WeatherVec LerpVec(const WeatherVec& a, const WeatherVec& b, f32 t)
     v.mSun = a.mSun + (b.mSun - a.mSun) * t;
     v.mAmbient = a.mAmbient + (b.mAmbient - a.mAmbient) * t;
     v.mFog3D = a.mFog3D + (b.mFog3D - a.mFog3D) * t;
+    v.mMist = a.mMist + (b.mMist - a.mMist) * t;
+    v.mDawn = a.mDawn + (b.mDawn - a.mDawn) * t;
     v.mFog = a.mFog + (b.mFog - a.mFog) * t;
     v.mCloud = a.mCloud + (b.mCloud - a.mCloud) * t;
     v.mRain = a.mRain + (b.mRain - a.mRain) * t;
@@ -214,7 +214,6 @@ f32 VecDistance(const WeatherVec& a, const WeatherVec& b)
     d = fmaxf(d, fabsf(a.mCloud - b.mCloud));
     d = fmaxf(d, fabsf(a.mRain - b.mRain));
     d = fmaxf(d, fabsf(a.mStorm - b.mStorm));
-    d = fmaxf(d, fabsf(a.mFog - b.mFog) / kMaxDensity);
     for (s32 i = 0; i < 3; i++)
     {
         d = fmaxf(d, fabsf(a.mTop[i] - b.mTop[i]) * 2.0f);
@@ -232,7 +231,7 @@ f32 WetFatigue()
     return ClampF((sWetClock - 45.0f) / 90.0f, 0.0f, 1.0f);
 }
 
-// The next stage from `from`: only logical neighbours, weighted by the time of day (fog at night, storms in the
+// The next stage from `from`: only logical neighbours, weighted by the time of day (storms in the
 // afternoon) and by how long the current wet spell has lasted. There is no way straight from clear to rain: the
 // sky clouds over first.
 s32 PickNext(s32 from)
@@ -244,32 +243,27 @@ s32 PickNext(s32 from)
     };
     Choice c[4];
     s32 n = 0;
-    const f32 fog = FogLikelihood();
     const f32 storm = StormLikelihood();
     const f32 tired = WetFatigue();
     switch (from)
     {
         case kClear:
             c[n++] = {kPartlyCloudy, 0.78f};
-            c[n++] = {kFog, 0.22f * fog};
             break;
         case kPartlyCloudy:
             c[n++] = {kClear, 0.40f};
             c[n++] = {kOvercast, 0.45f};
-            c[n++] = {kFog, 0.15f * fog};
             break;
         case kOvercast:
             c[n++] = {kPartlyCloudy, 0.28f};
             c[n++] = {kDrizzle, 0.30f};
             c[n++] = {kLightRain, 0.30f};
-            c[n++] = {kFog, 0.26f * fog};
             break;
         case kDrizzle:
             // A drizzle either settles back into cloud or builds into a real rain; the more tired the wet spell is,
             // the more it gives up and clears.
             c[n++] = {kOvercast, 0.46f + 0.30f * tired};
             c[n++] = {kLightRain, 0.42f * (1.0f - 0.55f * tired)};
-            c[n++] = {kFog, 0.10f * fog};
             break;
         case kLightRain:
             c[n++] = {kDrizzle, 0.22f};
@@ -286,11 +280,8 @@ s32 PickNext(s32 from)
             c[n++] = {kRain, 0.55f};
             c[n++] = {kOvercast, 0.45f};
             break;
-        default: // kFog
-            c[n++] = {kClear, 0.30f};
-            c[n++] = {kPartlyCloudy, 0.40f};
-            c[n++] = {kOvercast, 0.30f};
-            break;
+        default:
+            return kClear;
     }
     f32 total = 0.0f;
     for (s32 i = 0; i < n; i++)
@@ -309,13 +300,9 @@ s32 PickNext(s32 from)
     return c[n - 1].mStage;
 }
 
-// The stage a fresh simulation begins in at this hour.
+// The stage a fresh simulation begins in.
 s32 PickStart()
 {
-    if (Rnd() < 0.35f * FogLikelihood())
-    {
-        return kFog;
-    }
     const f32 r = Rnd();
     return r < 0.45f ? kClear : (r < 0.85f ? kPartlyCloudy : kOvercast);
 }
@@ -325,19 +312,12 @@ f32 StageHold(s32 stage)
     return kStages[stage].mDurLo + (kStages[stage].mDurHi - kStages[stage].mDurLo) * Rnd();
 }
 
-// The target vector of a stage: the Fog stage's density is drawn afresh for each visit, and so is the rain
-// intensity of the wet stages — one visit is a thin drizzle, the next a downpour, and a storm draws between a
+// The target vector of a stage: the rain intensity of the wet stages is drawn afresh for each visit — one visit is a thin drizzle, the next a downpour, and a storm draws between a
 // steady heavy rain and a full squall. The sky colours follow the intensity a little so the downpour is darker.
 WeatherVec StageVec(s32 stage)
 {
     WeatherVec v = kStages[stage].mVec;
-    if (stage == kFog)
-    {
-        const f32 peak = 0.9f + 1.7f * Rnd(); // LIGHT .. THICK
-        v.mFog = peak;
-        v.mFog3D = 0.0100f + 0.0042f * peak;
-    }
-    else if (stage == kDrizzle || stage == kLightRain || stage == kRain || stage == kStorm)
+    if (stage == kDrizzle || stage == kLightRain || stage == kRain || stage == kStorm)
     {
         f32 lo = 0.0f, hi = 0.0f;
         switch (stage)
@@ -392,9 +372,9 @@ void BeginChange(s32 to)
     }
 }
 
-// One advance of the simulation by `dt` (seconds of the world clock). With the weather off the sky only fades back
-// to clear (no snap) and nothing new is chosen; with it on the stages follow each other by PickNext().
-void TickWeather(f32 dt, bool on)
+// One advance of the simulation by `dt` (seconds of the world clock). With DYNAMIC WEATHER off the sky goes over to the
+// stage `fixed` (no snap) and stays there; with it on the stages follow each other by PickNext().
+void TickWeather(f32 dt, bool on, s32 fixed)
 {
     sClock += dt;
     if (sNow.mRain > 0.05f)
@@ -409,8 +389,9 @@ void TickWeather(f32 dt, bool on)
     {
         sStarted = true;
         sSimOn = on;
-        sStage = on ? PickStart() : kClear;
-        sNow = StageVec(sStage);
+        sStage = on ? PickStart() : fixed;
+        sToStage = sStage;
+        sNow = on ? StageVec(sStage) : kStages[sStage].mVec;
         sBlending = false;
         sHold = StageHold(sStage);
         if (Debug())
@@ -421,19 +402,19 @@ void TickWeather(f32 dt, bool on)
     }
     if (!on)
     {
-        // WEATHER off: fade the whole sky back to clear and stop choosing stages
-        if (sSimOn)
+        // The player chose this weather in the menu and looks for it as he leaves that: it comes in a few seconds.
+        if (sSimOn || sToStage != fixed)
         {
             sSimOn = false;
             sFrom = sNow;
-            sToStage = kClear;
-            sTo = kStages[kClear].mVec;
+            sToStage = fixed;
+            sTo = kStages[fixed].mVec;
             sBlendT = 0.0f;
-            sBlendDur = ClampF(8.0f + 22.0f * VecDistance(sFrom, sTo), 10.0f, 40.0f);
+            sBlendDur = 5.0f;
             sBlending = true;
             if (Debug())
             {
-                fprintf(stderr, "[weather] off: clearing in %.0f s\n", static_cast<double>(sBlendDur));
+                fprintf(stderr, "[weather] fixed: %s\n", kStageNames[fixed]);
             }
         }
     }
@@ -474,22 +455,79 @@ void TickWeather(f32 dt, bool on)
     }
 }
 
+f32 sFog; // the fog's density now
+f32 sFogLuck = 0.7f; // how much of a fog this day's dawn has: some mornings are nearly clear
+bool sFogNoon; // it has been drawn for the dawn to come
+
+f32 DrawFogLuck()
+{
+    return Rnd() < 0.25f ? 0.15f : 0.45f + 0.55f * Rnd();
+}
+
+// The fog's density for this hour and this weather; with DYNAMIC WEATHER off the FOG setting's own (`share`, 0..1).
+f32 FogTarget(bool on, f32 share)
+{
+    return on ? sNow.mMist + sNow.mDawn * DawnShare() * sFogLuck : 2.6f * share;
+}
+
+void TickFog(f32 dt, bool on, f32 share, bool start)
+{
+    const bool noon = HourDistance(PortDayNight::Hour(), 14.0f) < 2.0f;
+    if (start || (noon && !sFogNoon))
+    {
+        sFogLuck = DrawFogLuck();
+    }
+    sFogNoon = noon;
+    const f32 to = ClampF(FogTarget(on, share), 0.0f, kMaxDensity);
+    // What the player sets he sees as he leaves the menu; the weather's own fog gathers and thins slowly.
+    sFog = start ? to : sFog + (to - sFog) * (1.0f - expf(-dt / (on ? 10.0f : 1.5f)));
+    if (Debug())
+    {
+        static f32 sTold = -1.0f;
+        if (fabsf(sFog - sTold) > 0.25f || start)
+        {
+            sTold = sFog;
+            fprintf(stderr, "[weather] fog %.2f at %.1f h, %s, luck %.2f\n", static_cast<double>(sFog),
+                    static_cast<double>(PortDayNight::Hour()), kStageNames[sToStage], static_cast<double>(sFogLuck));
+        }
+    }
+}
+
+// A weather with fog of this density over it: the haze thickens, the sun and the sky go pale, as bright as that weather is.
+WeatherVec WithFog(const WeatherVec& in, f32 density)
+{
+    WeatherVec v = in;
+    v.mFog = density;
+    if (density < 0.01f)
+    {
+        return v;
+    }
+    const f32 k = ClampF(density / 2.6f, 0.0f, 1.0f), veil = ClampF(density / 0.9f, 0.0f, 1.0f);
+    const f32 pale[2][3] = {{0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}};
+    v.mFog3D += fmaxf(0.0100f + 0.0042f * density + 0.0102f * density * density - v.mFog3D, 0.0f) * veil;
+    v.mSun *= 1.0f - 0.90f * k; // turn 1162: the light comes from the whole sky, a shadow is hardly one
+    v.mAmbient *= 1.0f - 0.25f * k;
+    v.mCloud += fmaxf(0.80f - v.mCloud, 0.0f) * k;
+    for (s32 i = 0; i < 3; i++)
+    {
+        v.mTop[i] += (pale[0][i] * in.mAmbient - v.mTop[i]) * 0.85f * k;
+        v.mHorizon[i] += (pale[1][i] * in.mAmbient - v.mHorizon[i]) * 0.85f * k;
+    }
+    return v;
+}
+
 // The state the visuals read: the blended vector with a slow breathing of the cloud cover and the fog, so a
 // settled stage still moves a little instead of standing still.
 WeatherVec Current()
 {
     WeatherVec v = sNow;
     v.mCloud = ClampF(v.mCloud + 0.04f * sinf(sClock * 0.11f), 0.0f, 1.0f);
-    if (v.mFog > 0.01f)
-    {
-        v.mFog = ClampF(v.mFog * (1.0f + 0.16f * sinf(sClock * 0.053f)), 0.0f, kMaxDensity);
-    }
     if (v.mRain > 0.01f)
     {
         // the rain eases and gathers again while a stage holds (a shower comes in waves)
         v.mRain = ClampF(v.mRain * (1.0f + 0.10f * sinf(sClock * 0.041f + 1.1f)), 0.0f, 1.0f);
     }
-    return v;
+    return WithFog(v, ClampF(sFog * (1.0f + 0.16f * sinf(sClock * 0.053f)), 0.0f, kMaxDensity));
 }
 
 // The simulation state as the visuals see it. The test switches REG2_3D_FOG (a fixed 2D fog density) and
@@ -821,10 +859,14 @@ f32 EffectiveRain()
 }
 
 // The mixer plays the weather's sounds as they are, so the SOUND EFFECTS setting comes in here, as sound_obj does it for
-// its own. In the pause they are half as loud, as the city's background sound is.
+// its own. Turn 1162: no weather is heard in the pause and in its menu (half as loud up to then).
+bool SoundsHeld()
+{
+    return gSound_obj.mIsPaused || PortPauseMenu::IsOpen();
+}
 s32 SfxVolume(f32 volume)
 {
-    return static_cast<s32>(volume * gSound_obj.mSfxVol / (gSound_obj.mIsPaused ? 254.0f : 127.0f));
+    return SoundsHeld() ? 0 : static_cast<s32>(volume * gSound_obj.mSfxVol / 127.0f);
 }
 
 f32 Ramp01(f32 from, f32 to, f32 v)
@@ -1406,6 +1448,23 @@ void Start()
            1u;
 }
 
+void HoldSounds()
+{
+#if defined(GTA2_PORT_SDL)
+    const bool held = SoundsHeld();
+    static bool sHeld;
+    if (held != sHeld && Debug())
+    {
+        fprintf(stderr, "[weather] sounds %s\n", held ? "off: the pause" : "on");
+    }
+    sHeld = held;
+    for (s32 i = 0; held && i < kWeatherLoops; i++)
+    {
+        port_WeatherLoop(i, kRainLoops[i], 0);
+    }
+#endif
+}
+
 void Reset()
 {
     sNumWisps = 0;
@@ -1433,11 +1492,14 @@ void Reset()
 f32 Density()
 {
     const bool on = PortSettings::Weather();
+    const s32 fixed = PortSettings::WeatherKind();
+    const f32 fog = static_cast<f32>(PortSettings::WeatherFog()) / 100.0f;
     const f64 now = PortFrameLoop::WorldSeconds();
     if (!sStarted)
     {
         sLastRun = now;
-        TickWeather(0.0f, on);
+        TickWeather(0.0f, on, fixed);
+        TickFog(0.0f, on, fog, true);
     }
     else
     {
@@ -1451,7 +1513,8 @@ f32 Density()
         {
             dt = 1.0;
         }
-        TickWeather(static_cast<f32>(dt), on);
+        TickWeather(static_cast<f32>(dt), on, fixed);
+        TickFog(static_cast<f32>(dt), on, fog, false);
     }
     return EffectiveVec().mFog;
 }
@@ -1627,7 +1690,10 @@ void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHalfFov, 
     }
     s32 count = 0;
     f32 veil = 0.0f, alpha = 0.0f;
-    DensityLevels(dens, &count, &veil, &alpha);
+    // Turn 1159: from above every wisp lies between the eye and the street, so a thick fog stays thin enough to play in.
+    const bool above = !PortFrame3D::TppActive();
+    DensityLevels(above ? dens / (1.0f + 0.45f * dens) : dens, &count, &veil, &alpha);
+    alpha *= above ? 1.0f / (1.0f + 0.8f * dens) : 1.0f;
     const f32 ground = pFocus[2] - 0.46f; // the feet: frame3d.cpp's kFocusHeight
     const f32 camZ = pEye[2];
     const f32 cx = pFocus[0] + pFwd[0] * 5.0f, cy = pFocus[1] + pFwd[1] * 5.0f;

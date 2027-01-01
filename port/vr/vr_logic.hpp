@@ -89,13 +89,15 @@ private:
 };
 
 // What the front wheels get of the steering wheel's turn. A hand in the air is never still and has no spring to lean on: the
-// middle has a little play, a slow hand is smoothed more than a quick one, and the faster the car the gentler the first
+// middle has some play (WHEEL DEAD ZONE), a slow hand is smoothed more than a quick one, and the faster the car the gentler the first
 // half of the wheel's way. The whole turn is there at the stop at any speed.
 class SteerFeel
 {
 public:
-    // `angle` of the wheel and its `lock` in radians, `fast` 0 standing .. 1 at full speed. The result is -1..1.
-    float Update(float angle, float lock, float fast, float dt);
+    // `angle` of the wheel, its `lock` and the `play` about its middle that steers nothing, in radians; `fast` 0 standing .. 1 at
+    // full speed; `calm` 1, or less for a car that answers more sharply than others; `light` 1 for one whose tyres hold on to a small
+    // turn of the wheel and then let go of it at once (the Schmidt), else 0. The result is -1..1.
+    float Update(float angle, float lock, float fast, float dt, float play, float calm = 1.0f, float light = 0.0f);
     void Reset() { *this = SteerFeel(); }
     float Now() const { return mNow; }
 
@@ -103,24 +105,6 @@ private:
     float mNow = 0.0f;
     float mSlow = 0.0f; // the hand's own speed, smoothed: shares of the wheel's way a second
     float mWas = 0.0f;
-    bool mTurned = false; // out of the play
-};
-
-// The ORIGINAL handling drops a turn of less than 1/256 radian a step, so a car that runs straight does not answer to a fifth
-// of the steering and then turns by 30 degrees a second at once. Once it turns it follows the gentlest steering. So the wheels
-// get a push for a moment as a turn begins, and then what the hand asks.
-class SteerPush
-{
-public:
-    static constexpr float kLeast = 0.07f; // less than this does not keep a car turning
-    // `wanted` -1..1; `turning` the car's own turn in radians a step, whichever way; `rolls` it moves.
-    float Update(float wanted, float turning, bool rolls, float dt);
-    void Reset() { *this = SteerPush(); }
-
-private:
-    float mPush = 0.0f; // 0 none
-    float mAge = 0.0f;
-    float mSide = 0.0f; // the way it was last asked to turn
 };
 
 // The handbrake's lever, pulled by the hand that holds its grip. The hand's place goes in seen from the lever's pin, in
@@ -411,4 +395,21 @@ float FollowYaw(float body, float head, bool walking, float dt);
 // The player steps about in his room: the head may stray from the character by `reach` metres, past that the
 // character's own middle comes along. Returns the new middle (level only).
 Vec Leash(const Vec& middle, const Vec& head, float reach);
+
+// How large the eyes' pictures are drawn (a share of their full side) so that the graphics card is done within the headset's own
+// frame: one frame missed shows every other one twice. Down at once when a second is too long, up again only after some calm ones,
+// and later each time that turned out too much.
+class EyeScale
+{
+public:
+    static constexpr float kLeast = 0.70f;
+    // Once a frame: what the card took, what the processor took and the headset's frame, in milliseconds. True when the scale changed.
+    bool Update(float gpuMs, float cpuMs, float periodMs);
+    float Now() const { return mScale; }
+
+private:
+    float mScale = 1.0f, mGpu = 0.0f, mCpu = 0.0f, mFor = 0.0f, mCalm = 0.0f, mWait = 4000.0f;
+    int mFrames = 0;
+    bool mRaised = false;
+};
 } // namespace PortVR

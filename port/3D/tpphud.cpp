@@ -5,6 +5,7 @@
 
 #include "frame3d.hpp"
 #include "minimap.hpp"
+#include "../vr/vr_play.hpp"
 
 #include "Camera.hpp"
 #include "Draw.hpp"
@@ -20,6 +21,12 @@ namespace PortTppHud
 void DrawAimedSprite()
 {
     if (!gViewCamera || !gGtx_0x106C)
+    {
+        return;
+    }
+    // PLAN-VR: in the first-person headset view the radar is on the wrist and the picture beside it (vr_wrist.inl): its
+    // place there is no place on the HUD's layer.
+    if (PortVRPlay::WristHud())
     {
         return;
     }

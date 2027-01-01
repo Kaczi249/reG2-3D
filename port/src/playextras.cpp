@@ -13,6 +13,7 @@
 #include "twin_stick.hpp"
 #include "../3D/frame3d.hpp" // reG2-3D (turn 1050): is the player a 3D body or a sprite
 #include "saves.hpp"
+#include "step_input.hpp"
 #include "winmain.hpp"
 #include <math.h>
 #include <string.h>
@@ -169,6 +170,11 @@ u32 SetStep(u32 extras)
     return extras & kWalkInput;
 }
 
+u32 Step()
+{
+    return sStep;
+}
+
 bool ModernHandling()
 {
     return !IsNetworkGame() && (sStep & kModernInput);
@@ -176,6 +182,7 @@ bool ModernHandling()
 
 u32 TakeWalk(const Player* pPlayer, u32 inputs)
 {
+    inputs = PortStepInput::Word(inputs);
     if (pPlayer->mPlayerIdx < MAX_PLAYERS)
     {
         sWalks[pPlayer->mPlayerIdx] = (inputs & kWalkInput) != 0;
@@ -188,6 +195,7 @@ void Start()
     memset(sWalks, 0, sizeof(sWalks));
     sStep = 0;
     PortDriving::Start();
+    PortTwinStick::Start();
     sStamina = 1.0f;
     sLocked = false;
     sDelay = 0.0f;
@@ -276,7 +284,8 @@ void BeforeCharUpdate(Char* pChar)
         // reG2-3D (turn 1045): ANALOGUE WALK. Not in a sprint or a jump. The game takes the walk's sprite frames at
         // this pace by itself (Char::CheckCollisionsAndUpdateAnim: a run is whatever is faster than a walk), the 3D
         // body goes by the ground it covers.
-        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0 && (walks || (PortSettings::AnalogWalk() && !PortSaves::Replaying())))
+        if (!run && !jumping && onFoot && sBaseRun > sBaseWalk && sBaseWalk > 0 && (walks || (PortStepInput::Playing() ? PortStepInput::Option(PortStepInput::kAnalogWalk, false)
+                                                : PortSettings::AnalogWalk() && !PortSaves::Replaying())))
         {
             f32 t = walks ? 0.0f : WalkToRun(PortTwinStick::MoveAmount());
             // reG2-3D (turn 1050): in the top-down view the player is a sprite (also when the 3D pipeline draws it),

@@ -278,9 +278,12 @@ const wchar_t* StationName()
     return station > 0 && station < GTA2_COUNTOF_S(kStations) ? kStations[station] : NULL;
 }
 
+static bool sDismiss; // Dismiss
+
 void Close()
 {
     sOpen = false;
+    sDismiss = false;
     PortMenu::Close();
     if (!sNetwork && gGame_0x40->IsPaused())
     {
@@ -296,6 +299,11 @@ bool Closes(PortMenu::Result result)
 
 void Apply(PortMenu::Result result)
 {
+    if (result == PortMenu::kToHeadset)
+    {
+        PortVRMenu::ComeHome();
+        result = PortMenu::kWentBack;
+    }
     // As the original's F1 and F2, with their wait between changes; the sound takes the change on its next frame.
     if (result == PortMenu::kPreviousStation || result == PortMenu::kNextStation)
     {
@@ -406,6 +414,11 @@ const wchar_t* StationNumberName(s32 number)
     return number > 0 && number < GTA2_COUNTOF_S(kStations) ? kStations[number] : NULL;
 }
 
+s32 StationNow()
+{
+    return PortMixtape::On() ? kMixtapeStation : (PortMixtape::Off() ? kRadioOff : gSound_obj.RadioStation());
+}
+
 bool IsOpen()
 {
     return sOpen;
@@ -492,6 +505,11 @@ static void LeaveMap()
     {
         Apply(PortMenu::HandleInput(PortMenu::kCancel));
     }
+}
+
+void Dismiss()
+{
+    sDismiss = sOpen;
 }
 
 bool HandleKey(s32 action, Player* pPlayer)
@@ -1047,6 +1065,11 @@ void Draw()
         }
         return;
     }
+    if (sDismiss)
+    {
+        Apply(PortMenu::kClosed);
+        return;
+    }
     PlaySound(PortMenu::UpdateCapture());
 
     // The 640x480 layout centred on the screen, inside the safe area but without the HUD scale, 10 lower.
@@ -1057,11 +1080,11 @@ void Draw()
     // framed by the screen; the map page takes the room under the tab row.
     const bool modern = PortMenu::ModernStyle();
     const f32 menuTop = modern ? top : top + 10 * scale;
-    PortPauseMenuGta2::SetMapLayout(modern);
     if (modern)
     {
-        PortMenuShell::SetFrame(scale, left, top, -left / scale, -top / scale, 640.0f + left / scale, 480.0f + top / scale);
+        PortMenuShell::SetFrame(scale, left, top, -left / scale, -top / scale, 640.0f + left / scale, 480.0f + top / scale, true);
     }
+    PortPauseMenuGta2::SetMapLayout(modern);
     PortMenu::OfferRadio(sNetwork ? NULL : StationName());
     if (PortVRMenu::Shown()) // reG2-3D (PLAN-VR)
     {

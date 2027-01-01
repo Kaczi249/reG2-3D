@@ -27,6 +27,8 @@ void Update();
 void Draw();
 // The controls are on the screen.
 bool Shown();
+// A density-independent pixel in units of a canvas 480 high over the whole frame.
+float Dp();
 // The left edge of the menus' OK and BACK while shown, in frame pixels; else the frame's width.
 float MenuButtonsLeft();
 // reG2-3D: The left edge of the buttons at the bottom right in a game while shown, in frame pixels; else the frame's width.

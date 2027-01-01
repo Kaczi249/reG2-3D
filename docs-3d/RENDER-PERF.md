@@ -73,10 +73,12 @@ on the pavement. Before is `aefc0c5f5`. People and cars differ from run to run, 
 - Triangles at the bridge at night: people took about 2.9 million a frame in the shadow maps, now about 0.75 million.
 - Picture: in a scene of people slowed to a near standstill, old and new switches differ by 0.08/255 on Vulkan by night and 0.92/255 on OpenGL by day; two shots with the same
   switches differ by 0.07–0.09 and 0.83–0.98. The close-up grain has another pattern of the same strength.
-- The 610M's "Vulkan shadows" of the audit are mostly not shadows: with every shadow map off the stage still takes 2.3 ms. It holds the clouds of the sky (`vk3d_clouds.inl`), which
-  Vulkan draws ahead of the world, behind the houses too; OpenGL draws them after it and skips what is covered.
+- The 610M's "Vulkan shadows" of the audit were mostly not shadows: that stage also held the clouds of the sky (`vk3d_clouds.inl`), which Vulkan drew ahead of
+  the world, behind the houses too. Turn 1154: they are marched after the opaque world and only where it left a hole, as on OpenGL. 610M, Vulkan, HIGH, day:
+  the stage 2.97 to 1.05 ms in the street, 2.60 to 0.79 at the bridge, 2.51 to 0.72 at mid; "world and sky", which now holds them, grows by 0.25, 0.95 and
+  about 1.3 ms. The frame period in the street 25.2 to 23.5 ms; at mid, with much sky, within the noise. RX 9070 XT: about 0.1 ms less.
 
-Not done: temporal reuse of the gather, the 610M's Vulkan clouds after the world (about 2 ms in a street), PATH TRACING at half size,
+Not done: temporal reuse of the gather, PATH TRACING at half size,
 vertex packing, texture compression, the quality upgrades (softer shadows by distance, another tone curve).
 
 ## How it was measured

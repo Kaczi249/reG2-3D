@@ -7,6 +7,7 @@
 
 #include "frame_lights.hpp"
 #include "models3d_draw.hpp"
+#include "../src/opening.hpp"
 #include "../src/interpolation.hpp"
 #include "ped_clips.hpp"
 #include "ped_looks.hpp"
@@ -18,6 +19,8 @@
 // reG2-3D (turn 806): 3D SHOTS — the shot's z and climb, for the tracer
 #include "../src/shot3d.hpp"
 #include "../src/twin_stick.hpp"
+#include "gun_swing.hpp"
+#include "radar3d.hpp"
 #if defined(GTA2_TOUCH_CONTROLS)
 #include "../src/touch_controls.hpp"
 #endif
@@ -39,7 +42,9 @@ static bool TouchShown()
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps in the 3D view (port/src/weather.cpp)
 #include "../src/weather.hpp"
 // reG2-3D (turn 626): the shared effect particle layer (PortParticles).
-#include "../src/effect_looks.hpp"
+#include "particles3d.hpp"
+#include "../src/blastextras.hpp"
+#include "../src/fire_smoke.hpp"
 #include "../src/particles.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's knob takes the right stick (port/src/radio_dial.cpp)
 #include "../src/radio_dial.hpp"
@@ -380,6 +385,9 @@ bool sTppOn;
 // instead of the 3D models, so the two views share one lighting, shadow and post picture. On while the view is the
 // top-down one (REG2_3D_TD2D=1 keeps the classic 2D game frame); the gameplay, the HUD and TppActive() stay 2D.
 bool sTopDown3D;
+// Whether what the game draws from above is its own sprites instead of the 3D models: in the top-down view, and in the
+// headset's view from above, as TOP-DOWN VIEW has it (PortSettings::TopDownModels).
+bool sSpriteLook;
 // The test build's forced sprite stand-ins (REG2_3D_SPRITES, REG2_3D_TOPDOWN3D), read once: no models are added
 // then, not even the top-down 3D view's shadow casters.
 bool sSpritesForced;
@@ -727,16 +735,99 @@ static float DeckOver(float x, float y, float z)
     return 1e6f;
 }
 
-// What stands over a lamp: the roof of the house it is in (RoofOver, -1 none) and the deck above it (DeckOver). Both go by the
-// lamp's cell alone.
+// What stands over a lamp: the roof of the house it is in (RoofOver, -1 none) and the deck above it (DeckOver), and where its
+// shadow is seen from (LampEyeAt).
 struct LampCover
 {
     float mRoof;
     float mDeck;
+    PortPass3D::LampEye mEye;
 };
 
-// Turn 1151: remembered for half a second, a cell at a time: the map hardly ever changes, and a night street asked for some
-// hundred lamps every frame.
+// Turn 1167: where a lamp's shadow is seen from. The original's light has no walls and no shadow, so its lamps are where they
+// were handy to put: one in three of Residential's and Industrial's is half a cell under the pavement, and many of Downtown's
+// are in the very plane of a house's front or behind it. Seen from there every kerb, wall and corner throws one long wedge, as if
+// the light stood in the house. The lamp itself stays where the map has it, with the same light on the street: only the eye of
+// its shadow map goes to the open side of the wall or onto the pavement, and a lamp shut in a block has no shadow at all.
+static PortPass3D::LampEye LampEyeAt(float x, float y, float z)
+{
+    const auto wall = [](int cx, int cy, int cz, int side) {
+        const unsigned short word = PortWorld3D::LookupMapWord(cx, cy, cz, side);
+        return (word & 1023) != 0 && !((word >> 12) & 1); // bit 12: a flat face, drawn on both sides
+    };
+    const int cz = static_cast<int>(floorf(z));
+    PortPass3D::LampEye eye = {x, y, 0.0f, 1e6f, true};
+    for (int axis = 0; axis < 2; axis++)
+    {
+        float& at = axis ? eye.mY : eye.mX;
+        const float edge = roundf(at);
+        if (fabsf(at - edge) > 0.10f)
+        {
+            continue;
+        }
+        const int before = static_cast<int>(edge) - 1, other = static_cast<int>(floorf(axis ? eye.mX : eye.mY));
+        // A wall belongs to the block it is the outside of, so the street is on the other side of it.
+        bool houseBefore = wall(axis ? other : before, axis ? before : other, cz, axis ? 3 : 1);
+        bool houseBehind = wall(axis ? other : before + 1, axis ? before + 1 : other, cz, axis ? 2 : 0);
+        if (houseBefore == houseBehind)
+        {
+            const auto inside = [&](float to) {
+                return PortWorld3D::RoofOver(axis ? eye.mX : to, axis ? to : eye.mY, z) >= 0.0f;
+            };
+            houseBefore = inside(edge - 0.25f);
+            houseBehind = inside(edge + 0.25f);
+        }
+        if (houseBefore != houseBehind)
+        {
+            at = houseBefore ? edge + 0.20f : edge - 0.20f;
+        }
+    }
+    const int cx = static_cast<int>(floorf(eye.mX)), cy = static_cast<int>(floorf(eye.mY));
+    const float top = LampGroundZ(eye.mX, eye.mY);
+    eye.mGround = top;
+    // An awning or a grille is a flat lid in the open air: the eye stays under that too.
+    const auto deckOver = [&](float from) {
+        float deck = DeckOver(eye.mX, eye.mY, from);
+        for (int level = std::max(static_cast<int>(floorf(from)), 0); level < 8 && static_cast<float>(level + 1) < deck; level++)
+        {
+            if ((PortWorld3D::LookupMapWord(cx, cy, level, 4) & 1023) != 0)
+            {
+                deck = static_cast<float>(level + 1);
+            }
+        }
+        return deck;
+    };
+    eye.mDeck = deckOver(z);
+    eye.mCasts = PortWorld3D::RoofOver(eye.mX, eye.mY, z) < 0.0f;
+    for (int side = 0; side < 4 && eye.mCasts; side++)
+    {
+        eye.mCasts = !wall(cx, cy, cz, side);
+    }
+    if (top <= z || !gMap_0x370)
+    {
+        return eye;
+    }
+    // Under the highest ground: in it when no street is below (a lamp under the pavement), under a bridge otherwise.
+    const auto lid = [&](int level) { return (PortWorld3D::LookupMapWord(cx, cy, level, 4) & 1023) != 0; };
+    bool street = cz < 0 || cz > 7 || !lid(cz);
+    for (int level = cz - 1; level >= 0 && !street; level--)
+    {
+        street = lid(level);
+    }
+    if (street)
+    {
+        eye.mGround = gMap_0x370->FindGroundZBelowCoord(Fix16(eye.mX), Fix16(eye.mY), Fix16(z)).ToFloat();
+        return eye;
+    }
+    const float slope = top <= static_cast<float>(cz + 1) ? top : static_cast<float>(cz + 1);
+    eye.mGround = slope;
+    eye.mDeck = deckOver(slope);
+    eye.mCasts = true;
+    return eye;
+}
+
+// Turn 1151: remembered for half a second, a quarter of a cell at a time: the map hardly ever changes, and a night street asked
+// for some hundred lamps every frame.
 static LampCover CoverOver(float x, float y, float z)
 {
     struct Kept
@@ -746,27 +837,25 @@ static LampCover CoverOver(float x, float y, float z)
         LampCover mCover;
     };
     static Kept sKept[4096];
-    const unsigned int cx = static_cast<unsigned int>(static_cast<int>(floorf(x))) & 0x3ffu;
-    const unsigned int cy = static_cast<unsigned int>(static_cast<int>(floorf(y))) & 0x3ffu;
-    const unsigned int cz = static_cast<unsigned int>(static_cast<int>(floorf(z))) & 0xffu;
-    const unsigned int cell = (cx | (cy << 10) | (cz << 20)) + 1u;
+    const unsigned int cx = static_cast<unsigned int>(static_cast<int>(roundf(x * 4.0f))) & 0x7ffu;
+    const unsigned int cy = static_cast<unsigned int>(static_cast<int>(roundf(y * 4.0f))) & 0x7ffu;
+    const unsigned int cz = static_cast<unsigned int>(static_cast<int>(roundf(z * 4.0f))) & 0x3fu;
+    const unsigned int cell = (cx | (cy << 11) | (cz << 22)) + 1u;
     const unsigned int hash = cell * 2654435761u;
     // Each cell at a time of its own, so that no frame asks for them all.
     const unsigned int age = static_cast<unsigned int>((SDL_GetTicks() + (hash & 511u)) >> 9) + 1u;
     Kept& kept = sKept[hash >> 20];
     if (kept.mCell != cell || kept.mAge != age)
     {
-        kept = {cell, age, {PortWorld3D::RoofOver(x, y, z), DeckOver(x, y, z)}};
+        kept = {cell, age, {PortWorld3D::RoofOver(x, y, z), DeckOver(x, y, z), LampEyeAt(x, y, z)}};
     }
     return kept.mCover;
 }
 
-// The street a lamp stands on: under a bridge the one below it, not the bridge.
-static float LampStreetZ(float x, float y, float z, float* pDeck)
+// For the lamps' shadow maps (pass3d.cpp).
+static PortPass3D::LampEye LampEyeOf(float x, float y, float z)
 {
-    *pDeck = DeckOver(x, y, z);
-    const float top = LampGroundZ(x, y);
-    return top <= z || !gMap_0x370 ? top : gMap_0x370->FindGroundZBelowCoord(Fix16(x), Fix16(y), Fix16(z)).ToFloat();
+    return CoverOver(x, y, z).mEye;
 }
 
 // The height of the body the camera follows. The lowest ground is at 1, but the game puts a drowned player and a sunk
@@ -1368,8 +1457,9 @@ bool PollToggle()
         sEyeArrive = 1.0f;
         sRide = sRideTopDown = sTopDown3D = false;
         sTppOn = true;
-        PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced);
-        PortModels3DDraw::SetTopDownSprites(false);
+        sSpriteLook = view == PortVRPlay::kViewAbove && !PortSettings::TopDownModels();
+        PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sSpriteLook);
+        PortModels3DDraw::SetTopDownSprites(sSpriteLook);
         PortPass3D::SetTopDownFrame(false);
         return true;
     }
@@ -1477,10 +1567,11 @@ bool PollToggle()
     // models; the game's own 2D frame is skipped then (SkipsWorld2D, HideSprite). REG2_3D_TD2D=1 restores the classic
     // 2D top-down frame for an A/B.
     sTopDown3D = !sTppOn && !sClassic2D && !Broken3D();
-    PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sTopDown3D);
+    sSpriteLook = sTopDown3D && !PortSettings::TopDownModels();
+    PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sSpriteLook);
     // Turn 540: the top-down frame's cards are the game's 2D picture: the art's own texels, drawn over the world
     // in the game's order (models3d_draw.cpp: SpriteTextureCrisp, depth test off).
-    PortModels3DDraw::SetTopDownSprites(sTopDown3D);
+    PortModels3DDraw::SetTopDownSprites(sSpriteLook);
     // Without the faces the bake added, in both back-ends; the Vulkan one also skips the post pass (RenderFullFrame).
     PortPass3D::SetTopDownFrame(sTopDown3D);
     // The steering swap that used to sit here is gone: it existed only because the 3D camera built its right vector
@@ -1645,6 +1736,26 @@ const int kSmoothLightCap = 2 * PortPass3D::kMaxDynLights;
 SmoothLight sSmoothLights[kSmoothLightCap];
 int sSmoothLightCount;
 bool sSmoothReady;
+// The lights this frame's view leaves out (GatherFrameLights' cull), of this frame and the last one. They burn all the same.
+struct UnseenLight
+{
+    float mX, mY, mZ;
+    bool mBehind; // in the view, but behind the houses
+};
+std::vector<UnseenLight> sUnseenLights, sUnseenBefore;
+
+const UnseenLight* UnseenAt(const std::vector<UnseenLight>& lights, float x, float y, float z)
+{
+    for (const UnseenLight& l : lights)
+    {
+        const float dx = l.mX - x, dy = l.mY - y, dz = l.mZ - z;
+        if (dx * dx + dy * dy + dz * dz < 0.36f)
+        {
+            return &l;
+        }
+    }
+    return nullptr;
+}
 
 // Eases this frame's lights towards the last frame's: a light that appears starts at zero and rises, one that goes
 // away falls to zero before it is dropped. `dt` is the frame time in seconds. The output keeps every active light
@@ -1657,6 +1768,12 @@ void SmoothLights(PortPass3D::DynamicLight* pOut, int* pCount, float dt, int cap
     sSmoothReady = true;
     const float rise = dt * 6.0f;
     const float fall = dt * 4.0f;
+    // While the view turns (45 degrees a second and more) the lights that come in with it are lit at once: among so many in a
+    // night street the frame's budget gives other ones their place with every turn, and nobody sees them switch on.
+    static PortPass3D::Vec3 sWasAhead;
+    const PortPass3D::Vec3 ahead = PortPass3D::GetCamera().mFwd;
+    const bool turning = ahead.mX * sWasAhead.mX + ahead.mY * sWasAhead.mY + ahead.mZ * sWasAhead.mZ < cosf(0.785f * dt);
+    sWasAhead = ahead;
     bool used[kSmoothLightCap] = {false};
     for (int i = 0; i < inCount && i < capacity; i++)
     {
@@ -1702,11 +1819,17 @@ void SmoothLights(PortPass3D::DynamicLight* pOut, int* pCount, float dt, int cap
             {
                 match = sSmoothLightCount++;
             }
-            sSmoothLights[match].mLevel = first ? 1.0f : 0.0f;
+            sSmoothLights[match].mLevel = first || turning ? 1.0f : 0.0f;
             sSmoothLights[match].mAge = 0;
         }
         used[match] = true;
         SmoothLight& kept = sSmoothLights[match];
+        // Turn 1164: one that the view had left out is lit as the view comes to it. It used to rise from dark: a turn of the head
+        // in a headset was over before the street it had turned to was lit.
+        if (kept.mLevel < 1.0f && UnseenAt(sUnseenBefore, light.mPos.mX, light.mPos.mY, light.mPos.mZ))
+        {
+            kept.mLevel = 1.0f;
+        }
         kept.mX = light.mPos.mX;
         kept.mY = light.mPos.mY;
         kept.mZ = light.mPos.mZ;
@@ -1727,6 +1850,13 @@ void SmoothLights(PortPass3D::DynamicLight* pOut, int* pCount, float dt, int cap
         if (!used[j])
         {
             kept.mActive = false;
+            const UnseenLight* pUnseen = UnseenAt(sUnseenLights, kept.mX, kept.mY, kept.mZ);
+            if (pUnseen && !pUnseen->mBehind)
+            {
+                kept.mLevel = 0.0f; // lights nothing in the picture: its place goes to another
+                kept.mAge = 3;
+                continue;
+            }
             kept.mLevel -= kept.mLevel * (fall > 1.0f ? 1.0f : fall);
             kept.mAge++;
         }
@@ -3075,12 +3205,16 @@ void CarSuspension(Car* pCar, float x, float y, float z, float angle, const floa
 // geared so that a small correction at speed shows. The original handling and the traffic jump from straight to
 // the lock in one step, so it is eased. REG2_3D_NOSTEERWHEEL=1 holds it still.
 constexpr float kSteerFull = 1.5f;   // the wheel's turn at the lock, in radians
-constexpr float kSteerHands = 0.62f; // how far the driver's hands go with it
+constexpr float kSteerHands = 0.62f; // how far the driver's hands go with it, the lower one
+constexpr float kSteerUp = 0.36f;    // and the upper one
 struct CarSteerSlot
 {
     const void* mKey;
     float mAngle;
     float mBrake; // the handbrake's lever, 0 let go .. 1 pulled (CarBrakeLever)
+    float mSpeed; // km/h, as its instruments show it (CarSpeed)
+    float mTrip;  // km since the player got in
+    float mTubes; // how far its picture tubes have warmed up (CarTubes)
     int mLastFrame;
 };
 CarSteerSlot sCarSteer[kKeptStates];
@@ -3120,6 +3254,21 @@ float CarBrakeLever(const Car* pCar)
         slot.mBrake = wanted;
     }
     return slot.mBrake;
+}
+
+// Turn 1166: the speed on a car's own instruments, the number SPEEDOMETER shows (hud_sa.cpp): a cell is about 2.2 m and the
+// game moves thirty times a second. Eased, so that neither the needle nor the digits shiver. After CarSteering as well.
+float CarSpeed(Car* pCar)
+{
+    CarSteerSlot& slot = KeptState(sCarSteer, pCar);
+    const float wanted = pCar->mPhysics ? fabsf(ToF(pCar->GetVelocity())) * 30.0f * 2.2f * 3.6f : 0.0f;
+    slot.mSpeed += (wanted - slot.mSpeed) * (1.0f - expf(-sWalkDt / 0.12f));
+    if (fabsf(wanted - slot.mSpeed) < 0.05f)
+    {
+        slot.mSpeed = wanted;
+    }
+    slot.mTrip = slot.mTubes > 0.0f ? slot.mTrip + slot.mSpeed * sWalkDt / 3600.0f : 0.0f;
+    return slot.mSpeed;
 }
 
 // Turn 1015: what stands round a car, read off the map: how high the houses rise in eight directions and what is right
@@ -3356,6 +3505,13 @@ float EyePitch()
 // whole first-person body leans about its eyes. The body is then posed as for a look straight ahead, and this is the pitch that
 // is left for the pose (the nod, the bowed eye, the chest). 0..1: how far the hands are full.
 float sFpHandsFull;
+struct FpGait
+{
+    float mPhase, mSwing, mRun, mHeavy;
+    bool mReady;
+};
+FpGait sFpGait; // the player's own, for the gun before his eyes (SwayWithLook)
+float sFpTiltUp; // the part of a look upwards the body leans by
 float BodyPitch()
 {
     const float pitch = EyePitch();
@@ -3385,6 +3541,19 @@ OwnBoarding sOwnBoarding;
 bool OwnBoardingNow()
 {
     return sFrameCounter - sOwnBoarding.mFrame <= 2;
+}
+
+// The picture tubes on a dashboard are there for the player alone: nothing of them is loaded or drawn in any other car. They come
+// on when he sits down, take a second to warm up as a tube does, and go out behind him.
+float CarTubes(const Car* pCar)
+{
+    CarSteerSlot& slot = KeptState(sCarSteer, pCar);
+    const Ped* pPed = gGame_0x40 && gGame_0x40->mDrawPlayer ? gGame_0x40->mDrawPlayer->GetCameraModePed() : nullptr;
+    // On his way in or out, seen from his head: the set stands there dark, and comes on once he is nearly in the seat.
+    const bool boarding = OwnBoardingNow() && sOwnBoarding.mCar == pCar;
+    const bool in = boarding ? sOwnBoarding.mIn && sOwnBoarding.mSit > 0.6f : pPed && pPed->mCar == pCar;
+    slot.mTubes = std::max(boarding ? 0.02f : 0.0f, Clamp01(slot.mTubes + sWalkDt * (in ? 1.0f / 1.3f : -1.0f / 0.35f)));
+    return slot.mTubes;
 }
 
 bool EyeViewNow()
@@ -5330,7 +5499,7 @@ void AddCraneArt()
     // Turn 540: the top-down 3D view is the game's 2D picture, so the crane comes from the game's own sprite draws
     // (HideSprite's billboard branch) instead of this 3D-view stand-in — the flat parts duplicated the game's cards
     // and the mast was a visible 3D model in a view that shows sprites only.
-    if (sTopDown3D || !gCranePool_D9C || !gTextureCache_15D8)
+    if (sSpriteLook || !gCranePool_D9C || !gTextureCache_15D8)
     {
         return;
     }
@@ -5734,6 +5903,48 @@ void AddRocketModel(const Sprite* p, const Object* pObject, int model, float fad
     }
 }
 
+// PLAN-VR: the cord of a phone's receiver (obj_402, piece by piece), from the box to the receiver's lower end. It is as long
+// as it is, so it hangs through the less the further the hand goes.
+void AddCord(const float from[3], const float to[3], const float colours[4][3])
+{
+    const int link = PortModels3D::FindObject(402);
+    const int kLinks = 34;
+    const float kLength = 0.38f, kLink = 0.0118f;
+    const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    const float straight = sqrtf(dx * dx + dy * dy + dz * dz);
+    // A flat arc of that length, near enough: s = d + 8/3 h^2 / d. On the hook most of it is drawn into the box.
+    const float length = fminf(kLength, straight + 0.10f);
+    const float sag = straight < length ? fminf(sqrtf(0.375f * fmaxf(straight, 0.03f) * (length - straight)), 0.07f) : 0.0f;
+    const auto place = [&](float t, float out[3]) {
+        out[0] = from[0] + dx * t;
+        out[1] = from[1] + dy * t;
+        out[2] = from[2] + dz * t - 4.0f * sag * t * (1.0f - t);
+    };
+    if (link < 0)
+    {
+        return;
+    }
+    float at[3];
+    place(0.0f, at);
+    float along = 0.0f, next = kLink * 0.5f;
+    int count = 0;
+    for (int i = 1; i <= 96 && count < kLinks; i++)
+    {
+        float then[3];
+        place(static_cast<float>(i) / 96.0f, then);
+        const float way[3] = {then[0] - at[0], then[1] - at[1], then[2] - at[2]};
+        const float step = sqrtf(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        for (; step > 1e-6f && next <= along + step && count < kLinks; next += kLink, count++)
+        {
+            const float k = (next - along) / step;
+            PortModels3DDraw::AddObject(link, at[0] + way[0] * k, at[1] + way[1] * k, at[2] + way[2] * k, 1.0f, atan2f(way[0], way[1]), colours, 0.0f);
+            PortModels3DDraw::AddCarTilt(asinf(fmaxf(fminf(way[2] / step, 1.0f), -1.0f)), 0.0f);
+        }
+        along += step;
+        memcpy(at, then, sizeof(at));
+    }
+}
+
 // Places one modelled static prop from the live game object: the same model, variant, colours and glow the sprite
 // hook used to place, for every prop in the object pool.
 void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* pSpriteTexture, int objectIdx,
@@ -5823,7 +6034,39 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
                         colours[3][2], ringing ? 1 : 0, glow);
             }
         }
-        PortModels3DDraw::AddObject(model, px, py, pz, 1.0f, angle, colours, glow);
+        const int own = PortVR::Running() && PortSettings::VrView() == PortVRPlay::kViewEyes ? PortModels3D::FindObject(400) : -1;
+        const int receiver = own >= 0 ? PortModels3D::FindObject(401) : -1;
+        if (receiver >= 0)
+        {
+            // PLAN-VR: the booth of a player who can take its receiver: that one is a thing of its own, on the hook or in his hand.
+            model = own;
+            PortModels3DDraw::AddObject(model, px, py, pz, 1.0f, angle, colours, glow * 0.45f);
+            if (modelBlend < 0.999f)
+            {
+                PortModels3DDraw::SetLastFade(modelBlend);
+            }
+            const float c = cosf(angle), s = sinf(angle);
+            const auto inLevel = [&](const float at[3], float out[3]) {
+                out[0] = px + at[0] * c + at[1] * s;
+                out[1] = py - at[0] * s + at[1] * c;
+                out[2] = pz + at[2];
+            };
+            float hook[3], box[3], mouth[3];
+            inLevel(PortVRPlay::kReceiver, hook);
+            inLevel(PortVRPlay::kCordFrom, box);
+            PortVRPlay::NotePhone(pObject->mId, hook, ringing);
+            if (!PortVRPlay::ReceiverHeld(pObject->mId, mouth))
+            {
+                PortModels3DDraw::AddObject(receiver, px, py, pz, 1.0f, angle, colours, glow);
+                const float end[3] = {PortVRPlay::kReceiver[0] + 0.0035f, PortVRPlay::kReceiver[1], PortVRPlay::kReceiver[2] - 0.033f};
+                inLevel(end, mouth);
+            }
+            AddCord(box, mouth, colours);
+        }
+        else
+        {
+            PortModels3DDraw::AddObject(model, px, py, pz, 1.0f, angle, colours, glow);
+        }
     }
     else if (kind == kPropPickup)
     {
@@ -7026,11 +7269,17 @@ bool TppActive()
     return sTppOn;
 }
 
+static const StepView* spStep; // a replay's step: the recorded view (EnterStep)
+
 // reG2-3D (turn 779): the 3D view's aiming mode (frame3d.hpp): on foot, in game, the AIM control held. REG2_3D_NOAIM
 // keeps it off for an A/B measurement; REG2_3D_FORCEAIM holds it for a headless run that cannot press a button (the
 // whole mode, the aim camera and reticle included, and the body's aim stance of turn 785).
 bool TppAiming()
 {
+    if (spStep)
+    {
+        return spStep->mAiming;
+    }
     if (!sTppOn || !gGame_0x40 || PortPauseMenu::IsOpen() || getenv("REG2_3D_NOAIM"))
     {
         return false;
@@ -7053,7 +7302,8 @@ bool TppAiming()
 
 bool ThroughSights()
 {
-    return sSights > 0.35f && EyeViewNow();
+    // Turn 1171: between the paired pistols there is only the reticle to go by.
+    return sSights > 0.35f && EyeViewNow() && sSightsGun != weapon_type::dual_pistol;
 }
 
 bool TopDown3D()
@@ -7061,10 +7311,24 @@ bool TopDown3D()
     return sTopDown3D;
 }
 
+bool SpriteLook()
+{
+    return sSpriteLook;
+}
+
 float ViewBoundsReach()
 {
+    if (spStep)
+    {
+        return PortOpening::Boxed() ? 0.0f : spStep->mReach;
+    }
     if (!sTppOn || PortReplaying() || !sWorldBaked || !PortWorld3D::HasGeometry() || !PortPass3D::Ready() ||
         PortWorld3D::Capturing() || FRAME_ENV("REG2_3D_DRAW2D"))
+    {
+        return 0.0f;
+    }
+    // A level's opening is played with the original's box
+    if (PortOpening::Boxed())
     {
         return 0.0f;
     }
@@ -7149,6 +7413,10 @@ float ViewTransitionModelBlend()
         const float v = static_cast<float>(atof(pBlend));
         return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
     }
+    if (PortSettings::TopDownModels() || sVrView)
+    {
+        return sSpriteLook ? 0.0f : 1.0f; // no change on the way between the views, and none in the headset
+    }
     float k = (sSwoop - kSwapModelInStart) / (kSwapModelInEnd - kSwapModelInStart);
     k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
     return k * k * (3.0f - 2.0f * k);
@@ -7165,6 +7433,10 @@ float ViewTransitionSpriteFade()
         const float v = static_cast<float>(atof(pBlend));
         const float blend = v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
         return 1.0f - blend;
+    }
+    if (PortSettings::TopDownModels() || sVrView)
+    {
+        return sSpriteLook ? 1.0f : 0.0f;
     }
     float k = (kSwapSpriteOutEnd - sSwoop) / (kSwapSpriteOutEnd - kSwapSpriteOutStart);
     k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
@@ -7229,6 +7501,10 @@ bool Focus(float* pX, float* pY, float* pZ)
 
 float CameraYaw()
 {
+    if (spStep)
+    {
+        return spStep->mYaw;
+    }
     // The angle the camera is actually looking along (its own smoothing and the wall slide, see BuildCamera), so the
     // aim and the keys' frame agree with the picture instead of leading it.
     return (sViewReady ? sViewYaw : sYaw) + sYawFit + PortVRPlay::WalkYaw(); // PLAN-VR: and where the head has turned
@@ -7248,7 +7524,7 @@ bool ProjectToHud(const PortPass3D::Camera& camera, const float* pWorld, float* 
     if (PortVR::EyesReady())
     {
         // PLAN-VR: the HUD is a layer ahead of the player; the mark goes where he sees the place through it.
-        if (!PortVR::OnHud({pWorld[0], pWorld[1], pWorld[2]}, pX, pY))
+        if (!PortVR::HudAhead() || !PortVR::OnHud({pWorld[0], pWorld[1], pWorld[2]}, pX, pY))
         {
             return false;
         }
@@ -7604,6 +7880,125 @@ bool sAimLocked;
 int sAimLockClass = -1;
 } // namespace
 
+// A replay's step (StepView): the recorded view stands in the real one's place, and the real one is kept here meanwhile.
+struct StepKept
+{
+    bool mOn, mPointValid, mLocked, mFocusValid;
+    float mPoint[5], mLock[3], mFocus[2];
+    Ped* mLockPed;
+};
+static float sStepMuzzle[3]; // from the body (HoldMuzzle)
+static bool sStepMuzzleValid;
+static StepView sStepView;
+static StepKept sStepKept;
+
+static StepKept StepState()
+{
+    return {sTppOn, sAimPointValid, sAimLocked, sFocusValid, {sAimPointX, sAimPointY, sAimPointZ, sAimPointHitZ, sAimPointYaw},
+            {sAimLockX, sAimLockY, sAimLockZ}, {sFocus[0], sFocus[1]}, sAimLockPed};
+}
+
+static void SetStepState(const StepKept& s)
+{
+    sTppOn = s.mOn;
+    sAimPointValid = s.mPointValid;
+    sAimPointX = s.mPoint[0], sAimPointY = s.mPoint[1], sAimPointZ = s.mPoint[2];
+    sAimPointHitZ = s.mPoint[3], sAimPointYaw = s.mPoint[4];
+    sAimLocked = s.mLocked;
+    sAimLockX = s.mLock[0], sAimLockY = s.mLock[1], sAimLockZ = s.mLock[2];
+    sAimLockPed = s.mLockPed;
+    sFocusValid = s.mFocusValid;
+    sFocus[0] = s.mFocus[0], sFocus[1] = s.mFocus[1];
+}
+
+void GetStepView(StepView* pView)
+{
+    const StepKept s = StepState();
+    *pView = {};
+    pView->mOn = s.mOn;
+    pView->mAiming = TppAiming();
+    pView->mYaw = CameraYaw();
+    pView->mPitch = sPitch;
+    pView->mSlope = ViewSlope();
+    pView->mReach = ViewBoundsReach();
+    pView->mPointValid = s.mPointValid;
+    memcpy(pView->mPoint, s.mPoint, sizeof(pView->mPoint));
+    pView->mPointZ = s.mPoint[3];
+    pView->mPointYaw = s.mPoint[4];
+    pView->mLockPed = s.mLocked && s.mLockPed ? s.mLockPed->mId : 0;
+    memcpy(pView->mLock, s.mLock, sizeof(pView->mLock));
+    pView->mFocusValid = s.mFocusValid;
+    memcpy(pView->mFocus, s.mFocus, sizeof(pView->mFocus));
+    pView->mMuzzleValid = sStepMuzzleValid;
+    memcpy(pView->mMuzzle, sStepMuzzle, sizeof(pView->mMuzzle));
+}
+
+void EnterStep(const StepView& view)
+{
+    if (!spStep)
+    {
+        sStepKept = StepState();
+    }
+    sStepView = view;
+    spStep = &sStepView;
+    sStepMuzzleValid = view.mMuzzleValid;
+    memcpy(sStepMuzzle, view.mMuzzle, sizeof(sStepMuzzle));
+    Ped* pLock = view.mLockPed && gPedManager ? gPedManager->PedById(view.mLockPed) : nullptr;
+    SetStepState({view.mOn, view.mPointValid, pLock != nullptr, view.mFocusValid,
+                  {view.mPoint[0], view.mPoint[1], view.mPoint[2], view.mPointZ, view.mPointYaw},
+                  {view.mLock[0], view.mLock[1], view.mLock[2]}, {view.mFocus[0], view.mFocus[1]}, pLock});
+    if (view.mOn)
+    {
+        sYaw = view.mYaw;
+        sPitch = view.mPitch;
+    }
+}
+
+void LeaveStep()
+{
+    if (spStep)
+    {
+        spStep = nullptr;
+        // The locked body may have gone in the step; the next frame looks for it again.
+        sStepKept.mLocked = false;
+        sStepKept.mLockPed = nullptr;
+        SetStepState(sStepKept);
+    }
+}
+
+void HoldMuzzle(const Sprite* pBody)
+{
+    float at[3];
+    const float body[2] = {pBody ? ToF(pBody->mXy.x) : 0.0f, pBody ? ToF(pBody->mXy.y) : 0.0f};
+    sStepMuzzleValid = pBody && PortModels3DDraw::PedMuzzle(pBody, at, false, body);
+    for (int i = 0; i < 3; i++)
+    {
+        sStepMuzzle[i] = sStepMuzzleValid ? at[i] - (i < 2 ? body[i] : ToF(pBody->mZpos)) : 0.0f;
+    }
+}
+
+bool StepMuzzle(const Sprite* pBody, float out[3])
+{
+    if (!pBody || !sStepMuzzleValid)
+    {
+        return false;
+    }
+    out[0] = ToF(pBody->mXy.x) + sStepMuzzle[0];
+    out[1] = ToF(pBody->mXy.y) + sStepMuzzle[1];
+    out[2] = ToF(pBody->mZpos) + sStepMuzzle[2];
+    return true;
+}
+
+float ViewSlope()
+{
+    if (spStep)
+    {
+        return spStep->mSlope;
+    }
+    const PortPass3D::Camera camera = PortPass3D::GetCamera();
+    return camera.mFwd.mZ / fmaxf(hypotf(camera.mFwd.mX, camera.mFwd.mY), 0.01f);
+}
+
 // reG2-3D (turn 775): the class of a body for the aim assist (see AimPed): 0 an aggressor, 1 armed, 2 the rest.
 static int AimPedClass(Ped* pPed, Ped* pPlayerPed)
 {
@@ -7823,8 +8218,11 @@ static float AimLeadSpeed()
 // an armed ped, then anyone else), and within a class the nearest to the ray. On foot, only while aiming with the
 // gamepad (the AIM control held and the pad the device in use: the keyboard and mouse aim with the crosshair alone),
 // within kAimLockRange cells and with a clear line from the shooter to the body.
+static float sAimSeen[3]; // where that ray ends, and whether it was looked for: a place too near to head for still shows the aim dot
+static bool sAimSeenValid;
 static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPed)
 {
+    sAimSeenValid = false;
     // reG2-3D (turn 782): the body locked last frame, for the sticky lock (reset below, the keep test reads this copy)
     Ped* const prevPed = sAimLockPed;
     sAimLocked = false;
@@ -7952,6 +8350,10 @@ static void ResolveAimedPed(const PortPass3D::Camera& camera, const Ped* pViewPe
             }
             if (d > 0.0f)
             {
+                sAimSeen[0] = camera.mEye.mX + camera.mFwd.mX * d;
+                sAimSeen[1] = camera.mEye.mY + camera.mFwd.mY * d;
+                sAimSeen[2] = camera.mEye.mZ + camera.mFwd.mZ * d;
+                sAimSeenValid = true;
                 float px = camera.mEye.mX + camera.mFwd.mX * d;
                 float py = camera.mEye.mY + camera.mFwd.mY * d;
                 float pz = camera.mEye.mZ + camera.mFwd.mZ * d;
@@ -8159,6 +8561,8 @@ struct LeftAim
 {
     float mAt[3], mHitZ, mYaw;
     bool mValid;
+    float mSeen[3];
+    bool mSeenValid;
 };
 static LeftAim sLeftAim;
 static bool sAimDotLeft;
@@ -8177,7 +8581,7 @@ static void ResolveLeftAim(const PortPass3D::Camera& gun, const Ped* pViewPed)
     sAimPedCount = bodies;
     sAimLockPed = pLocked;
     sLeftAim = {{sAimPointX, sAimPointY, sAimPointZ}, sAimPointHitZ, sAimPointValid ? sAimPointYaw : atan2f(gun.mFwd.mX, gun.mFwd.mY),
-                sAimPointValid};
+                sAimPointValid, {sAimSeen[0], sAimSeen[1], sAimSeen[2]}, sAimSeenValid};
 }
 
 // reG2-3D (turn 775): the aim assist's exports (frame3d.hpp).
@@ -8388,7 +8792,67 @@ static bool ResolveSeen(const float eye[3], const float dir[3])
     return true;
 }
 
-// Which model the middle of the screen is on, once the frame's models are all noted (the game's sprites are drawn
+// Turn 1158: the first-person body with something in its hands turns with the view, not with the game's body: that one
+// turns in steps of a quarter of a degree, thirty times a second, and the gun shook in every turn. After BuildCamera: the body was
+// handed in with the last frame's look. Turn 1161: how the hands move against the view is PortGunSwing's.
+static void SwayWithLook(const PortPass3D::Camera& camera)
+{
+    static PortGunSwing::Swing sSwing;
+    static float sWas[2], sPlace[2], sJump, sWalked[2];
+    static int sFrame = -10;
+    const float look[2] = {sViewYaw, EyePitch()};
+    const float moved[2] = {YawDelta(look[0], sWas[0]), look[1] - sWas[1]};
+    const float way[2] = {sFocus[0] - sPlace[0], sFocus[1] - sPlace[1]};
+    const bool follows = sFrameCounter - sFrame <= 2 && sFrameCounter != sFrame && fabsf(moved[0]) < 0.6f &&
+                         way[0] * way[0] + way[1] * way[1] < 0.25f;
+    PortGunSwing::Input in;
+    if (follows)
+    {
+        const float c = cosf(sViewYaw), s = sinf(sViewYaw);
+        const float right = camera.mRight.mX * c - camera.mRight.mY * s > 0.0f ? 1.0f : -1.0f; // which way the yaw grows
+        const float speed[2] = {right * (way[0] * c - way[1] * s) / sWalkDt, (way[0] * s + way[1] * c) / sWalkDt};
+        const float k = 1.0f - expf(-sWalkDt / 0.05f); // his place comes in the game's own steps
+        for (int i = 0; i < 2; i++)
+        {
+            sWalked[i] += (speed[i] - sWalked[i]) * k;
+            in.mWalk[i] = sWalked[i];
+            in.mTurn[i] = moved[i] / sWalkDt * (i == 0 ? right : 1.0f);
+        }
+        in.mRise = (sOwnJump - sJump) / sWalkDt;
+        in.mAir = sOwnJump > 0.004f;
+        in.mPhase = sFpGait.mPhase;
+        in.mSwing = sFpGait.mSwing;
+        in.mRun = sFpGait.mRun;
+        in.mHeavy = sFpGait.mHeavy;
+        in.mReady = sFpGait.mReady;
+    }
+    else
+    {
+        sSwing = PortGunSwing::Swing();
+        sWalked[0] = sWalked[1] = 0.0f;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        sWas[i] = look[i];
+        sPlace[i] = sFocus[i];
+    }
+    sJump = sOwnJump;
+    sFrame = sFrameCounter;
+    if (PortVR::Running() || OwnBoardingNow() || sInVehicle)
+    {
+        return;
+    }
+    const PortGunSwing::Pose pose = sSwing.Step(in, sWalkDt);
+    PortGunSwing::Pose hands[2] = {pose, pose};
+    if (sOwnGun == weapon_type::dual_pistol)
+    {
+        sSwing.Pair(in, pose, hands);
+    }
+    PortModels3DDraw::TurnEyeBody(sViewYaw, look[1] * (look[1] > 0.0f ? sFpTiltUp : sFpHandsFull), hands[1].mMove, hands[1].mTurn,
+                                  hands[0].mMove, hands[0].mTurn);
+}
+
+// Which model the middle of the screen (from above: the reticle) is on, once the frame's models are all noted (the game's sprites are drawn
 // before PresentTpp, the props' models inside it, so the call comes after those).
 static void ResolveAimedSprite(const PortPass3D::Camera& camera, bool eyes = false)
 {
@@ -8398,10 +8862,28 @@ static void ResolveAimedSprite(const PortPass3D::Camera& camera, bool eyes = fal
     if (camera.mValid && sAimSpriteCount > 0)
     {
         const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
-        const float dir[3] = {camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ};
+        float dir[3] = {camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ};
+        // Turn 1158: from above the reticle goes about the screen, and it is what points. With sprites for looks there is
+        // nothing to show: the thing itself is that picture.
+        bool points = true;
+        if (sTopDown3D && !eyes)
+        {
+            float x = 0.0f, y = 0.0f;
+            points = !sSpriteLook && gViewCamera && PortTwinStick::ReticleAt(&x, &y);
+            if (points)
+            {
+                const float up = (1.0f - 2.0f * y / static_cast<float>(gViewCamera->mScreenPxHeight)) * camera.mTanHalfFov;
+                const float right = (2.0f * x / static_cast<float>(gViewCamera->mScreenPxWidth) - 1.0f) * camera.mTanHalfFov * camera.mAspect;
+                dir[0] += camera.mRight.mX * right + camera.mUp.mX * up;
+                dir[1] += camera.mRight.mY * right + camera.mUp.mY * up;
+                dir[2] += camera.mRight.mZ * right + camera.mUp.mZ * up;
+                const float length = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+                dir[0] /= length, dir[1] /= length, dir[2] /= length;
+            }
+        }
         float best = kAimSpriteRange;
         sAimedSpriteValid = eyes && ResolveSeen(eye, dir);
-        for (int i = 0; i < sAimSpriteCount && !eyes; i++)
+        for (int i = 0; i < sAimSpriteCount && !eyes && points; i++)
         {
             float t = 0.0f;
             if (RayMeetsAimSprite(sAimSprites[i], eye, dir, &t) && t < best)
@@ -8828,6 +9310,20 @@ struct PedPlace
     float mTilt[2] = {};
 };
 
+// How far a body that lies has come to be let go: 0, then up to 1 at the tick the game stands him up (Char::mLyingOnFloorTimer,
+// 20 ticks for a player and 60 for the others; its sprite lies until then and walks from there). 0 for whoever stays down.
+float PedGathers(const Char* pChar)
+{
+    constexpr float kTicks = 7.0f;
+    const Ped* pPed = pChar->mpPed;
+    if (!pPed || pChar->mPedState2 != ped_state_2::lying_on_floor_22 || pChar->mStateInitPending || pPed->mBf21C.bBusted ||
+        pPed->mStoredPedState1 == ped_state_1::dead_9 || pPed->mHealth <= 0)
+    {
+        return 0.0f;
+    }
+    return Clamp01(1.0f - static_cast<float>(pChar->mLyingOnFloorTimer) / kTicks);
+}
+
 // `swing` is how much of a stride the body shows, `weight` and `angle` come back as the renderer needs them. True for a
 // body that is down (or in the air on its way there).
 bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDraw::PedClipPlay* pOut, float* pAngle,
@@ -8993,7 +9489,7 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
     }
     if (clip < 0)
     {
-        play.mWeight = play.mWeight - dt * (play.mClip == PedClips::kLie ? 3.5f : 8.0f);
+        play.mWeight = play.mWeight - dt * 8.0f;
         if (play.mWeight <= 0.0f)
         {
             play.mWeight = 0.0f;
@@ -9022,6 +9518,8 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
             play.mAt += (place - play.mAt) * Clamp01(dt * 30.0f);
         }
         play.mWeight = fresh && down ? 1.0f : Clamp01(play.mWeight + dt * rate);
+        const float gather = down ? PedGathers(pChar) : 0.0f;
+        play.mWeight = gather > 0.0f ? fminf(play.mWeight, 1.0f - PortModels3DDraw::kGathered * gather) : play.mWeight;
     }
     play.mMix = Clamp01(play.mMix + dt * 9.0f);
     {
@@ -9039,7 +9537,7 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
         }
     }
     // On his feet again he comes round to the game's own facing while he gets up.
-    state.mTurn = clip >= 0 ? (turned ? 1.0f : 0.0f) : (play.mWeight > 0.0f ? fminf(state.mTurn, play.mWeight) : 0.0f);
+    state.mTurn = clip >= 0 ? (turned ? (play.mWeight < 1.0f && down && PedGathers(pChar) > 0.0f ? play.mWeight : 1.0f) : 0.0f) : (play.mWeight > 0.0f ? fminf(state.mTurn, play.mWeight) : 0.0f);
     *pAngle += 3.14159265f * state.mTurn;
     *pOut = play;
     // REG2_3D_CLIPDBG=1: the state, the game's frame and the clip of every body that plays one.
@@ -9104,45 +9602,17 @@ const Particle_4C* ParticleOf(const Sprite* pSprite)
     return nullptr;
 }
 
-// The game's own particle sprites the 3D view replaces with the port's effect quads: the water cannon's jet and
-// splash (code_obj2 frames 111..126 and 132..145) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
-// 96). Frames 197..204 are the muzzle flash (Particle_4C state 40/41): placeholder squares the top-down view draws at
-// the gun, and the 3D view as a flash at the muzzle. Returns the effect slot (0 smoke, 1 fire, 2 spark, 3 water,
-// 4 flash) or -1.
-int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
+// Which of the game's particle pictures a sprite shows (its place after mDef112BaseSpriteIdx), -1 for any other sprite: 16 a
+// drop of a blood burst, 20..36 and 56..72 a ball of fire, 37..40 a blast's flash, 73..88 the flamethrower's stream, 96 a
+// burst, 97..110 a burning car's smoke, 111..126 the water cannon's jet, 127..131 an impact's sparks, 132..145 a splash,
+// 147..163 a fire's flames, 197..204 a shot's flash.
+int ParticleFrameOf(const Sprite* pSprite)
 {
     if (!pSprite || pSprite->mSpriteTypeEnum != sprite_types_enum::code_obj2_8 || !gObjectDefinitions)
     {
         return -1;
     }
-    const int frame = pSprite->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
-    if (pFrame)
-    {
-        *pFrame = frame;
-    }
-    if ((frame >= 111 && frame <= 126) || (frame >= 132 && frame <= 145))
-    {
-        return 3;
-    }
-    if ((frame >= 20 && frame <= 36) || (frame >= 56 && frame <= 72) || (frame >= 147 && frame <= 163))
-    {
-        return 1;
-    }
-    if (frame >= 37 && frame <= 40)
-    {
-        return 4;
-    }
-    // The muzzle flash: the shot's particle walks its sprite over four frames (197..200 on a ped, 201..204 on a
-    // car's guns), one game tick each.
-    if (frame >= 197 && frame <= 204)
-    {
-        return 4;
-    }
-    if (frame == 96)
-    {
-        return 1;
-    }
-    return -1;
+    return pSprite->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
 }
 
 // What flies from a gun: a bullet, a rocket with its trail (frames 104..110 and 164..168) or an electric arc
@@ -9156,8 +9626,7 @@ bool IsShot(Sprite* pSprite)
                model == objects::machine_gun_bullet_254 || model == objects::pistol_bullet_265 ||
                model == objects::electrobaton_bullet_277;
     }
-    int frame = -1;
-    EffectSlotForParticleSprite(pSprite, &frame);
+    const int frame = ParticleFrameOf(pSprite);
     return (frame >= 104 && frame <= 110) || (frame >= 164 && frame <= 168) || (frame >= 175 && frame <= 190);
 }
 
@@ -9201,6 +9670,9 @@ struct BarrelShot
     f32 mAt[3];     // last seen here
     f32 mFrom[3];   // where the flight began
     f32 mOff[3];    // from there to the barrel's mouth
+    s32 mModel;     // the bullet's
+    f32 mHead[3], mWay[3], mGone; // as drawn last, and how far it has flown
+    bool mLive;     // until EndShots has seen to its end
 };
 BarrelShot sBarrelShots[64];
 
@@ -9263,6 +9735,8 @@ bool ShotFromBarrel(const Sprite* pSprite, f32 at[3], f32 dir[3])
         *pShot = BarrelShot{};
         pShot->mKey = pSprite;
         pShot->mFirst = sFrameCounter;
+        pShot->mModel = pObject ? pObject->mModel : 0;
+        pShot->mLive = true;
         memcpy(pShot->mFrom, from, sizeof(from));
         static bool sLeftNext;
         sLeftNext = !sLeftNext;
@@ -9330,6 +9804,9 @@ bool ShotFromBarrel(const Sprite* pSprite, f32 at[3], f32 dir[3])
     {
         dir[0] /= len, dir[1] /= len, dir[2] /= len;
     }
+    memcpy(pShot->mHead, at, sizeof(pShot->mHead));
+    memcpy(pShot->mWay, dir, sizeof(pShot->mWay));
+    pShot->mGone = gone;
     if (down && gone > reach + 0.02f)
     {
         // In the ground already: nothing to draw, and a pellet's sparks belong where it went in.
@@ -9358,7 +9835,7 @@ void EmitTracer(const Sprite* pSprite)
         return;
     }
     f32 at[3], dir[3];
-    if (sTopDown3D)
+    if (sSpriteLook)
     {
         // The card lies on the road in the top-down views (HideSprite's cardZ): the tracer only clears it by a hair. A lift
         // would slide the streak off the bullet in the straight-down perspective.
@@ -9370,6 +9847,18 @@ void EmitTracer(const Sprite* pSprite)
     }
     else if (!ShotFromBarrel(pSprite, at, dir))
     {
+        return;
+    }
+    if (PortParticles3D::On())
+    {
+        // Turn 1168: no longer than the way it has come, or it hangs out of the back of the gun.
+        const bool pellet = pObject->mModel == objects::shotgun_bullet_192;
+        f32 gone = 1.0f;
+        for (const BarrelShot& s : sBarrelShots)
+        {
+            gone = s.mKey == pSprite ? s.mGone : gone;
+        }
+        PortParticles3D::Tracer(at, dir, fminf(pellet ? 0.32f : 0.62f, gone), pellet ? 0.022f : 0.030f);
         return;
     }
     const f32 dx = dir[0], dy = dir[1], climb = dir[2];
@@ -9395,7 +9884,7 @@ void EmitTracer(const Sprite* pSprite)
     // looks straight down, so the flat quad has the same plane and the same angle as the camera-plane one, and it is
     // also the quad the soft-particle fade leaves alone — a billboard 0.06 cells over the road (the top-down card's
     // own lift) faded away to nothing against the street under it.
-    const bool flat = sTopDown3D;
+    const bool flat = sSpriteLook;
     const f32 streak[4] = {1.0f, 0.80f, 0.42f, 0.50f};
     const f32 tx = at[0], ty = at[1], tz = at[2];
     PortModels3DDraw::AddEffect(8, tx, ty, tz, length, kTracerWidth, atan2f(vy, vx), streak, true, flat);
@@ -9469,224 +9958,55 @@ void EmitTracer2D(const Sprite* pSprite)
     }
 }
 
-// One quad of the shared particle layer for a game particle sprite the port replaces (turn 626): the explosion
-// fireball and flash, the water cannon's jet and splash and the muzzle flash. The description lives here once for
-// every view — HideSprite calls it in the 3D views and in the classic top-down frame, and the quad goes to
-// PortParticles (port/src/particles.cpp): an effect quad of the texture in 3D, a screen quad of the same texture in
-// the 2D view.
-bool ParticleQuadForSprite(Sprite* p, PortParticles::Quad* q)
+// A shot's flash in the eye views (the game's frames 197..204 are placeholder squares): a warm star at the end of the barrel,
+// opening and fading over the four frames the shot's particle walks through. It is drawn over the shooter (from behind him
+// the gun and the arms hide a depth-tested flash entirely), and it is placed at the gun's own muzzle: the particle this
+// sprite belongs to carries the shooter it came from (`mpSprite`), and the renderer recorded where that body's weapon ends
+// when it drew him.
+bool MuzzleFlashQuad(Sprite* p, PortParticles::Quad* q)
 {
-    int particleFrame = -1;
-    const int slot = EffectSlotForParticleSprite(p, &particleFrame);
-    if (slot < 0 || !p->mpVisualShape)
+    const int frame = ParticleFrameOf(p);
+    if (frame < 197 || frame > 204)
     {
         return false;
     }
-    const float sx = ToF(p->mXy.x), sy = ToF(p->mXy.y), sz = SpriteZ(p) + 0.22f;
-    const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight);
-    const float size = w > h ? w : h;
+    const bool car = frame >= 201; // a car's guns, whose own spot is right, as from above
     const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
-    if (getenv("REG2_3D_FXDBG") && size > 1.5f)
+    const float t = static_cast<float>(frame - (car ? 201 : 197)) * (1.0f / 3.0f);
+    float at[3] = {ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p) + (car ? 0.15f : 0.38f)}; // the guns are in the nose, not over the bonnet
+    if (!car)
     {
-        LogLine("[fxdbg] particle sprite frame %d slot %d: %.2f x %.2f cells at z %.2f (frame %d)\n", particleFrame, slot, w, h,
-                sz, sFrameCounter);
+        at[0] += -0.07f * cosf(angle) + 0.02f * sinf(angle);
+        at[1] += 0.07f * sinf(angle) + 0.02f * cosf(angle);
     }
-    q->mX = sx;
-    q->mY = sy;
-    q->mZ = sz;
-    q->mWidth = size;
-    q->mHeight = size;
-    q->mAngle = angle;
+    float size = 0.18f + 0.16f * t;
+    const Particle_4C* pPart = ParticleOf(p);
+    if (pPart && pPart->mpSprite)
+    {
+        // (at the gun of the frame before; the draw moves it to this frame's)
+        q->mMuzzle = pPart->mpSprite;
+        q->mMuzzleLeft = FlashAtLeft(p, pPart->mpSprite, frame);
+        size *= PortModels3DDraw::PedMuzzle(pPart->mpSprite, at, q->mMuzzleLeft) ? 1.15f : 1.0f;
+    }
+    q->mX = at[0];
+    q->mY = at[1];
+    q->mZ = at[2];
+    q->mWidth = q->mHeight = size;
+    q->mAngle = 0.0f;
     q->mColour[0] = 1.0f;
-    q->mColour[1] = 0.72f;
-    q->mColour[2] = 0.30f;
-    q->mColour[3] = 0.85f;
-    q->mTexture = static_cast<u8>(slot);
+    q->mColour[1] = 0.94f;
+    q->mColour[2] = 0.62f;
+    q->mColour[3] = 1.0f - 0.55f * t;
+    q->mTexture = 4;
     q->mAdditive = true;
     q->mFlat = false;
-    q->mNoDepth = false;
-    if (slot == 3)
-    {
-        // A splash opens and thins out over its fourteen frames. The water is not additive: the game starts new jet and
-        // splash particles every tick, and together they were a white flash.
-        const bool splash = particleFrame >= 132;
-        const float t = splash ? (particleFrame - 132) / 14.0f : (particleFrame - 111) / 15.0f;
-        const float s = 0.13f + 0.30f * t;
-        q->mColour[0] = 0.70f;
-        q->mColour[1] = 0.87f;
-        q->mColour[2] = 1.0f;
-        q->mColour[3] = 0.55f * (1.0f - (splash ? 1.0f : 0.55f) * t);
-        q->mAdditive = false;
-        if (!splash && sTppOn)
-        {
-            // The jet leaves the cannon on the roof and falls to the road; the game flies it at the wheels' height.
-            q->mZ += 0.55f * (1.0f - t * t);
-        }
-        q->mWidth = s;
-        q->mHeight = s;
-    }
-    else if (slot == 4)
-    {
-        q->mColour[0] = 1.0f;
-        q->mColour[1] = 0.92f;
-        q->mColour[2] = 0.70f;
-        q->mColour[3] = 0.85f;
-        if (particleFrame >= 197 && particleFrame <= 204)
-        {
-            // The muzzle flash: a warm star at the end of the barrel, opening and fading over the four frames the
-            // shot's particle walks through. It is drawn over the shooter (from behind him the gun and the arms
-            // hide a depth-tested flash entirely), and it is placed at the gun's own muzzle: the particle this
-            // sprite belongs to carries the shooter it came from (`mpSprite`), and the renderer recorded where
-            // that body's weapon ends when it drew him. The old placement was a guessed offset under the sprite
-            // (-7 cm to the side, 6 cm up), which put the flash at the body's belly whatever the arm was doing.
-            const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
-            const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
-            const float s = 0.18f + 0.16f * t;
-            float fx = sx;
-            float fy = sy;
-            float fz = sz + 0.16f;
-            if (sTppOn && particleFrame < 201) // 201 on: a car's guns, whose own spot is right, as from above
-            {
-                fx += -0.07f * cosf(angle) + 0.02f * sinf(angle);
-                fy += 0.07f * sinf(angle) + 0.02f * cosf(angle);
-            }
-            if (sTppOn && particleFrame >= 201)
-            {
-                fz = SpriteZ(p) + 0.15f; // the guns are in the nose, not over the bonnet
-            }
-            bool atMuzzle = false;
-            if (sTppOn && gParticle_4C_Pool)
-            {
-                for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
-                {
-                    if (pPart->mpOwnSprite != p)
-                    {
-                        continue;
-                    }
-                    float muzzle[3];
-                    if (pPart->mpSprite)
-                    {
-                        // (at the gun of the frame before; the draw moves it to this frame's)
-                        q->mMuzzle = pPart->mpSprite;
-                        q->mMuzzleLeft = FlashAtLeft(p, pPart->mpSprite, particleFrame);
-                    }
-                    if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle, q->mMuzzleLeft))
-                    {
-                        fx = muzzle[0];
-                        fy = muzzle[1];
-                        fz = muzzle[2];
-                        atMuzzle = true;
-                    }
-                    break;
-                }
-            }
-            q->mColour[1] = 0.94f;
-            q->mColour[2] = 0.62f;
-            q->mColour[3] = 1.0f - 0.55f * t;
-            // At the muzzle the star reads bigger against the barrel than the guessed one did off the belly.
-            const float flashSize = atMuzzle ? s * 1.15f : s;
-            q->mX = fx;
-            q->mY = fy;
-            q->mZ = fz;
-            q->mWidth = flashSize;
-            q->mHeight = flashSize;
-            q->mAngle = 0.0f;
-            q->mNoDepth = sTppOn && !(particleFrame >= 201 && EyeViewNow()); // from above no card hides it (they write no depth), but a bridge over the shooter does
-        }
-        else
-        {
-            // The explosion flash (frames 37..40, Particle_4C state 29): the star opens and thins over its four
-            // frames instead of holding one size and one alpha (turn 574).
-            const float t = (particleFrame >= 37 && particleFrame <= 40) ? (particleFrame - 37) / 3.0f : 0.0f;
-            // No wider than five cells: a large blast's star was ten, the whole screen.
-            const float s = fminf((size > 0.10f ? size : 0.25f) * (2.0f + 0.5f * t), 5.0f);
-            q->mColour[3] = 0.95f - 0.45f * t;
-            q->mWidth = s;
-            q->mHeight = s;
-            q->mAngle = t * 0.5f;
-        }
-    }
-    else
-    {
-        // The explosion fireball walks a 17-frame sequence (20..36, 56..72, 147..163): white-hot at the start,
-        // orange and boiling through the middle, deep red and thin as it dies, turning with time (turn 574).
-        // Frame 96 is the single-frame burst and keeps its own size and alpha.
-        float t = -1.0f;
-        if (particleFrame >= 20 && particleFrame <= 36)
-        {
-            t = (particleFrame - 20) / 16.0f;
-        }
-        else if (particleFrame >= 56 && particleFrame <= 72)
-        {
-            t = (particleFrame - 56) / 16.0f;
-        }
-        else if (particleFrame >= 147 && particleFrame <= 163)
-        {
-            t = (particleFrame - 147) / 16.0f;
-        }
-        // A small burst's sprite is a tight picture and takes the quad at 1.9 times its size. A large blast's is four
-        // cells across already (the blast's own reach): at 1.9 times it stood as a wall 7.6 cells high in the 3D view;
-        // it takes 2.8.
-        const float base = size > 0.08f ? size : 0.30f;
-        const float s = particleFrame == 96 ? 0.28f : fminf(base * 1.9f, 1.0f + base * 0.45f);
-        q->mWidth = s;
-        q->mHeight = s;
-        if (t >= 0.0f)
-        {
-            const float heat = 1.0f - t;
-            q->mColour[0] = 1.0f;
-            q->mColour[1] = 0.46f + 0.47f * heat * heat;
-            q->mColour[2] = 0.08f + 0.64f * heat * heat * heat;
-            const float in = t < 0.12f ? 0.60f + 3.3f * t : 1.0f;
-            q->mColour[3] = (0.95f * heat + 0.10f) * in;
-            q->mAngle = angle + t * 1.9f;
-        }
-        else
-        {
-            q->mColour[3] = 0.60f;
-        }
-        // In the 3D views the fireball is laid over the picture, not added to it: a blast is dozens of these quads
-        // over one another, and added up in the half-float picture they were one flat wall many times over white,
-        // which the film curve paled to pink. Laid over, any number of them stay the fire's own colour and hide
-        // what is behind; the light it gives off is over white only while it is hot.
-        if (sTppOn || PortFrame3D::TopDown3D())
-        {
-            static const char* sBlastFx = getenv("REG2_3D_BLASTFX");
-            const float gain = sBlastFx && *sBlastFx ? static_cast<float>(atof(sBlastFx)) : 1.7f;
-            const float heat = t >= 0.0f ? 1.0f - t : 0.5f;
-            const float hot = 1.0f + (gain - 1.0f) * heat;
-            q->mColour[0] *= hot;
-            // The fire texture is red at its rim (green 0.34 of the tint): laid over a bright sky that read as a pink
-            // haze. More green keeps the rim orange and the middle yellow.
-            // Never more green than red, though: that was lime.
-            q->mColour[1] = hot * fminf(q->mColour[1] * 1.9f, 0.98f);
-            q->mColour[2] = hot * fminf(q->mColour[2] * 1.4f, 0.80f);
-            q->mAdditive = false;
-            q->mGlow = true;
-            // Thinner each, so the two dozen of a blast show as a boiling ball and not as one flat disc, and standing
-            // on the ground: the game's particle starts at the road, where half of an upright quad would be under it.
-            q->mColour[3] *= 0.45f * (0.35f + 0.65f * heat);
-            q->mZ += 0.30f * s;
-            // The game lifts its fireballs a tenth of a cell a step, towards the camera overhead, which makes them
-            // grow in the top-down picture. Seen from the side that is a ball of fire leaving for the sky: a third of
-            // the climb is kept.
-            if (gMap_0x370)
-            {
-                const float ground = ToF(gMap_0x370->FindGroundZForCoord(p->mXy.x, p->mXy.y));
-                const float climb = sz - 0.22f - ground;
-                if (climb > 0.0f && climb < 4.0f)
-                {
-                    q->mZ -= climb * 0.65f;
-                }
-            }
-        }
-    }
+    q->mNoDepth = !(car && EyeViewNow());
     return true;
 }
 
 // Turn 1145: the street under a place in the air: the top of the first block below it. The game's water climbs as it flies, and
 // what splashed on "its" height hung over the road.
-static float StreetUnder(float x, float y, float z)
+float StreetUnder(float x, float y, float z)
 {
     for (s32 at = static_cast<s32>(floorf(z + 0.02f)) - 1; gMap_0x370 && at >= 0 && at < 8; at--)
     {
@@ -9700,64 +10020,241 @@ static float StreetUnder(float x, float y, float z)
     return z;
 }
 
-// Turn 1021: the fire and water among them as effects of several quads (port/src/effect_looks.cpp) at the place and age
-// ParticleQuadForSprite works out. False for the rest (the flashes), which stay the one quad.
-bool EmitParticleLook(Sprite* p, const PortParticles::Quad& q)
+// The way a puff of the flamethrower's stream flies, up and down as well (Particle_4C.cpp.patch, turn 1146), and the point the
+// crosshair is on when it is the player's own (out[3..5], true).
+bool StreamWay(const Sprite* p, const Particle_4C* pPuff, float out[6])
 {
-    int frame = -1;
-    const int slot = EffectSlotForParticleSprite(p, &frame);
-    const u32 seed = PortEffectLooks::SeedOf(p);
-    const bool in3D = sTppOn || PortFrame3D::TopDown3D();
-    if (slot == 1 && frame != 96)
+    const float yaw = ToF(p->mRotation.rValue) * kAng16ToRadians;
+    const bool aimed = pPuff && (pPuff->mUnused34 == 1 || pPuff->mUnused34 == 3);
+    const float climb = aimed ? ToF(pPuff->mAdditionalSpeed.z) : 0.0f;
+    const float length = sqrtf(1.0f + climb * climb);
+    out[0] = sinf(yaw) / length;
+    out[1] = cosf(yaw) / length;
+    out[2] = climb / length;
+    float hitZ = 0.0f;
+    return aimed && TppShotAim(&out[3], &hitZ);
+}
+
+// Turn 1168: the shots that are gone since the frame before last: what they struck throws dust or sparks. The game says it only for
+// some of them, and down on the road. One that ended in a body has the blood instead.
+void EndShots()
+{
+    for (BarrelShot& s : sBarrelShots)
     {
-        const bool flame = frame >= 147;
-        const float t = static_cast<float>(frame - (flame ? 147 : (frame >= 56 ? 56 : 20))) / 16.0f;
-        if (!flame)
+        if (!s.mLive || sFrameCounter - s.mFrame < 2)
         {
-            PortEffectLooks::Fireball(q.mX, q.mY, q.mZ, q.mWidth, t, seed);
+            continue;
+        }
+        s.mLive = false;
+        static const bool sDbg = getenv("REG2_3D_PARTDBG") != nullptr;
+        if (sDbg)
+        {
+            LogLine("[particles] shot of %d gone %.2f at %.2f %.2f %.2f way %.2f %.2f %.2f, %d frames ago\n", static_cast<int>(s.mModel), s.mGone, s.mHead[0],
+                    s.mHead[1], s.mHead[2], s.mWay[0], s.mWay[1], s.mWay[2], sFrameCounter - s.mFrame);
+        }
+        const bool pellet = s.mModel == objects::shotgun_bullet_192;
+        if (sFrameCounter - s.mFrame > 4 || !PortParticles3D::On() || !PortSettings::GunEffects() ||
+            (!pellet && s.mModel != objects::machine_gun_bullet_254 && s.mModel != objects::pistol_bullet_265))
+        {
+            continue;
+        }
+        const f32 kReach = 0.50f; // two of its steps and a bit
+        const auto inside = [&s](const Sprite* p, f32 t, f32 wide, f32 along, f32 high) {
+            const f32 x = s.mHead[0] + s.mWay[0] * t - ToF(p->mXy.x), y = s.mHead[1] + s.mWay[1] * t - ToF(p->mXy.y);
+            const f32 z = s.mHead[2] + s.mWay[2] * t - SpriteZ(p), yaw = ToF(p->mRotation.rValue) * kAng16ToRadians;
+            return z > -0.1f && z < high && fabsf(x * cosf(yaw) - y * sinf(yaw)) < wide && fabsf(x * sinf(yaw) + y * cosf(yaw)) < along;
+        };
+        const auto isNear = [&s](const Sprite* p) { return p && fabsf(ToF(p->mXy.x) - s.mHead[0]) < 2.0f && fabsf(ToF(p->mXy.y) - s.mHead[1]) < 2.0f; };
+        bool body = false;
+        for (const Ped* pPed = gPedPool ? gPedPool->mPool.GetFirstUsed() : nullptr; pPed && !body; pPed = pPed->mpNext)
+        {
+            const Sprite* p = !pPed->get_car() && pPed->mGameObject ? pPed->mGameObject->mSpritePtr : nullptr;
+            for (f32 t = -0.1f; isNear(p) && s.mGone > 0.35f && t < 0.35f && !body; t += 0.05f)
+            {
+                body = inside(p, t, 0.16f, 0.16f, 0.8f);
+            }
+        }
+        if (body)
+        {
+            continue;
+        }
+        const f32 power = pellet ? 0.7f : 1.0f;
+        // Past the point it was aimed at its picture runs level, on the street or a little under it.
+        const f32 street = StreetUnder(s.mHead[0], s.mHead[1], s.mHead[2] + 0.30f);
+        if (s.mHead[2] < street + 0.05f)
+        {
+            s.mHead[2] = street + 0.06f;
+            s.mWay[2] = fminf(s.mWay[2], -0.45f);
+        }
+        f32 metal = 1e9f;
+        for (const Car* pCar = gCar_BC_Pool ? gCar_BC_Pool->GetFirstCar_420E50() : nullptr; pCar; pCar = pCar->mpNext)
+        {
+            const Sprite* p = pCar->mCarSprite;
+            for (f32 t = -0.25f; isNear(p) && p->mpVisualShape && t < kReach && t < metal; t += 0.04f)
+            {
+                metal = inside(p, t, 0.5f * ToF(p->mpVisualShape->mWidth), 0.5f * ToF(p->mpVisualShape->mHeight), 0.75f) ? t : metal;
+            }
+        }
+        if (metal < kReach)
+        {
+            const f32 at[3] = {s.mHead[0] + s.mWay[0] * metal, s.mHead[1] + s.mWay[1] * metal, s.mHead[2] + s.mWay[2] * metal};
+            PortParticles3D::Impact(at, s.mWay, 0.0f, true, power);
+        }
+        else
+        {
+            PortParticles3D::Impact(s.mHead, s.mWay, kReach, false, power);
+        }
+    }
+}
+
+// How large the flash of a body's weapon is, a pistol's being 1.
+float FlashPower(const Sprite* pShooter)
+{
+    const Char* pBody = pShooter ? pShooter->AsCharB4() : nullptr;
+    const Ped* pPed = pBody ? pBody->mpPed : nullptr;
+    const Weapon* pWeapon = pPed ? pPed->mSelectedWeapon : nullptr;
+    return !pWeapon ? 1.0f : pWeapon->mWeaponType == weapon_type::shotgun ? 2.2f : pWeapon->mWeaponType == weapon_type::smg ? 1.25f : 1.0f;
+}
+
+// A particle that was not there the frame before, or that the pool has given out again, is a new one.
+bool FirstSeen(const Particle_4C* pPart)
+{
+    static std::unordered_map<const Particle_4C*, std::pair<int, int>> sSeen;
+    if (sSeen.size() > 512)
+    {
+        sSeen.clear();
+    }
+    const auto known = sSeen.find(pPart);
+    const bool first = known == sSeen.end() || sFrameCounter - known->second.first > 2 || pPart->mCounter > known->second.second;
+    sSeen[pPart] = {sFrameCounter, pPart->mCounter};
+    return first;
+}
+
+// Turn 1167: the game's particle of a sprite handed on to the eye views' own particles (particles3d.hpp). False for what
+// stays a picture there too: electric arcs, a rocket's trail (addBillboard), blood that lies, a shot's flash.
+bool EmitAsParticles(Sprite* p)
+{
+    const int frame = ParticleFrameOf(p);
+    if (frame < 16 || frame > 163 || !p->mpVisualShape)
+    {
+        return false;
+    }
+    const float x = ToF(p->mXy.x), y = ToF(p->mXy.y), z = SpriteZ(p);
+    const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight), size = w > h ? w : h;
+    const float turn = static_cast<float>((reinterpret_cast<uintptr_t>(p) >> 4) % 628u) * 0.01f;
+    const Particle_4C* pPart = ParticleOf(p);
+    if (frame == 16)
+    {
+        if (!pPart)
+        {
             return true;
         }
-        // A fire's flames. The game sends them up the screen, which from behind the player is north along the road: there
-        // that way goes into the height instead, unless the fire is on a car that is moving.
-        float y = q.mY, z = SpriteZ(p) + 0.06f;
-        const Particle_4C* pPart = ParticleOf(p);
-        const Explosion* pFire = pPart ? pPart->mpExplosion : nullptr;
-        if (sTppOn && pFire && pFire->mpObj2C && pFire->mpObj2C->mSprite && ToF(pPart->mSpeed20) < 0.03f)
-        {
-            const float up = fminf(fmaxf(ToF(pFire->mpObj2C->mSprite->mXy.y) - y, 0.0f), 1.2f);
-            y += up * 0.85f;
-            z += up * 0.45f;
-        }
-        const float size = ToF(p->mpVisualShape->mHeight);
-        PortEffectLooks::Tongue(q.mX, y, z, fminf(fmaxf(size, 0.25f), 0.8f), t, 0.75f, seed);
+        const bool first = FirstSeen(pPart);
+        PortParticles3D::Blood(x, y, z, ToF(pPart->mSpeed8.x) * 30.0f, ToF(pPart->mSpeed8.y) * 30.0f, first);
         return true;
     }
-    if (slot == 3)
+    if (IsFlameStreamSprite(p))
     {
-        float ground = SpriteZ(p);
-        if (frame >= 132)
+        const int age = frame - 73;
+        if (age <= 2)
         {
-            PortEffectLooks::Splash(q.mX, q.mY, ground, sTppOn ? StreetUnder(q.mX, q.mY, ground) : ground, (frame - 132) / 14.0f, seed);
-            return true;
+            float way[6];
+            const bool aimed = StreamWay(p, pPart, way);
+            const Sprite* pShooter = pPart ? pPart->mpSprite : nullptr;
+            const float flown = 0.1f * static_cast<float>(age);
+            const float at[3] = {x - way[0] * flown, y - way[1] * flown, z + 0.22f - way[2] * flown};
+            PortParticles3D::Jet(PortParticles3D::kFlameJet, pShooter ? static_cast<const void*>(pShooter) : p, pShooter, at, way, aimed ? &way[3] : nullptr);
         }
-        // The jet: in the 3D view an arc from the cannon on the roof down to the road (ParticleQuadForSprite).
-        const Particle_4C* pPart = ParticleOf(p);
-        if (sTppOn)
+        return true;
+    }
+    if (frame >= 111 && frame <= 126)
+    {
+        if (frame <= 113)
         {
-            // From the height of the car that throws it: the particle itself climbs a step at a time.
-            ground = StreetUnder(q.mX, q.mY, pPart && pPart->mpSprite ? fminf(SpriteZ(pPart->mpSprite) + 0.1f, ground) : ground);
+            // From the cannon on the roof; the game flies it at the wheels' height.
+            const float yaw = ToF(p->mRotation.rValue) * kAng16ToRadians;
+            const float way[3] = {sinf(yaw), cosf(yaw), 0.0f};
+            const Sprite* pCannon = pPart ? pPart->mpSprite : nullptr;
+            const float at[3] = {x, y, (pCannon ? SpriteZ(const_cast<Sprite*>(pCannon)) : z) + 0.62f};
+            // What has no owner is known by its place.
+            const void* pKey = pCannon ? static_cast<const void*>(pCannon)
+                                       : reinterpret_cast<const void*>(static_cast<uintptr_t>(1 + static_cast<int>(x * 2.0f) * 1024 + static_cast<int>(y * 2.0f)));
+            PortParticles3D::Jet(PortParticles3D::kWaterJet, pKey, nullptr, at, way, nullptr);
         }
-        float t = (frame - 111) / 15.0f;
-        if (pPart && frame > 114 && pPart->mTimer == 0)
+        return true;
+    }
+    if (frame >= 127 && frame <= 131)
+    {
+        // Sparks: of a car along a wall, or of a bullet, which has its own at the end of its picture's way (EndShots).
+        if (pPart && FirstSeen(pPart))
         {
-            t += 0.5f / 15.0f; // the second of the two ticks each frame is held for
+            for (const BarrelShot& s : sBarrelShots)
+            {
+                // (a spent pellet turns into another object first and throws them some frames later)
+                if (s.mKey && sFrameCounter - s.mFrame <= 120 && fabsf(s.mAt[0] - x) < 0.7f && fabsf(s.mAt[1] - y) < 0.7f)
+                {
+                    return true;
+                }
+            }
+            PortParticles3D::Scrape(x, y, z, ToF(pPart->mSpeed8.x) * 30.0f, ToF(pPart->mSpeed8.y) * 30.0f);
         }
-        const float yaw = ToF(p->mRotation.rValue) * kAng16ToRadians;
-        const float slope = in3D && sTppOn ? -0.42f * t : 0.0f;
-        const float length = sqrtf(1.0f + slope * slope);
-        const float dir[3] = {sinf(yaw) / length, cosf(yaw) / length, slope / length};
-        const float z = sTppOn ? ground + 0.22f + 0.55f * (1.0f - t * t) - 0.16f * t : q.mZ;
-        PortEffectLooks::WaterJet(q.mX, q.mY, z, dir, ground, t, seed);
+        return true;
+    }
+    if (frame >= 132 && frame <= 145)
+    {
+        PortParticles3D::Splash(x, y, z);
+        return true;
+    }
+    static const float kSoot[3] = {0.16f, 0.15f, 0.14f};
+    if (frame >= 97 && frame <= 110)
+    {
+        if (IsShot(p))
+        {
+            return false;
+        }
+        // Over a fire that smokes by itself it would be a grey ball among the flames.
+        f32 fires[32][5];
+        for (s32 i = PortSettings::FireEffects() ? PortFireSmoke::Haze(fires, 32) - 1 : -1; i >= 0; i--)
+        {
+            if (fabsf(fires[i][0] - x) < 0.8f && fabsf(fires[i][1] - y) < 0.8f)
+            {
+                return true;
+            }
+        }
+        const float t = static_cast<float>(frame - 97) / 13.0f;
+        const float grey = 0.18f + 0.25f * t;
+        const float colour[3] = {grey, grey, grey};
+        PortParticles3D::Lump(x, y, z + 0.18f, fmaxf(size, 0.12f) * 1.5f, turn, t, 0.0f, colour, 0.45f * (1.0f - 0.6f * t));
+        return true;
+    }
+    const bool ball = (frame >= 20 && frame <= 36) || (frame >= 56 && frame <= 72);
+    if (ball || (frame >= 37 && frame <= 40) || frame == 96)
+    {
+        // A blast's own (PortBlastExtras saw it and threw it out whole); what burns up elsewhere is a ball for itself.
+        f32 blasts[16][5];
+        for (s32 i = PortBlastExtras::RecentBlasts(blasts, 16) - 1; i >= 0; i--)
+        {
+            if (fabsf(blasts[i][0] - x) < 2.5f && fabsf(blasts[i][1] - y) < 2.5f)
+            {
+                return true;
+            }
+        }
+        if (ball)
+        {
+            const float t = static_cast<float>(frame - (frame >= 56 ? 56 : 20)) / 16.0f;
+            const float wide = fminf(fmaxf(size, 0.15f) * 1.9f, 1.0f + size * 0.45f);
+            PortParticles3D::Lump(x, y, z + 0.22f + 0.2f * wide, wide, turn, t, 1.2f * (1.0f - 1.3f * t), kSoot, 0.7f * (1.0f - t * t));
+        }
+        return true;
+    }
+    if (frame >= 147)
+    {
+        // The fires burn whole (PortFireSmoke); a flame of anything else is one lump.
+        if (!pPart || !PortFireSmoke::Knows(pPart->mpExplosion))
+        {
+            const float t = static_cast<float>(frame - 147) / 16.0f;
+            PortParticles3D::Lump(x, y, z + 0.20f, fminf(fmaxf(size, 0.2f), 0.7f), turn, t, 1.1f * (1.0f - 1.1f * t), kSoot, 0.75f * (1.0f - t * t));
+        }
         return true;
     }
     return false;
@@ -9912,7 +10409,7 @@ bool IsGroundDecal(Sprite* pSprite)
         case 48:
         case 53:
         case objects::moving_cone_155:
-            return !sTopDown3D;
+            return !sSpriteLook;
         // reG2-3D (turn 646): the oil-stain weapon's slick — the growing one (5 sprite frames) and the finished
         // puddle it turns into for good — lies on the road like a skid mark (thin: depth 0.25 cells, no shadow);
         // so does a mine (a disc of dots, 0.16 x 0.16 cells), which stood up as a coin facing the camera.
@@ -10425,8 +10922,8 @@ PortVR::Cage* CageOf(const PortModels3D::Model& model)
 }
 #endif
 
-// The driver's hands on the rim, a little above its middle on both sides. They go round with it as far as his arms reach;
-// past that the rim runs on through them, as in a real turn of the wheel.
+// The driver's hands on the rim, at its far left and right (nine and three o'clock). They go round with it as far as his arms
+// reach; past that the rim runs on through them, as in a real turn of the wheel.
 void GripWheel(const PortModels3D::Model& model, const std::array<float, 3>& seat, float scale, float steering,
                PortModels3DDraw::PedClipPlay* pClip)
 {
@@ -10436,7 +10933,9 @@ void GripWheel(const PortModels3D::Model& model, const std::array<float, 3>& sea
     memcpy(pClip->mRimAxis, n, sizeof(pClip->mRimAxis));
     for (int side = 0; side < 2; side++)
     {
-        const float angle = (side ? 3.14159265f - 0.10f : 0.10f) - kSteerHands * tanhf(steering / kSteerHands);
+        // The hand that goes up lets the rim run on sooner: far up his wrist has no way to follow.
+        const float most = (steering < 0.0f) == (side == 0) ? kSteerUp : kSteerHands;
+        const float angle = (side ? 3.14159265f : 0.0f) - most * tanhf(steering / most);
         const float c = cosf(angle), s = sinf(angle);
         const float hub[3] = {model.mSteeringWheel[0] - seat[0], model.mSteeringWheel[1] - seat[1], model.mSteeringWheel[2] - seat[2]};
         for (int i = 0; i < 3; i++)
@@ -10448,6 +10947,18 @@ void GripWheel(const PortModels3D::Model& model, const std::array<float, 3>& sea
                                    (i == 1 ? kSeatHeight : 0.0f);
         }
     }
+}
+
+// PLAN-VR: how much further back than the cabin's eye point the driver's eyes are in the headset. The cars have their wheel
+// 19 to 44 cm ahead of that point: too near in one, out of reach in the next. In the headset it is the same in them all.
+float DriverBack(const PortModels3D::Model& model, size_t seat)
+{
+    const float kWheelAhead = 0.088f; // 36 cm to the middle of the wheel
+    if (seat != 0 || !PortVR::Running() || !model.mHasEye || model.mSteeringRadius <= 0.0f)
+    {
+        return 0.0f;
+    }
+    return fmaxf(fminf(model.mSteeringWheel[2] + kWheelAhead - model.mEye[2], 0.045f), -0.012f);
 }
 
 // `body` a ped_graphic_type, `remap` its palette (-1: the sprite's own), `pWho` what the head is picked by.
@@ -10501,7 +11012,7 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
     const float idle = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
     // The helmets go through the roof, and the Loonies' eyes on springs.
     // PLAN-VR: in the headset he sits a little further back than his eyes: looking down, one saw into the collar.
-    const float back = isPlayer && PortVR::Running() && EyeViewNow() ? 0.045f : 0.0f;
+    const float back = isPlayer && PortVR::Running() && EyeViewNow() ? 0.045f + DriverBack(*car.mModel, seat) * car.mScale : 0.0f;
     PortModels3DDraw::AddPed(model, car.mX + lx * c + (ly - back) * s, car.mY - lx * s + (ly - back) * c, car.mZ + lz, kRiderScale, car.mAngle, look.mColours, 0.0f,
                              0.0f, 0.0f, 0.0f, 0.0f, 0.0f, hair, beard, face, -1.0f, 0.0f,
                              look.mOutfit & ~static_cast<unsigned int>(PortModels3DDraw::kPedHelmet | PortModels3DDraw::kPedLoony), 0.0f, 0.0f, -1, idle);
@@ -10584,7 +11095,7 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         // through the car's lean as the seat above, for BuildCamera; the player's body is left out, the car stays.
         const std::array<float, 3>& first = car.mModel->mSeats[0];
         const float* pEye = car.mModel->mEye;
-        const float ex = (pEye[0] + at[0] - first[0]) * car.mScale, ey = -(pEye[2] + at[2] - first[2]) * car.mScale;
+        const float ex = (pEye[0] + at[0] - first[0]) * car.mScale, ey = -(pEye[2] + DriverBack(*car.mModel, seat) + at[2] - first[2]) * car.mScale;
         const float ez = (pEye[1] + at[1] - first[1]) * car.mScale;
         const float uy = ey * ct - ez * st, uz = ey * st + ez * ct;
         sSeatEye[0] = ex * cr + uz * sr;
@@ -10663,28 +11174,11 @@ bool HideSprite(void* pSprite)
     const bool tpp = PollToggle();
     if (!tpp && !sTopDown3D)
     {
-        // Turn 626: the game's particle sprites (explosion fireball and flash, the water cannon, the muzzle flash,
-        // cigarette smoke) are replaced in the classic top-down frame by the same shared effect quads the 3D views
-        // draw (PortParticles: the quad is queued for its height's layer, MapRenderer::Draw's PortParticles::
-        // Draw2DLayer(2D)), so the two pictures come from one description. REG2_3D_PARTICLES=0 keeps the sprite art.
-        if (PortParticles::Enabled())
+        // The game's own pictures, its fire, water and smoke too (turn 1167). reG2-3D (turn 908): a shot's tracer over them.
+        Sprite* pShot = static_cast<Sprite*>(pSprite);
+        if (PortParticles::Enabled() && pShot && pShot->mpVisualShape && IsShot(pShot))
         {
-            PortParticles::Quad q;
-            Sprite* pPart = static_cast<Sprite*>(pSprite);
-            if (pPart && pPart->mpVisualShape && (CigaretteQuadForSprite(pPart, &q) || ParticleQuadForSprite(pPart, &q)))
-            {
-                if (q.mColour[3] > 0.004f && !EmitParticleLook(pPart, q))
-                {
-                    PortParticles::Emit(q);
-                }
-                return true;
-            }
-            // reG2-3D (turn 908): a shot's tracer in the classic 2D frame as well (EmitTracer2D above); the game's
-            // own bullet card is still drawn below.
-            if (pPart && pPart->mpVisualShape && IsShot(pPart))
-            {
-                EmitTracer2D(pPart);
-            }
+            EmitTracer2D(pShot);
         }
         // Top-down: the game's sprites are the picture. The ones that cast a shadow in its own layer are recorded
         // for the sun's shadow map (PortTdSprites), so buildings are not the only casters there. (Turn 486: the
@@ -10840,7 +11334,7 @@ bool HideSprite(void* pSprite)
             attachedModel == objects::tv_antenna_149)
         {
             Car* pOwner = CarryingCar(p);
-            if (pOwner && !sTopDown3D && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
+            if (pOwner && !sSpriteLook && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
             {
                 sSpritesHidden++;
                 return true;
@@ -10871,16 +11365,15 @@ bool HideSprite(void* pSprite)
         }
         // Shots lie along their way, on the line from the barrel (ShotFromBarrel): they stood on the road like posts.
         const bool isShot = IsShot(p);
-        const bool shot = !sTopDown3D && isShot;
+        const bool shot = !sSpriteLook && isShot;
         const float shotLift = 0.30f;
         float cardX = ToF(p->mXy.x);
         float cardY = ToF(p->mXy.y);
         float cardZ = SpriteZ(p) + (shot ? shotLift : 0.0f);
         f32 trail[3];
         // The sparks a shotgun's pellet ends in (frames 127..131, ParticleManager::EmitImpactParticles) lie on its line too.
-        int sparkFrame = -1;
-        EffectSlotForParticleSprite(p, &sparkFrame);
-        if (!sTopDown3D && sparkFrame >= 127 && sparkFrame <= 131 && RocketTrailOffset(cardX, cardY, cardZ, trail, 1.2f, 20))
+        const int sparkFrame = ParticleFrameOf(p);
+        if (!sSpriteLook && sparkFrame >= 127 && sparkFrame <= 131 && RocketTrailOffset(cardX, cardY, cardZ, trail, 1.2f, 20))
         {
             cardX += trail[0];
             cardY += trail[1];
@@ -10897,6 +11390,15 @@ bool HideSprite(void* pSprite)
                 LogLine("[tracerdbg] puff at %.2f %.2f z %.2f off %.3f %.3f %.3f\n", cardX, cardY, cardZ, trail[0], trail[1],
                         trail[2]);
             }
+        }
+        if (shot && sparkFrame >= 104 && sparkFrame <= 168 && PortParticles3D::On())
+        {
+            const float t = Clamp01(static_cast<float>(sparkFrame - (sparkFrame >= 164 ? 164 : 104)) / 6.0f), grey = 0.45f + 0.2f * t;
+            const float colour[3] = {grey, grey, grey};
+            PortParticles3D::Lump(cardX, cardY, cardZ, 0.12f + 0.22f * t, static_cast<float>((reinterpret_cast<uintptr_t>(p) >> 4) % 628u) * 0.01f,
+                                  0.3f + 0.6f * t, 0.5f * (1.0f - 4.0f * t), colour, 0.5f * (1.0f - 0.7f * t));
+            sInstances++;
+            return true;
         }
         if (const Object* pShotObject = shot ? p->AsObject2C() : nullptr; pShotObject && pShotObject->mObj3c)
         {
@@ -10926,7 +11428,8 @@ bool HideSprite(void* pSprite)
         {
             // The lift AddFlatSprite gives a decal over the road is taken off again: in first person it is seen.
             // Not for the headset: from behind his gun he looks along the card, a red bar across the way of the shot.
-            if (!(PortVR::Running() && EyeViewNow() && PortSettings::GunEffects()))
+            // Nor beside the particles' tracer (turn 1168).
+            if (!((PortVR::Running() && EyeViewNow()) || PortParticles3D::On()) || !PortSettings::GunEffects())
             {
                 PortModels3DDraw::AddFlatSprite(pSpriteTexture, cardX, cardY, cardZ - 0.02f, cardW, cardH, cardAngle);
                 PortModels3DDraw::SetLastFade(fade);
@@ -10940,19 +11443,26 @@ bool HideSprite(void* pSprite)
         // reG2-3D (turn 908): the bullet's tracer in the top-down 3D view too — the same streak and head the 3D view
         // draws (EmitTracer, whose camera looks straight down here, so the flight plots in the map plane). The card
         // stays the game's own sprite.
-        if (sTopDown3D && isShot)
+        if (sSpriteLook && isShot)
         {
             EmitTracer(p);
         }
         // Turn 633: the classic 2D renderer draws a sprite after the map blocks of its own layer and before the layer
         // above (Sprite::ComputeZLayer); the top-down card is depth-tested at that layer's top plane so the ramp
         // under it cannot clip it, while a deck or wall of a higher layer still covers it.
-        const float layerZ = sTopDown3D ? static_cast<float>(p->ComputeZLayer()) + 1.0f + 0.02f : 0.0f;
+        const float layerZ = sSpriteLook ? static_cast<float>(p->ComputeZLayer()) + 1.0f + 0.02f : 0.0f;
+        // Two eyes and a head that turns see the cards lie on the map, not follow the look.
+        const bool lies = sSpriteLook && !sTopDown3D;
         // A shadow map knows no half-faded card: the last of it would be a black rectangle on the road.
         PortModels3DDraw::AddSprite(pBodyKey, cardX, cardY, cardZ, cardW, cardH, cardAngle,
                                     castsShadow && p->CastsShadow() && fade >= 1.0f);
+        if (lies)
+        {
+            PortModels3DDraw::LayLastSprite();
+        }
         PortModels3DDraw::SetLastFade(fade * seeThrough);
-        PortModels3DDraw::SetLastUnlitCard((p->mFlags & 4) != 0);
+        const bool fire = !sSpriteLook && ((sparkFrame >= 20 && sparkFrame <= 40) || (sparkFrame >= 56 && sparkFrame <= 72) || (sparkFrame >= 96 && sparkFrame <= 103) || (sparkFrame >= 147 && sparkFrame <= 156));
+        PortModels3DDraw::SetLastUnlitCard(fire || (p->mFlags & 4) != 0);
         if (shadowLift > 0.0f)
         {
             PortModels3DDraw::SetLastSunLift(shadowLift);
@@ -10967,6 +11477,10 @@ bool HideSprite(void* pSprite)
         if (pLightsKey)
         {
             PortModels3DDraw::AddSprite(pLightsKey, cardX, cardY, cardZ, cardW, cardH, cardAngle, false);
+            if (lies)
+            {
+                PortModels3DDraw::LayLastSprite();
+            }
             PortModels3DDraw::SetLastFade(fade * seeThrough);
             PortModels3DDraw::SetLastUnlitCard(true);
             if (layerZ > 0.0f)
@@ -10990,7 +11504,7 @@ bool HideSprite(void* pSprite)
             shadowLift = rider.second;
         }
     }
-    if (sTopDown3D && haveModels && !sSpritesForced && pSpriteTexture && p->mpVisualShape)
+    if (sSpriteLook && haveModels && !sSpritesForced && pSpriteTexture && p->mpVisualShape)
     {
         if (Car* pShadowCar = p->AsCar())
         {
@@ -11033,135 +11547,80 @@ bool HideSprite(void* pSprite)
     const float spriteFade =
         shadowModel ? 1.0f : ((pSpriteTexture && p->mpVisualShape) ? ViewTransitionSpriteFade() : 0.0f);
 
-    // Flamethrower stream particles: additive, unlit, wider than the top-down silhouette so the moving frames
-    // overlap along the jet. The game's particle positions, frames and count stay the source of truth; only the
-    // presentation changes (the same sprite art, drawn the way a stream reads in 3D).
-    if (IsFlameStreamSprite(p) && pSpriteTexture && p->mpVisualShape)
+    // Turn 1167: fire, water, smoke and blood are the eye views' own particles, or with PARTICLE EFFECTS off the game's
+    // pictures; seen from above always the latter.
+    if (PortParticles3D::On() && pSpriteTexture && EmitAsParticles(p))
+    {
+        sInstances++;
+        sSpritesHidden++;
+        return true;
+    }
+    // The flamethrower's stream as the game's pictures: additive, unlit, wider than from above, so that they overlap along
+    // the jet, and laid on the weapon. The game launches a ped's puffs 0.12 cells ahead of its sprite: the first one is at
+    // the muzzle (PedMuzzleRay), every other at its own distance from it on the line the shot has. A car's flamethrower and
+    // a body without a gun model keep the game's own place.
+    if (sTppOn && IsFlameStreamSprite(p) && pSpriteTexture && p->mpVisualShape)
     {
         const float h = ToF(p->mpVisualShape->mHeight);
-        const float w = h * 0.45f;
-        const float hh = h * 0.62f;
-        float flameX = ToF(p->mXy.x);
-        float flameY = ToF(p->mXy.y);
-        float flameZ = SpriteZ(p);
-        // Turn 979: the game launches a ped's puffs 0.12 cells ahead of its sprite and lets them fly on (0.1 a tick,
-        // fifteen of them), so the top-down picture does not cover the shooter. In 3D that drew a wall of fire on
-        // the road in front of a body whose flamethrower was in his hands. The stream is laid on the weapon: its
-        // first puff at the muzzle, every puff kept at its own distance ahead of that along the barrel's direction
-        // (PedMuzzleRay: the hand joint's barrel axis, so the jet follows the gun wherever the pose points it), the
-        // puff's card centred on the muzzle's height. A car's flamethrower and a body without a gun model keep the
-        // game's own place.
-        bool flameOnGun = false;
-        // Which way it flies, and the height of its middle (FIRE EFFECTS' own stream below).
-        const float flameYaw = ToF(p->mRotation.rValue) * kAng16ToRadians;
-        float flameDir[3] = {sinf(flameYaw), cosf(flameYaw), 0.0f};
-        float flameMid = SpriteZ(p) + 0.22f;
+        float hh = h * 0.62f, wide = h * 0.45f;
+        float at[3] = {ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p)};
         if (Sprite* pShooter = FlameStreamShooter(p))
         {
-            float muzzle[3];
-            float barrel[3];
+            float muzzle[3], barrel[3], way[6];
             const float body[2] = {ToF(pShooter->mXy.x), ToF(pShooter->mXy.y)};
             if (PortModels3DDraw::PedMuzzleRay(pShooter, muzzle, barrel, body))
             {
-                const float shA = ToF(pShooter->mRotation.rValue) * kAng16ToRadians;
-                const float fwdX = sinf(shA), fwdY = cosf(shA);   // Ang16's polar: forward and the body's right
-                const float rgtX = cosf(shA), rgtY = -sinf(shA);
-                const float ox = flameX - ToF(pShooter->mXy.x);
-                const float oy = flameY - ToF(pShooter->mXy.y);
-                const float along = ox * fwdX + oy * fwdY - kFlameStreamLead;
-                const float side = ox * rgtX + oy * rgtY;
-                // Turn 1146: along the way its own flight has, up and down as well (Particle_4C.cpp.patch), in a narrow jet.
-                const Particle_4C* pPuff = ParticleOf(p);
-                const bool aimed = pPuff && (pPuff->mUnused34 == 1 || pPuff->mUnused34 == 3);
-                const float climb = aimed ? ToF(pPuff->mAdditionalSpeed.z) : 0.0f;
-                const float level = hypotf(barrel[0], barrel[1]);
-                barrel[0] = level > 0.05f ? barrel[0] / level : fwdX;
-                barrel[1] = level > 0.05f ? barrel[1] / level : fwdY;
-                float aim[3], hitZ = 0.0f;
-                if (aimed && TppShotAim(aim, &hitZ))
+                if (StreamWay(p, ParticleOf(p), way))
                 {
-                    // From the gun at his side over to the point the crosshair is on.
-                    const float toX = aim[0] - muzzle[0], toY = aim[1] - muzzle[1], reach = hypotf(toX, toY);
-                    if (reach > 0.12f && toX * barrel[0] + toY * barrel[1] > 0.7f * reach)
+                    const float to[3] = {way[3] - muzzle[0], way[4] - muzzle[1], way[5] - muzzle[2]};
+                    const float reach = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+                    if (reach > 0.25f && to[0] * way[0] + to[1] * way[1] + to[2] * way[2] > 0.7f * reach)
                     {
-                        barrel[0] = toX / reach;
-                        barrel[1] = toY / reach;
+                        way[0] = to[0] / reach;
+                        way[1] = to[1] / reach;
+                        way[2] = to[2] / reach;
                     }
                 }
-                flameX = muzzle[0] + barrel[0] * along + barrel[1] * side * 0.5f;
-                flameY = muzzle[1] + barrel[1] * along - barrel[0] * side * 0.5f;
-                const float floor = SpriteZ(p) + 0.05f;
-                muzzle[2] = fmaxf(muzzle[2] + climb * fmaxf(along, 0.0f), floor);
-                // AddFlame stands a card's bottom on the height it is given: half the card below the muzzle puts the
-                // jet on the barrel's line, and the clamp keeps the lowest card's foot off the road.
-                flameZ = fmaxf(muzzle[2] - hh * 0.5f, SpriteZ(p) + 0.02f);
-                flameOnGun = true;
-                flameMid = muzzle[2];
-                const float way = muzzle[2] > floor ? climb : 0.0f, length = sqrtf(1.0f + way * way);
-                flameDir[0] = barrel[0] / length;
-                flameDir[1] = barrel[1] / length;
-                flameDir[2] = way / length;
-                if (getenv("REG2_3D_FLAMEDBG"))
-                {
-                    static int sDbg;
-                    if (sDbg < 12)
-                    {
-                        sDbg++;
-                        LogLine("[flame] h %.3f hh %.3f lead along %.3f side %.3f muzzle %.3f %.3f %.3f dir %.3f %.3f "
-                                "%.3f -> %.3f %.3f %.3f\n",
-                                h, hh, along, side, muzzle[0], muzzle[1], muzzle[2], barrel[0], barrel[1], barrel[2],
-                                flameX, flameY, flameZ);
-                    }
-                }
+                const float along = fmaxf((at[0] - body[0]) * way[0] + (at[1] - body[1]) * way[1] - kFlameStreamLead - 0.18f, 0.0f);
+                // As wide as the jet is there: whole at once, the first ones stood as a square beside the barrel.
+                const float open = fminf(0.16f + 0.75f * along, 1.0f);
+                hh *= open;
+                wide *= open;
+                at[0] = muzzle[0] + way[0] * (along + 0.25f * wide);
+                at[1] = muzzle[1] + way[1] * (along + 0.25f * wide);
+                // AddFlame stands a card's bottom on the height it is given: the jet's line runs through its middle.
+                at[2] = fmaxf(muzzle[2] + way[2] * along - hh * 0.5f, SpriteZ(p) + 0.02f);
             }
         }
-        if (!flameOnGun && getenv("REG2_3D_FLAMEDBG"))
-        {
-            static int sDbgMiss;
-            if (sDbgMiss < 6)
-            {
-                sDbgMiss++;
-                LogLine("[flame] no muzzle for the shooter: x %.3f y %.3f z %.3f h %.3f\n", flameX, flameY, flameZ, h);
-            }
-        }
-        // Turn 1021: a stream of burning spray and rolling fire; with FIRE EFFECTS off the game's own flame sprites.
-        if (PortSettings::FireEffects())
-        {
-            const int age = p->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx - 73;
-            PortEffectLooks::FlameJet(flameX, flameY, flameMid, flameDir, static_cast<float>(age) / 15.0f, PortEffectLooks::SeedOf(p));
-            sInstances++;
-            sSpritesHidden++;
-            return true;
-        }
-        PortModels3DDraw::AddFlame(pSpriteTexture, flameX, flameY, flameZ, w, hh,
-                                   ToF(p->mRotation.rValue) * kAng16ToRadians);
+        PortModels3DDraw::AddFlame(pSpriteTexture, at[0], at[1], at[2], wide, hh, ToF(p->mRotation.rValue) * kAng16ToRadians);
         PortModels3DDraw::SetLastFade(0.55f);
         sInstances++;
         sSpritesHidden++;
         return true;
     }
-    // Cigarette smoke and the game's particle sprites (fire, explosions, the water cannon, the muzzle flash) are
-    // tiny placeholder frames: the port draws its own effect quads in their place, from the one description both
-    // views use (ParticleQuadForSprite / CigaretteQuadForSprite, PortParticles, turn 626).
+    // Cigarette smoke and a shot's flash are placeholder dots and squares: an eye view has its own.
+    if (sTppOn)
     {
         PortParticles::Quad q;
-        if (CigaretteQuadForSprite(p, &q))
+        if (CigaretteQuadForSprite(p, &q) || MuzzleFlashQuad(p, &q))
         {
             if (q.mColour[3] > 0.004f)
             {
-                PortParticles::Emit(q);
+                const Particle_4C* pFlash = PortParticles3D::On() && ParticleFrameOf(p) >= 197 ? ParticleOf(p) : nullptr;
+                if (pFlash)
+                {
+                    const int flash = ParticleFrameOf(p) - 197;
+                    const float yaw = ToF(p->mRotation.rValue) * kAng16ToRadians;
+                    const float at[3] = {q.mX, q.mY, q.mZ}, dir[3] = {sinf(yaw), cosf(yaw), 0.0f};
+                    PortParticles3D::Muzzle(q.mMuzzle, q.mMuzzleLeft, at, dir, static_cast<float>(flash & 3) / 3.0f, FirstSeen(pFlash),
+                                            flash >= 4 ? 1.5f : FlashPower(pFlash->mpSprite));
+                }
+                else
+                {
+                    PortParticles::Emit(q);
+                }
                 sInstances++;
             }
-            sSpritesHidden++;
-            return true;
-        }
-        if (ParticleQuadForSprite(p, &q))
-        {
-            if (!EmitParticleLook(p, q))
-            {
-                PortParticles::Emit(q);
-            }
-            sInstances++;
             sSpritesHidden++;
             return true;
         }
@@ -11269,29 +11728,45 @@ bool HideSprite(void* pSprite)
             float tilt[2] = {0.0f, 0.0f}, road[2] = {0.0f, 0.0f}, spring[3] = {0.0f, 0.0f, 0.0f};
             if (planWidth > 0.0f && planLength > 0.0f)
             {
-                CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians,
+                CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), PortInterp::DrawnTurn(p) * kAng16ToRadians,
                              planLength * scale * 0.5f, planWidth * scale * 0.5f, &road[0], &road[1]);
                 if (!shadowModel)
                 {
-                    CarSuspension(pCar, ToF(p->mXy.x), ToF(p->mXy.y), roadZ, ToF(p->mRotation.rValue) * kAng16ToRadians, road, spring);
+                    CarSuspension(pCar, ToF(p->mXy.x), ToF(p->mXy.y), roadZ, PortInterp::DrawnTurn(p) * kAng16ToRadians, road, spring);
                 }
                 tilt[0] = road[0] + spring[0];
                 tilt[1] = road[1] + spring[1];
             }
             const float carZ = roadZ + spring[2];
             PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), carZ, scale,
-                                     ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
+                                     PortInterp::DrawnTurn(p) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
                                      pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
             PortModels3DDraw::SetLastFadeKey(p);
             const float steering = CarSteering(pCar);
             PortModels3DDraw::SetLastSteering(steering);
             PortModels3DDraw::SetLastBrake(CarBrakeLever(pCar));
+            {
+                const float speed = CarSpeed(pCar);
+                const float tubes = CarTubes(pCar);
+                PortModels3DDraw::SetLastGauges(speed, 1.0f - damage, KeptState(sCarSteer, pCar).mTrip, tubes);
+                if (tubes > 0.0f)
+                {
+                    const int station = PortPauseMenu::StationNow();
+                    PortModels3DDraw::SetTubeRadio(station, PortRadioDial::FrequencyOf(station));
+                    if (PortModels3DDraw::TubeMapShown())
+                    {
+                        static_assert(PortRadar3D::kNavSize == PortModels3DDraw::kTubeMapSize, "one picture");
+                        const PortRadar3D::Nav nav = PortRadar3D::Navigation(ToF(p->mXy.x), ToF(p->mXy.y));
+                        PortModels3DDraw::SetTubeMap(nav.mPixels, nav.mVersion, ToF(p->mXy.x), ToF(p->mXy.y), nav.mHasTarget ? nav.mTarget : nullptr);
+                    }
+                }
+            }
             if (!shadowModel)
             {
                 SetCarSurroundings(p, ToF(p->mXy.x), ToF(p->mXy.y), carZ);
             }
-            if (!sTopDown3D)
+            if (!sSpriteLook)
             {
                 PortModels3DDraw::SetLastEmblem(GangIconTexture(pCar));
             }
@@ -11309,10 +11784,10 @@ bool HideSprite(void* pSprite)
             {
                 PortModels3DDraw::SetLastFade(modelBlend);
             }
-            if (!shadowModel && !sTopDown3D && wreck == 0.0f)
+            if (!shadowModel && !sSpriteLook && wreck == 0.0f)
             {
                 const RiderCar seats = {PortModels3D::Get(model), PortModels3DDraw::InstanceCount() - 1, ToF(p->mXy.x), ToF(p->mXy.y),
-                                        carZ, scale, ToF(p->mRotation.rValue) * kAng16ToRadians, {tilt[0], tilt[1]}, modelBlend, steering};
+                                        carZ, scale, PortInterp::DrawnTurn(p) * kAng16ToRadians, {tilt[0], tilt[1]}, modelBlend, steering};
                 NoteBoardCar(pCar, model, seats, doors);
                 if (OwnBoardingNow() && sOwnBoarding.mCar == pCar && EyeViewNow())
                 {
@@ -11463,9 +11938,11 @@ bool HideSprite(void* pSprite)
                     static const bool sNoDoll = getenv("REG2_3D_NORAGDOLL") != nullptr;
                     const bool falls = !sNoDoll && PortSettings::Ragdoll() && !shocked && sink <= 0.0f &&
                                        (clip.mClip == PedClips::kFallFront || clip.mClip == PedClips::kFallBehind || clip.mClip == PedClips::kLie);
+                    const float gather = PedGathers(pChar);
                     PortPedPhysics::Motion struck; // PLAN-VR: he falls the way the hand struck him
                     PortVRPlay::PoseOf(pPed, &struck);
-                    PortModels3DDraw::SetLastBody(&physics, struck, sWorldDt, sFrameCounter, falls, PedFloorAt);
+                    PortModels3DDraw::SetLastBody(&physics, struck, sWorldDt, sFrameCounter, falls && gather <= 0.0f, PedFloorAt);
+                    PortModels3DDraw::SetLastGather(falls ? gather : 0.0f);
                     // A body off its feet lies on the ground it fell on. On a ramp it used to lie level: the end that
                     // pointed up the slope went into the road and the other hung in the air. It takes the ramp's own
                     // plane now, read under the head and the feet and both sides as a car's is (CarSlopeTilt), about
@@ -11629,6 +12106,10 @@ bool HideSprite(void* pSprite)
                     {
                         animDt = 0.2f;
                     }
+                    else if (isPlayer && EyeViewNow())
+                    {
+                        animDt = sWalkDt; // whole milliseconds are uneven steps at arm's length
+                    }
                     // The jump's pose eases after its frames the way the smoke and the punch do, and sinks back to
                     // the walk when the game leaves the jump (the landing frame), so the body does not cut from the
                     // tuck to a stride in one picture. The vault weight eases too: the jump's plain numbers hand
@@ -11785,6 +12266,7 @@ bool HideSprite(void* pSprite)
                     // A weapon drawn, put away or swapped (the game's mSelectedWeapon and its type change in one
                     // tick): the pose blends from the class the body carried to the new hold over about a tenth of
                     // a second, so the arms do not snap from the free swing to the gun hold in one frame.
+                    const bool shoots = pChar->mpPed && pChar->mpPed->mBf21C.bAttacking;
                     if (weapon != pAnim->mWeaponTgt)
                     {
                         pAnim->mWeaponPrev = pAnim->mWeaponTgt;
@@ -11793,14 +12275,17 @@ bool HideSprite(void* pSprite)
                     }
                     if (pAnim->mWeaponBlend < 1.0f)
                     {
-                        pAnim->mWeaponBlend += animDt * 9.0f;
+                        // Before his own eyes the hands take three times as long, but a shot does not wait for them.
+                        const bool calm = isPlayer && EyeViewNow() && !PortVR::Running() && !shoots;
+                        pAnim->mWeaponBlend += animDt * (calm ? 3.2f : 9.0f);
                         if (pAnim->mWeaponBlend > 1.0f)
                         {
                             pAnim->mWeaponBlend = 1.0f;
                         }
                     }
                     const float weaponPrev = pAnim->mWeaponPrev;
-                    const float weaponBlend = pAnim->mWeaponBlend;
+                    const float weaponBlend = isPlayer && EyeViewNow() ? pAnim->mWeaponBlend * pAnim->mWeaponBlend * (3.0f - 2.0f * pAnim->mWeaponBlend)
+                                                                       : pAnim->mWeaponBlend;
                     // Turn 790: the rest hold of the carried weapon — the player's, who has the AIM control to raise
                     // it from (a pedestrian's game AI only knows attacking or not, and the old carry is what a
                     // pedestrian with a gun should walk in). The pose lowers the gun and relaxes the arm in step with
@@ -11926,12 +12411,24 @@ bool HideSprite(void* pSprite)
                         // Not with something to throw: nothing is held out ahead, and the shoulders came up into the
                         // picture's lower corners.
                         const float sGunEase = sGunEaseNow;
+                        sFpTiltUp = sGunEase;
                         sFpTilt = EyePitch() > 0.0f ? sGunEase * EyePitch() : sFpHandsFull * EyePitch();
                         fpZ = (sFpBodyUp * sArmedEase + sLong[1] * sLongEase + PortModels3DDraw::FpTune(4) * sThrowEase +
                                PortModels3DDraw::FpTune(7) * sFistEase) *
                               ahead * ahead * (3.0f - 2.0f * ahead);
                         // Just arrived in the head (StartEyeDive): the arms and the weapon come up from below.
                         fpZ -= 0.12f * (1.0f - sEyeArrive) * (1.0f - sEyeArrive);
+                        // Turn 1158: another gun comes up from under the picture instead of standing there at once.
+                        static int sDrawnGun = -1;
+                        static float sDrawn = 1.0f;
+                        if (weaponModel != sDrawnGun)
+                        {
+                            sDrawnGun = weaponModel;
+                            sDrawn = weapon > 0.5f && !shoots ? 0.0f : 1.0f;
+                        }
+                        sFpGait = {phase, swing, run, weapon > 1.5f && weapon < 2.5f ? 1.0f : 0.0f, shoots || sSights > 0.0f};
+                        sDrawn = Clamp01(sDrawn + animDt / (shoots ? 0.06f : 0.40f));
+                        fpZ -= 0.10f * (1.0f - sDrawn) * (1.0f - sDrawn) * (1.0f - sDrawn);
                         if (PortVR::Running())
                         {
                             // PLAN-VR: he stands on his feet under the head (PortVRPlay::PlaceHands): no moving him about
@@ -12015,7 +12512,7 @@ bool HideSprite(void* pSprite)
                             PortModels3DDraw::SetLastSights(weaponModel == sSightsGun ? sSights : 0.0f);
                         }
                     }
-                    else if (isPlayer && !sTopDown3D)
+                    else if (isPlayer && !sSpriteLook)
                     {
                         // Turn 1068: behind his back the arms lift the gun at what the reticle is on.
                         static float sAimPitch = 0.0f;
@@ -12084,14 +12581,14 @@ bool HideSprite(void* pSprite)
     // TV van's dish, which stood unseen inside the van.
     if (Object* pGang = p->AsObject2C())
     {
-        const bool dish = !sTopDown3D && pGang->mDefinition && pGang->mDefinition->mObjectIdx == objects::tv_antenna_149;
+        const bool dish = !sSpriteLook && pGang->mDefinition && pGang->mDefinition->mObjectIdx == objects::tv_antenna_149;
         if ((pGang->IsGangIcon() || dish) && pSpriteTexture && p->mpVisualShape)
         {
             Car* pOwner = CarryingCar(p);
             if (pOwner)
             {
                 const int model = PortModels3D::FindCar(pOwner->mCarInfoIdx);
-                if (model >= 0 && !sTopDown3D && pGang->IsGangIcon() && PortModels3DDraw::HasEmblem(model))
+                if (model >= 0 && !sSpriteLook && pGang->IsGangIcon() && PortModels3DDraw::HasEmblem(model))
                 {
                     // The model wears it on its roof (SetLastEmblem): this card would hover over it.
                     sSpritesHidden++;
@@ -12126,7 +12623,7 @@ bool HideSprite(void* pSprite)
                         iconH *= k;
                     }
                     float ahead = 0.0f;
-                    if (!sTopDown3D && pOwner->mCarInfoIdx == car_model_enum::PICKUP)
+                    if (!sSpriteLook && pOwner->mCarInfoIdx == car_model_enum::PICKUP)
                     {
                         // The only roof is the cab's: half as long as the badge, whose rear hung over the load bed, and
                         // ahead of the middle.
@@ -12244,7 +12741,7 @@ void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
 {
     // In the 3D view only what lies on the ground: the cars and bodies are models there.
     const bool onSprite = layer < 0;
-    if ((onSprite && !sTopDown3D) || !SkipsWorld2D() || !pTexture)
+    if ((onSprite && !sSpriteLook) || !SkipsWorld2D() || !pTexture)
     {
         return;
     }
@@ -12259,11 +12756,11 @@ void AddTopDownQuad(const STexture* pTexture, const Vert* pVerts, int layer)
     // There a mark has to win against the depth of the pool of blood it lies on; from above the order decides. What
     // lies on a sprite (the legs) is laid the same way, in that sprite's light and depth plane.
     const GroundMark mark = {pTexture,
-                             pVerts[4].z + (sTopDown3D ? 0.0f : 0.002f),
+                             pVerts[4].z + (sSpriteLook ? 0.0f : 0.002f),
                              static_cast<float>(pVerts[0].diff >> 24) / 255.0f,
                              false,
                              onSprite ? sCardLift : 0.0f,
-                             onSprite ? sCardDepthZ : (sTopDown3D ? static_cast<float>(layer) + 1.0f + 0.02f : 0.0f)};
+                             onSprite ? sCardDepthZ : (sSpriteLook ? static_cast<float>(layer) + 1.0f + 0.02f : 0.0f)};
     AddGroundMark(mark, corners);
 }
 
@@ -12764,6 +13261,8 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
             int viewCulled = 0;
             int occludedCulled = 0;
             int beams = 0;
+            sUnseenBefore.swap(sUnseenLights);
+            sUnseenLights.clear();
             if (!lightCullOff && !PortPass3D::TopDownFrame() && PortPass3D::GetCamera().mValid)
             {
                 PortWorld3D::EnsureViewCull();
@@ -12780,6 +13279,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                         const float middle[3] = {l.mX + l.mDirX * ahead, l.mY + l.mDirY * ahead, l.mZ};
                         if (l.mBeam > 1.5f && !PortCull3D::SphereInView(lightView, middle, 0.80f * l.mRadius + 0.3f))
                         {
+                            sUnseenLights.push_back({l.mX, l.mY, l.mZ, false});
                             frameLights[i].mR = frameLights[i].mG = frameLights[i].mB = 0.0f;
                             viewCulled++;
                         }
@@ -12787,7 +13287,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     }
                     const float pos[3] = {l.mX, l.mY, l.mZ};
                     const float reach = l.mRadius * 1.1f + 1.5f;
-                    bool drop = false;
+                    bool drop = false, occluded = false;
                     if (!PortCull3D::SphereInView(lightView, pos, reach))
                     {
                         viewCulled++;
@@ -12796,10 +13296,14 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     else if (occlude && PortCull3D::SphereOccluded(pos, l.mRadius + 0.25f))
                     {
                         occludedCulled++;
-                        drop = true;
+                        drop = occluded = true;
                     }
                     if (drop)
                     {
+                        if (l.mR + l.mG + l.mB > 0.001f)
+                        {
+                            sUnseenLights.push_back({l.mX, l.mY, l.mZ, occluded});
+                        }
                         frameLights[i].mR = 0.0f;
                         frameLights[i].mG = 0.0f;
                         frameLights[i].mB = 0.0f;
@@ -12932,6 +13436,18 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
             const float dt = sLastLightTick ? static_cast<float>(now - sLastLightTick) / 1000.0f : 0.016f;
             sLastLightTick = now;
             SmoothLights(sLights, &count, dt > 0.2f ? 0.2f : dt, kFrameLights);
+            // REG2_3D_LIGHTCULLDBG=2: every frame, how many of the lights are on their way up.
+            static const bool sRiseDbg = getenv("REG2_3D_LIGHTCULLDBG") && atoi(getenv("REG2_3D_LIGHTCULLDBG")) > 1;
+            if (sRiseDbg)
+            {
+                int rising = 0, lit = 0;
+                for (int i = 0; i < sSmoothLightCount; i++)
+                {
+                    lit += sSmoothLights[i].mActive;
+                    rising += sSmoothLights[i].mActive && sSmoothLights[i].mLevel < 0.9f;
+                }
+                fprintf(stderr, "[lightcull] %d lit, %d rising, %d unseen\n", lit, rising, static_cast<int>(sUnseenLights.size()));
+            }
         }
         PortPass3D::SetDynamicLights(sLights, count, focus);
 }
@@ -13039,7 +13555,7 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     // Turn 1015: no shadow maps at all, the sun's or the lamps', in the classic lighting mode.
     PortPass3D::SetSunShadowsEnabled(sSunShadows && PortLighting::Modern());
     PortPass3D::SetNight(1.0f - sSunDayWeightEased);
-    PortPass3D::SetLampGroundQuery(&LampStreetZ);
+    PortPass3D::SetLampEyeQuery(&LampEyeOf);
 
     // The weather sits on top of the clock: REG2_3D_WEATHER=clear|overcast|fog|rain fixes it, "auto" cycles through
     // the presets every few minutes. Unset leaves it as it is (clear at start).
@@ -13367,6 +13883,12 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         snprintf(pReply, static_cast<size_t>(replySize), "ok topdown on %s", pDown ? pDown : "tilted");
         return;
     }
+    if (float at[2]; sscanf(pCommand, "waypoint %f %f", &at[0], &at[1]) == 2)
+    {
+        PortRadar3D::SetWaypoint(at[0], at[1]);
+        snprintf(pReply, replySize, "ok waypoint %.1f %.1f", at[0], at[1]);
+        return;
+    }
     if (strncmp(pCommand, "hour ", 5) == 0)
     {
         ApiSetEnv("REG2_3D_HOUR", pCommand + 5);
@@ -13381,6 +13903,17 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         sWholeBake = true;
         sBakedEdits = ~sBakedEdits;
         snprintf(pReply, static_cast<size_t>(replySize), "ok rebake");
+        return;
+    }
+    // joints on | off | write <path>: every pose from now on is measured against the ranges of joint_limits.hpp; the table.
+    if (strncmp(pCommand, "joints ", 7) == 0)
+    {
+        const bool write = strncmp(pCommand + 7, "write ", 6) == 0;
+        if (!write)
+        {
+            PortModels3DDraw::WatchJoints(strcmp(pCommand + 7, "on") == 0);
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "%s", !write || PortModels3DDraw::WriteJoints(pCommand + 13) ? "ok joints" : "err joints: cannot write");
         return;
     }
     // bakesum: sums over all the bake made; a level patched by `block` and the same after `rebake` must agree.
@@ -13559,12 +14092,30 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         return;
     }
     {
+        // Turn 1158: `cardamage <n>`: the damage of the car he sits in, 0 to 32000: it smokes from 16000, burns from 25000.
+        int damage = 0;
+        if (sscanf(pCommand, "cardamage %i", &damage) == 1)
+        {
+            Car* pCar = pPed ? pPed->get_car() : nullptr;
+            if (pCar)
+            {
+                pCar->mDamage = static_cast<decltype(pCar->mDamage)>(damage);
+                const Fix16_Point nowhere(Fix16(0), Fix16(0));
+                pCar->AccumulateDamage(1, &nowhere); // the fire starts with a knock
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), pCar ? "ok cardamage" : "err no car");
+            return;
+        }
+    }
+    {
         // Turn 1145: `score 1000 <ahead>`: the game's popup of points that many cells before the camera (0: given for
         // the player himself or his car), `blast <ahead>`: a car's explosion there.
         int points = 0;
         float ahead = 2.0f;
+        // Turn 1167: `blood <ahead>` a shot's burst of blood, `flames <ahead>` a fire on the road.
         const bool score = sscanf(pCommand, "score %i %f", &points, &ahead) >= 1;
-        if (score || sscanf(pCommand, "blast %f", &ahead) == 1)
+        const bool blood = !score && sscanf(pCommand, "blood %f", &ahead) == 1, flames = !score && sscanf(pCommand, "flames %f", &ahead) == 1;
+        if (score || blood || flames || sscanf(pCommand, "blast %f", &ahead) == 1)
         {
             const PortPass3D::Camera camera = PortPass3D::GetCamera();
             const float flat = fmaxf(hypotf(camera.mFwd.mX, camera.mFwd.mY), 0.01f);
@@ -13576,9 +14127,13 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
             {
                 gExplodingScorePool->PushScore(Fix16(x), Fix16(y), Fix16(z), static_cast<u32>(points));
             }
+            else if (blood && gParticle_8)
+            {
+                gParticle_8->EmitBloodBurst(Fix16(x), Fix16(y), Fix16(z), pSprite ? pSprite->mRotation : Ang16(0));
+            }
             else if (!score)
             {
-                gObject_5C->CreateExplosion(Fix16(x), Fix16(y), Fix16(z), Ang16(0), explosion_type::large_20, 0);
+                gObject_5C->CreateExplosion(Fix16(x), Fix16(y), Fix16(z), Ang16(0), flames ? explosion_type::fire_3 : explosion_type::large_20, 0);
             }
             snprintf(pReply, static_cast<size_t>(replySize), "ok %s %.2f %.2f %.2f", score ? "score" : "blast", x, y, z);
             return;
@@ -13645,6 +14200,20 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
                                      pBody->mObjective, pBody->mInternalObjective, pBody->mPedState1, pBody->mPedState2, pBody->get_health());
                 }
             }
+            return;
+        }
+        if (strncmp(pCommand, "knock ", 6) == 0) // turn 1172: the player off his feet, as a blow puts him
+        {
+            Ped* pPed = gGame_0x40 && gGame_0x40->mDrawPlayer ? gGame_0x40->mDrawPlayer->GetCameraModePed() : nullptr;
+            Char* pBody = pPed && !pPed->get_car() ? pPed->mGameObject : nullptr;
+            if (pBody)
+            {
+                pPed->ChangeNextPedState1(ped_state_1::immobilized_8);
+                pPed->ChangeNextPedState2(ped_state_2::lying_on_floor_22);
+                pBody->mCharState = strcmp(pCommand + 6, "behind") == 0 ? static_cast<decltype(pBody->mCharState)>(34) : static_cast<decltype(pBody->mCharState)>(33); // Hit_From_Behind, Hit_From_Front
+                pBody->mStateInitPending = true;
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "%s", pBody ? "ok knock" : "err knock: no player on his feet");
             return;
         }
         int respect[3];
@@ -14491,40 +15060,25 @@ static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
     }
 }
 
-// PLAN-VR (turn 1124): the city from above as a model on a table: the eyes are high enough over the roofs, north is ahead,
-// and the player's space is tipped forward (kVrAboveTilt), so that a head held straight looks down at him. Nothing turns by
-// itself. A house between the eyes and the character brings them over him instead.
+// PLAN-VR (turn 1124, 1155): the city from above as a model on a table: the eyes are always straight over the character, higher
+// than the roofs, north is ahead, and the player's space is tipped forward (kVrAboveTilt), so that a head held straight looks
+// down at him. Nothing turns by itself.
 const float kVrBehindPitch = -0.24f;
-const float kVrAboveScale = 3.2f;  // cells a metre of the player's room: a man is as tall as a hand is wide
-const float kVrAboveTilt = 1.08f;  // 62 degrees
-const float kVrAboveAngle = 1.24f; // 71 degrees: how steep the character is seen
+const float kVrAboveScale = 3.7f; // cells a metre of the player's room: a man is as tall as a finger is long
+const float kVrAboveTilt = 1.31f; // 75 degrees: he is a little under the middle, where the eyes rest
 static void CameraAbove(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float aspect)
 {
-    static float sHigh, sSteep;
+    static float sHigh;
     static int sLast;
-    const float high = 4.9f + 3.0f * sChaseSpeed;
-    const auto seen = [&](float angle) {
-        const float back = high / tanf(angle);
-        for (float k = 0.04f; k < 1.0f; k += 0.02f)
-        {
-            if (CameraBlocked({focus.mX, focus.mY + back * k, focus.mZ + high * k}, 0.05f, 0.05f))
-            {
-                return false;
-            }
-        }
-        return true;
-    };
-    const float steep = seen(kVrAboveAngle) ? kVrAboveAngle : (seen(1.40f) ? 1.40f : 1.55f);
+    const float high = 5.6f + 3.0f * sChaseSpeed;
     if (sLast + 1 != sFrameCounter)
     {
         sHigh = high;
-        sSteep = steep;
     }
     sLast = sFrameCounter;
     sHigh += (high - sHigh) * (1.0f - expf(-sWalkDt / 0.9f));
-    sSteep += (steep - sSteep) * (1.0f - expf(-sWalkDt / 0.45f));
     BuildCameraBasis(kTopDownYaw, 0.0f, pCamera);
-    pCamera->mEye = {focus.mX, focus.mY + sHigh / tanf(sSteep), focus.mZ + sHigh};
+    pCamera->mEye = {focus.mX, focus.mY, focus.mZ + sHigh};
     pCamera->mTanHalfFov = EyeTanHalfFov();
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
@@ -14598,9 +15152,18 @@ static void EmitAimDot(const PortPass3D::Camera& gun)
     float at[3], hitZ = 0.0f;
     const Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : nullptr;
     if ((sInVehicle && !CarGunAims()) || !PortSettings::Crosshair() || !pPlayer || pPlayer->mCurrWeaponIdx < 0 ||
-        pPlayer->mCurrWeaponIdx == weapon_type::electro_batton || !TppShotAim(at, &hitZ))
+        pPlayer->mCurrWeaponIdx == weapon_type::electro_batton)
     {
         return;
+    }
+    // Turn 1164: without a point to head for (a wall at the muzzle, his own feet) the dot stays where the ray ends. It went out.
+    if (!TppShotAim(at, &hitZ))
+    {
+        if (!(sAimDotLeft ? sLeftAim.mSeenValid : sAimSeenValid))
+        {
+            return;
+        }
+        memcpy(at, sAimDotLeft ? sLeftAim.mSeen : sAimSeen, sizeof(at));
     }
     if (sInVehicle && pPlayer->mCurrWeaponIdx == weapon_type::car_smg &&
         fabsf(YawDelta(TppAimYaw(), sFocusAngle)) > PortTwinStick::kFixedGunSwing * kAng16ToRadians)
@@ -14628,6 +15191,7 @@ static void EmitAimDot(const PortPass3D::Camera& gun)
     q.mTexture = 4;
     q.mAdditive = true;
     q.mSharp = true;
+    q.mNearer = 0.5f; // two metres: half a car, a slanting wall
     PortParticles::Emit(q);
     // A pale core, which stands out on a red wall and in the sun as well.
     q.mWidth = q.mHeight = q.mWidth * 0.5f;
@@ -15349,7 +15913,7 @@ void PresentTpp()
         sOrbit = 0.0f;
         LogLine("[render3d] view: camera yaw %.3f, the player's own facing\n", sYaw);
     }
-    sFocusAngle = ToF(pSprite->mRotation.rValue) * kAng16ToRadians; // PLAN-VR stage 1
+    sFocusAngle = PortInterp::DrawnTurn(pSprite) * kAng16ToRadians; // PLAN-VR stage 1
     // PLAN-VR: the car he sits in, or he himself on foot, is there even while the game's own camera is still on its way to
     // him (a jump across the city): without the car there is no seat, and the headset fell back to the flat screen.
     // Before the headset's camera and hands: added after them, he had no body in the frame for the hands to go on.
@@ -15438,6 +16002,12 @@ void PresentTpp()
     else
     {
         BuildCamera(focus, &camera, ViewAspect());
+        // Seen from the eyes a car or a passer-by he walks up to stays solid; on the camera's way in and out they still give way.
+        PortModels3DDraw::SetNearSolid(EyeViewNow() && sEyeDiveDir == 0);
+        if (EyeViewNow())
+        {
+            SwayWithLook(camera);
+        }
     }
     // PLAN-VR stage 2: in first person the head's pose goes on top of the game's eye and heading, before anything
     // is culled or lit for the camera.
@@ -15534,6 +16104,7 @@ void PresentTpp()
     }
     else if (headset && inHeadset)
     {
+        PortVRPlay::DrawSmoke(vrScene.mDt);
         EmitAimDot(aimCamera);
         if (leftAims)
         {
@@ -15554,6 +16125,7 @@ void PresentTpp()
     if (sTppOn && gObject_2C_Pool && gTextureCache_15D8)
     {
         const float reach = 46.0f;
+        EndShots();
         for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)
         {
             Sprite* pS = pObject->mSprite;
@@ -15576,7 +16148,7 @@ void PresentTpp()
             }
             // The modelled static props (traffic lights, phones, shrubs, the crusher...) are drawn as their 3D models
             // from the whole pool by AddStaticObjectModels; a billboard card here would sit on the model.
-            if (pObject->mDefinition && StaticPropModel(pObject->mDefinition->mObjectIdx, nullptr) >= 0)
+            if (!sSpriteLook && pObject->mDefinition && StaticPropModel(pObject->mDefinition->mObjectIdx, nullptr) >= 0)
             {
                 continue;
             }
@@ -16340,6 +16912,19 @@ void PresentTpp()
             {
                 PortModels3DDraw::SetLastPhysique(atoi(pPhysique));
             }
+            // REG2_3D_TESTWAVE=<wave>[,<hands up>[,<turn>]]: the gestures of a pedestrian met in VR (vr_people.cpp), 0..1 each,
+            // the turn of the waving forearm -1..1; held, so that a shoulder can be looked at.
+            if (const char* pWave = getenv("REG2_3D_TESTWAVE"))
+            {
+                static PortPedPhysics::Body sWaving;
+                PortPedPhysics::Motion motion;
+                sscanf(pWave, "%f,%f,%f", &motion.mWave, &motion.mHandsUp, &motion.mWaveTurn);
+                PortModels3DDraw::SetLastBody(&sWaving, motion, sWorldDt, sFrameCounter, false,
+                                              [](float, float, float z, float* pHeight) {
+                                                  *pHeight = z;
+                                                  return PortPedPhysics::Floor::kGround;
+                                              });
+            }
             if (pTestSource)
             {
                 // REG2_3D_TESTMUZZLE=1: the shot flash the game spawns, drawn where the renderer says the gun in the
@@ -16463,7 +17048,7 @@ void PresentTpp()
     // Turn 556: cars and bodies dissolve in when the game hands them in and a fading ghost carries on for a moment
     // when it drops them, instead of popping. Only the 3D view's own models take part: the top-down 3D view draws the
     // sprites with shadow-only models, and during the view switch the swoop gates the models itself.
-    if (!sTopDown3D && ViewTransitionModelBlend() >= 0.999f)
+    if (!sSpriteLook && ViewTransitionModelBlend() >= 0.999f)
     {
         PortModels3DDraw::UpdateModelFades(sWalkDt);
     }

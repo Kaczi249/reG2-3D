@@ -5348,6 +5348,21 @@ def bare_body():
             return axis + d.lerp(Vector((math.sin(a), 0.0, math.cos(a) * 0.94)) * r * girth, k)
         return move
     new, of = lay(cut, SKIN_ARM, below_cuff, sleeved(elbow[1] + 0.0060, SHORT_CUFF_Y - 0.0030, 0.0120, 0.0118))
+
+    def under_the_hand(of, material):
+        """The arm's edge goes on a little way under the hand's last ring: the two rims have no vertex in common, and the street
+        showed through between them."""
+        turned = {}
+        for e in cut.edges:
+            if sum(below_cuff(f) for f in e.link_faces) == 1 and max(v.co.y for v in e.verts) < wr[1] + 0.0300:
+                for v in e.verts:
+                    if v not in turned:
+                        q = from_blender(of[v].co)
+                        x = math.copysign(wr_x, q.x)
+                        turned[v] = new(v, Vector((x + (q.x - x) * 0.90, q.y - 0.0018, q.z * 0.90)))
+                a, b_ = e.verts
+                TAILORED.add(face([of[a], of[b_], turned[b_], turned[a]], material, Vector((a.co.x - math.copysign(wr_x, a.co.x), 0.0, a.co.z))))
+    under_the_hand(of, SKIN_ARM)
     # at the armpit the arm is part of the trunk: inside the sleeve it goes on as a tube
     higher = {}
     for e in cut.edges:
@@ -5362,6 +5377,7 @@ def bare_body():
     # Under the gilet's armhole it runs into the shoulder that was built with it: one section, one shade, normals straight out.
     shoulder = {v for f in bm.faces if f.material_index == GILET_SKIN for v in f.verts}
     _new, of = lay(cut, GILET_SKIN, below_cuff, sleeved(elbow[1] + 0.0100, SHORT_CUFF_Y - 0.0030, 0.0124, 0.0133 * 0.98))
+    under_the_hand(of, GILET_SKIN)
     for u in of.values():
         ROUND[u] = step(SHORT_CUFF_Y - 0.0220, SHORT_CUFF_Y - 0.0030, u.co.z)
         cloth_shade[u] += (1.0 - cloth_shade[u]) * ROUND[u]
@@ -5727,10 +5743,14 @@ if WOMAN:
                            ((-inner, 0.0, 0.0), (1.0, 0.0, 0.0)), ((outer, 0.0, 0.0), (1.0, 0.0, 0.0)), ((-outer, 0.0, 0.0), (1.0, 0.0, 0.0))):
             bmesh.ops.bisect_plane(cut, geom=cut.verts[:] + cut.edges[:] + cut.faces[:], dist=1e-5, plane_co=at, plane_no=across)
 
+        cut.normal_update()
+        out_ = 1.0 if sum(f.normal.y * f.calc_center_median().y for f in cut.faces) > 0.0 else -1.0
+
         def hers(f):
             at = f.calc_center_median()
-            far_ = max(v[limb] for v in f.verts)
-            if far_ > (0.93 if at.z < high and abs(at.x) < 0.0385 else 0.5) or at.z < low:
+            # the flank beside the arm carries much of its weight too: it is told from the arm by the way it faces
+            flank = at.z < high and abs(at.x) < 0.0385 and f.normal.x * at.x * out_ > 0.0
+            if (max(v[limb] for v in f.verts) > 0.5 and not flank) or at.z < low:
                 return False
             return at.z < high or inner < abs(at.x) < outer
         bmesh.ops.delete(cut, geom=[f for f in cut.faces if not hers(f)], context='FACES')
@@ -6074,10 +6094,127 @@ def bake_shade():
     return out
 
 
+# Round the gilet's armhole: how far the skin and the cloth go with the arm, how often the weights are evened out, how far the
+# cloth stands off, how far down the arm the skin takes to become the arm's own, and from where outwards it is anyway.
+GILET_FOLLOWS, GILET_EVEN, GILET_OFF, GILET_LOW, GILET_SIDE = 0.36, 8, 0.0016, 0.026, 0.046
+
+
+def even_weights(verts, times, start=None):
+    """The bone weights evened out over the surface of `verts`, the copies at a seam alike; with `start` only round those.
+    Returns the vertices at each place."""
+    at = {}
+    for v in verts:
+        at.setdefault(tuple(round(c, 5) for c in v.co), []).append(v)
+    key = {v: k for k, vs in at.items() for v in vs}
+    band = set(at)
+    if start is not None:
+        band = {key[v] for v in start} | {key[e.other_vert(v)] for v in start for e in v.link_edges if e.other_vert(v) in key}
+    near = {k: {key[e.other_vert(v)] for v in at[k] for e in v.link_edges if e.other_vert(v) in key} - {k} for k in band}
+    for _ in range(times):
+        to = {}
+        for k in band:
+            if not near[k]:
+                continue
+            out = {name: 0.5 * w for name, w in vert_weights[at[k][0]].items()}
+            for o in near[k]:
+                for name, w in vert_weights[at[o][0]].items():
+                    out[name] = out.get(name, 0.0) + 0.5 * w / len(near[k])
+            to[k] = four(out)
+        for k, out in to.items():
+            for v in at[k]:
+                vert_weights[v] = dict(out)
+    return {k: at[k] for k in band}
+
+
+def seat_armholes():
+    """The gilet's armhole goes with the arm. The gilet hung on the chest and the skin under it on the arm: an arm held out to a
+    steering wheel came through the cloth beside the armhole in a ragged, dark patch. Below the armhole the skin is the arm's
+    alone, round it the cloth takes the weights of the skin it lies on, and the seam between the arm and the shoulder that was
+    built with the gilet is smoothed. Heights are over the soles of the finished body."""
+    skin = {v for f in bm.faces if f.material_index == GILET_SKIN for v in f.verts}
+    if not skin:          # only the hero's build has the gilet
+        return
+    high = {v: v.co.z for v in skin}
+    print("armholes: the skin from %.3f to %.3f" % (min(high.values()), max(high.values())))
+    for v in skin:
+        k = min(max((0.298 - high[v]) / 0.012, 0.0), 1.0)
+        side = ".L" if v.co.x > 0.0 else ".R"
+        w = vert_weights[v] = dict(vert_weights[v])
+        for name in ("Chest", "Shoulder" + side):
+            if name in w:
+                part = w[name] * k
+                w[name] -= part
+                w["UpperArm" + side] = w.get("UpperArm" + side, 0.0) + part
+        # At the armhole the skin and the cloth go one way, half with the arm; down the arm the skin becomes the arm's alone.
+        most = 1.0 - (1.0 - GILET_FOLLOWS) * step(0.288 - GILET_LOW, 0.288, high[v]) * (1.0 - step(GILET_SIDE, GILET_SIDE + 0.012, abs(v.co.x)))
+        over = max(w.get("UpperArm" + side, 0.0) - most, 0.0)
+        if over > 0.0:
+            w["UpperArm" + side] -= over
+            w["Chest"] = w.get("Chest", 0.0) + over
+    even_weights({v for v in skin if high[v] > 0.255}, 8)
+    band = [v for v in skin if 0.264 < high[v] < 0.294]
+    for _ in range(12):
+        to = {}
+        for v in band:
+            near = [e.other_vert(v) for e in v.link_edges if not e.is_boundary]
+            near = [o for o in near if o in skin]
+            if len(near) > 2 and not v.is_boundary:
+                k = 0.5 * step(0.264, 0.270, high[v]) * (1.0 - step(0.286, 0.294, high[v]))
+                to[v] = v.co.lerp(sum((o.co for o in near), Vector()) / len(near), k)
+        for v, q in to.items():
+            v.co = q
+    tree = KDTree(len(skin))
+    skin = list(skin)
+    for i, v in enumerate(skin):
+        tree.insert(v.co, i)
+    tree.balance()
+    cloth = {v for f in bm.faces if f.material_index in (GILET, GILET_ZIP, GILET_STRAP) for v in f.verts}
+    moved = []
+    for v in cloth:
+        near = tree.find_n(v.co, 12)
+        reach = near[0][2]
+        share = min(max((0.010 - reach) / 0.007, 0.0), 1.0)
+        share *= share * (3.0 - 2.0 * share) * min(max((v.co.z - 0.2825) / 0.0080, 0.0), 1.0)
+        if share <= 0.0:
+            continue
+        out, total = {}, 0.0
+        for _q, i, d in near:
+            k = math.exp(-(d * d - reach * reach) / (2.0 * 0.004 ** 2))
+            total += k
+            for name, w in vert_weights[skin[i]].items():
+                out[name] = out.get(name, 0.0) + w * k
+        out = {name: w / total for name, w in out.items()}
+        # Under the arm the skin is the arm's alone; the cloth there follows it only as far as over the shoulder, or an arm
+        # held far out pulls it into strips.
+        side = "UpperArm.L" if v.co.x > 0.0 else "UpperArm.R"
+        over = max(out.get(side, 0.0) - GILET_FOLLOWS, 0.0)
+        if over > 0.0:
+            out[side] -= over
+            out["Chest"] = out.get("Chest", 0.0) + over
+        out = {name: w * share for name, w in out.items()}
+        for name, w in vert_weights[v].items():
+            out[name] = out.get(name, 0.0) + w * (1.0 - share)
+        vert_weights[v] = four(out)
+        moved.append(v)
+    at = even_weights(cloth, GILET_EVEN, moved)
+    # The edge stands off the skin a little, so that a turned arm does not come through it.
+    for k in at:
+        way = sum((v.normal for v in at[k]), Vector())
+        if way.length > 1e-6:
+            off = way.normalized() * GILET_OFF * min(vert_weights[at[k][0]].get("UpperArm.L" if k[0] > 0.0 else "UpperArm.R", 0.0) / 0.3, 1.0)
+            for v in at[k]:
+                v.co = v.co + off
+
+
+seat_armholes()
 for _copy, _source in _twin_of.items():
     if _source in shade_of:
         shade_of.setdefault(_copy, shade_of[_source])
 vertex_shade = bake_shade()
+# The shoulder in the gilet's armhole is shaded as if the arm always hung in it; held out it was a dark red patch.
+for _v in {v for f in bm.faces if f.material_index == GILET_SKIN for v in f.verts}:
+    _k = min(max((_v.co.z - 0.278) / 0.010, 0.0), 1.0)
+    vertex_shade[_v.index] += max(0.68 - vertex_shade[_v.index], 0.0) * _k
 weights_of = [vert_weights[v] for v in bm.verts]
 me = bpy.data.meshes.new("Ped")
 bm.to_mesh(me)

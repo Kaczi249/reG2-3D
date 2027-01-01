@@ -6,6 +6,7 @@
 
 #include "ped_physics.hpp"
 #include "gl_funcs.hpp"
+#include "particles3d.hpp"
 
 #include <vector>
 
@@ -125,7 +126,7 @@ struct OwnHand
     float mThumb[3] = {};   // the way of the thumb along what the fist holds, and of a gun's top
     float mOpen[5] = {};    // FingerPose's own scale: the index, the middle, the ring, the little finger, the thumb
     float mSupport = 0.0f;  // the left hand on the gun in the right one: how far it takes the gun's own hold, 0..1
-    int mHolds = -1;        // a model in the hand beside the weapon (FindWeapon: a magazine)
+    int mHolds = -1;        // a model in the hand beside the weapon (FindWeapon: a magazine, a receiver)
     bool mGun = false;      // the weapon is in this hand (the left one's: the second of a pair)
     bool mKicks = false;    // this hand's gun has a kick of its own, mKick, not the body's mRecoil (a pair that fires in turn)
     float mKick = 0.0f;
@@ -143,6 +144,9 @@ struct OwnBody
     // A magazine that falls out of the gun or out of the hand, placed the same way; -1 for none.
     int mLoose = -1;
     float mLooseAt[3] = {}, mLooseAhead[3] = {}, mLooseTop[3] = {};
+    // The cigarette he has thrown away (wpn_27), the same way.
+    int mStub = -1;
+    float mStubAt[3] = {}, mStubAhead[3] = {}, mStubTop[3] = {};
     bool mGunOpen = false; // the gun in the hand has no magazine in it
     bool mNoGun = false;   // the weapon the game has him hold is not drawn: a grenade just thrown
 };
@@ -210,6 +214,8 @@ struct Instance
     // off its own place (cells, the level's axes). See MakePose.
     float mEyeHold = 0.0f;
     float mEyeOff[3] = {0.0f, 0.0f, 0.0f};
+    float mEyeSwing[6] = {}; // how what it holds is moved and turned in the view's axes (TurnEyeBody)
+    float mEyeSwingLeft[6] = {}; // the same of the left one of the paired pistols
     float mSights = 0.0f; // how far (0..1) he has the gun up before his eye, looking through its sights (SetLastSights)
     bool mFirstPerson = false;  // the player's own body seen from its eyes: the arms take the first-person holds
     // How far his aim points up (radians): the shoulders lift the arms and the gun by it (SetLastAimPitch).
@@ -312,6 +318,11 @@ struct Instance
     float mSteering = 0.0f;
     // How far the handbrake's lever is pulled, 0 let go .. 1 (SetLastBrake).
     float mBrake = 0.0f;
+    // What the instruments show: the speed in km/h and how whole the car is, 1 .. 0 (SetLastGauges).
+    float mSpeed = 0.0f;
+    float mHealth = 1.0f;
+    float mTrip = 0.0f;  // km since the player got in
+    float mTubes = 0.0f; // the picture tubes: 0 not there, only the player's own car has them; up to 1 as they warm up
     // How far each of the car's doors is open, 0 shut .. 1 swung out, straight from the game's own Car_Door state
     // (car door states opening_2/open_1/closing_3 and the door's animation frame).
     float mDoors[4];
@@ -347,6 +358,7 @@ struct Instance
     float mBodyDt = 0.0f;
     int mBodyFrame = 0;
     bool mFalls = false;
+    float mGather = 0.0f; // SetLastGather
     // Somebody sitting in a car: the car's place in the list, -1 for everything else (SetLastRider).
     int mHost = -1;
     // The body's joints in this frame's pose list, -1 until a pass has worked them out.
@@ -491,6 +503,9 @@ bool HasDoor(int model, int door);
 // the caller's own count of frames.
 void SetLastBody(PortPedPhysics::Body* pBody, const PortPedPhysics::Motion& motion, float dt, int frame, bool falls,
                  PortPedPhysics::FloorAt floorAt);
+// Lying, he is about to be let go: how far, 0..1, by the game's own count (turn 1173). `kGathered` of getting up is done by then.
+constexpr float kGathered = 0.55f;
+void SetLastGather(float gather);
 void SetLastPedClip(const PedClipPlay& clip, bool down = false, float shock = 0.0f);
 // How many bodies and cars were handed in so far: the next one's place in the list.
 int InstanceCount();
@@ -501,6 +516,18 @@ void SetLastRider(int host);
 void SetLastSteering(float angle);
 // And its handbrake's lever pulled by this share of its way, 0..1.
 void SetLastBrake(float pulled);
+// What the needles and the picture tubes of the car added last show: km/h, how whole it is (1 .. 0), the km it has gone with
+// the player in it, and how far the tubes have warmed up (Instance::mTubes).
+void SetLastGauges(float speed, float health, float trip, float tubes);
+// What the radio's tube shows: 1 .. 11 the game's stations by number, 12 MIXTAPE, 13 RADIO OFF, 0 none, and its frequency (0: none).
+// For the tests: measures every pose made from now on (joint_limits.hpp), and writes what was seen as a table.
+void WatchJoints(bool on);
+bool WriteJoints(const char* pPath);
+void SetTubeRadio(int station, float megahertz);
+// The navigation's tube: PortRadar3D::Navigation's picture, kTubeMapSize texels square, the player's place and the target's or null.
+constexpr int kTubeMapSize = 64;
+bool TubeMapShown(); // such a tube was in the picture a moment ago
+void SetTubeMap(const unsigned char* pPixels, unsigned int version, float x, float y, const float* pTarget);
 // An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
@@ -541,6 +568,8 @@ bool HasEmblem(int model);
 void SetLastFadeKey(const void* pKey);
 // PLAN-VR stage 1: the instance added last is the body the eye view looks out of (Instance::mEyeHidden).
 void SetLastEyeHidden();
+// The view from the eyes without a headset: what he walks up to stays solid instead of fading out of the camera's way.
+void SetNearSolid(bool on);
 // How much of the instance added last is seen (Instance::mEyeFade); its shadow stays.
 void SetLastEyeFade(float fade);
 // PLAN-VR stage 1: the eye view sits in this instance (a car; Instance::mEyeInside).
@@ -557,6 +586,10 @@ void SetLastNoHead();
 void SetLastEyeTilt(float pitch);
 // The same body hangs on the camera by `hold` (0..1); `off` is where it was put off its own place (Instance::mEyeHold).
 void SetLastEyeHold(float hold, const float off[3]);
+// Once the frame's camera stands: the body that hangs on it turns to `yaw` and leans by `tilt` (SetLastEyeTilt), as far as it hangs.
+// What it holds is moved by `move` and turned about the grip by `turn` in the view's axes (gun_swing.hpp, Pose).
+// `moveLeft` and `turnLeft` are for the left hand of one who has a pistol in each; null: as the right one.
+void TurnEyeBody(float yaw, float tilt, const float move[3], const float turn[3], const float* moveLeft = nullptr, const float* turnLeft = nullptr);
 // The same body looks through the sights of the gun in its hand, 0 not at all .. 1 the eye on the line of sight.
 void SetLastSights(float share);
 // The height of the picture seen through the sights of weapon_type `weaponType`, in degrees; 0 for what has no sights.
@@ -588,6 +621,8 @@ void SetLastSunLift(float lift);
 // the game's own sprite layer (Sprite::ComputeZLayer + 1) so the ramp under a card does not clip it. 0 puts the
 // depth test back on the card's own world z.
 void SetLastDepthZ(float z);
+// The last card lies on the map where the top-down view has it, instead of facing the camera.
+void LayLastSprite();
 // Turn 633: draws the last sprite card added unlit (no scene shading, no fog): the car's night-light overlay.
 void SetLastUnlitCard(bool on);
 // The card just added is a mark on the ground (Instance::mMark).
@@ -611,6 +646,12 @@ void DropSprite(const void* pTexture);
 void RefreshSprite(const void* pTexture);
 // The vertex buffer (corner, uv) the frame's cards are drawn from.
 const std::vector<float>& SpriteVerts();
+// Turn 1167: one of the game's frames of smoke for the slots from PortParticles::kPuff on (fire_smoke.cpp, with the style),
+// and a number that changes with a slot's picture.
+void SetPuff(int puff, const unsigned int* pPixels, int size);
+unsigned int EffectVersion(int slot);
+// Turn 1167: the corners of the frame's particles (particles3d.hpp), every view's one after another.
+const std::vector<PortParticles3D::Vertex>& ParticleVerts();
 // A flat sprite decal laid on a horizontal surface at an explicit height, not on the floor: the gang car's logo on
 // the roof of its 3D model, instead of the upright billboard the attached sprite used to become.
 void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle);
@@ -631,7 +672,7 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
 const unsigned int* EffectPixels(int slot, int* pWidth, int* pHeight);
 
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
-               bool additive, bool flat = false, bool noDepth = false, bool glow = false, bool sharp = false);
+               bool additive, bool flat = false, bool noDepth = false, bool glow = false, bool sharp = false, float nearer = 0.0f);
 // The last effect is a streak that lies along `axis` (a unit vector in the level), `length` long seen from the side: every
 // camera that draws it works out its angle and how short it looks for itself.
 void SetLastEffectAxis(const float axis[3], float length);

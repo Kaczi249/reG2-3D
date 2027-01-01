@@ -13,6 +13,7 @@ stands in the room's way is cut out of the hull and the turret; the piece of the
 import numpy as np
 
 import interior
+import tubes
 from core import Mesh, circle, lathe, rounded_box, sweep, unit
 from interior import AXIS, BRAKE, BRAKE_TURN, CARPET, DASH, DIAL, LINING, MARK, METAL, NEEDLE, ROOFING, RUBBER, SEAT, SEAT2, WHEEL, X, Y
 
@@ -23,6 +24,8 @@ TINTS = {LINING: PALE, ROOFING: (.62, .66, .58), CARPET: (.085, .090, .080), DAS
          MARK: (.030, .030, .032), NEEDLE: (.75, .06, .035), WHEEL: (.050, .046, .044), WHEEL + "_metal": (.42, .43, .42),
          BRAKE: (.034, .032, .032), BRAKE + "_metal": (.42, .43, .42),
          BRASS: (.52, .36, .12), RED: (.55, .045, .035), BLOCK: (.10, .22, .19)}
+SET = {"%s_%s_green%s" % (tubes.CRT, k, tubes.END): tubes.TONES["green"] for k in ("speed", "radar")}
+SET[DASH + tubes.END] = TINTS[DASH]
 
 EYE_Y = .500
 SEAT_Y = .330
@@ -152,6 +155,11 @@ def fittings(m, w):
     for k, (q, r, at) in enumerate(((-21, .0135, .25), (-37, .0115, .62), (-52, .0115, .45), (21, .0135, .7), (37, .0115, .3), (52, .0115, .55))):
         n = unit(-w.out(q) + Y * .12)
         interior.dial(m, w.at(q, WALL - .0133, .390) + n * .0006, n, r, at)
+        if q in (-37, 37):      # a tube stands before the dial while the player is in here (tubes.py)
+            size = (.0170, .0115) if q < 0 else (.0140, .0140)
+            to = w.at(q, WALL - .0240, .392)
+            F = tubes.glass(m, "speed" if q < 0 else "radar", "green", to, n, *size)
+            tubes.shell(m, DASH + tubes.END, to, F, *size, min(size) if q > 0 else .005, [(.0020, -.0110), (.0042, -.0060), (.0042, .0024), (.0030, .0040), (.0008, .0036), (-.0012, -.0004)], back=False)
         for d in (-3.2, 0, 3.2):
             p = w.at(q + d, WALL - .0165, .361)
             sweep(m, METAL if d else RED, [p, p + n * .005 + Y * (.004 if k % 2 else -.004)], X, circle(.0012, 5))
@@ -257,7 +265,7 @@ def furnish(mesh):
         own = name + "_inside"
         mesh.parts[own] = [((p * flip).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3), (n * flip).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3),
                             u.reshape(-1, 3, 2)[:, ::-1].reshape(-1, 2)) for p, n, u in chunks]
-        mesh.tints[own] = TINTS[name.replace("_turret", "") if name != RING else RING]
+        mesh.tints[own] = SET[name] if name in SET else TINTS[name.replace("_turret", "") if name != RING else RING]
         mesh.extras[own] = {"enclosed": 1}
     mesh.anchors = {"seats": np.array([seat * flip]), "eye": np.array([[0, EYE_Y, w.z]]), "wheel": np.array([wheel * flip]), "trigger": np.array([grip * flip]),
                     "brake": brake * flip}

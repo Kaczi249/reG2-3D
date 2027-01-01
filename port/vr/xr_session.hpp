@@ -75,6 +75,10 @@ void Buzz(int hand, float strength, float seconds);
 // The player's own settings: the HUD's width and how far ahead it hangs (metres), the controllers' shake against its own
 // strength, and how much higher the eyes are than the character's (metres).
 void SetHud(float wide, float away);
+// Whether what the game draws as its HUD hangs ahead of the player at all. If not, it is a sheet over the left wrist's
+// panel that comes up with it. A menu is ahead of him always.
+void SetHudAhead(bool ahead);
+bool HudAhead();
 void SetBuzz(float scale);
 void SetHeight(float metres);
 // How dark the picture is (0..1), and how far its edge closes in (0..1): for a cut, a wall and a fast ride.
@@ -148,6 +152,8 @@ inline void MoveOrigin(const Vec&, float) {}
 inline void Recentre(bool) {}
 inline void Buzz(int, float, float) {}
 inline void SetHud(float, float) {}
+inline void SetHudAhead(bool) {}
+inline bool HudAhead() { return true; }
 inline void SetBuzz(float) {}
 inline void SetHeight(float) {}
 inline void SetShade(float, float) {}

@@ -163,6 +163,7 @@ float BaseRenderScale()
 }
 
 float sAdaptiveScale = -1.0f;
+float sEyeScale; // SetEyeScale
 
 // The menu's RENDER SCALE (50, 75 or 100 %) as a fraction, 0 where it pins nothing or REG2_3D_RENDERSCALE does.
 static float MenuRenderScale()
@@ -173,11 +174,23 @@ static float MenuRenderScale()
 
 float RenderScale()
 {
-    if (const float menu = MenuRenderScale())
+    // 100 % is what a desktop's menu calls its own default (it has no AUTO), so a headset still adapts there.
+    const float menu = MenuRenderScale();
+    if (menu > 0.0f && !(menu >= 1.0f && sEyeScale > 0.0f))
     {
         return menu;
     }
+    if (sEyeScale > 0.0f)
+    {
+        const char* pPinned = getenv("REG2_3D_RENDERSCALE");
+        return BaseRenderScale() * (pPinned && *pPinned ? 1.0f : sEyeScale);
+    }
     return sAdaptiveScale > 0.0f ? sAdaptiveScale : BaseRenderScale();
+}
+
+void SetEyeScale(float scale)
+{
+    sEyeScale = scale;
 }
 
 void SetRenderScale(float scale)
@@ -500,7 +513,7 @@ struct LampSlot
 LampSlot sLampSlots[kLampShadowSlots];
 bool sSunShadowsEnabled = true;
 float sNight = 0.0f;
-float (*sLampGroundQuery)(float, float, float, float*) = nullptr;
+LampEye (*sLampEyeQuery)(float, float, float) = nullptr;
 Vec3 sLightRight = {1.0f, 0.0f, 0.0f};
 Vec3 sLightUp = {0.0f, 1.0f, 0.0f};
 Vec3 sLightFwd = {0.0f, 0.0f, 1.0f};
@@ -1652,6 +1665,32 @@ void SetEyeTarget(unsigned int fbo)
     sEyeTarget = fbo;
 }
 
+static bool sEyeParted;
+static float sEyePart[4];
+void SetEyePart(const float* pPart)
+{
+    sEyeParted = pPart != nullptr;
+    if (pPart)
+    {
+        memcpy(sEyePart, pPart, sizeof(sEyePart));
+    }
+}
+
+// The scissor for a picture of w x h pixels: the eye's part of it, else none. `turned`: the picture's first row is the top one.
+static void ClipToEye(const GLFuncs& gl, int w, int h, bool turned = false)
+{
+    if (!sEyeParted)
+    {
+        gl.glDisable(GL_SCISSOR_TEST);
+        return;
+    }
+    const float bottom = turned ? 1.0f - sEyePart[3] : sEyePart[1], top = turned ? 1.0f - sEyePart[1] : sEyePart[3];
+    const int x0 = static_cast<int>(floorf(sEyePart[0] * static_cast<float>(w))), y0 = static_cast<int>(floorf(bottom * static_cast<float>(h)));
+    const int x1 = static_cast<int>(ceilf(sEyePart[2] * static_cast<float>(w))), y1 = static_cast<int>(ceilf(top * static_cast<float>(h)));
+    gl.glEnable(GL_SCISSOR_TEST);
+    gl.glScissor(x0, y0, x1 - x0, y1 - y0);
+}
+
 static unsigned long long sEyeImage, sEyeMirror;
 static int sEyeOfImage;
 static bool sEyeImageDrawn;
@@ -2372,9 +2411,9 @@ float Night()
     return sNight;
 }
 
-void SetLampGroundQuery(float (*pQuery)(float x, float y, float z, float* pDeck))
+void SetLampEyeQuery(LampEye (*pQuery)(float x, float y, float z))
 {
-    sLampGroundQuery = pQuery;
+    sLampEyeQuery = pQuery;
 }
 
 bool BeginShadow(const Vec3& centre)
@@ -2571,6 +2610,10 @@ int BeginLampShadows(const Vec3& centre)
         {
             continue;
         }
+        if (!beam && sLampEyeQuery && !sLampEyeQuery(light.mPos.mX, light.mPos.mY, light.mPos.mZ).mCasts)
+        {
+            continue;
+        }
         // What the engine actually emits: the colour is already intensity times the day-night share. A dark or
         // flickering-off lamp must not win a slot over a bright one, and a beam is what the driver sees the road by.
         const float bright = light.mColour.mX * 0.30f + light.mColour.mY * 0.59f + light.mColour.mZ * 0.11f;
@@ -2708,11 +2751,12 @@ int BeginLampShadows(const Vec3& centre)
         // with a fixed tan 6.0 covered only ~3 cells of a 5-cell pool, so its shadows ended on a straight line in
         // the middle of the pool. The floor under the lamp comes from the map when available; the cone is the
         // horizon distance of the light sphere over that height plus a margin for the PCF. A beam keeps its 60°.
-        float height = 1.2f, deck = 1e6f;
-        if (sLampGroundQuery)
+        LampEye eye = {light.mPos.mX, light.mPos.mY, light.mPos.mZ - 1.2f, 1e6f, true};
+        if (sLampEyeQuery && light.mBeam <= 0.5f)
         {
-            height = light.mPos.mZ - sLampGroundQuery(light.mPos.mX, light.mPos.mY, light.mPos.mZ, &deck);
+            eye = sLampEyeQuery(light.mPos.mX, light.mPos.mY, light.mPos.mZ);
         }
+        float height = light.mPos.mZ - eye.mGround;
         if (height < 0.25f)
         {
             height = 0.25f;
@@ -2750,13 +2794,14 @@ int BeginLampShadows(const Vec3& centre)
             const float range = light.mRange;
             const float pool = sqrtf(range * range - height * height > 0.25f ? range * range - height * height : 0.25f);
             const float extent = pool + 0.9f;
-            const float ground = light.mPos.mZ - height;
+            const float ground = eye.mGround;
             // Turn 1124: under a bridge no higher than its underside. From over the deck the map held the deck alone, and
             // whoever crossed the bridge stood in the light of the lamp under it.
-            const float eyeHeight = fmaxf(fminf(fmaxf(height, 2.2f), deck - 0.06f - ground), fmaxf(height, 0.4f));
-            out.mShadowPos = {light.mPos.mX, light.mPos.mY, ground + eyeHeight};
+            const float eyeHeight = fmaxf(fminf(fmaxf(height, 2.2f), eye.mDeck - 0.06f - ground), fmaxf(height, 0.4f));
+            out.mShadowPos = {eye.mX, eye.mY, ground + eyeHeight};
             out.mTan = extent / eyeHeight;
-            out.mNear = 0.05f;
+            // Turn 1167: nothing at the lamp's own height casts: a floodlight on a wall threw its own housing over the street.
+            out.mNear = fmaxf(fminf(eyeHeight - 0.9f, 0.45f), 0.05f);
             out.mFar = eyeHeight + 1.0f;
             out.mReach = extent + 2.5f;
         }
@@ -3275,6 +3320,7 @@ void DrawClouds(const GLFuncs& gl, bool depth)
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sCloudFbo);
     gl.glViewport(0, 0, w, h);
     FlatState(gl);
+    ClipToEye(gl, w, h);
     gl.glUseProgram(sCloudProgram.mId);
     UploadSky(gl, sCloud);
     BindUnit(gl, 0, depth ? sDepthTex : 0);
@@ -3390,6 +3436,7 @@ void Begin()
     const Sun clearSun = EffectiveSun();
     gl.glClearColor(clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ, 1.0f);
     gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    ClipToEye(gl, sWidth, sHeight); // till the post pass
 }
 
 // Turn 786: the sky after the opaque world instead of before it. The sky is the background, so every pixel the
@@ -3409,6 +3456,7 @@ void DrawSky()
         DrawClouds(gl, true);
         gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
         gl.glViewport(0, 0, sWidth, sHeight);
+        ClipToEye(gl, sWidth, sHeight);
     }
     gl.glEnable(GL_DEPTH_TEST);
     gl.glDepthFunc(GL_LEQUAL);
@@ -4228,6 +4276,7 @@ bool RunGather(const GLFuncs& gl, const PostValues& post)
     gl.glDepthMask(GL_FALSE);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.glViewport(0, 0, sGatherW, sGatherH);
+    ClipToEye(gl, sGatherW, sGatherH);
     gl.glBindVertexArray(sVao);
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sGatherFbo[2]);
     gl.glUseProgram(sReduceProgram.mId);
@@ -4329,7 +4378,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_BLEND);
     gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_SCISSOR_TEST);
+    ClipToEye(gl, sFrameWidth, sFrameHeight, true);
     gl.glDepthMask(GL_FALSE);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.glUseProgram(sPostProgram.mId);
@@ -4486,7 +4535,7 @@ void Compose(GLRenderer* pRenderer)
                   static_cast<int>(sPresentW * static_cast<float>(sFrameWidth)), sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_SCISSOR_TEST);
+    ClipToEye(gl, sFrameWidth, sFrameHeight, true);
     gl.glDisable(GL_BLEND);
     gl.glDepthMask(GL_FALSE);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -5321,7 +5370,20 @@ bool DumpWorldTarget(const char* pPath)
     gl.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
     gl.glReadBuffer(GL_COLOR_ATTACHMENT0);
-    gl.glReadPixels(0, 0, sWidth, sHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+    if (sColourHdr)
+    {
+        // OpenGL ES reads a half-float target as floats only: asked for bytes it gave a black picture.
+        std::vector<float> values(pixels.size());
+        gl.glReadPixels(0, 0, sWidth, sHeight, GL_RGBA, GL_FLOAT, &values[0]);
+        for (size_t i = 0; i < values.size(); i++)
+        {
+            pixels[i] = static_cast<unsigned char>(fmaxf(0.0f, fminf(1.0f, values[i])) * 255.0f + 0.5f);
+        }
+    }
+    else
+    {
+        gl.glReadPixels(0, 0, sWidth, sHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+    }
     gl.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previousFbo));
     return WritePng(pPath, pixels, sWidth, sHeight, true);
 }
@@ -5762,6 +5824,11 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         vk.mMirrorImage = sEyeMirror;
         vk.mEye = sEyeOfImage + 1;
         vk.mEyeBlur = sEyeBlur;
+        if (sEyeParted) // its rows are counted from the bottom, the picture's from the top
+        {
+            const float part[4] = {sEyePart[0], 1.0f - sEyePart[3], sEyePart[2], 1.0f - sEyePart[1]};
+            memcpy(vk.mEyePart, part, sizeof(part));
+        }
         pPixels = nullptr;
     }
     const bool secondEye = eyeShot && sEyeOfImage > 0;

@@ -36,9 +36,10 @@ log). The numbering is the original one: other entries refer to these numbers.
 21. **PARTLY DONE — the 3D view to Vulkan.** Design and the stage log: [VULKAN-3D.md](VULKAN-3D.md). Vulkan draws the 3D view on
     the desktop and its picture reaches OpenGL without a read-back (turn 538). OpenGL stays: it is the fallback of the
     start guard (turns 1028, 1030) and the renderer of the phones. The shadow passes share one walk over the models since
-    turn 1077. **Left:** the mirror, the colour pass and the far sun map still walk by themselves (VULKAN-3D.md, "What "the GL
-    capture loop" still is"); the pictures of the two renderers are further apart than the limits of that
-    section allow, also before turn 1077. The validation layer is quiet since turn 1086.
+    turn 1077. The mirror, the colour pass and the far sun map walk by themselves and stay so: measured in turn 1177, there is
+    nothing left to win. Without the ray-traced bounce the two renderers' pictures are within their limits (turn 1177).
+    The validation layer is quiet since turn 1086. **Left:** only the split of `Draw` into a gather and two consumers
+    (VULKAN-3D.md, step 3 of the plan), which would tidy the code and change neither speed nor picture.
 
 22. **OPEN — Android device checks, on a real phone.** FRAME LIMIT, RENDER SCALE and 30 frames a second in the pause menu are in
     (turn 1061); the phone picks a display mode that fits the limit (turn 1073). **Left:** the heat, the battery and the
@@ -54,19 +55,8 @@ log). The numbering is the original one: other entries refer to these numbers.
     `#123`, `#197`, `#208`) wait for upstream: they change what a client and a server exchange. `#172` is fixed here (t655).
     `upstream_report.py --check` needs the local refs `refs/remotes/upstream/pr/<N>` of the merged PRs.
 
-48. **PARTLY DONE (t1045, t1050) — ANALOGUE WALK: the left stick sets the pace on foot.** Done: up to 45 % of the
-    stick's travel the player walks at a pedestrian's pace (1/32 of a block a step), from 90 % he runs (1/16); in
-    the 3D view the pace follows the stick between the two and the body blends walk and run by the ground it covers;
-    in the top-down view, where the player is a sprite with only walk and run frames, the pace is one of the two and
-    changes at the middle of the band (t1050). SPRINT and jumps are as they were. OPTIONS → GAME → PLAYER has the
-    switch ANALOGUE WALK (`port_analog_walk`, on by default, t1050). CLASSIC controls in the
-    top-down view take the pace too (turn 1061), and there it is in replays and network games (turn 1076). **Left:**
-    (1) the 3D view and TWIN STICK / HYBRID: a walk's direction and pace are in no recording, so a replay made there goes
-    out of step or is empty (`Read failure in file: test\replay.rep`). (2) How far a trigger or the stick is pushed in a
-    vehicle is not recorded either: a drive with ANALOGUE pedals or steering is played with full ones. SPRINT, JUMP ASSIST
-    and MODERN handling are in the recordings since turn 1086.
 52. **Partly open — the skeletal animations in a real headset** (the hands and the seat are done, turn 1134): the new bodies' hands on the wheel and on a weapon were
-    looked at only with a pretended headset on OpenGL, and up and down ramps only the player's own walk was looked at.
+    looked at only with a pretended headset on OpenGL. (Pedestrians on ramps: looked at and measured in turn 1178.)
 
 ### Closed (dropped from this list in t889; details in the turn log)
 
@@ -4445,3 +4435,346 @@ See "Glass and hardware" in [14-carsmith.md](models-kb/14-carsmith.md).
 **Mended on the way.** Mouth grilles whose frame sank into the nose (cars 10, 53, 57), paint showing through the Wellard's grille and through engine
 bays, and the crumpled nose of the Meteors (47, 48).
 **Left.** The driver sees a little less of the road over the higher bonnet; small notches remain beside the Meteors' lamps.
+
+## Turn 1154 — Vulkan: no clouds are drawn behind the houses
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/vk3d.cpp`, `vk3d_clouds.inl`, `shader/sky.frag.glsl`, `vulkan3d/sky_clouds.comp.glsl`
+- **Verified:** the same view with frozen clouds, with and without the cut: six views by day and at 20:00, no more difference than two shots of one build have.
+  The validation layer is quiet, also with PATH TRACING. Times in [RENDER-PERF.md](RENDER-PERF.md) ("Done in turn 1151"). Not looked at in a headset.
+
+**Before.** Vulkan marched the clouds of the whole view ahead of the world, also where a house stood in front of them (left over from turn 1151).
+**Now.** The colour pass is in two halves. The first draws the opaque world; then the clouds are marched where its depth left a hole (`SkyCovered`, the
+test OpenGL uses); the second half (`mSkyRenderPass`) goes on with the same pictures: the sky, the models, the cards. The clouds' shadow map stays
+ahead of the world, which reads it. The two halves must have the same subpass dependencies, or they may not share the framebuffer and the pipelines.
+
+## Turn 1155 — The headset: steering, cabins, hands, SMG sights, the view from above, a clean menu blur
+
+- **Date:** 2026-12-31
+- **Area:** VR, vehicles, weapons
+- **Files:** `port/patches/CarPhysics.cpp.patch` (new), `port/vr/vr_play.*`, `vr_logic.*`, `hand_fit.hpp`, `xr_session.cpp`, `port/src/driving.cpp`, `interpolation.*`, `settings.*`, `twin_stick.cpp`,
+  `port/3D/frame3d.*`, `models3d_draw.*`, `vk3d.cpp`, `vk3d_eye_blur.inl` (new), `vulkan3d/eye_blur.comp.glsl` (new), `tools/models/carsmith/interior.py`, `styles.py`, `propsmith/weapons.py`,
+  `blender/build_ped.py`, 39 cars, the SMG models, `ped_158.glb`
+- **Verified:** unit tests 12 of 12, shader check, `carcheck` 0 flagged. Headset pictures with the pretended headset, which is OpenGL only, as on Linux. The Vulkan blur (headset of the Windows build) was drawn over
+  flat screenshots in a test build with the validation layer on: no errors. **Not tried in a real headset.**
+
+**Steering.** Small turns of the wheel were rounded away: up to 10 degrees did nothing, then the car turned by jumps. Now 3 degrees already turn it, in proportion, in ORIGINAL and MODERN handling. The game no longer pulls the car to
+the road's direction while the wheel is held, and the cabin turns without steps.
+**Cabins.** The wheel is 36 cm ahead of the eyes in every vehicle (it was 19 to 44). In narrow cars the driver sits nearer the middle; in the Cop Car his eyes went from 15 to 21 cm from the wall. The wheels of vehicles 11, 69 and 86 are higher.
+**Hands.** The left hand closes about the right fist on the pistol and the SMGs with a nearly straight wrist. The dotted crack at the wrist is closed.
+**Sights.** Both SMGs have the pistol's: a notch with two green dots and a post with a red one.
+**From above.** Sprites in the headset too, the camera straight over the character. The new option TOP-DOWN LOOK chooses sprites or 3D models.
+**Menu.** The picture behind it is blurred smoothly in both renderers.
+**Left.** Looking far to the right in some cars, the ragged end of the right upper arm shows at the sleeve; it did before as well. (Mended in turn 1161.)
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "The headset: steering, seats, the view from above, the menu's blur, the grip".
+
+## Turn 1156 — One chosen weather, and telephones lifted by hand in the headset
+
+- **Date:** 2026-12-31
+- **Area:** settings, weather, VR
+- **Files:** `port/src/settings.*`, `menu.cpp`, `weather.*`, `port/resources/translations/*_ui.txt`, `port/vr/vr_play.*`, `port/3D/frame3d.cpp`, `models3d_draw.*`, `port/patches/char.cpp.patch` (new),
+  `tools/models/propsmith/street.py`, `build.py`, `obj_400..402.glb`, `wpn_25.glb` (new)
+- **Verified:** unit tests 12 of 12. Hidden game: the WORLD page with the setting on and off, levels started in clear sky, rain, fog and storm. The phone with the pretended headset, right hand in OpenGL and Vulkan, left hand
+  in OpenGL: walking in does not answer, the ear does, the dialogue follows, the receiver goes back. Without a headset walking in answers as before. **Not tried in a real headset.**
+
+**Asked for by the owner:** DYNAMIC WEATHER ON/OFF, with a choice of one weather when it is off; in VR, lift the receiver of a phone booth, and only at the ear does the mission or the dialogue start.
+**Weather.** Off shows a second row, WEATHER, with eight kinds. The sky blends to the chosen one in 5 s and stays.
+**Telephones.** The grip takes the receiver, which hangs on a cord of 1.5 m; held at the ear for 0.2 s it answers. Network games, replays and views from outside answer by walking in, as before.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "One chosen weather" and "The telephone in the headset".
+
+## Turn 1157 — Cars stay solid in first person, and a cigarette in the headset
+
+- **Date:** 2026-12-31
+- **Area:** renderer, VR
+- **Files:** `port/3D/models3d_draw.*`, `frame3d.cpp`, `port/vr/vr_play.*`, `tools/models/propsmith/weapons.py`, `build.py`, `wpn_26.glb`, `wpn_27.glb` (new)
+- **Verified:** unit tests 12 of 12. The Medicar from its side in first person: see-through in the last release, solid now. The cigarette with the pretended headset: either hand in OpenGL, the right one in Vulkan at night, in a
+  car and beside a pistol. **Not tried in a real headset.**
+
+**Asked for by the owner:** an ambulance faded away as he walked up to it in first person; in VR the grip at the mouth should light a cigarette, the trigger draw on it and letting go of the grip throw it away.
+**Cars.** The fade that clears the view of the camera behind the back also worked in first person. There it is off now, for cars and people.
+**Cigarette.** As asked for; the smoke is breathed out when the trigger is let go. It changes nothing in the game itself.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "A car stays solid before the eyes, and the cigarette in the headset".
+
+## Turn 1158 — First person: a steady gun, a burning car from inside; the sprite card in the view from above
+
+- **Date:** 2026-12-31
+- **Area:** first person, HUD
+- **Files:** `port/3D/frame3d.*`, `models3d_draw.*`, `shader/post.frag.glsl`, `port/src/twin_stick.*`
+- **Verified:** unit tests 12 of 12, shader check. The gun's motion measured per frame in a hidden game (`REG2_3D_FPDBG`), pictures of drawing, turning, strafing and shooting (Vulkan). The burning car: parked in
+  flat Vulkan, driven with the pretended headset in OpenGL. The card: pointer on a parked car in both renderers, and off with sprites.
+
+**Asked for by the owner:** smoother sway and movement of the gun in first person; something wrong with the picture while driving a burning car; the sprite preview in the top-down view with models.
+**The gun.** It hung on the game's body, which turns in steps of a quarter of a degree and was a frame behind the camera: in a turn it shook by about 0.17 degrees. It now follows the view on a spring, trailing a little (0.02 degrees of shake left).
+Drawing a gun takes about 0.3 s along an arc instead of 0.1 s, and another gun comes up from below; a shot does not wait for either. The headset is as it was.
+**The burning car.** The heat shimmer bent the cabin as well; it now starts beyond it. Flames near the windscreen are smaller and thinner, and those a moving car drives through are left out around the driver.
+**The card.** In the top-down view with 3D models, what the reticle is on shows its sprite above the radar, for the mouse, the pad and the keys' marker. People have none, as in the 3D view.
+**Left.** Now and then a faint glow of a flame still shows over the glove box while driving. The pad's reticle and the keys' marker were not tried from above, nor any of this in a real headset.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "The gun follows the view, fire seen from the cabin, the card from above".
+
+## Turn 1159 — Fog comes of the hour and the weather, with a slider of its own
+
+- **Date:** 2026-12-31
+- **Area:** weather, settings, renderer
+- **Files:** `port/src/weather.*`, `settings.*`, `port/resources/translations/*_ui.txt`, `port/3D/shader/core.glsl`, `gather.glsl`
+- **Verified:** unit tests 12 of 12, shader check. Hidden game: the WORLD page in Polish; the slider at 0 to 100 % at noon, dusk, night and dawn, in clear sky, light rain, rain and storm, and from above, in
+  OpenGL and Vulkan; with DYNAMIC WEATHER on a night followed on the game's clock (fog from 0.15 at 22:00 to 1.15 at 3:54). Not looked at in a headset or on a phone.
+
+**Asked for by the owner:** fog should not be a weather but an effect of the hour and the weather, and have its own slider while DYNAMIC WEATHER is off.
+**Now.** Thickest at dawn, a mist in drizzle and rain, none on a fair afternoon; some mornings stay clear. With DYNAMIC WEATHER off: WEATHER (seven kinds) and FOG (0 to 100 %).
+**Mended on the way.** Thick fog at night burnt out to white round the moon.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "Fog over any weather".
+
+## Turn 1160 — The Zaibatsu of the Residential District's opening fetches his car again
+
+- **Date:** 2026-12-31
+- **Area:** original code (patch), traffic, camera
+- **Files:** `port/patches/Ped.cpp.patch`, `port/3D/frame3d.*`
+- **Verified:** hidden game, `ste` from the start, the people and cars logged every tick. Before: the car is fetched from above at 4:3 and 16:10, not at 16:9, and in the behind-the-back view at neither 4:3 nor 16:9.
+  After: from above at 4:3 and 16:9 and behind the back at 16:9 it appears at (107.5, 127.5) about 2 s in, and he is driving it at about 3.6 s. Not tried: a network game, demos, other districts, a player who moves about.
+
+**Asked for by the owner:** after the opening shootout a Zaibatsu car should come and hit a parked vehicle; find out why it does not.
+**Why.** Nothing is missing from the script. The Zaibatsu is told to kill a Redneck by any means, and fetches a car when the target is more than four blocks off. The game puts that car just outside the view,
+and the port's view is wider than the original's: the car stood some 27 blocks away and was recycled before he reached it. Behind the back the wide view also moved the passers-by whose flight decides whether he shoots
+from where he stands, so he killed the target on foot.
+**Now.** A gang member's own car is placed by the original 4:3 view (not in a network game), and the behind-the-back view is not stretched during a level's first three seconds.
+**Left (solved in turn 1163).** The crash into the parked car was not seen in any run, before or after; the original `gta2.exe` was not run to compare. In those three seconds people and cars may appear about six blocks from the player.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), under `REG2_3D_VIEWBOX`.
+
+## Turn 1161 — First person: the gun swings as in a present-day shooter; a clean sleeve in the driver's seat
+
+- **Date:** 2026-12-31
+- **Area:** first person, headset, pedestrian models
+- **Files:** `port/3D/gun_swing.hpp` (new), `frame3d.cpp`, `models3d_draw.*`, `port/tests/test_vr.cpp`, `tools/models/blender/build_ped.py`, `assets/models/peds/ped_158.glb`
+- **Verified:** unit tests 12 of 12 (a new one for the swing), shader check. The gun's place measured per frame in a hidden game while standing, walking, running, strafing, turning and jumping, with a pistol,
+  submachine gun, electro gun and rocket launcher; pictures of those, of putting a gun away and drawing another in mid-run, and of shooting in a run and the sights with the submachine gun and the shotgun (Vulkan). The sleeve: pretended headset in OpenGL, looking 70 to 100 degrees right in cars 12, 28, 46, 71 and 83.
+
+**Asked for by the owner:** the ragged end of the driver's right arm at the sleeve, and a better, more modern swing of the weapon in first person.
+**The gun.** It moves in a figure of eight with the steps, trails the look and the walk with weight, dips on landing, lowers its muzzle in a run and breathes while he stands. Shooting or aiming brings the muzzle up at once.
+The body's own rocking no longer reaches it: in a run the gun came 8 cm nearer the eye, and a jump threw it 17 cm across the picture. Now a run moves it about 2 cm and a jump about 3 cm.
+**The sleeve.** The gilet and the skin at its armhole now bend together.
+**Left.** In the headset the driver's back goes into the seat in the narrowest cabins (seen in car 83; by measure also 10, 29, 32, 33, 49 and a few more): looking down at one's chest,
+patches of the seat show. Nothing here was tried in a real headset.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "How the gun swings".
+
+## Turn 1162 — Fog scatters light and shadows; no rain heard in the menu
+
+- **Date:** 2026-12-31
+- **Area:** renderer, weather, sound
+- **Files:** `port/3D/shader/core.glsl`, `lighting.glsl`, `gather.glsl`, `port/src/weather.*`, `frame_loop.cpp`
+- **Verified:** unit tests 12 of 12, shader check in its four modes. Hidden game: fog at 0, 50 and 100 % at 13:00 and 23:00, 3D view and from above in OpenGL, 3D view in Vulkan; the pause menu in heavy rain, whose log shows the
+  sounds going off and on again. Not listened to, nor tried in a headset or on a phone; the cost in frame time was not measured.
+
+**Asked for by the owner:** fog should scatter light and shadows, and the rain's samples should not play in the menu.
+**Fog.** The thicker it is, the softer and fainter the shadows of the sun, the moon and the lamps. Lamps light things from all round and have a wider glow.
+**Sound.** The rain went on behind the pause menu. It now stops there and comes back with the game; thunder is silent there too.
+Details in [REFERENCE-3D.md](REFERENCE-3D.md), "Fog over any weather".
+
+## Turn 1163 — The Residential District's opening plays as in the original: the Zaibatsu hits the parked car
+
+- **Date:** 2026-12-31
+- **Area:** original code (patch), traffic, camera
+- **Files:** `port/patches/char.cpp.patch`, `port/patches/Camera.cpp.patch`, `port/patches/Game.cpp.patch`, `port/patches/Ped.cpp.patch`, `port/src/opening.hpp`, `port/3D/frame3d.*`
+- **Verified:** the original `gta2.exe` (9.6f) and the port, both hidden, compared tick by tick (random stream, people, cars). With the script version that exe has, from above at 4:3 the random stream is the same for all 600 ticks
+  compared; in first person with the owner's settings for the first 180. With the V10.3 script the port normally loads, the car hits the parked one in all five views tried: from above at 4:3 and 16:9, behind the back at 16:9 and 21:9, first person.
+  Not tried: a player who moves about, a network game, demos, other districts' openings, a phone or a headset.
+
+**Problem.** After turn 1160 the Zaibatsu fetched his car but drove away north without hitting anything.
+**Why.** `Char::CanReachTile()` returns a variable that is never set on one of its four diagonals. In the original the register happens to hold "reachable"; clang's build answered "blocked" each time. The Redneck
+therefore walked round the parked car, and the Zaibatsu had no reason to turn into the square. Besides, the mouse's aim, the zoom and the wide view moved the box the game spawns people by, and in first person a stray passer-by killed the Redneck first.
+**Fix.** The diagonal sets its result. For a level's first six seconds the game's steps use the original's view box (`PortOpening`); it replaces turn 1160's three-second rule. The picture drawn is not changed.
+**Left.** With the V10.3 script the script lets the Redneck go 8 ticks earlier than with the 9.6f one, so the crash comes about half a second sooner than in a 9.6f game. In the first six seconds people and cars may appear about six blocks from the player.
+
+## Turn 1164 — The headset: a dead zone on the steering wheel, a steady aim dot, lamps lit at once, a third fewer pixels, path tracing in no mode
+
+- **Date:** 2026-12-31
+- **Area:** renderer | input
+- **Files:** `port/vr/vr_logic.*`, `port/vr/vr_play.cpp`, `port/vr/xr_session.cpp`, `port/3D/pass3d.*`, `port/3D/frame3d.cpp`, `port/3D/models3d_draw.*`, `port/3D/shader/models_sprite.vert.glsl`, `port/src/particles.*`, `port/src/settings.*`, `port/resources/translations/*_ui.txt`, `port/tests/test_vr.cpp`
+- **Verified:** the pretended headset and the pretended OpenXR runtime (OpenGL and OpenGL ES, 894 frames each, 0 errors); `test_vr` all passed; `check_shaders` all sound. Not tried in a real headset.
+
+**Problem.** The steering wheel had one degree of play, and the Schmidt turned about a fifth more than a Romero at the same angle and speed, with a smaller rim as well. The aim dot sank into slanting walls, bodies and cars, and
+went out when the place aimed at was too near to head for. Lights the view had left out faded in from dark when the head turned to them. Each eye was drawn with a symmetric lens, about 1.45 times the pixels it shows.
+**Fix.** `SteerFeel` takes the play from the new option WHEEL DEAD ZONE (0 to 20 degrees, 6 to begin with), starts from its edge without a jump, and is about a third gentler about the middle; the Schmidt, the two Land Roamers,
+the Truck Cab and small rims are gentler again. The whole turn is still there at the stop. `StillWheel` never jumps under the hands. `Quad::mNearer`: the dot's depth is that of a place half a cell nearer, no budget drops it, and it
+stays at the end of the ray when there is no point to head for. `SmoothLights`: a light that comes back into view (`sUnseenLights`), or comes in while the view turns, is lit at once. `SetEyePart`: a scissor keeps the passes to what
+the eye sees and 2.5 % around it (OpenGL only). `EyeScale`: when the card needs more than 86 % of the headset's frame, the eyes' pictures shrink in steps to 70 % at least, and come back after calm seconds. PATH TRACING is off in
+CLASSIC, RE-G2 and MODERN, and a saved profile loses it once (`port_path_tracing_1164`); switched on again it stays.
+**Measured.** Schmidt, wheel at 4 degrees: 3 degrees of turn a second before, none now; at 20 degrees the steering is 0.103 before, 0.039 to 0.052 now. The card's time at 2476x2594 an eye (RX 9070 XT, a night street, both eyes): world 3.5 to 2.9 ms,
+post 2.7 to 2.1 ms, sky 0.8 to 0.5 ms; the whole frame about 10 to 20 % less.
+
+## Turn 1165 — The Vulkan headset saves pixels too, nothing before the eyes in first person, a way out of the VR menu, options for fingers
+
+- **Date:** 2026-12-31
+- **Area:** renderer | input | ui
+- **Files:** `port/3D/vk3d*`, `port/3D/pass3d.cpp`, `port/vr/xr_session.*`, `port/vr/vr_play.cpp`, `port/vr/vr_wrist.inl`, `port/vr/vr_menu.cpp`, `port/3D/tpphud.cpp`, `port/3D/frame3d.cpp`, `port/src/minimap.cpp`, `port/src/menu_modern.inl`, `port/src/menu_shell.*`, `port/src/menu.*`, `port/src/pause_menu*`, `port/src/touch_controls.*`, `port/src/settings.*`, `port/compat/src/pad.cpp`, `port/resources/translations/*_ui.txt`, `tools/vr/mock_runtime.cpp`
+- **Verified:** the pretended headset and the pretended OpenXR runtime (OpenGL, OpenGL ES, Vulkan on Linux, and the Windows build under Proton: 1494 frames, no errors); the 12 tests; `check_shaders` all sound; the menu at 1920x1080, 800x600 and a phone's 2400x1080 in ten languages, by keys and by fingers. Not tried in a real headset, on a real phone or on real Windows.
+
+**Problem.** Turn 1164's savings were for OpenGL only, and the Windows build draws the headset with Vulkan. In first person the aimed sprite was drawn a second time on the layer before the eyes. The VR menu had no visible way out of its
+settings. The options stood in the middle 640 units of any screen with 15-unit rows, 13 dp on a phone, in 14 categories.
+**Fix.** Vulkan draws and computes only the eye's part and paces its size by the card's clock. The layer is off in first person; messages go over the left wrist (MESSAGES). An X in every header, and the controller's menu button, close
+the menu. MENU STYLE NEW's options take the screen's width: seven categories, their pages as buttons, larger rows and letters, a button either side of each value, drag scrolling. CLASSIC is as it was.
+**Measured.** Vulkan, RX 9070 XT, 3070x2911 an eye: world 2.2 to 1.97 ms, gather 2.6 to 2.08, post 0.27 to 0.20, about 14 % of the frame.
+**Found on the way.** `Sizes()` read the game's camera in the main menu, where there is none, and a tap on OPTIONS there ended the game; it takes the screen's density now.
+
+## Turn 1166 — Picture tubes on the dashboard of three cars, needles that show the speed
+
+- **Date:** 2026-12-31
+- **Area:** models | renderer
+- **Files:** `tools/models/carsmith/interior.py`, `port/3D/models3d.*`, `port/3D/models3d_draw.*`, `port/3D/frame3d.cpp`, `port/3D/shader/models.frag.glsl`, `assets/models/cars/*.glb`
+- **Verified:** hidden game, first person at noon and at night, standing and driving, a damaged car, Vulkan, OpenGL and the low profile; the pretended headset (OpenGL); the 12 tests; `check_shaders` all sound; `carcheck` and `cabincheck` 0 flagged. Not tried in a real headset or on a phone.
+
+**Problem.** A player's remark: GTA2 is retro-futuristic, and the cars looked merely old. The bodies follow the renders already (turns 1120 and 1153); the cabins were plain forties and fifties, with needles that never moved.
+**Fix.** A trial on three cars. Romero: an amber terminal and a radio. Cop Car: a green terminal and a scanner. GT-A1: a cyan arc, a red picture of the car's state and a violet radio. The speed on them is the car's own, and so is that of the needle on the speedometer.
+The build made every car model anew, so the two live needles are in all of them; only the tank's board, which is built elsewhere (`turret.py`), has none.
+**Left.** Tubes for the other cars wait for the user's word: a line each in `TUBES` and a rebuild. The driver's right hand hides part of the lower tube, most of all in the GT-A1. The scanner and the radio are pictures only.
+
+## Turn 1167 — Effects made anew as particles, lamp shadows from the open side of a wall, holsters by the grip, the pair loads at the belt
+
+- **Date:** 2026-12-31
+- **Area:** renderer | vr | settings
+- **Files:** `port/3D/particles3d.*`, `port/3D/shader/particles.*`, `port/3D/vulkan3d/particles*`, `port/3D/vk3d.cpp`, `port/3D/models3d_draw.*`, `port/3D/frame3d.*`, `port/3D/pass3d.*`, `port/3D/effect_pixels.hpp`, `port/src/particles.*`, `port/src/fire_smoke.*`, `port/src/blastextras.cpp`, `port/src/settings.*`, `port/vr/vr_play.*`, `port/vr/vr_wrist.inl`, `tools/effects/make_particles.py`, `port/resources/particles.png`; `port/src/effect_looks.*` deleted
+- **Verified:** hidden game in Vulkan and OpenGL: every effect by day, fire, blast and flamethrower at night and with path tracing (fire and flamethrower), the sprites with the option off and from above; the pretended headset in OpenGL: the flamethrower in two poses, holsters and pair. Not tried in a real headset or on a phone; the pretended headset gives black dumps in Vulkan, with the build before this turn too.
+
+**Problem.** A player's remarks: with every weapon in hand a gun could not be put behind the back, the next one came instead; two pistols cannot be loaded by hand; at night strange shadows at houses, mostly Downtown, as if the
+light stood inside; the flamethrower's flame came out beside the barrel; and all effects were to be made anew as particles, cheap, with the original sprites kept for the classic picture, the view from above and an option.
+**Fix.** One particle engine for the eye views in place of `PortEffectLooks`; PARTICLE EFFECTS on the EFFECTS page. Jets start at the muzzle as drawn this frame. The shadow of a lamp in or behind a wall is seen from the open side; no lamp moved.
+In the headset letting go of the grip puts the gun away (GRIP switches it), and both pistols load when both are lowered to the belt.
+**Left.** The tune of the effects in a real headset is for the user's eye. Turn 1007 still dims lamps that stand inside houses; it was not changed.
+
+## Turn 1168 — Shots as particles: flash, tracer, dust and sparks where a bullet ends
+
+- **Date:** 2026-12-31
+- **Area:** renderer
+- **Files:** `port/3D/particles3d.*`, `port/3D/frame3d.cpp`, `port/src/gun_fx.cpp`
+- **Verified:** hidden game: pistol, machine gun and shotgun from the eyes and from behind, by day and at night, at a wall, the street, cars and people, in Vulkan and OpenGL; the pretended headset (OpenGL); PARTICLE EFFECTS off and the view from above as before; the 12 tests; `check_shaders` all sound. Not tried in a real headset or on a phone.
+
+**Problem.** After turn 1167 the shots still had the old quads: a star at the muzzle, a flat streak, and sparks on the road where the game puts them, or nothing at all where a shotgun's pellet struck a wall.
+**Fix.** `Muzzle`, `Tracer`, `Impact` and `Scrape` in the particle engine; `EndShots` finds what each bullet struck. The same option, PARTICLE EFFECTS, brings the old ones back.
+**Left.** No holes stay in walls. Rockets keep their blast, the electric arcs the game's pictures.
+
+## Turn 1169 — Picture tubes in every car, each with its own set, there only for the car the player sits in
+
+- **Date:** 2026-12-31
+- **Area:** models | renderer
+- **Files:** `tools/models/carsmith/tubes.py`, `tools/models/carsmith/interior.py`, `tools/models/carsmith/turret.py`, `port/3D/models3d_draw.*`, `port/3D/models3d_lod.inl`, `port/3D/models3d_casters.inl`, `port/3D/frame3d.cpp`, `port/3D/shader/models.frag.glsl`, `assets/models/cars/*.glb`
+- **Verified:** hidden game, first person in every car with a cabin (Vulkan); a few of them driving, at night, in OpenGL, the low profile and the pretended headset; getting in and out; `check_shaders` all sound; `carcheck` and `cabincheck` 0 flagged. Not tried in a real headset or on a phone.
+
+**Problem.** The user liked the trial of turn 1166 and asked for the other cars, no two alike, and for tubes that cost nothing until somebody gets in.
+**Fix.** `tubes.py` holds a line per car: six cases, six places, ten colours, ten pictures. New pictures: an oscilloscope, a compass, a taximeter for the taxis, two columns, a large speed. The renderer skips a set's meshes for every car but the player's, and a mesh is uploaded when it is first drawn. The tubes warm up as he sits down.
+A set is moved or made smaller until the windscreen's frame hides none of it (`in_sight`).
+**Measured.** The share of the view through the windscreen changed by 5 points at the most (six cars less, one more).
+**Left.** The driver's right hand hides part of some lower tubes. The radar, the radio and the oscilloscope are decoration.
+
+## Turn 1170 — The driver's hands lie on the steering wheel with straight wrists
+
+- **Date:** 2026-12-31
+- **Area:** peds
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`
+- **Verified:** hidden game: 20 cars from the driver's eyes, the wheel turned both ways in four of them, the tank, getting in and out, from outside, Vulkan and OpenGL; the 12 tests. Not tried in a real headset or on a phone.
+
+**Problem.** The user's report: the hands that hold the wheel are bent horribly. The elbow hung right under the hand, so the forearm came up along the rim, while the fingers always pointed ahead, across it: the wrist had a right angle in it.
+**Fix.** `GripWheel` puts the hands lower, near twenty past eight and twenty to four, and in the tank, where the thighs are in the way, at the middle. `HoldWheel` turns the hand round the rim and a little across it after the forearm, lets the elbow out a little, lays both bones along the elbow's hinge and shares the hand's turn with the forearm (`vr_arm.hpp`). The hand that goes up in a turn lets the rim run on sooner.
+**Measured.** The wrist's bend with the wheel straight, in 16 cars: 27 to 47 degrees. With the wheel turned as far as it goes: 58 at the most.
+
+## Turn 1171 — Hands at nine and three, two pistols aimed together, a navigation tube and the radio station's name
+
+- **Date:** 2026-12-31
+- **Area:** peds | models | renderer
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/models3d_draw.*`, `port/3D/gun_swing.hpp`, `port/3D/radar3d.*`, `port/3D/shader/models.frag.glsl`, `port/src/minimap_look.cpp`, `port/src/minimap_internal.hpp`, `port/src/pause_menu.*`, `port/src/radio_dial.*`, `port/tests/test_vr.cpp`, `tools/models/carsmith/tubes.py`, 18 of `assets/models/cars/*.glb`
+- **Verified:** hidden game: the wheel turned both ways in four cars and the tank; two pistols walking, running, aimed and firing, from the eyes and from outside; 17 of the 18 navigation tubes seen in the game's window, most of them whole, some only in part; the station changed with the pad; Vulkan, OpenGL, the low profile, night, the pretended headset; the 12 tests; `check_shaders` all sound; `carcheck` and `cabincheck` 0 flagged. Not tried in a real headset or on a phone.
+
+**Problem.** The user's remarks: the hands should hold the far left and right of the wheel; the walk with two pistols looked poor and AIM brought up only one of them; some cars should have a screen with the minimap, and the radio should name the station that really plays.
+**Fix.** `GripWheel` at nine and three with the elbows further out. Both pistols come in towards the middle at the aim, the reticle stays between them, and each arm swings by itself. A new tube, `map`, in 18 cars, with the radar's route to the waypoint or the mission. The radio's tube has the name and the frequency of the station.
+**Measured.** The wrist's bend, the average over a straight and a fully turned wheel in five vehicles: 33 to 40 degrees, 60 at the most.
+**Left.** The dark fold painted into the crook of the elbow shows when the driver looks far to the right; it was there before.
+
+## Turn 1172 — Joints that stay within a body's range, and a checker for them
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `port/3D/joint_limits.hpp`, `port/3D/models3d_draw.*`, `port/3D/ped_physics.cpp`, `port/3D/frame3d.cpp`, `port/vr/vr_arm.hpp`, `port/tests/test_joints.cpp`, `port/tests/test_ped_physics.cpp`, `port/CMakeLists.txt`, `tools/audit/jointcheck.py`
+- **Verified:** 13 of 13 tests; hidden game: 12 scenes measured before and after; four vehicles, six guns from the eyes and from outside, two pistols in OpenGL and Vulkan, the pretended headset. Not tried in a real headset or on a phone.
+
+**Problem.** Bodies were posed without knowing how far a joint goes: wrists bent sideways at the wheel, elbows folded across their hinge while boarding, a fallen body's knees went sideways and its trunk flipped as it got up.
+**Fix.** Ranges for every joint and a checker in the game (`joints`, `knock`). The driver's elbow is searched for, limits ease in instead of clamping, the collar bone helps a reach, the arm solver keeps clear of the trunk, and the rag doll has hinges and cones. A body under a net or a roof no longer freezes half way down.
+**Measured.** At the wheel the wrist was out of range in 54 to 58 % of the poses (to -59 degrees, the limit is -32); now in none for drivers near the camera and 3 to 5 % for far ones. With a lowered pistol: about 98 % before, none now. A fallen body's knees and elbows went up to 107 degrees sideways; now more than 20 degrees out in a few per cent of the poses. Cost: about 10 us for each near driver.
+**Left.** See the end of "How far a joint goes" in REFERENCE-3D.md.
+
+## Turn 1173 — Getting up keeps to the sprite's frames
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `port/3D/frame3d.cpp`, `port/3D/models3d_draw.*`
+- **Verified:** 13 of 13 tests; hidden game: 8 knock-downs of the player logged picture by picture against the game's state, 8 more seen as strips, hit from the front and from behind.
+
+**Problem.** The user's rule: animations go with the sprite's frames and the game's logic is not touched. The sprite stands up in one step, but the rag doll (since turn 1108) began to get up only then and took 0.6 s, while the game already let him walk and shoot.
+**Fix.** `PedGathers` reads the game's count of the lying ticks; the body gathers itself in the last 7 of them. Nothing is written to the game.
+**Measured.** On his feet 0.15 s after the sprite, 0.6 s before. The fall was in step already: flat by the sprite's frame 6 of 7.
+
+## Turn 1174 — The pistol held as in a shooter, and the Schmidt's steering in the headset
+
+- **Date:** 2027-01-01
+- **Area:** peds | input | cars
+- **Files:** `port/3D/models3d_draw.cpp`, `port/vr/vr_logic.*`, `port/vr/vr_play.cpp`, `port/tests/test_vr.cpp`, `tools/models/carsmith/interior.py`, `assets/models/cars/car_001.glb`, `car_036.glb`
+- **Verified:** hidden game: the pistol standing, firing, walking, running, looking up and down, aiming, in Vulkan and OpenGL; six other guns and the change to the pistol; the Schmidt's turn measured step by step at 5 angles and two speeds with the pretended headset. Not tried in a real headset.
+
+**Problem.** The user's remarks: the pistol in first person should be held more as in a shooter; the Schmidt is harder to drive in the headset than other cars.
+**Fix.** The pistol has its own place in the view, near and low on the right, with the forearms from the lower corners, also through the sights. The Schmidt's steering wheel has its own curve, and the driver sits right behind it.
+**Measured.** The Schmidt's turn a step at full speed, the wheel at 9 / 40 / 80 degrees: 0.0001 (at 8) / 0.0198 / 0.0740 before, 0.0019 / 0.0212 / 0.0584 now; the Romero 0.0006 / 0.0203 / 0.0467.
+
+## Turn 1175 — The armpit of a pedestrian who waves back
+
+- **Date:** 2027-01-01
+- **Area:** peds | vr
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `tools/models/pedshoulders.py` (new), `tools/models/blender/build_ped.py`, `assets/models/peds/ped_*.glb`
+- **Verified:** hidden game, a test body held in the wave, close up from up to five sides, some twenty looks on all four bodies; both hands up; walking and aiming a pistol and a shotgun beside the previous release; the hero at two steering wheels and looking down at himself in the pretended headset; pistol and shotgun in first person. Not tried in a real headset.
+
+**Problem.** The user's remark: in the headset a pedestrian who waves back tears his armpit.
+**Cause.** The rig turns the arm about a point at the very top of the shoulder, so a raised arm stood out over it, and the skin went over from the trunk to the arm within 9 cm, so it folded into itself. The woman's sports top also had scraps on the arm.
+**Fix.** A raised arm turns about the middle of the shoulder; the skin between the trunk and the arm goes half of the way; the weights are spread along the cloth, and a vest goes with the shirt under it. The wave itself has the elbow under the shoulder and the forearm up.
+**Left.** The player's gilet keeps its own armhole: with the arm held far out a small dark slit shows in front of it, as before.
+
+## Turn 1176 — Replays that keep everything the player does
+
+- **Date:** 2027-01-01
+- **Area:** replay | controls
+- **Files:** `port/src/step_input.cpp/.hpp` (new), `port/patches/InputRecorder_67F8B0.cpp.patch`, `port/src/playextras.cpp`, `twin_stick.cpp`, `shot3d.cpp`, `view.cpp`, `settings.cpp`, `game_hooks.cpp`, `frame_loop.cpp`, `gore.cpp`, `port/compat/src/pad.cpp`, `port/vr/vr_play.cpp`, `port/3D/frame3d.cpp/.hpp`, `tools/audit/replaycheck.py` (new)
+- **Verified:** games recorded and played again in a new process, every step's player, peds, cars and camera box compared: walking in the 3D view, from above and with TWIN STICK, aiming, the stick alone, the weapon wheel, the mouse, keys, nine guns in first person (OpenGL and Vulkan), a car with pedals and stick half-way in ORIGINAL and MODERN handling, and playback with other control and zoom options. 0 of 410-770 steps differ in each. Two demos of 1999 and a recording of turn 1175's build give the same pedestrians on the same steps in that build and in the new one. Not tried: a real gamepad, Windows, Android, a headset.
+
+**Problem.** Open item 48: a replay held the original's buttons only. A game played in the 3D view, with a stick pushed half-way or with a trigger pressed a little went out of step when it was played again, or the file was empty.
+**Fix.** A second file beside the replay (`test\replay.step`) has a sample a step of what the step reads: sticks, pedals, mouse, the view's direction, the point under the crosshair, the muzzle, the wheel's weapon. While a replay's step runs, the same functions give these values instead of the devices'. An empty recording now gets one record, so it can be read.
+**Limits.** Single player only. The window should have the same shape for playback, as the camera's box decides where traffic appears. A headset's hands are not recorded.
+
+## Turn 1177 — Vulkan beside OpenGL: where the pictures differ, and what one walk would save
+
+- **Date:** 2027-01-01
+- **Area:** vulkan | tools
+- **Files:** `port/3D/pass3d.cpp`
+- **Verified:** paused frames of both renderers at several places by day and at night; CPU times while moving, hidden game on an RX 9070 XT. Not measured on other cards.
+
+**Problem.** Open item 21: the renderers' pictures were further apart than their limits, and three passes still walked over the models by themselves.
+**Cause.** `glworld` and `glmodels` read a half-float target as bytes and gave a black picture: that was the whole of the 9-69/255. The rest by day is the bounced light traced with hardware rays, which only Vulkan has.
+**Fix.** `DumpWorldTarget` reads such a target as floats. With `REG2_3D_RAYS=0` the models are 0.21-1.37/255 apart (limit 1.6) and the finished pictures 0.24-1.02 (limit 3). With rays the finished pictures differ by 3.2-6.0 by day and 0.5 at night, as intended.
+**Walks.** Milliseconds of CPU a frame: far sun map at most 0.01, mirror 0.01-0.06 (0.18 at worst), near maps 0.12-0.27, lamps up to 0.08, colour 0.22-0.30. Joining the first two with the colour pass would win nothing, so they stay.
+
+## Turn 1178 — Pedestrians on ramps
+
+- **Date:** 2027-01-01
+- **Area:** peds
+- **Files:** `port/3D/models3d_draw.cpp`
+- **Verified:** four ramps of the third map, some twenty pedestrians on each: pictures from the side and the distance between every planted foot and its ground.
+
+**Problem.** Open item 52: only the player's own walk on ramps had been looked at. Beside a ramp a pedestrian's leg reached down over its edge, up to 66 cm from a ground it could not touch.
+**Fix.** A foot looks for ground at most 31 cm above or below the body (`kFootStep`), which has every slope and kerb in it. Feet more than 1 cm off their ground: at most 0.06 % of the measurements, the worst 7 cm.
+**Left.** On the ramps drawn as steps (turn 1007) feet stand on the plane through the steps' edges and so up to one step's height over the back of a tread. Putting them on the treads was tried and taken out: the depth buffer holds that plane, and it cut the soles off. It would take steps of real geometry.
+
+## Turn 1179 — The jump over a car from the player's own eyes
+
+- **Date:** 2027-01-01
+- **Area:** peds | weapons
+- **Files:** `port/3D/models3d_draw.cpp`
+- **Verified:** hidden game, the player jumping over a car in first person bare-handed and with nine weapons, before and after, looking ahead; bare hands and some of the guns also looking down and in Vulkan. Not tried in a headset, whose eyes do not go with the pose.
+
+**Problem.** The user's remark: in first person a jump over a car with a gun pushed the arm into the camera. With bare hands the shoulder and the collar filled the picture; with a submachine gun the forearm lay across it, and most weapons sank out of it until after the landing.
+**Cause.** `VaultAnim` lifts the pelvis by 66 cm and leans the trunk forward. The view does not follow that fast, so the eye was inside the body. The plain jump has kept the trunk still since turn 1161, the vault did not.
+**Fix.** Before the player's own eyes the vault moves the legs and bare arms only. The eye still goes up with the jump, and the third-person body jumps as before.

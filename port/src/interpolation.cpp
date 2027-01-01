@@ -9,6 +9,7 @@
 #include "Player.hpp"
 #include "sprite.hpp"
 #include "minimap.hpp"
+#include "../vr/vr_play.hpp"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +135,9 @@ std::vector<SavedPed> sSavedPeds;
 u32 sMoved;
 u32 sJumped;
 u32 sSnapped;
+// DrawnTurn: the car the player sits in, what this draw's whole number leaves out, and what the step before left over
+const Sprite* spOwnCar;
+f32 sOwnRest, sOwnLeftWas;
 s32 sSavedAt[kNumSprites]; // each sprite's index in sSaved, -1: none
 bool sOnOwner[kNumSprites]; // drawn on the car or ped it is on (ApplyAttached)
 bool sMeasure = getenv("GTA2_LOOP_TRACE") != NULL;
@@ -346,6 +350,10 @@ void ApplySprite(Sprite& sprite, const Pose& prev, f32 alpha)
     sprite.mZpos.mValue = Lerp(prev.mZ, cur.mZ, alpha);
     sprite.mRotation.rValue = static_cast<s16>(cur.mRot - turn + Lerp(0, turn, alpha));
     sprite.mRotation.Normalize();
+    if (&sprite == spOwnCar)
+    {
+        sOwnRest = turn * alpha - Lerp(0, turn, alpha) + sOwnLeftWas + (PortVRPlay::TurnLeft() - sOwnLeftWas) * alpha;
+    }
     const char_type layer = sprite.mZCol;
     sprite.InvalidateZColAndBBoxes();
     // Not under the layer the step gave it, raised to another sprite's (ResolveZOrder: a car's flames on a ramp)
@@ -655,6 +663,7 @@ void ApplyOffsets(f32 alpha)
 void Snapshot()
 {
     sSteps++;
+    sOwnLeftWas = PortVRPlay::TurnLeft();
     for (size_t i = 0; i < sOffsets.size();)
     {
         Offset& o = sOffsets[i];
@@ -867,6 +876,10 @@ void Apply(f32 alpha)
     memset(sOnOwner, 0, sizeof(sOnOwner));
     spAppliedCamera = NULL;
     sDrawTime = sSteps + static_cast<f64>(alpha);
+    const Player* pOwn = gGame_0x40 ? gGame_0x40->mLocalPlayer : NULL;
+    Car* pOwnCar = pOwn && pOwn->mPlayerPed ? pOwn->mPlayerPed->get_car() : NULL;
+    spOwnCar = pOwnCar ? pOwnCar->mCarSprite : NULL;
+    sOwnRest = 0.0f;
     if (!sValid || !gSpritePool || ViewCamera() != spCamera)
     {
         return;
@@ -1022,6 +1035,11 @@ void Restore()
         sSavedPeds[i].mpPed->mCam = sSavedPeds[i].mCam;
     }
     sSavedPeds.clear();
+}
+
+f32 DrawnTurn(const Sprite* pSprite)
+{
+    return pSprite->mRotation.rValue + (pSprite == spOwnCar ? sOwnRest : 0.0f);
 }
 
 bool Steered(const Sprite* pSprite)

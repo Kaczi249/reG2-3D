@@ -143,7 +143,9 @@ vec2 PostHeatOffset(vec2 uv, float z, out float heat)
     vec3 d = p - s.xyz;
     float horiz = 1.0 - smoothstep(0.30, 1.00, length(d.xy));
     float vert = smoothstep(-0.30, 0.40, d.z) * (1.0 - smoothstep(0.9, 2.4, d.z));
-    float h = s.w * horiz * vert;
+    // A fire right before the eye (the driver of a burning car) shook the whole cabin: the bend grows with one over the
+    // distance, and the cabin is no farther away than the fire.
+    float h = s.w * horiz * vert * smoothstep(0.7, 1.6, fz);
     if (h > best)
     {
       best = h;

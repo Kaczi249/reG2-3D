@@ -92,6 +92,8 @@ enum Id
     kLookAhead,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: the whole weather simulation on or off (port/src/weather.cpp)
     kWeather,
+    kWeatherKind, // turn 1156: the one weather that stays while DYNAMIC WEATHER is off
+    kWeatherFog,  // turn 1159: and its fog, percent
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot with CLASSIC controls
     kMouseAim,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, BLAST CLOUD (port/src/blastextras.cpp)
@@ -185,6 +187,14 @@ enum Id
     kVrLookedAt,
     // reG2-3D (PLAN-VR, turn 1124): where the headset sees the game from
     kVrView,
+    // reG2-3D (turn 1155): what is seen from above: the game's sprites or the 3D models
+    kTopDownLook,
+    // reG2-3D (PLAN-VR, turn 1164): the play about the steering wheel's middle
+    kVrWheelDead,
+    // reG2-3D (PLAN-VR, turn 1165): where the game's messages show in the first-person view
+    kVrMessages,
+    // reG2-3D (turn 1167): the eye views' effects as particles (port/3D/particles3d.hpp) or as the game's sprites
+    kParticleEffects,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -285,6 +295,8 @@ Id Requirement(Id id);
 // False while the setting's requirement is off: the menu shows it greyed and doesn't change it, and its
 // stored value is kept.
 bool Enabled(Id id);
+// Whether its row is on the page at all just now.
+bool Listed(Id id);
 // Changing the language reloads the text table and lays the frontend's or the HUD's texts out again.
 void Change(Id id, s32 delta);
 
@@ -297,6 +309,7 @@ bool AmbientOcclusion();
 bool FireEffects();
 // GUN EFFECTS: gun smoke after long bursts and spent casings (gun_fx.hpp).
 bool GunEffects();
+bool ParticleEffects(); // reG2-3D (turn 1167)
 // reG2-3D: MOTION BLUR in the 3D view (REG2_3D_NOMOTIONBLUR / REG2_3D_MOTIONBLUR still win over it).
 bool MotionBlur();
 // reG2-3D (port/3D/shader/post.frag.glsl, turn 586): the 3D view's post bloom level (the BLOOM option, 0..5) and
@@ -347,6 +360,8 @@ bool DamageFlash();
 // TWIN STICK alone, and HYBRID (keyboard and mouse: MOUSE AIM; gamepad: TWIN STICK, port/src/twin_stick.cpp).
 s32 ControlsMode();
 bool TwinStick();
+// CAMERA ZOOM, CAR ZOOM and CAR CAMERA, for a replay (step_input.hpp).
+void CameraOptions(s32* pZoom, s32* pCarZoom, s32* pCarCamera);
 // reG2-3D (turn 741): HYBRID controls (keyboard and mouse: MOUSE AIM; gamepad: TWIN STICK).
 bool Hybrid();
 // AIM CAMERA: with TWIN STICK, the view leads along the aim.
@@ -431,6 +446,10 @@ bool LookAhead();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER (weather.hpp): the whole weather simulation on or off (sun,
 // clouds, rain, thunderstorms, fog — all chosen and blended by the simulation itself).
 bool Weather();
+// The weather that stays while that is off: 0 a clear sky .. 6 a thunderstorm, the order of the simulation's stages.
+s32 WeatherKind();
+// And how much fog lies in it, 0..100.
+s32 WeatherFog();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS (blastextras.hpp): SCORCH MARKS on/off, the DEBRIS
 // amount (0 OFF, 1 FEW, 2 MANY) and the BLAST CLOUD style (0 OFF, 1 COLUMN, 2 MUSHROOM, 3 PLUME, 4 RANDOM).
 bool ScorchMarks();
@@ -476,11 +495,14 @@ bool VrCollision();
 bool VrBlows();
 s32 VrSteer();   // 0 the wheel in the hands, 1 the stick
 s32 VrWheelTurn(); // degrees from the middle to the stop
+s32 VrWheelDead(); // degrees about the middle that steer nothing
 s32 VrRumble();  // percent
 s32 VrHudSize(); // percent
 s32 VrHudAway(); // tenths of a metre
 s32 VrView(); // the headset's view: 0 from the eyes, 1 behind the back, 2 from above
 void SetVrView(s32 view);
+bool TopDownModels(); // the view from above shows the 3D models, not the game's sprites
+bool VrMessagesAhead(); // the first-person view's messages hang ahead of the player, not at the left wrist
 s32 VrLookedAt(); // the picture of what is looked at: 0 at the thing, 1 on the wrist, 2 off
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (pad_layout.hpp): 0 AUTO (the pad at hand), 1 XBOX,
 // 2 PLAYSTATION, 3 NINTENDO.

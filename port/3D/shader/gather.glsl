@@ -143,7 +143,7 @@ float GatherSunSeen(vec3 p)
 // How much of a lamp's light the haze along the ray sends to the eye: the falloff (1 - d^2/r^2)^2 has a closed
 // integral along a straight line, plus a tight core round the lamp itself. No march, so a lamp costs a few dozen
 // instructions and never bands.
-float GatherLampAir(vec3 toLamp, vec3 dir, float tMax, float radius)
+float GatherLampAir(vec3 toLamp, vec3 dir, float tMax, float radius, float dense)
 {
   float b = dot(toLamp, dir);
   float h2 = max(dot(toLamp, toLamp) - b * b, 0.0);
@@ -156,14 +156,16 @@ float GatherLampAir(vec3 toLamp, vec3 dir, float tMax, float radius)
   vec2 x = vec2(x0, x1);
   vec2 x3 = x * x * x;
   vec2 f = A * A * x - (2.0 / 3.0) * A * B * x3 + 0.2 * B * B * x3 * x * x;
-  float k = sqrt(h2 + 0.05);
+  // Turn 1162: the thicker the air, the wider and the duller the glow round the lamp, and the sooner it is lost.
+  float k = sqrt(h2 + 0.05 + 0.55 * dense);
   float core = (atan(x1 / k) - atan(x0 / k)) / k;
   // A street's worth of lamps seen end to end must not add up to a white sky: the far ones fade out.
-  return ((f.y - f.x) * 0.45 + core * 0.16 * A * A) * exp(-0.045 * max(b, 0.0));
+  return ((f.y - f.x) * 0.45 + core * (0.16 + 0.16 * dense) * A * A) * exp(-(0.045 + 0.05 * dense) * max(b, 0.0));
 }
 
 vec3 GatherLamps(vec3 dir, float tMax)
 {
+  float dense = SceneFogBlur();
   vec3 sum = vec3(0.0);
   int lightCount = uDynCount < kMaxDynLights ? uDynCount : kMaxDynLights;
   int groupCount = (lightCount + kDynLightGroup - 1) / kDynLightGroup;
@@ -205,7 +207,7 @@ vec3 GatherLamps(vec3 dir, float tMax)
         sum += uDynColourCeil[i].rgb * (haze * thick);
         continue;
       }
-      sum += uDynColourCeil[i].rgb * GatherLampAir(toLamp, dir, tMax, max(posRange.w, 1e-3));
+      sum += uDynColourCeil[i].rgb * GatherLampAir(toLamp, dir, tMax, max(posRange.w, 1e-3), dense);
     }
   }
   return sum;
@@ -215,7 +217,9 @@ vec3 GatherShafts(vec3 dir, float tMax, float sigma, float noise)
 {
   if (uShadowTexel <= 0.0 || uSunStrength <= 0.01 || uModern < 0.5) { return vec3(0.0); }
   // Forward scattering: the haze is bright towards the sun; from above the eye looks away from it.
-  const float g = 0.60;
+  // Turn 1159: a thick fog scatters the light many times over: it comes from all sides, and there is less of it.
+  float dense = smoothstep(0.010, 0.040, sigma);
+  float g = mix(0.60, 0.25, dense);
   float c = dot(dir, uSunDir);
   float phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5);
   phase = max(phase, uGatherAir.z > 0.5 ? 0.80 : 0.20);
@@ -230,10 +234,11 @@ vec3 GatherShafts(vec3 dir, float tMax, float sigma, float noise)
     vec3 p = uEye + dir * (t0 + dt * (float(i) + (noise + 0.5) / 16.0));
     float dtau = sigma * dt * min(exp(-0.30 * (p.z - 2.0)), 1.4);
     tau += dtau;
-    acc += GatherSunSeen(p) * dtau * exp(-tau);
+    acc += mix(GatherSunSeen(p), 0.65, 0.80 * dense) * dtau * exp(-tau); // turn 1162: the fog lights its own shadows
   }
   float cloud = SceneCloudShadow(uEye + dir * min(t1, 12.0), uSunDir, uCloudTime);
-  return uSunColour * (uSunStrength * cloud * phase * acc);
+  vec3 shafts = uSunColour * (uSunStrength * cloud * phase * acc);
+  return shafts / (1.0 + max(max(shafts.r, shafts.g), shafts.b) * 2.5 * dense);
 }
 
 vec3 GatherBloom(vec2 uv, float noise)
@@ -316,11 +321,12 @@ void Gather(vec2 uv, ivec2 px, out vec4 oSurface, out vec4 oAir)
   if (uGatherMix.z > 0.0) { air += GatherShafts(dir, dist, sigma, noise) * uGatherMix.z; }
   if (uGatherAir.x > 0.0) { 
     // Rolled off: many lamps over one another glow, they do not burn out.
-    vec3 glow = GatherLamps(dir, dist) * (sigma * uGatherAir.x);
+    vec3 glow = GatherLamps(dir, dist) * (min(sigma, 0.022) * uGatherAir.x); // a thicker fog hides as much of it as it lights
     air += glow / (1.0 + max(max(glow.r, glow.g), glow.b) * 1.6);
   }
   float left = 1.0;
-  float thick = max(uFogDensity - 0.0045, 0.0) * uGatherAir.y;
+  float thick = max(uFogDensity - 0.0045, 0.0);
+  thick = thick / (1.0 + 48.0 * thick) * uGatherAir.y; // turn 1159: however thick, the street is seen from above
   if (uGatherAir.z > 0.5 && thick > 0.0)
   {
     // The street's fog from above: SceneFog starts six cells from the eye, which from up here is the pavement. It
@@ -330,7 +336,7 @@ void Gather(vec2 uv, ivec2 px, out vec4 oSurface, out vec4 oAir)
     float n = SceneFogNoise(vec3(low * 0.42 + uCloudTime * vec2(0.30, 0.11), uCloudTime * 0.10)) * 0.6 +
               SceneFogNoise(vec3(high * 0.95 - uCloudTime * vec2(0.16, -0.23), 7.0 + uCloudTime * 0.13)) * 0.4;
     float tau = thick * 24.0 * exp(-0.38 * max(world.z - 2.0, 0.0)) * (0.20 + 1.70 * smoothstep(0.18, 0.82, n));
-    left = max(exp(-tau), 0.42);
+    left = max(exp(-tau), 0.50);
     air = air * (0.5 + 0.5 * left) + uSkyColour * (1.0 - left);
   }
   if (uGatherMix.w > 0.0) { air += GatherBloom(uv, noise) * uGatherMix.w; }

@@ -1089,9 +1089,12 @@ order before, after, after, before, on a quieter machine than the table above (m
    `PortVkModels` lists). Only then can `sUniformValues` and the capture copies go, and with them `sModelSkipGl`.
 4. Check after each step, day and night, a car and a pedestrian in view, and the OpenGL picture unchanged: the same
    paused frame before and after (`REG2_3D_NOPAUSESKIP=1`, `vkpost`; step 1: 0.003–0.034/255 with the switch flipped,
-   0.001–0.025 without). The old limits against OpenGL do not hold at these places, with or without step 1:
-   `vkmodels`/`glmodels` 9–69/255 (limit 1.6), `vkpost`/`glpost` 0.7–5.4/255 (limit 3, exceeded by day in the street
-   and under the bridge).
+   0.001–0.025 without). Against OpenGL compare with `REG2_3D_RAYS=0`, as only
+   Vulkan has the ray-traced bounce (turn 1177): `vkmodels`/`glmodels` 0.21–1.37/255 (limit 1.6), `vkpost`/`glpost`
+   0.24–1.02/255 (limit 3). With rays 3.2–6.0 by day. The 9–69/255 noted here before was a black `glmodels` picture.
+
+The mirror, the far sun map and the colour pass keep their own walks (turn 1177): the first two take 0.01–0.06 ms of CPU and
+at most 0.01 ms a frame, so joining them wins nothing.
 
 ## The light gather (turn 1004)
 

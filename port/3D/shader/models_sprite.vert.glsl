@@ -120,6 +120,14 @@ void main()
     vec4 layerPoint = ProjectWorld(vec3(w.x, w.y, uSpriteDepthZ), dirDepth);
     gl_Position.z = layerPoint.z * (gl_Position.w / layerPoint.w);
   }
+  // Below zero (turn 1164): the depth of a place that share of the way nearer to the eye, for a gun's aim dot. It lies on a
+  // surface, and its quad sank into a slanting one and into the bodies and cars it was on.
+  if (uShadowPass < 0.5 && uSpriteDepthZ < 0.0)
+  {
+    vec3 dirNearer;
+    vec4 nearer = ProjectWorld(mix(w, uEye, -uSpriteDepthZ), dirNearer);
+    gl_Position.z = nearer.z * (gl_Position.w / nearer.w);
+  }
 #ifdef REG2_VK_UNIFORMS
   gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
   // The shadow maps keep GL's Y (world.vert.glsl).

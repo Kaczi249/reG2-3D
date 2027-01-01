@@ -20,7 +20,10 @@ def rect(x0, y0, x1, y1, r=0.0):
 
 # ---------------------------------------------------------------- the phone (code_obj1 510..512)
 
-def phone():
+HOOK = (.076, .275, -.1238)      # the middle of the receiver on its hook in the headset (kReceiver in port/vr/vr_play.hpp)
+
+
+def phone(receiver=True):
     """The sprite from above is a U of the gang's colour open to the west, a beige payphone across it and, on top of
     the back third, the receiver: here that is the hood with a big receiver on it, and it lights up when it rings.
     `frame` and `handset` in a material's name take the sprite's own colours at run time (ObjSlot)."""
@@ -71,10 +74,47 @@ def phone():
     # the receiver on its hook, left of the panel, and its cord
     hz = zc - .116
     kit.box(m, steel, (cx - .012, cx + .006), (.232, .322), (hz - .034, hz + .034), .006)
+    if not receiver:
+        return m
     kit.pipe(m, hand, kit.curve([(cx - .018, .222, hz), (cx - .036, .245, hz), (cx - .038, .275, hz), (cx - .036, .306, hz), (cx - .018, .328, hz)], 12), .0115, 10)
     for y, d in ((.226, -.3), (.324, .3)):
         kit.turned(m, hand, (cx - .022, y, hz), (1, d * .4, 0), [(0, -.013), (.017, -.011), (.019, -.002), (.016, .008), (0, .009)], 12)
     kit.pipe(m, keys, kit.curve([(cx - .026, .213, hz), (cx - .03, .16, hz + .012), (cx - .02, .128, hz + .05), (cx + .004, .15, hz + .08), (cx + .034, .185, hz + .07)], 18), .0045, 6)
+    return m
+
+
+def phone_headset():
+    """The same booth for the player in it: its hook is empty, the receiver is `receiver`, of a real one's size."""
+    m = phone(False)
+    steel, keys = colour("booth_steel", 128, 132, 136), colour("booth_keys", 92, 88, 84)
+    x, y, z = HOOK
+    for s in (-1, 1):                                                    # the cradle the two cups lie on
+        kit.box(m, steel, (x + .003, x + .012), (y + s * .024 - .003, y + s * .024 + .003), (z - .011, z + .011), .001)
+        kit.box(m, steel, (x - .009, x + .010), (y + s * .024 - .0125 - .002, y + s * .024 - .0125), (z - .008, z + .008), .0008)
+    kit.turned(m, keys, (x + .012, y - .052, z), (-1, 0, 0), [(0, 0), (.006, 0), (.005, .008), (0, .009)], 10)      # where the cord comes out
+    return m
+
+
+def receiver():
+    """A telephone's receiver, 24 cm: upright round the middle of its handle, the ear's end up, the cups to +x."""
+    hand, dark = colour("booth_handset", 206, 189, 173), colour("booth_dark", 16, 24, 40)
+    m = core.Mesh()
+    kit.pipe(m, hand, kit.curve([(.0035, -.0245, 0), (.0008, -.016, 0), (0, 0, 0), (.0008, .016, 0), (.0035, .0245, 0)], 16), .0036, 14, ry=.0030)
+    for s in (-1, 1):
+        at, way = (.0035, s * .0235, 0), (1, -s * .16, 0)
+        kit.turned(m, hand, at, way, [(0, -.0045), (.0045, -.0040), (.0066, -.0015), (.0074, .0025), (.0070, .0055), (.0060, .0062), (0, .0062)], 24)
+        kit.turned(m, dark, at, way, [(.0050, .0060), (.0046, .0066), (0, .0064)], 20)
+    kit.turned(m, dark, (.0035, -.0300, 0), (0, -1, 0), [(0, -.002), (.0016, -.002), (.0014, .003), (0, .003)], 10)
+    return m
+
+
+def cord_link():
+    """A short piece of the receiver's cord along -z, laid end to end from the box to the hand (frame3d.cpp, AddCord)."""
+    keys = colour("booth_keys", 92, 88, 84)
+    m = core.Mesh()
+    kit.pipe(m, keys, [(0, 0, .0065), (0, 0, -.0065)], .0013, 8)
+    for z in (-.0045, -.0015, .0015, .0045):                             # its coils
+        kit.turned(m, keys, (0, 0, z), (0, 0, 1), [(.0010, -.0011), (.0021, 0), (.0010, .0011)], 8)
     return m
 
 
@@ -320,5 +360,5 @@ def crane_mast():
     return m
 
 
-MODELS = {"obj_0": phone, "obj_2": bollard, "obj_3": cone, "obj_53": cone_down, "obj_21": roadblock, "obj_137": crane_mast,
+MODELS = {"obj_0": phone, "obj_400": phone_headset, "obj_401": lambda: kit.moved(receiver(), shift=HOOK), "obj_402": cord_link, "obj_2": bollard, "obj_3": cone, "obj_53": cone_down, "obj_21": roadblock, "obj_137": crane_mast,
           "obj_142": crusher_ram, "obj_150": crusher_base, "obj_170": traffic_light, "obj_255": traffic_lamp}

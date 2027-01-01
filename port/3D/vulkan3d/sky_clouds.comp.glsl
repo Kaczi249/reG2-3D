@@ -5,6 +5,7 @@
 #define REG2_SKY_PART 1
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D oClouds;
+layout(set = 0, binding = 3) uniform sampler2D uSceneDepth; // the opaque world's, R32_SFLOAT (turn 1154)
 vec2 vUv;
 vec4 oColour;
 #define REG2_SKY_FRAGCOORD (vec2(gl_GlobalInvocationID.xy) + 0.5)

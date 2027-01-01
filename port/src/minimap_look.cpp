@@ -5,6 +5,7 @@
 #if defined(GTA2_PORT_SDL)
 #include "settings.hpp"
 #include "map_0x370.hpp"
+#include "winmain.hpp"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <string.h>
@@ -779,6 +780,36 @@ void DrawScanlines(const View& v, f32 strength)
     port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv.data(), colours.data(), count);
 }
 } // namespace
+
+const u8* GroundKinds()
+{
+    static std::vector<u8> sKinds;
+    static u32 sFrom = 0;
+    const Picture& map = sPictures[kMapSlot][0];
+    if (map.mPixels.empty() || IsNetworkGame())
+    {
+        return NULL;
+    }
+    if (sFrom != map.mVersion || sKinds.empty())
+    {
+        sFrom = map.mVersion;
+        const std::vector<s8> street = StreetLevels();
+        sKinds.resize(kMapBlocks * kMapBlocks);
+        for (s32 b = 0; b < kMapBlocks * kMapBlocks; b++)
+        {
+            const Ground ground = GroundAt(b % kMapBlocks, b / kMapBlocks, street[b]);
+            sKinds[b] = ground == kRoad || ground == kRail ? 1 : (ground == kRoof ? 2 : (ground == kSea ? 3 : 0));
+        }
+        // A single block of something else in a road (a drain, a strip of paint) is the road's.
+        const std::vector<u8> was = sKinds;
+        for (s32 b = kMapBlocks; b < kMapBlocks * (kMapBlocks - 1); b++)
+        {
+            const s32 roads = (was[b - 1] == 1) + (was[b + 1] == 1) + (was[b - kMapBlocks] == 1) + (was[b + kMapBlocks] == 1);
+            sKinds[b] = was[b] != 3 && roads >= 3 ? 1 : was[b];
+        }
+    }
+    return &sKinds[0];
+}
 
 void ReadyGlass(Slot frame, f32 inset)
 {

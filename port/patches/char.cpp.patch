@@ -1,0 +1,38 @@
+1. Not a fix, a rule of the headset's own (PLAN-VR, asked for by the owner): Char::PhoneTouched() answered a phone as soon as
+  the player walked into its booth. A player whose hands are in the game takes the receiver off its hook, and the phone is
+  answered when it is at his ear (PortVRPlay::AnswersByHand, vr_play.cpp ForReceivers). Without a headset, seen from outside,
+  in a network game and in a replay nothing changes.
+2. Char::CanReachTile() did not set its result on one of the four diagonals, right and down (x + 1, y + 1): bRes_2 is set,
+  bRes_1 is returned. In the original both live in one register, which holds 1 there (9.6f 0x492619, "mov bl, 1"); any
+  other compiler may return what it likes, and clang's build said "blocked" each time. A pedestrian who crossed the
+  corner of a block that way took a detour round nothing. In the opening of the Residential District (ste.scr) the
+  Redneck went round the parked car that way instead of up to it, and the Zaibatsu Z-Type did not come back for him.
+
+--- a/Source/char.cpp
++++ b/Source/char.cpp
+@@ -12,6 +12,7 @@
+ #include "../port/src/twin_stick.hpp"
+ // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+ #include "../port/src/playextras.hpp"
++#include "../port/vr/vr_play.hpp" // reG2-3D (PLAN-VR)
+ #endif
+ #include "CarAI.hpp"
+ #include "CarPhysics.hpp"
+@@ -4535,6 +4536,7 @@
+                 }
+                 else
+                 {
++                    bRes_1 = true; // reG2-3D: never set on this way (the patch's notes, 2)
+                     mSpritePtr->mXy.x.add_one();
+                     if (!Char::CanReachTile(xpos, ypos))
+                     {
+@@ -6535,7 +6537,8 @@
+ bool Char::PhoneTouched(Object* pObject)
+ {
+     Ped* pPed = mpPed;
+-    if (pPed->mPlayer)
++    // reG2-3D (PLAN-VR): with hands of his own he takes the receiver off the hook
++    if (pPed->mPlayer && !PortVRPlay::AnswersByHand(pPed))
+     {
+         return gScriptManager->AnswerPhone(pPed->get_id(), pObject->mId);
+     }

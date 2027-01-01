@@ -17,7 +17,7 @@ namespace PortPlayExtras
 // ANALOGUE WALK with the CLASSIC controls, in the input word: the first bit above the original's 22 (input_bits.hpp).
 // Set, the player goes at a walk while FORWARD or BACKWARD is held, else he runs. A replay's records carry its changes
 // (port/patches/InputRecorder_67F8B0.cpp.patch), a network game's commands the bit (port/net/core/protocol.hpp).
-// The 3D view's and TWIN STICK's walk is not in the word at all, its pace neither.
+// The 3D view's and TWIN STICK's walk is not in the word: a replay has it in its second file (step_input.hpp).
 const u32 kWalkInput = 0x400000;
 // The other things of the port that move the player or his car, for a replay's records (single player: they are off in a
 // network game): the SPRINT key, and whether JUMP ASSIST and VEHICLE HANDLING: MODERN are on.
@@ -31,9 +31,11 @@ u32 StickWalk(u32 controls);
 u32 LiveInputs(u32 controls);
 // The input recorder, every step: this step's extra inputs, the player's or the replay's. Gives those of the input word.
 u32 SetStep(u32 extras);
+// Them, as set.
+u32 Step();
 // VEHICLE HANDLING: MODERN drives this step.
 bool ModernHandling();
-// Player::SetInputs: takes the bit out of the word (the game never sees it) and keeps it for this step.
+// Player::SetInputs: gives the word to the recording or takes the replay's (step_input.hpp), takes the bit out of the word (the game never sees it) and keeps it for this step.
 u32 TakeWalk(const Player* pPlayer, u32 inputs);
 // A level starts: the stamina is full, and no car is driven yet.
 void Start();

@@ -153,6 +153,9 @@ struct WorldParams
     unsigned long long mMirrorImage;
     int mEye;
     int mEyeBlur; // PortPass3D::SetEyeBlur
+    // What the headset shows of the eye's picture: left, top, right and bottom as shares of it, the first row on top
+    // (turn 1165). Outside it nothing is drawn. All zero: the whole picture.
+    float mEyePart[4];
 };
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file
@@ -180,6 +183,9 @@ bool SharedFrameWritten();
 // was pending. The frame path defers its picture shot so the next frame's composite waits here instead of the frame
 // stalling on the GPU.
 bool WaitDeferredShot();
+// Once a headset's frame, after its second eye (turn 1165): what the last finished frame cost the card, in milliseconds (0:
+// not known yet), and how long the processor stood waiting for the card since the last call.
+float EyeFrameMs(float* pWaitedMs);
 // The temporal anti-aliasing could not be built on this device.
 bool TaaRefused();
 // Renders the shot and reads the colour image back: to a PNG when pPngPath names one, and/or as raw RGBA8 rows

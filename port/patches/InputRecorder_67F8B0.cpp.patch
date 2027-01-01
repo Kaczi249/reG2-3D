@@ -7,13 +7,18 @@ bits go into the records as they change, in the same record as the step's other 
 flag in the header, which the original leaves 0, says that a file has them. Without them a replay was played at a run, with
 no sprint and with the original's handling, and went out of step.
 
+What the buttons cannot say (the 3D view's and TWIN STICK's walk, the pedals' travel, the aim) is in a second file, a sample a
+step (port/src/step_input.hpp). A replay that has one is played from it, to its last step; the records stay beside it as they were.
+A game played without a single button gets one record that presses nothing, or its file could not be read.
+
 --- a/Source/InputRecorder_67F8B0.cpp
 +++ b/Source/InputRecorder_67F8B0.cpp
-@@ -18,12 +18,21 @@
+@@ -18,12 +18,22 @@
  #if defined(GTA2_PORT)
  #include "../port/src/net_hooks.hpp" // gPortServer
  #include "winmain.hpp" // bStartNetworkGame
 +#include "../port/src/playextras.hpp" // kExtraInputs
++#include "../port/src/step_input.hpp"
  
  bool port_ControlHeld(int control); // compat/src/pad.cpp
  #endif
@@ -22,7 +27,7 @@ no sprint and with the original's handling, and went out of step.
  
 +// The port's own controls in a recording (PortPlayExtras::kExtraInputs): a record with one's bit turns it on or off, as
 +// the original's controls' bits do theirs. Only a file whose header says so (kExtraFlag) has them, '1' ANALOGUE WALK
-+// alone, '2' all of them: an older one, the original's and the demos play as they were made.
++// alone, '2' all of them, '3' a second file beside them that has every step whole (port/src/step_input.hpp): an older one, the original's and the demos play as they were made.
 +static const s32 kExtraFlag = 31; // ReplayHeader::mFlags, the first the original leaves 0
 +static u32 sExtrasRecorded; // those the replay playing has
 +static u32 sExtras; // those on now, from the player or the replay
@@ -31,25 +36,50 @@ no sprint and with the original's handling, and went out of step.
  extern DIDATAFORMAT gInputDeviceFormat_601A6C;
  
  EXTERN_GLOBAL_ARRAY(wchar_t, tmpBuff, 640);
-@@ -820,6 +829,7 @@
+@@ -726,6 +736,19 @@
+ MATCH_FUNC(0x4cded0)
+ void InputRecorder_67F8B0::SaveReplay()
+ {
++    PortStepInput::Flush();
++    if (bDo_release_replay && mReplayState == Live_0 && mRecBufIdx == 0)
++    {
++        // Port: played without a button, by the stick alone. A replay file with no record at all cannot be read: one that
++        // presses nothing.
++        memset(&mRecBuff[0], 0, sizeof(mRecBuff[0]));
++        mRecBufIdx = 1;
++        if (bConstant_replay_save == 1)
++        {
++            size_t one = sizeof(InputRecord);
++            File::AppendBufferToFile("test\\replay.rep", mRecBuff, &one);
++        }
++    }
+     if (bConstant_replay_save != 1 && bDo_release_replay && mReplayState != Disabled_2 && mRecBufIdx > 0 &&
+         !IsPlayingBack())
+     {
+@@ -820,9 +843,11 @@
      header.mFlags[28] = bDo_police_1 ? '1' : '0';
      header.mFlags[29] = bDo_police_2 ? '1' : '0';
      header.mFlags[30] = bDo_police_3 ? '1' : '0';
-+    header.mFlags[kExtraFlag] = '2';
++    header.mFlags[kExtraFlag] = PortStepInput::kFlag;
  
      size_t header_size = sizeof(header);
      File::AppendBufferToFile("test\\replay.rep", &header, &header_size);
-@@ -831,6 +841,9 @@
++    PortStepInput::StartFile(header);
+ }
+ 
+ MATCH_FUNC(0x4ce380)
+@@ -831,6 +856,10 @@
      u32 header_size = sizeof(ReplayHeader);
      ReplayHeader header;
      File::Global_Read(&header, header_size);
-+    sExtrasRecorded = header.mFlags[kExtraFlag] == '2' ? PortPlayExtras::kExtraInputs
++    PortStepInput::StartReplay(header);
++    sExtrasRecorded = header.mFlags[kExtraFlag] == '2' || header.mFlags[kExtraFlag] == PortStepInput::kFlag ? PortPlayExtras::kExtraInputs
 +        : header.mFlags[kExtraFlag] == '1'             ? PortPlayExtras::kWalkInput
 +                                                       : 0;
  
      if (!bIgnore_replay_header)
      {
-@@ -935,7 +948,12 @@
+@@ -935,7 +964,12 @@
      this->mInputMasks[10] = input_bit::Special2;
      this->mInputMasks[11] = input_bit::Special3;
      this->mInputBits = 0;
@@ -62,23 +92,61 @@ no sprint and with the original's handling, and went out of step.
      gInputDevices->input_devices_init(hInstance);
      memset(this->mRecBuff, 0, sizeof(this->mRecBuff));
      this->mRecBufIdx = 0;
-@@ -975,6 +993,7 @@
+@@ -975,6 +1009,8 @@
      mInputMasks[10] = input_bit::Special2;
      mInputMasks[11] = input_bit::Special3;
      mInputBits = 0;
 +    sExtras = sExtrasChanged = 0;
++    PortStepInput::StartLive();
      mReplayState = Live_0;
  
      gInputDevices = new InputDevices();
-@@ -1081,6 +1100,7 @@
-             if (static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
+@@ -1043,6 +1079,7 @@
+     if ((*input_bits & 0xFFFFF000) == 0x37000)
+     {
+         mReplayState = Live_0;
++        PortStepInput::TakeOver();
+ 
+         if (bDo_release_replay)
+         {
+@@ -1078,9 +1115,35 @@
+     switch (replay_state)
+     {
+         case Playback_1:
+-            if (static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
++            if (PortStepInput::Loaded())
++            {
++                // Port: the steps are played from the second file (Player::SetInputs). The records only keep pace, for a
++                // player who takes over.
++                while (mRecBufIdx < static_cast<u32>(mUsedRecsCount) &&
++                       static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
++                {
++                    mRecBufIdx++;
++                }
++                if (!PortStepInput::More())
++                {
++                    mInputBits = 0;
++                    PortStepInput::TakeOver();
++                    if (bDo_exit_after_replay)
++                    {
++                        gGame_0x40->ExitGameNoBonus(0, GameExitType::CloseGameImmediately_1);
++                    }
++                    else if (bDo_release_replay)
++                    {
++                        File::CreateEmptyFile("test\\replay.rep");
++                        InputRecorder_67F8B0::AppendReplayHeader();
++                    }
++                    mReplayState = Live_0;
++                }
++            }
++            else if (static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
              {
                  inputs = mRecBuff[mRecBufIdx].mInputs;
 +                sExtras ^= inputs & sExtrasRecorded;
                  mRecBufIdx++;
                  if (mRecBufIdx >= static_cast<u32>(mUsedRecsCount))
                  {
-@@ -1105,7 +1125,7 @@
+@@ -1105,7 +1168,7 @@
                  }
                  else
                  {
@@ -87,7 +155,7 @@ no sprint and with the original's handling, and went out of step.
                  }
                  InputRecorder_67F8B0::modify_inputs(inputs);
              }
-@@ -1127,6 +1147,7 @@
+@@ -1127,6 +1190,7 @@
              if (static_cast<u32>(gpRng->get_cur_rng()) >= static_cast<u32>(mRecBuff[mRecBufIdx].mRngIdx))
              {
                  inputs = mRecBuff[mRecBufIdx].mInputs;
@@ -95,7 +163,7 @@ no sprint and with the original's handling, and went out of step.
                  mRecBufIdx++;
                  if (mRecBufIdx >= static_cast<u32>(mUsedRecsCount))
                  {
-@@ -1139,7 +1160,7 @@
+@@ -1139,7 +1203,7 @@
                  }
                  else
                  {
@@ -104,7 +172,7 @@ no sprint and with the original's handling, and went out of step.
                  }
                  InputRecorder_67F8B0::modify_inputs(inputs);
              }
-@@ -1167,6 +1188,9 @@
+@@ -1167,6 +1231,9 @@
                  if (!gGame_0x40->IsPaused())
                  {
                      gInputDevices->read_input_device(reinterpret_cast<s32*>(control_status), true);
@@ -114,7 +182,7 @@ no sprint and with the original's handling, and went out of step.
                      InputRecorder_67F8B0::save_replay_inputs(*control_status, saved_input);
                  }
                  else
-@@ -1184,6 +1208,7 @@
+@@ -1184,6 +1251,7 @@
              {
                  // Port: without the window's focus nothing is held: the player walked, drove or fired on by himself. The
                  // bits stay for its return, which drops those let go meanwhile (flush_keyboard_and_gamepad).
@@ -122,7 +190,7 @@ no sprint and with the original's handling, and went out of step.
                  return 0;
              }
  #endif
-@@ -1198,14 +1223,14 @@
+@@ -1198,14 +1266,14 @@
              gWarningLog.Write(gTmpBuffer);
          }
      }

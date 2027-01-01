@@ -323,6 +323,403 @@ float CoatNoise(vec3 p)
 }
 #endif
 
+// ---- turn 1166: the picture tubes in the cars (tools/models/carsmith/tubes.py) ----
+// But for the streets nothing is stored: the picture is worked out here from the car's own numbers, so every car on the street shows its own
+// speed. p runs over the picture in its own heights: x 0 .. ref, y 0 .. 1 downwards; ref is the width the picture was drawn for
+// and a glass of another shape (its aspect) shows it whole, with dark margins. gCrtSoft is a pixel's size there.
+float gCrtSoft;
+float CrtFill(float d) { return 1.0 - smoothstep(-gCrtSoft, gCrtSoft, d); }
+float CrtBox(vec2 p, vec2 a, vec2 b)
+{
+  vec2 q = abs(p - 0.5 * (a + b)) - 0.5 * (b - a);
+  return CrtFill(max(q.x, q.y));
+}
+float CrtLine(vec2 p, vec2 a, vec2 b, float r)
+{
+  vec2 d = b - a;
+  return CrtFill(length(p - a - d * clamp(dot(p - a, d) / max(dot(d, d), 1e-6), 0.0, 1.0)) - r);
+}
+// A letter of 5 by 6 dots, a bit each from its upper left; q in dots.
+float CrtGlyph(int bits, vec2 q)
+{
+  if (q.x < 0.0 || q.y < 0.0 || q.x >= 5.0 || q.y >= 6.0) { return 0.0; }
+  int at = 29 - (int(q.y) * 5 + int(q.x));
+  return float((bits >> at) & 1);
+}
+int CrtDigitDots(int d)
+{
+  if (d == 0) { return 490399278; }
+  if (d == 1) { return 146935950; }
+  if (d == 2) { return 1008157215; }
+  if (d == 3) { return 1008141374; }
+  if (d == 4) { return 623872066; }
+  if (d == 5) { return 1057948734; }
+  if (d == 6) { return 487540270; }
+  if (d == 7) { return 1041305732; }
+  if (d == 8) { return 488064558; }
+  return 488160302;
+}
+// A digit of seven bars, a unit high and 0.56 wide. The bars that are off stay as a trace, as on a real tube.
+float CrtDigit(int d, vec2 q)
+{
+  if (q.x < -0.1 || q.x > 0.66 || q.y < -0.1 || q.y > 1.1) { return 0.0; }
+  int on = d == 0 ? 119 : d == 1 ? 36 : d == 2 ? 93 : d == 3 ? 109 : d == 4 ? 46 : d == 5 ? 107 : d == 6 ? 123 : d == 7 ? 37 : d == 8 ? 127 : 111;
+  float lit = 0.0;
+  for (int k = 0; k < 7; k++)
+  {
+    vec2 a, b;
+    if (k == 0) { a = vec2(0.09, 0.0); b = vec2(0.47, 0.0); }
+    else if (k == 1) { a = vec2(0.0, 0.09); b = vec2(0.0, 0.41); }
+    else if (k == 2) { a = vec2(0.56, 0.09); b = vec2(0.56, 0.41); }
+    else if (k == 3) { a = vec2(0.09, 0.5); b = vec2(0.47, 0.5); }
+    else if (k == 4) { a = vec2(0.0, 0.59); b = vec2(0.0, 0.91); }
+    else if (k == 5) { a = vec2(0.56, 0.59); b = vec2(0.56, 0.91); }
+    else { a = vec2(0.09, 1.0); b = vec2(0.47, 1.0); }
+    float bar = CrtLine(q - vec2(0.0), a, b, 0.064);
+    lit = max(lit, bar * (((on >> k) & 1) == 1 ? 1.0 : 0.07));
+  }
+  return lit;
+}
+// Three digits, `at` their upper left, `high` their height; leading noughts are dark.
+float CrtNumber(float value, vec2 p, vec2 at, float high)
+{
+  int v = clamp(int(value + 0.5), 0, 999);
+  vec2 q = (p - at) / high;
+  float soft = gCrtSoft, lit = 0.0;
+  gCrtSoft /= high;
+  if (v >= 100) { lit += CrtDigit(v / 100, q); }
+  if (v >= 10) { lit += CrtDigit((v / 10) % 10, q - vec2(0.80, 0.0)); }
+  lit += CrtDigit(v % 10, q - vec2(1.60, 0.0));
+  gCrtSoft = soft;
+  return lit;
+}
+float CrtNoise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+// The letter of a quarter of the compass: 0 north, 1 east and on.
+int CrtQuarter(int k) { return k == 0 ? 597347889 : (k == 1 ? 1057964575 : (k == 2 ? 520553534 : 588961649)); }
+
+// A letter by its number: 1 A .. 26 Z, 27 nought .. 36 nine, 37 a point, 38 a dash.
+int CrtLetter(int c)
+{
+  if (c == 1) { return 488177201; }
+  if (c == 2) { return 1025459774; }
+  if (c == 3) { return 520634895; }
+  if (c == 4) { return 1025033790; }
+  if (c == 5) { return 1057964575; }
+  if (c == 6) { return 1057964560; }
+  if (c == 7) { return 520865327; }
+  if (c == 8) { return 589284913; }
+  if (c == 9) { return 474091662; }
+  if (c == 11) { return 590236209; }
+  if (c == 12) { return 554189343; }
+  if (c == 13) { return 599447089; }
+  if (c == 14) { return 597347889; }
+  if (c == 15) { return 488162862; }
+  if (c == 16) { return 1025458704; }
+  if (c == 18) { return 1025460785; }
+  if (c == 19) { return 520553534; }
+  if (c == 20) { return 1044516996; }
+  if (c == 21) { return 588826158; }
+  if (c == 22) { return 588818756; }
+  if (c == 24) { return 581046609; }
+  if (c == 25) { return 581046404; }
+  if (c == 26) { return 1042424351; }
+  if (c == 27) { return 490399278; }
+  if (c == 28) { return 146935950; }
+  if (c == 30) { return 1008141374; }
+  if (c == 34) { return 1041305732; }
+  if (c == 37) { return 396; }
+  if (c == 38) { return 458752; }
+  return 0;
+}
+// The name of a radio station (pause_menu.cpp, kStations; 0 none, 12 MIXTAPE, 13 RADIO OFF), five letters to a number,
+// across the top of the radio's picture.
+float CrtStation(int n, vec2 p)
+{
+  ivec3 w = ivec3(0);
+  int count = 1;
+  if (n == 0) { w = ivec3(238814409, 121115392, 0); count = 9; }
+  else if (n == 1) { w = ivec3(135532800, 302269007, 0); count = 10; }
+  else if (n == 2) { w = ivec3(305935059, 335880210, 17863616); count = 14; }
+  else if (n == 3) { w = ivec3(189290112, 0, 0); count = 4; }
+  else if (n == 4) { w = ivec3(205414793, 1626112, 0); count = 8; }
+  else if (n == 5) { w = ivec3(106251602, 251683648, 0); count = 9; }
+  else if (n == 6) { w = ivec3(106225741, 151020352, 0); count = 9; }
+  else if (n == 7) { w = ivec3(203768329, 355729805, 0); count = 10; }
+  else if (n == 8) { w = ivec3(186966464, 477739362, 0); count = 10; }
+  else if (n == 9) { w = ivec3(256693203, 155976077, 0); count = 10; }
+  else if (n == 10) { w = ivec3(135533957, 238129170, 17863616); count = 14; }
+  else if (n == 11) { w = ivec3(186393088, 0, 0); count = 4; }
+  else if (n == 12) { w = ivec3(220562689, 269746176, 0); count = 7; }
+  else if (n == 13) { w = ivec3(302269007, 3957120, 0); count = 9; }
+  float dot0 = min(0.026, 1.40 / float(6 * count - 1));
+  vec2 q = (p - vec2(0.1045, 0.20 - 3.0 * dot0)) / dot0;
+  int k = int(floor(q.x / 6.0));
+  if (q.x < 0.0 || k >= count) { return 0.0; }
+  int five = k < 5 ? w.x : (k < 10 ? w.y : w.z);
+  return CrtGlyph(CrtLetter((five >> (6 * (4 - k % 5))) & 63), q - vec2(6.0 * float(k), 0.0));
+}
+// A place of the level out of one number: sixteenths of a cell, twelve bits each way.
+vec2 CrtPlace(float code)
+{
+  float x = floor(code / 4096.0);
+  return vec2(x, code - x * 4096.0) / 16.0;
+}
+// The streets round the car (radar3d.cpp, Navigation): road, house, water and the way to go. The picture goes round on itself
+// every 64 cells, so the four texels are read and mixed here.
+vec4 CrtStreets(vec2 at)
+{
+  vec2 c = floor(at - 0.5), f = at - 0.5 - c;
+  ivec2 a = ivec2(c) & 63, b = (ivec2(c) + 1) & 63;
+  return mix(mix(texelFetch(uSheet, a, 0), texelFetch(uSheet, ivec2(b.x, a.y), 0), f.x),
+             mix(texelFetch(uSheet, ivec2(a.x, b.y), 0), texelFetch(uSheet, b, 0), f.x), f.y);
+}
+
+// power: how far the tube has warmed up. A line across the middle first, which then opens into the picture.
+vec3 Crt(vec2 uv, vec3 tone, float power)
+{
+  float speed = uPaint.x, heading = floor(uPaint.y), whole = min(1.0, fract(uPaint.y) / 0.98), clock = uPaint.z;
+  int page = int(uMatKind - 10.0);
+  float aspect = fract(uMatKind) * 10.0;
+  float ref = page == 0 ? 1.364 : (page == 2 ? 1.609 : (page == 3 ? 1.786 : (page == 7 ? 1.60 : (page == 8 ? 0.676 : (page == 9 ? 1.60 : (page == 6 ? 1.30 : 1.0))))));
+  float pixel = fwidth(uv.y);
+  float line = smoothstep(0.0, 0.30, power), open = max(smoothstep(0.25, 0.85, power), 0.012);
+  vec2 face = uv;
+  uv.y = (uv.y - 0.5) / open + 0.5;
+  if (uv.y < 0.0 || uv.y > 1.0 || abs(uv.x - 0.5) > 0.5 * line) { return tone * 0.03 * power; }
+  float hurt = smoothstep(0.55, 0.05, whole);
+  // A damaged car's set: the lines slip sideways in bands, the picture rolls now and then.
+  float beat = floor(clock * 11.0);
+  float slip = step(0.80 - 0.25 * hurt, CrtNoise(vec2(floor(uv.y * 14.0), beat))) * hurt;
+  vec2 at = uv;
+  at.x += slip * (CrtNoise(vec2(beat, floor(uv.y * 14.0))) - 0.5) * 0.24;
+  at.y = fract(at.y + step(0.93, CrtNoise(vec2(floor(clock * 2.0), 3.0))) * hurt * fract(clock * 2.0));
+  float fit = max(ref / aspect, 1.0);
+  vec2 p = vec2((at.x - 0.5) * aspect * fit + 0.5 * ref, (at.y - 0.5) * fit + 0.5);
+  gCrtSoft = clamp(0.7 * pixel * fit, 0.004, 0.08);
+  float ink = 0.0, dim = 0.0;
+  bool blink = fract(clock * 1.5) < 0.6;
+  if (page == 0)
+  {
+    // The terminal: the speed large, the car's state as a row of blocks under it.
+    ink += CrtGlyph(520553534, (p - vec2(0.0900, 0.1000)) / 0.0180) + CrtGlyph(1025458704, (p - vec2(0.1980, 0.1000)) / 0.0180) + CrtGlyph(1057964575, (p - vec2(0.3060, 0.1000)) / 0.0180) + CrtGlyph(1057964575, (p - vec2(0.4140, 0.1000)) / 0.0180) + CrtGlyph(1025033790, (p - vec2(0.5220, 0.1000)) / 0.0180);
+    ink += (blink ? 1.0 : 0.0) * CrtBox(p, vec2(1.18, 0.10), vec2(1.235, 0.208));
+    ink += CrtBox(p, vec2(0.09, 0.245), vec2(1.27, 0.254)) * 0.6;
+    ink += CrtNumber(speed, p, vec2(0.12, 0.335), 0.35);
+    ink += CrtGlyph(590236209, (p - vec2(0.9300, 0.6000)) / 0.0165) + CrtGlyph(599447089, (p - vec2(1.0290, 0.6000)) / 0.0165) + CrtGlyph(35787024, (p - vec2(1.1280, 0.6000)) / 0.0165) + CrtGlyph(589284913, (p - vec2(1.2270, 0.6000)) / 0.0165);
+    ink += CrtGlyph(589284913, (p - vec2(0.0900, 0.8000)) / 0.0125) + CrtGlyph(588826158, (p - vec2(0.1650, 0.8000)) / 0.0125) + CrtGlyph(554189343, (p - vec2(0.2400, 0.8000)) / 0.0125) + CrtGlyph(554189343, (p - vec2(0.3150, 0.8000)) / 0.0125);
+    float cell = (p.x - 0.42) / 0.082;
+    float block = CrtBox(vec2(fract(cell) * 0.082, p.y), vec2(0.010, 0.80), vec2(0.072, 0.905)) * step(0.0, cell) * step(cell, 10.0);
+    ink += block * (floor(cell) < whole * 10.0 - 0.05 ? (whole < 0.35 && !blink ? 0.2 : 0.9) : 0.12);
+  }
+  else if (page == 1)
+  {
+    // The scanner of a police car: rings, a beam going round, echoes that fade behind it. Words only beside the rings.
+    vec2 q = p - vec2(0.5);
+    float r = length(q), a = atan(q.y, q.x) / 6.28318530718;
+    for (int k = 1; k <= 3; k++) { dim += CrtFill(abs(r - 0.145 * float(k)) - 0.004); }
+    dim += CrtFill(abs(q.x) - 0.003) * step(r, 0.44) + CrtFill(abs(q.y) - 0.003) * step(r, 0.44);
+    float behind = fract(clock * 0.28 - a);
+    ink += step(r, 0.435) * (0.55 * pow(1.0 - behind, 7.0) + smoothstep(0.988, 1.0, 1.0 - behind) * 0.7);
+    for (int k = 0; k < 5; k++)
+    {
+      float turn = floor(clock * 0.28 - float(k) * 0.2);
+      float ea = float(k) * 0.2 + 0.12 * CrtNoise(vec2(float(k), turn)), er = 0.10 + 0.30 * CrtNoise(vec2(turn, float(k) + 7.0));
+      float age = fract(clock * 0.28 - ea);
+      ink += CrtFill(length(q - er * vec2(cos(ea * 6.28318530718), sin(ea * 6.28318530718))) - 0.022) * pow(1.0 - age, 2.0) * 1.2;
+    }
+    if (aspect > 1.45)
+    {
+      p.x += 0.5 * aspect - 0.5;
+      ink += CrtGlyph(520553534, (p - vec2(0.0600, 0.0800)) / 0.0180) + CrtGlyph(520634895, (p - vec2(0.1680, 0.0800)) / 0.0180) + CrtGlyph(488177201, (p - vec2(0.2760, 0.0800)) / 0.0180) + CrtGlyph(597347889, (p - vec2(0.3840, 0.0800)) / 0.0180);
+      p.x -= aspect;
+      ink += CrtGlyph(588826158, (p - vec2(-0.3600, 0.8400)) / 0.0145) + CrtGlyph(597347889, (p - vec2(-0.2730, 0.8400)) / 0.0145) + CrtGlyph(474091662, (p - vec2(-0.1860, 0.8400)) / 0.0145) + CrtGlyph(1044516996, (p - vec2(-0.0990, 0.8400)) / 0.0145);
+    }
+  }
+  else if (page == 2)
+  {
+    // The radio: the station's name as large as it goes, its frequency, and what it plays as a row of columns. uPaint.x is
+    // the station's number and the frequency (models3d_draw.cpp, RadioCode).
+    int station = int(speed / 10000.0), tuned = int(speed + 0.5) - station * 10000;
+    ink += CrtStation(station, p) * (station == 0 && !blink ? 0.2 : 1.0);
+    if (tuned > 0)
+    {
+      ink += CrtGlyph(1057964560, (p - vec2(0.1200, 0.3600)) / 0.0165) + CrtGlyph(599447089, (p - vec2(0.2190, 0.3600)) / 0.0165);
+      vec2 d = (p - vec2(1.06, 0.36)) / 0.0165;
+      ink += (tuned >= 1000 ? CrtGlyph(CrtDigitDots(tuned / 1000), d) : 0.0) + CrtGlyph(CrtDigitDots((tuned / 100) % 10), d - vec2(6.0, 0.0));
+      ink += CrtGlyph(CrtDigitDots((tuned / 10) % 10), d - vec2(12.0, 0.0)) + CrtGlyph(CrtDigitDots(tuned % 10), d - vec2(20.0, 0.0));
+      ink += CrtFill(max(abs(d.x - 18.0), abs(d.y - 5.5)) * 0.0165 - 0.010);
+    }
+    bool plays = station > 0 && station != 13;
+    float cell = (p.x - 0.12) / 0.098, k = floor(cell);
+    if (cell > 0.0 && cell < 14.0)
+    {
+      float beatAt = clock * (2.1 + 0.4 * CrtNoise(vec2(k, 1.0)));
+      float high = mix(CrtNoise(vec2(k, floor(beatAt))), CrtNoise(vec2(k, floor(beatAt) + 1.0)), smoothstep(0.0, 1.0, fract(beatAt)));
+      high *= plays ? 0.35 + 0.65 * sin(3.14159 * (k + 1.5) / 16.0) : 0.0;
+      float row = (0.90 - p.y) / 0.062;
+      float bar = CrtBox(vec2(fract(cell) * 0.098, fract(row) * 0.062), vec2(0.012, 0.010), vec2(0.086, 0.052)) * step(0.0, row) * step(row, 6.0);
+      ink += bar * (floor(row) <= high * 6.0 ? 0.95 : 0.07);
+    }
+  }
+  else if (page == 3)
+  {
+    // The sports cars': an arc of blocks that fills with the speed, the number in it.
+    vec2 q = p - vec2(0.5 * ref, 0.86);
+    float r = length(q * vec2(0.86, 1.0)), a = 1.0 - atan(-q.y, q.x) / 3.14159265;
+    if (q.y < 0.02)
+    {
+      float cell = a * 26.0;
+      float band = CrtFill(abs(r - 0.655) - 0.065) * smoothstep(0.10, 0.10 + 26.0 * gCrtSoft, 0.5 - abs(fract(cell) - 0.5));
+      ink += band * (floor(cell) < speed / 140.0 * 26.0 ? 1.0 : 0.10);
+      ink += CrtFill(abs(r - 0.545) - 0.005) * 0.5;
+    }
+    ink += CrtNumber(speed, p, vec2(0.545, 0.46), 0.30);
+    ink += CrtGlyph(590236209, (p - vec2(0.7350, 0.8300)) / 0.0155) + CrtGlyph(599447089, (p - vec2(0.8280, 0.8300)) / 0.0155) + CrtGlyph(35787024, (p - vec2(0.9210, 0.8300)) / 0.0155) + CrtGlyph(589284913, (p - vec2(1.0140, 0.8300)) / 0.0155);
+  }
+  else if (page == 4)
+  {
+    // The car from above: its panels go out as it is knocked about.
+    vec2 q = p - vec2(0.5, 0.44);
+    float side = abs(abs(q.x) - 0.165), body = max(abs(q.x) - 0.165, abs(q.y) - 0.33) + 0.05 * smoothstep(0.20, 0.33, abs(q.y));
+    ink += CrtFill(abs(body) - 0.009);
+    ink += CrtLine(vec2(abs(q.x), q.y), vec2(0.0, -0.13), vec2(0.13, -0.09), 0.008) + CrtLine(vec2(abs(q.x), q.y), vec2(0.0, 0.18), vec2(0.12, 0.15), 0.008);
+    for (int k = 0; k < 4; k++)
+    {
+      vec2 c = vec2((k % 2) == 0 ? -0.235 : 0.235, k < 2 ? -0.20 : 0.21);
+      ink += CrtBox(q, c - vec2(0.028, 0.065), c + vec2(0.028, 0.065)) * 0.8;
+    }
+    float row = (q.y + 0.31) / 0.062;
+    dim += step(body, -0.03) * step(0.25, fract(row)) * (floor(row) >= (1.0 - whole) * 10.0 ? 1.6 : 0.0);
+    ink += (whole < 0.35 && !blink ? 0.0 : 1.0) * (whole < 0.35 ? CrtGlyph(1025033790, (p - vec2(0.2000, 0.8300)) / 0.0170) + CrtGlyph(488177201, (p - vec2(0.3020, 0.8300)) / 0.0170) + CrtGlyph(599447089, (p - vec2(0.4040, 0.8300)) / 0.0170) + CrtGlyph(488177201, (p - vec2(0.5060, 0.8300)) / 0.0170) + CrtGlyph(520865327, (p - vec2(0.6080, 0.8300)) / 0.0170) + CrtGlyph(1057964575, (p - vec2(0.7100, 0.8300)) / 0.0170) : CrtGlyph(488162862, (p - vec2(0.4050, 0.8300)) / 0.0190) + CrtGlyph(590236209, (p - vec2(0.5190, 0.8300)) / 0.0190));
+  }
+  else if (page == 5)
+  {
+    // An oscilloscope on the engine: the faster it goes the quicker and higher the wave.
+    vec2 q = p - vec2(0.5);
+    float side = 0.5 * max(aspect, 1.0);
+    vec2 net = abs(fract(q / 0.125 + 0.5) - 0.5) * 0.125;
+    dim += (CrtFill(min(net.x, net.y) - 0.0015) * 0.55 + CrtFill(min(abs(q.x), abs(q.y)) - 0.003)) * step(abs(q.y), 0.44);
+    float go = clamp(speed / 140.0, 0.0, 1.0), rate = 9.0 + 14.0 * go;
+    float high = (0.09 + 0.20 * go) * (0.75 + 0.25 * sin(q.x * 5.0 + clock * 2.3));
+    float wx = q.x * rate + clock * 7.0;
+    float wave = high * (sin(wx) + 0.35 * sin(wx * 2.0 + clock * 3.1)), slope = high * rate * (cos(wx) + 0.70 * cos(wx * 2.0 + clock * 3.1));
+    float off = abs(q.y - wave) / sqrt(1.0 + slope * slope);
+    ink += (CrtFill(off - 0.012) + 0.30 * smoothstep(0.07, 0.0, off)) * smoothstep(side, side - 0.08, abs(q.x));
+  }
+  else if (page == 6)
+  {
+    // The compass: a tape of the quarters that slides under a mark, the degrees below it.
+    float across = p.x - 0.5 * ref, at10 = heading + across * 62.0, tick = floor(at10 / 10.0 + 0.5);
+    float away = abs(at10 - tick * 10.0) / 62.0, major = step(abs(fract(tick / 3.0 + 0.5) - 0.5), 0.05);
+    ink += CrtFill(max(away - 0.007, abs(p.y - 0.50) - 0.035 - 0.03 * major)) * (0.5 + 0.4 * major);
+    float quarter = floor(at10 / 90.0 + 0.5);
+    ink += CrtGlyph(CrtQuarter(int(mod(quarter, 4.0))), vec2((at10 - quarter * 90.0) / 62.0 + 0.105, p.y - 0.13) / 0.042);
+    ink += CrtFill(max(abs(across) - 0.45 * (0.66 - p.y), 0.60 - p.y)) * step(p.y, 0.66) + CrtBox(p, vec2(0.5 * ref - 0.004, 0.08), vec2(0.5 * ref + 0.004, 0.60)) * 0.35;
+    int deg = int(heading);
+    vec2 d = (p - vec2(0.5 * ref - 0.215, 0.71)) / 0.0255;
+    ink += CrtGlyph(CrtDigitDots(deg / 100), d) + CrtGlyph(CrtDigitDots((deg / 10) % 10), d - vec2(6.0, 0.0)) + CrtGlyph(CrtDigitDots(deg % 10), d - vec2(12.0, 0.0));
+  }
+  else if (page == 7)
+  {
+    // The taximeter. uPaint.x is the way gone with this fare, in km.
+    int cents = min(99990, 350 + int(speed * 120.0) * 10);
+    ink += CrtGlyph(1057964560, (p - vec2(0.1000, 0.1000)) / 0.0220) + CrtGlyph(488177201, (p - vec2(0.2320, 0.1000)) / 0.0220) + CrtGlyph(1025460785, (p - vec2(0.3640, 0.1000)) / 0.0220) + CrtGlyph(1057964575, (p - vec2(0.4960, 0.1000)) / 0.0220);
+    ink += (blink ? 1.0 : 0.25) * (CrtGlyph(589284913, (p - vec2(0.9800, 0.1150)) / 0.0175) + CrtGlyph(474091662, (p - vec2(1.0850, 0.1150)) / 0.0175) + CrtGlyph(1025460785, (p - vec2(1.1900, 0.1150)) / 0.0175) + CrtGlyph(1057964575, (p - vec2(1.2950, 0.1150)) / 0.0175) + CrtGlyph(1025033790, (p - vec2(1.4000, 0.1150)) / 0.0175));
+    ink += CrtBox(p, vec2(0.10, 0.265), vec2(1.50, 0.274)) * 0.6;
+    ink += CrtGlyph(524752836, (p - vec2(0.1100, 0.4600)) / 0.0400);
+    ink += CrtNumber(float(cents / 100), p, vec2(0.36, 0.38), 0.34);
+    ink += CrtBox(p, vec2(1.16, 0.69), vec2(1.19, 0.72));
+    ink += CrtGlyph(CrtDigitDots((cents / 10) % 10), (p - vec2(1.23, 0.55)) / 0.028) + CrtGlyph(CrtDigitDots(cents % 10), (p - vec2(1.40, 0.55)) / 0.028);
+    ink += CrtGlyph(590236209, (p - vec2(0.1000, 0.8350)) / 0.0125) + CrtGlyph(599447089, (p - vec2(0.1750, 0.8350)) / 0.0125);
+    ink += CrtBox(p, vec2(0.28, 0.855), vec2(0.28 + 1.20 * fract(speed * 4.0), 0.895)) * 0.9 + CrtBox(p, vec2(0.28, 0.87), vec2(1.48, 0.88)) * 0.35;
+  }
+  else if (page == 8)
+  {
+    // Two columns: the speed and what is left of the car.
+    float row = (0.80 - p.y) / 0.058;
+    float block = step(0.0, row) * step(row, 12.0);
+    vec2 in1 = vec2(p.x, fract(row) * 0.058);
+    ink += block * CrtBox(in1, vec2(0.09, 0.008), vec2(0.29, 0.050)) * (floor(row) < speed / 140.0 * 12.0 ? 1.0 : 0.12);
+    ink += block * CrtBox(in1, vec2(0.386, 0.008), vec2(0.586, 0.050)) * (floor(row) < whole * 12.0 - 0.05 ? (whole < 0.35 && !blink ? 0.25 : 1.0) : 0.12);
+    ink += CrtGlyph(588818756, (p - vec2(0.1450, 0.8550)) / 0.0180) + CrtGlyph(589284913, (p - vec2(0.4410, 0.8550)) / 0.0180);
+  }
+  else if (page == 10)
+  {
+    // The navigation: the streets round the car, its own way up. uPaint.x is where it is, uSeed where it is bound for, or
+    // below nought. The way there comes from the game's own junctions (radar3d.cpp).
+    const float kCells = 26.0; // over the picture's height
+    vec2 me = CrtPlace(speed), q = p - vec2(0.5, 0.60);
+    float turn = heading * 0.01745329252;
+    vec2 ahead = vec2(sin(turn), -cos(turn)), right = vec2(cos(turn), sin(turn));
+    vec4 land = CrtStreets(me + (right * q.x - ahead * q.y) * kCells);
+    float soft = clamp(gCrtSoft * kCells * 0.6, 0.05, 0.45);
+    dim += 0.80 * smoothstep(0.5 - soft, 0.5 + soft, land.r) + 0.45 * land.g * step(0.5, fract((p.x + p.y) * 26.0));
+    dim += 0.60 * land.b * step(0.72, fract(p.y * 24.0 + 0.10 * sin(p.x * 40.0)));
+    ink += 0.34 * (1.0 - smoothstep(0.5 * soft, 0.5 * soft + 0.14, abs(land.r - 0.5)));
+    ink += smoothstep(0.5 - soft, 0.5 + soft, land.a) * (1.05 + 0.15 * sin(clock * 5.0));
+    vec2 edge = vec2(0.5 * max(aspect, 1.0), 0.5) - 0.085;
+    float metres = -1.0;
+    if (uSeed >= 0.0)
+    {
+      vec2 off = CrtPlace(uSeed) - me;
+      metres = length(off) * 4.15;
+      vec2 mark = clamp(vec2(dot(off, right), -dot(off, ahead)) / kCells + vec2(0.0, 0.10), -edge, edge) - vec2(0.0, 0.10);
+      float away = length(q - mark);
+      ink = ink * smoothstep(0.045, 0.065, away) + CrtFill(abs(away - 0.036) - 0.009) + CrtFill(away - 0.014) * (blink ? 1.0 : 0.0);
+    }
+    // North, on the edge.
+    vec2 north = vec2(-ahead.x, ahead.y);
+    vec2 at0 = (q + vec2(0.0, 0.10) - north * min(edge.x / max(abs(north.x), 1e-3), edge.y / max(abs(north.y), 1e-3))) / 0.0150 + vec2(2.5, 3.0);
+    float plate = step(-1.0, at0.x) * step(at0.x, 6.0) * step(-1.0, at0.y) * step(at0.y, 7.0);
+    ink = mix(ink, CrtGlyph(597347889, at0), plate);
+    dim *= 1.0 - plate;
+    // The way that is left as the crow flies, in metres.
+    vec2 d = (p - vec2(0.5 - edge.x - 0.02, 0.865)) / 0.0150;
+    int left = int(metres);
+    float wide = metres < 0.0 ? 18.0 : 30.0;
+    plate = step(-1.5, d.x) * step(d.x, wide) * step(-1.5, d.y) * step(d.y, 7.5);
+    ink *= 1.0 - plate;
+    dim *= 1.0 - plate;
+    if (metres < 0.0) { ink += plate * (CrtGlyph(520865327, d) + CrtGlyph(1025458704, d - vec2(6.0, 0.0)) + CrtGlyph(520553534, d - vec2(12.0, 0.0))); }
+    else
+    {
+      float lit = (left >= 1000 ? CrtGlyph(CrtDigitDots((left / 1000) % 10), d) : 0.0) + (left >= 100 ? CrtGlyph(CrtDigitDots((left / 100) % 10), d - vec2(6.0, 0.0)) : 0.0);
+      lit += (left >= 10 ? CrtGlyph(CrtDigitDots((left / 10) % 10), d - vec2(12.0, 0.0)) : 0.0) + CrtGlyph(CrtDigitDots(left % 10), d - vec2(18.0, 0.0)) + CrtGlyph(599447089, d - vec2(24.0, 0.0));
+      ink += plate * lit;
+    }
+    // The car.
+    float half0 = 0.42 * (q.y + 0.055);
+    float arrow = max(abs(q.x) - half0, q.y - 0.040 + 0.55 * max(0.040 - abs(q.x), 0.0));
+    ink *= smoothstep(0.004, 0.020, arrow);
+    dim *= smoothstep(0.004, 0.020, arrow);
+    ink += 1.15 * CrtFill(arrow);
+  }
+  else
+  {
+    // Nothing but the speed.
+    ink += CrtNumber(speed, p, vec2(0.18, 0.10), 0.56);
+    ink += CrtGlyph(590236209, (p - vec2(0.6045, 0.7900)) / 0.0170) + CrtGlyph(599447089, (p - vec2(0.7065, 0.7900)) / 0.0170) + CrtGlyph(35787024, (p - vec2(0.8085, 0.7900)) / 0.0170) + CrtGlyph(589284913, (p - vec2(0.9105, 0.7900)) / 0.0170);
+    ink += CrtBox(p, vec2(0.12, 0.835), vec2(0.45, 0.845)) * 0.6 + CrtBox(p, vec2(1.15, 0.835), vec2(1.48, 0.845)) * 0.6;
+  }
+  float light = min(ink, 1.15) + dim * 0.28;
+  // The tube: the picture's faint own light, its lines (gone where they are finer than the pixels), a band of brightness that
+  // rolls down, the corners rounded off and darker.
+  float lines = 1.0 - 0.34 * (0.5 + 0.5 * cos(uv.y * 6.28318530718 * 72.0)) * (1.0 - smoothstep(0.25, 0.55, pixel * 72.0));
+  float roll = 1.0 + 0.16 * smoothstep(0.80, 1.0, fract(clock * 0.19 - uv.y));
+  float snow = hurt * 0.26 * CrtNoise(floor(uv * vec2(110.0, 72.0)) + fract(clock) * 61.0);
+  vec2 edge = abs(face - 0.5) * 2.0;
+  vec2 round = max(edge - vec2(0.80, 0.76), 0.0) / vec2(0.20, 0.24);
+  float inside = 1.0 - smoothstep(0.80, 1.0, length(round));
+  float corner = 1.0 - 0.38 * dot(edge * edge, vec2(0.5));
+  light = (light + 0.055 + snow) * lines * roll * corner * inside * (1.0 - 0.05 * fract(clock * 25.0));
+  light *= 1.0 - hurt * 0.75 * step(0.90, CrtNoise(vec2(floor(clock * 17.0), 5.0)));
+  // All of the beam on a line while it opens.
+  light = mix(1.3, light, smoothstep(0.0, 0.7, open)) * min(1.0, power * 4.0);
+  // Where it is brightest the phosphor goes towards white.
+  return tone * light + vec3(0.30) * smoothstep(0.75, 1.15, light) * light;
+}
+
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
@@ -366,7 +763,7 @@ void main()
   {
     texel = texture(uDetail, vUv);
   }
-  else if (uHasTexture > 0.5 && !tyreMat && (planPaint || (vUv.x >= 0.0 && (uGlass < 0.5 || glassArt))))
+  else if (uHasTexture > 0.5 && !tyreMat && uMatKind < 9.5 && (planPaint || (vUv.x >= 0.0 && (uGlass < 0.5 || glassArt))))
   {
     // The flanks and the ends read the rim bands (the side of the body the sprite draws just inside its
     // silhouette) instead of the plan; only the top faces sample the sprite itself.
@@ -451,6 +848,7 @@ void main()
 // (see SpriteTexture) and linearly filtered, so its curves arrive sharp and the mask would only add halos.
   }
   vec3 albedo = texel.a >= 0.4 ? texel.rgb : uColour;
+  if (uMatKind > 9.5) { albedo = vec3(0.018, 0.022, 0.020); }
 // Faint patterns on the car parts that have no sprite uv: tyre tread and sidewall, ribbed lamp lenses, matte
 // plastic grain on the trim. Kept low so the sampled palette colour still rules the look.
 #if !defined(REG2_LOW)
@@ -994,7 +1392,23 @@ void main()
 // discs at night. Blending toward the lamp's colour leaves the surface untouched where it is already brighter (a
 // lens in sunlight) and everywhere else lifts it to the lamp's colour at 0.94 of the display range — the yellow
 // stays yellow, the red tail lamp stays red.
-  if (lampGlow > 0.001)
+#if !defined(REG2_LOW)
+  // uLampBroken below nought (models3d_draw.cpp, TubeLight): the light a picture tube throws about its cabin. uRimBand is where
+  // it stands, uGlowColour what comes off its whole face.
+  if (uLampBroken < -0.5)
+  {
+    vec3 way = uRimBand - vWorld;
+    float far2 = dot(way, way);
+    float facing = clamp(0.25 + 0.75 * dot(nrm, way) * inversesqrt(max(far2, 1e-8)), 0.0, 1.0);
+    lit += (albedo + vec3(0.02)) * uGlowColour * (facing * SceneEmit / (far2 + 0.0028));
+  }
+#endif
+  if (uMatKind > 9.5)
+  {
+    // A picture tube: dark glass with the street's light on it, and the picture behind that.
+    lit = lit * 0.75 + Crt(vUv, uGlowColour, uGlow) * (0.92 * SceneEmit);
+  }
+  else if (lampGlow > 0.001)
   {
     float g = clamp(lampGlow, 0.0, 1.0);
     vec3 lamp = uGlowColour * ((0.62 + 0.32 * g) * SceneEmit);

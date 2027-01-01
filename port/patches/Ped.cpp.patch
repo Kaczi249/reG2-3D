@@ -12,18 +12,24 @@
    from there on it only knocks down, and in the headset it does so from the first blow. It strikes the one the fist gets
    to (PortVRPlay::Struck), not whoever is nearest, and from behind when it comes from there. Without a headset nothing
    changes.
+4. Ped::GotoAreaByAnyMeans() makes the car a character with orders to kill by any means drives (SET_FAV_CAR) on the
+   nearest road off the screen, and he walks to it. The port's screen is wider than the original's 4:3, and the 3D view's
+   bounds reach 18 blocks further: the car was made some 27 blocks away and recycled before he got there, or not at
+   all. The opening of the Residential District (ste.scr) lost its Zaibatsu Z-Type that way. The place for it is now
+   looked for with the original's bounds; the traffic keeps the wide ones. A network game is left as it was.
 
 --- a/Source/Ped.cpp
 +++ b/Source/Ped.cpp
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,8 @@
  #if defined(GTA2_PORT)
  // Port: TWIN STICK's free aim (ComputeAimAngle) and the shooters' lead (UpdateFacingAngle).
  #include "../port/src/twin_stick.hpp"
 +#include "../port/vr/vr_play.hpp" // reG2-3D (PLAN-VR)
++#include "../port/src/opening.hpp"
  #include "../port/src/traffic_driver.hpp" // reG2-3D: his look is the one at the wheel
  // Port: VIBRATION for the player's hits (TakeDamage).
  #include "../port/src/rumble.hpp"
-@@ -1359,9 +1360,12 @@
+@@ -1359,9 +1361,12 @@
  
      this->mBf21C.bActive = true;
  
@@ -39,7 +45,7 @@
  
      this->set_health(100);
      this->SetPedType(ped_type::player_2);
-@@ -1673,7 +1677,8 @@
+@@ -1673,7 +1678,8 @@
  {
      s16 rng;
  
@@ -49,7 +55,7 @@
      if (pNearPed)
      {
          if (abs_sub_less_than_epislon(this->mCam.z, pNearPed->get_cam_z()))
-@@ -1700,7 +1705,8 @@
+@@ -1700,7 +1706,8 @@
                  pNearPed->mDeathCause = ped_death_cause::punched_10;
                  pNearPed->mKillerIdTimer = 50;
                  rng = gRng.get_int(20);
@@ -59,7 +65,7 @@
                  {
                      if (pNearPed->PedTypeIs(ped_type::player_2))
                      {
-@@ -1733,7 +1739,7 @@
+@@ -1733,7 +1740,7 @@
                      pNearPed->ChangeNextPedState2(ped_state_2::lying_on_floor_22);
                      pNearPed->ChangeNextPedState1(ped_state_1::immobilized_8);
                      pNearPed->SetStateInitPending();
@@ -68,7 +74,7 @@
                  }
                  else
                  {
-@@ -4460,6 +4466,12 @@
+@@ -4460,6 +4467,12 @@
      }
  }
  
@@ -81,7 +87,7 @@
  MATCH_FUNC(0x462e70)
  bool Ped::PoolUpdate()
  {
-@@ -4589,6 +4601,10 @@
+@@ -4589,6 +4602,10 @@
      // Port: a broken snapshot leaves a network client's ped without a body and without a car. The game read his car.
      if (mBf21C.bActive && !mGameObject && !mCar)
      {
@@ -92,7 +98,7 @@
          Ped::Deallocate();
          return false;
      }
-@@ -4637,7 +4653,8 @@
+@@ -4637,7 +4654,8 @@
                          mPedState1 = ped_state_1::dead_9;
                          mPedState2 = ped_state_2::ped2_dead_15;
                      }
@@ -102,3 +108,16 @@
                      {
                          Ped::Deallocate();
                      }
+@@ -8418,7 +8436,11 @@
+                             }
+                             if (bFound)
+                             {
+-                                pCar = gCarManager_6C->SpawnCarAtRoadDirection(mGangCarModel, xpos, ypos, zpos);
++                                {
++                                    // Port: just off the original's screen, so that he gets to it before it is recycled
++                                    const PortOpening::OriginalBox box(true);
++                                    pCar = gCarManager_6C->SpawnCarAtRoadDirection(mGangCarModel, xpos, ypos, zpos);
++                                }
+                                 if (pCar)
+                                 {
+                                     pCar->IncrementCarStats(car_kind::recycled_1);

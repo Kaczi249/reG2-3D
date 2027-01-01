@@ -221,17 +221,90 @@ static void Pull(Ragdoll& doll, int a, int b, float want, float stiff)
     doll.mAt[b] = Sub(doll.mAt[b], Mul(by, kLight[b]));
 }
 
-// A hinge folds one way: the middle joint stays on the `way` side of the line between the two ends.
-static void Hinge(Ragdoll& doll, int a, int middle, int b, const V& way, float stiff)
+// Moves a joint back into its range without giving it speed: what is set right this way is not thrown.
+static void Shift(Ragdoll& doll, int i, const V& by)
 {
-    const V half = Mul(Add(doll.mAt[a], doll.mAt[b]), 0.5f);
-    const float over = Dot(Sub(doll.mAt[middle], half), way);
+    constexpr float kStill = 0.95f;
+    doll.mAt[i] = Add(doll.mAt[i], by);
+    doll.mWas[i] = Add(doll.mWas[i], Mul(by, kStill));
+}
+
+// What is square to `from` once `from` is swung to `to` (both of unit length).
+static V Swung(const V& v, const V& from, const V& to)
+{
+    const V axis = Cross(from, to);
+    const float c = Dot(from, to);
+    return Add(Add(Mul(v, c), Cross(axis, v)), Mul(axis, Dot(axis, v) / fmaxf(1.0f + c, 0.05f)));
+}
+
+// A hinge folds one way: the middle joint stays on the `way` side of the line between the two ends.
+// Turn 1172: `way` is seen with the limb hanging the way `rest`; it goes round with the upper bone, and the fold leaves it to the
+// side no further than the ball joint above turns.
+static void Hinge(Ragdoll& doll, int a, int middle, int b, const V& way0, const V& rest, float stiff)
+{
+    V bone = Sub(doll.mAt[middle], doll.mAt[a]);
+    const float length = Length(bone);
+    if (length < 1e-6f || Dot(way0, way0) < 0.5f)
+    {
+        return;
+    }
+    bone = Mul(bone, 1.0f / length);
+    const V way = Swung(way0, rest, bone), side = Cross(way, bone);
+    const V off = Sub(doll.mAt[middle], Mul(Add(doll.mAt[a], doll.mAt[b]), 0.5f));
+    const float over = Dot(off, way), aside = Dot(off, side), most = 0.002f + 1.1f * fmaxf(over, 0.0f);
+    V by = {0.0f, 0.0f, 0.0f};
     if (over < 0.0f)
     {
-        const V by = Mul(way, -over * stiff * 0.5f);
-        doll.mAt[middle] = Add(doll.mAt[middle], by);
-        doll.mAt[a] = Sub(doll.mAt[a], Mul(by, 0.5f));
-        doll.mAt[b] = Sub(doll.mAt[b], Mul(by, 0.5f));
+        by = Mul(way, -over * stiff * 0.5f);
+    }
+    if (fabsf(aside) > most)
+    {
+        const V back = Mul(side, (aside > 0.0f ? most - aside : -most - aside) * stiff * 0.35f);
+        Shift(doll, middle, back);
+        Shift(doll, a, Mul(back, -0.5f));
+        Shift(doll, b, Mul(back, -0.5f));
+    }
+    doll.mAt[middle] = Add(doll.mAt[middle], by);
+    doll.mAt[a] = Sub(doll.mAt[a], Mul(by, 0.5f));
+    doll.mAt[b] = Sub(doll.mAt[b], Mul(by, 0.5f));
+}
+
+// A ball joint goes only so far each way (turn 1172, the ranges of joint_limits.hpp in radians): `rest` is where the limb points
+// at ease, `ahead` and `out` the ways it is measured in. Past its range the limb is brought back, and what it hangs on a little
+// the other way.
+struct Cone
+{
+    float mAhead, mBack, mOut, mIn;
+};
+static void Swing(Ragdoll& doll, int root, int end, int past, const V& rest, const V& ahead, const V& out, const Cone& cone, float stiff)
+{
+    V way = Sub(doll.mAt[end], doll.mAt[root]);
+    const float size = Length(way);
+    if (size < 1e-6f || Dot(ahead, ahead) < 0.5f || Dot(out, out) < 0.5f)
+    {
+        return;
+    }
+    way = Mul(way, 1.0f / size);
+    const float angle = acosf(Clamp(Dot(way, rest), -1.0f, 1.0f));
+    const float a = Dot(way, ahead), o = Dot(way, out), across = sqrtf(a * a + o * o);
+    if (across < 1e-5f)
+    {
+        return;
+    }
+    const float x = a / across, y = o / across;
+    const float lx = x / (x > 0.0f ? cone.mAhead : cone.mBack), ly = y / (y > 0.0f ? cone.mOut : cone.mIn);
+    const float most = 1.0f / sqrtf(lx * lx + ly * ly);
+    if (angle <= most)
+    {
+        return;
+    }
+    const V to = Add(Mul(rest, cosf(most)), Mul(Add(Mul(ahead, x), Mul(out, y)), sinf(most)));
+    const V by = Mul(Sub(Add(doll.mAt[root], Mul(to, size)), doll.mAt[end]), stiff);
+    Shift(doll, end, Mul(by, 0.7f));
+    Shift(doll, root, Mul(by, -0.3f * kLight[root] / kLight[end]));
+    if (past >= 0)
+    {
+        Shift(doll, past, Mul(by, 0.7f)); // the shin goes with the thigh: the knee is not what gives
     }
 }
 
@@ -275,12 +348,16 @@ void Tumble(Ragdoll& doll, const V guide[kNodes], float ground, float dt, FloorA
     {
         return;
     }
+    // Under a net or a roof every cell has a lid and reads as a wall, his own too; where the game has him there is none, and all
+    // his joints held as if in a wall left him hanging half way down (turn 1172).
+    float unused = ground;
+    const bool covered = floorAt && floorAt(guide[kPelvis].x, guide[kPelvis].y, ground, &unused) == Floor::kWall;
     bool wall[kNodes];
     for (int i = 0; i < kNodes; i++)
     {
         float height = ground;
         const Floor under = floorAt ? floorAt(doll.mAt[i].x, doll.mAt[i].y, ground, &height) : Floor::kGround;
-        wall[i] = under == Floor::kWall;
+        wall[i] = under == Floor::kWall && !covered;
         if (wall[i])
         {
             // Back to where it was last beside the wall.
@@ -341,10 +418,19 @@ void Tumble(Ragdoll& doll, const V guide[kNodes], float ground, float dt, FloorA
                 }
             }
             const V hips = Front(doll, kHipL, kHipR), breast = Front(doll, kShoulderL, kShoulderR);
-            Hinge(doll, kHipL, kKneeL, kAnkleL, hips, 0.9f);
-            Hinge(doll, kHipR, kKneeR, kAnkleR, hips, 0.9f);
-            Hinge(doll, kShoulderL, kElbowL, kHandL, Mul(breast, -1.0f), 0.35f);
-            Hinge(doll, kShoulderR, kElbowR, kHandR, Mul(breast, -1.0f), 0.35f);
+            V up = Sub(doll.mAt[kChest], doll.mAt[kPelvis]);
+            up = Mul(up, 1.0f / fmaxf(Length(up), 1e-6f));
+            const V left = Cross(breast, up), hipLeft = Cross(hips, up); // ahead x up: his left in the level's axes
+            static const Cone kHip = {2.09f, 0.45f, 0.79f, 0.44f}, kArm = {2.95f, 1.05f, 2.95f, 0.80f}, kSkull = {0.87f, 0.96f, 0.73f, 0.73f};
+            Swing(doll, kHipL, kKneeL, kAnkleL, Mul(up, -1.0f), hips, hipLeft, kHip, 0.5f);
+            Swing(doll, kHipR, kKneeR, kAnkleR, Mul(up, -1.0f), hips, Mul(hipLeft, -1.0f), kHip, 0.5f);
+            Swing(doll, kShoulderL, kElbowL, kHandL, Mul(up, -1.0f), breast, left, kArm, 0.4f);
+            Swing(doll, kShoulderR, kElbowR, kHandR, Mul(up, -1.0f), breast, Mul(left, -1.0f), kArm, 0.4f);
+            Swing(doll, kChest, kHead, -1, up, breast, left, kSkull, 0.4f);
+            Hinge(doll, kHipL, kKneeL, kAnkleL, hips, Mul(up, -1.0f), 0.9f);
+            Hinge(doll, kHipR, kKneeR, kAnkleR, hips, Mul(up, -1.0f), 0.9f);
+            Hinge(doll, kShoulderL, kElbowL, kHandL, Mul(breast, -1.0f), Mul(up, -1.0f), 0.35f);
+            Hinge(doll, kShoulderR, kElbowR, kHandR, Mul(breast, -1.0f), Mul(up, -1.0f), 0.35f);
             for (int i = 0; i < kNodes; i++)
             {
                 const float low = doll.mFloor[i] + kRadius[i];

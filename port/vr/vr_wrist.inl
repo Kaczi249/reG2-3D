@@ -424,6 +424,8 @@ const wchar_t* HintText(PortVRPlay::Hint hint)
     {
         case PortVRPlay::kHintBelt:
             return PortSettings::Translate(L"GRIP A MAGAZINE AT YOUR BELT");
+        case PortVRPlay::kHintBoth:
+            return PortSettings::Translate(L"LOWER BOTH GUNS TO YOUR BELT");
         case PortVRPlay::kHintInsert:
             return PortSettings::Translate(L"BRING IT TO THE GUN");
         case PortVRPlay::kHintEject:
@@ -615,9 +617,13 @@ void DrawWrists()
 // who does not look at his wrist.
 void DrawWristHint()
 {
+    if (!PortVR::HudAhead()) // the gun's own dial says it
+    {
+        return;
+    }
     const PortVRPlay::GunState gun = PortVRPlay::Gun();
     const PortVRPlay::Hint hint = gun.mHint;
-    if ((hint == PortVRPlay::kHintBelt || hint == PortVRPlay::kHintInsert || (hint == PortVRPlay::kHintThrow && !gun.mLearnt)) && !PortPauseMenu::IsOpen() && !gHud_2B00->mBrief.mCurrBriefs)
+    if ((hint == PortVRPlay::kHintBelt || hint == PortVRPlay::kHintBoth || hint == PortVRPlay::kHintInsert || (hint == PortVRPlay::kHintThrow && !gun.mLearnt)) && !PortPauseMenu::IsOpen() && !gHud_2B00->mBrief.mCurrBriefs)
     {
         PanelText(MakeCanvas(), HintText(hint), 320, 372, 15, 0, 400);
     }

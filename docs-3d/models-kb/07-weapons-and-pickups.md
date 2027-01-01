@@ -189,7 +189,7 @@ file's measure. **`SightsOf` in `port/3D/models3d_draw.cpp` repeats these number
 | --- | --- | --- |
 | pistol, paired pistols, flamethrower | notch with two green dots (`notch`) | post with a red bead (`post`) |
 | shocker | the same, cyan (`COIL`) | the same, cyan |
-| SMG, silenced SMG | ring (`ring`) | post in a hood |
+| SMG, silenced SMG | notch (`notch`), as on the pistol (turn 1155) | post with a dot |
 | shotgun | wide ring | tall post on the barrel clamp |
 | launcher | open tube with a lit cross, a range scale and a red dot | none |
 

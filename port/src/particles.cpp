@@ -9,6 +9,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's effect quads and the shared textures
 #include "../3D/frame3d.hpp"
 #include "../3D/models3d_draw.hpp"
+#include "../3D/particles3d.hpp"
 #include "../3D/pass3d.hpp"
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners,
                         const u32* pColours, s32 count, bool additive);
@@ -118,6 +119,9 @@ void BeginFrame()
     }
     sNumQuads = 0;
     sEmitted3D = 0;
+#if defined(GTA2_PORT_SDL)
+    PortParticles3D::BeginFrame(); // turn 1167
+#endif
 }
 
 f32 AngleAlong(f32 dx, f32 dy, f32 dz, f32* pShare, const f32* pAt)
@@ -160,7 +164,7 @@ void Emit(const Quad& q)
     if (In3D())
     {
         PortModels3DDraw::AddEffect(q.mTexture, q.mX, q.mY, q.mZ, q.mWidth, q.mHeight, q.mAngle, q.mColour,
-                                   q.mAdditive, q.mFlat, q.mNoDepth, q.mGlow, q.mSharp);
+                                   q.mAdditive, q.mFlat, q.mNoDepth, q.mGlow, q.mSharp, q.mNearer);
         if (q.mMuzzle)
         {
             PortModels3DDraw::SetLastEffectMuzzle(q.mMuzzle, q.mMuzzleLeft);
@@ -225,7 +229,7 @@ void DrawQueued(s32 layer, bool all)
             }
             if (count)
             {
-                port_DrawParticles(kFirstSlot2D + slot, width, height, pPixels, 1u, sCorners, sColours, count,
+                port_DrawParticles(kFirstSlot2D + slot, width, height, pPixels, PortModels3DDraw::EffectVersion(slot), sCorners, sColours, count,
                                    additive);
                 drawn += count;
             }
@@ -308,7 +312,6 @@ void EmitTestRow(float x, float y, float z)
         q.mAdditive = i == 1 || i == 2 || i == 4 || i == 9 || i == 10 || i == 11;
         q.mFlat = false;
         q.mNoDepth = false;
-        q.mGlow = i >= kFireball && i < kBillow;
         Emit(q);
     }
 }

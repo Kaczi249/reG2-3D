@@ -1,4 +1,5 @@
 // reG2-3D: the rules of the VR controls (port/vr/vr_logic.cpp).
+#include "../3D/gun_swing.hpp"
 #include "../vr/hand_fit.hpp"
 #include "../vr/vr_arm.hpp"
 #include "../vr/vr_logic.hpp"
@@ -159,58 +160,113 @@ static void TestWheel()
 
 static void TestSteerFeel()
 {
-    const float dt = 1.0f / 72.0f, lock = 2.36f, degree = 0.01745329f;
+    const float dt = 1.0f / 72.0f, lock = 2.36f, degree = 0.01745329f, play = 6.0f * degree;
     SteerFeel feel;
-    const auto settle = [&](float angle, float fast) {
+    const auto settle = [&](float angle, float fast, float calm = 1.0f) {
         for (int i = 0; i < 120; i++)
         {
-            feel.Update(angle, lock, fast, dt);
+            feel.Update(angle, lock, fast, dt, play, calm);
         }
         return feel.Now();
     };
-    // A hand that trembles by two degrees steers nothing.
+    // A hand that trembles within the play steers nothing.
     for (int i = 0; i < 72; i++)
     {
-        CHECK(feel.Update(2.0f * degree * sinf(static_cast<float>(i)), lock, 0.0f, dt) == 0.0f);
+        CHECK(feel.Update(5.9f * degree * sinf(static_cast<float>(i)), lock, 0.0f, dt, play) == 0.0f);
     }
+    // And nothing jumps at its edge.
+    CHECK(settle(6.5f * degree, 0.0f) < 0.004f);
+    settle(0.0f, 0.0f);
     // A jerk to the stop: not there at once, there within half a second, and never past it.
-    CHECK(feel.Update(lock, lock, 0.0f, dt) < 0.05f);
+    CHECK(feel.Update(lock, lock, 0.0f, dt, play) < 0.05f);
     for (int i = 0; i < 40; i++)
     {
-        CHECK(feel.Update(1.4f * lock, lock, 0.0f, dt) <= 1.0f);
+        CHECK(feel.Update(1.4f * lock, lock, 0.0f, dt, play) <= 1.0f);
     }
     CHECK(feel.Now() > 0.95f);
-    CHECK(settle(lock, 1.0f) > 0.99f); // the whole turn at full speed too
-    // The same to both sides, gentler the faster he drives, and more with every step of the wheel.
-    const float slow = settle(30.0f * degree, 0.0f), quick = settle(30.0f * degree, 1.0f);
-    CHECK(slow > 0.08f && slow < 0.16f && quick > 0.02f && quick < slow * 0.6f);
+    CHECK(settle(lock, 1.0f) > 0.99f);        // the whole turn at full speed too
+    CHECK(settle(lock, 1.0f, 0.6f) > 0.99f); // and in a car that answers sharply
+    // The same to both sides, gentler the faster he drives and in such a car, and more with every step of the wheel.
+    const float slow = settle(30.0f * degree, 0.0f), quick = settle(30.0f * degree, 1.0f), calm = settle(30.0f * degree, 0.0f, 0.75f);
+    CHECK(slow > 0.10f && slow < 0.15f && quick > 0.06f && quick < slow * 0.8f && calm > slow * 0.7f && calm < slow * 0.9f);
+    // A turn past the play is felt, and at once: half of it within a twentieth of a second.
+    const float little = settle(12.0f * degree, 0.0f);
+    CHECK(little > 0.015f && little < 0.04f);
+    settle(0.0f, 0.0f);
+    for (int i = 0; i < 4; i++)
+    {
+        feel.Update(12.0f * degree, lock, 0.0f, dt, play);
+    }
+    CHECK(feel.Now() > little * 0.45f);
     CHECK(Near(settle(-30.0f * degree, 0.0f), -slow, 0.002f));
     float was = 0.0f;
-    for (int angle = 5; angle <= 135; angle += 10)
+    for (int angle = 15; angle <= 135; angle += 10)
     {
         const float now = settle(static_cast<float>(angle) * degree, 0.5f);
-        CHECK(now > was && now - was < 0.14f);
+        CHECK(now > was && now - was < 0.15f);
         was = now;
     }
     CHECK(settle(0.0f, 0.5f) == 0.0f);
-
-    // The push that begins a turn: until the car turns and a tenth of a second at least, then what was asked.
-    SteerPush push;
-    CHECK(push.Update(0.0f, 0.0f, true, dt) == 0.0f);
-    CHECK(push.Update(0.05f, 0.0f, true, dt) > 0.25f);
-    float most = 0.0f;
-    for (int i = 0; i < 72; i++)
+    // The Schmidt's own curve: more than the others at the edge of the play, less past it at speed, the whole turn at the stop, and
+    // never less for more of the wheel.
+    const auto light = [&](float angle, float fast) {
+        for (int i = 0; i < 240; i++)
+        {
+            feel.Update(angle * degree, lock, fast, dt, play, 1.0f, 1.0f);
+        }
+        return feel.Now();
+    };
+    CHECK(light(9.0f, 0.75f) > settle(9.0f * degree, 0.75f) * 1.3f);
+    CHECK(light(80.0f, 0.75f) < settle(80.0f * degree, 0.75f) * 0.80f);
+    CHECK(light(135.0f, 1.0f) > 0.99f);
+    CHECK(light(6.1f, 0.5f) < 0.004f);
+    for (const float fast : {0.0f, 0.5f, 1.0f})
     {
-        most = fmaxf(most, push.Update(0.05f, 0.0f, true, dt));
+        was = 0.0f;
+        for (int angle = 7; angle <= 135; angle += 4)
+        {
+            const float now = light(static_cast<float>(angle), fast);
+            CHECK(now > was);
+            was = now;
+        }
     }
-    CHECK(most > 0.45f && most <= 0.5f);
-    CHECK(push.Update(0.05f, 0.01f, true, dt) < 0.13f);
-    CHECK(push.Update(0.05f, 0.0f, true, dt) > 0.25f);  // it has stopped turning: again
-    CHECK(push.Update(-0.05f, 0.01f, true, dt) > -0.13f); // the other way, while it still turns
-    CHECK(push.Update(-0.05f, 0.0f, true, dt) < -0.25f);
-    push.Reset();
-    CHECK(push.Update(0.05f, 0.0f, false, dt) < 0.13f); // standing
-    CHECK(push.Update(1.0f, 0.0f, true, dt) == 1.0f);
+    CHECK(light(0.0f, 0.5f) == 0.0f);
+    // Without any play the first degree counts.
+    for (int i = 0; i < 120; i++)
+    {
+        feel.Update(1.0f * degree, lock, 0.0f, dt, 0.0f);
+    }
+    CHECK(feel.Now() > 0.002f);
+}
+
+// The eyes' size: a card that takes `full` milliseconds for whole pictures at 90 a second.
+static void TestEyeScale()
+{
+    const float period = 1000.0f / 90.0f;
+    const auto run = [&](EyeScale& eyes, float full, float cpu, float seconds, int* pChanges = nullptr) {
+        for (int i = 0; i < static_cast<int>(seconds * 90.0f); i++)
+        {
+            const bool changed = eyes.Update(full * (0.25f + 0.75f * eyes.Now() * eyes.Now()), cpu, period);
+            if (pChanges)
+            {
+                *pChanges += changed;
+            }
+        }
+        return eyes.Now();
+    };
+    EyeScale easy;
+    CHECK(run(easy, 7.0f, 4.0f, 10.0f) == 1.0f);
+    EyeScale heavy;
+    CHECK(run(heavy, 12.0f, 4.0f, 3.0f) < 0.90f && heavy.Now() >= EyeScale::kLeast);
+    int changes = 0;
+    run(heavy, 12.0f, 4.0f, 60.0f, &changes);
+    CHECK(changes <= 4); // it settles
+    CHECK(run(heavy, 5.0f, 4.0f, 60.0f) == 1.0f); // and comes back
+    EyeScale worst;
+    CHECK(run(worst, 40.0f, 4.0f, 20.0f) == EyeScale::kLeast);
+    EyeScale waits; // the processor is the slow one
+    CHECK(run(waits, 12.0f, 14.0f, 10.0f) == 1.0f);
+    CHECK(!waits.Update(0.0f, 1.0f, period) && !waits.Update(5.0f, 1.0f, 0.0f));
 }
 
 // The arm: the rest pose's measures (assets/models/peds), the hand turned every way a hand turns.
@@ -713,14 +769,88 @@ static void TestLooseArm()
     }
 }
 
+// The gun before the player's eyes in first person: a second of a run with a look to the right, then a stop.
+static PortGunSwing::Pose SwingFor(float fps, bool ready, float seconds, float* pMost)
+{
+    PortGunSwing::Swing swing;
+    PortGunSwing::Pose pose;
+    const float dt = 1.0f / fps;
+    const int frames = static_cast<int>(seconds * fps + 0.5f);
+    for (int i = 1; i <= frames; i++)
+    {
+        const float at = static_cast<float>(i) * dt;
+        PortGunSwing::Input in;
+        const bool runs = at <= 1.0f;
+        in.mWalk[1] = runs ? 2.2f : 0.0f;
+        in.mTurn[0] = runs ? 2.0f : 0.0f;
+        in.mSwing = in.mRun = runs ? 1.0f : 0.0f;
+        in.mPhase = fmodf(at * 14.0f, 6.2831853f);
+        in.mAir = at > 0.4f && at < 0.8f;
+        in.mRise = in.mAir ? (0.6f - at) * 6.0f : 0.0f;
+        in.mReady = ready;
+        pose = swing.Step(in, dt);
+        for (int axis = 0; axis < 3; axis++)
+        {
+            pMost[0] = fmaxf(pMost[0], fabsf(pose.mMove[axis]));
+            pMost[1] = fmaxf(pMost[1], fabsf(pose.mTurn[axis]));
+        }
+    }
+    return pose;
+}
+
+static void TestGunSwing()
+{
+    float most[2] = {}, other[2] = {};
+    // As many pictures a second as there are, the gun is in the same place (within 4 mm and two degrees).
+    for (float seconds : {0.3f, 0.7f, 1.0f, 1.3f})
+    {
+        const PortGunSwing::Pose slow = SwingFor(30.0f, false, seconds, most), fast = SwingFor(300.0f, false, seconds, other);
+        for (int axis = 0; axis < 3; axis++)
+        {
+            CHECK(Near(slow.mMove[axis], fast.mMove[axis], 0.4f / 415.0f));
+            CHECK(Near(slow.mTurn[axis], fast.mTurn[axis], 0.035f));
+        }
+    }
+    // It stays in the picture: at most 6 cm and 14 degrees.
+    CHECK(most[0] < 6.0f / 415.0f && most[1] < 0.245f);
+    CHECK(most[0] > 1.0f / 415.0f);
+    // Standing, only the breath is left.
+    const PortGunSwing::Pose rest = SwingFor(60.0f, false, 4.0f, other);
+    for (int axis = 0; axis < 3; axis++)
+    {
+        CHECK(fabsf(rest.mMove[axis]) < 0.4f / 415.0f && fabsf(rest.mTurn[axis]) < 0.007f);
+    }
+    // A pistol in each hand: by turns with the steps, side by side, and as steady as one while he stands.
+    PortGunSwing::Swing pair;
+    PortGunSwing::Input in;
+    PortGunSwing::Pose hands[2];
+    in.mSwing = 1.0f;
+    in.mPhase = 1.5707963f;
+    for (int i = 0; i < 120; i++)
+    {
+        pair.Pair(in, pair.Step(in, 1.0f / 60.0f), hands);
+    }
+    CHECK(hands[1].mMove[2] > hands[0].mMove[2] + 1.0f / 415.0f && hands[1].mMove[0] > hands[0].mMove[0] + 8.0f / 415.0f);
+    in.mSwing = 0.0f;
+    for (int i = 0; i < 120; i++)
+    {
+        pair.Pair(in, pair.Step(in, 1.0f / 60.0f), hands);
+    }
+    CHECK(Near(hands[0].mMove[1], hands[1].mMove[1], 0.02f / 415.0f) && Near(hands[0].mTurn[0], -hands[1].mTurn[0], 0.01f));
+    // One who shoots in a run keeps the muzzle up.
+    CHECK(SwingFor(60.0f, true, 0.95f, other).mTurn[1] > SwingFor(60.0f, false, 0.95f, other).mTurn[1] + 0.03f);
+}
+
 int main()
 {
+    TestGunSwing();
     TestLooseArm();
     TestCarry();
     TestTouch();
     TestPoses();
     TestWheel();
     TestSteerFeel();
+    TestEyeScale();
     TestBrake();
     TestMagazine();
     TestWell();

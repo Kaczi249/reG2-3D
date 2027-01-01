@@ -7,6 +7,7 @@
 #include "gl_funcs.hpp"
 #include "gl_renderer.hpp"
 #include "options3d.hpp"
+#include "vk3d.hpp"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -133,6 +134,7 @@ bool Offers(const char* pName);
 bool sFrameBegun, sShouldRender, sEyesReady, sEyeSubmitted[2];
 XrTime sDisplayTime;
 XrView sViews[2];
+float sPeriodMs; // the headset's own frame
 XrFovf sEyeFov[2];       // what is drawn and handed over: symmetric, covering the headset's own
 PortPass3D::Camera sEyeCamera[2];
 int sRetry;
@@ -151,10 +153,12 @@ float sBaseScale;
 Pose sHudPose, sScreenPose;
 float sHudYaw;
 bool sHudPlaced, sScreenPlaced;
+bool sHudIsAhead = true; // SetHudAhead
 float sHudWide = 1.9f, sHudTall = 1.07f, sHudAway = 1.55f; // SetHud
 const float kScreenAway = 2.0f, kScreenWide = 2.4f;
 // The menu in the game: the HUD's layer, larger and standing still in the room (SetMenu).
 const float kMenuAway = 1.75f, kMenuWide = 2.2f;
+const float kWordsWide = 1.7f; // the sheet of messages over the wrist, against the panel's width
 bool sMenuOpen, sMenuPlaced;
 bool sEyesShown;         // the last frame had its eyes: the menus' picture is the HUD's layer, not the flat screen
 float sShape = 0.5625f;  // that picture's height against its width
@@ -260,7 +264,8 @@ GLuint MakeTexture(int width, int height, GLenum format)
     return tex;
 }
 
-bool MakeProgram()
+// A program that draws `pFrag` over the whole target; 0 when the driver refuses it.
+GLuint LinkOver(const char* pFrag, const char* pWhat)
 {
     const GLFuncs& gl = Gl();
     const char* pHead = sEs ? "#version 300 es\nprecision highp float;\n" : "#version 330 core\n";
@@ -271,6 +276,43 @@ bool MakeProgram()
                         "    vUv = p;\n"
                         "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
                         "}\n";
+    GLuint shaders[2];
+    for (int i = 0; i < 2; i++)
+    {
+        shaders[i] = gl.glCreateShader(i == 0 ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER);
+        const char* pParts[2] = {pHead, i == 0 ? pVert : pFrag};
+        gl.glShaderSource(shaders[i], 2, pParts, nullptr);
+        gl.glCompileShader(shaders[i]);
+        GLint ok = 0;
+        gl.glGetShaderiv(shaders[i], GL_COMPILE_STATUS, &ok);
+        if (!ok)
+        {
+            char text[512] = "";
+            gl.glGetShaderInfoLog(shaders[i], sizeof(text), nullptr, text);
+            fprintf(stderr, "[vr] the %s shader does not compile: %s\n", pWhat, text);
+            return 0;
+        }
+    }
+    const GLuint program = gl.glCreateProgram();
+    gl.glAttachShader(program, shaders[0]);
+    gl.glAttachShader(program, shaders[1]);
+    gl.glLinkProgram(program);
+    gl.glDeleteShader(shaders[0]);
+    gl.glDeleteShader(shaders[1]);
+    GLint ok = 0;
+    gl.glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok)
+    {
+        fprintf(stderr, "[vr] the %s shader does not link\n", pWhat);
+        gl.glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+bool MakeProgram()
+{
+    const GLFuncs& gl = Gl();
     // The game's picture is display-encoded bytes. An sRGB target encodes what is written to it, so the picture is
     // decoded first (uLinear) and comes out of the headset's picture as the same bytes.
     // uAlpha keeps the picture's own cover (the HUD); its colour is weighted with it already, so it is decoded unweighted.
@@ -295,34 +337,9 @@ bool MakeProgram()
                         "    vec3 lin = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));\n"
                         "    oColour = vec4(mix(c, lin, uLinear) * a, a);\n"
                         "}\n";
-    GLuint shaders[2];
-    for (int i = 0; i < 2; i++)
+    sProgram = LinkOver(pFrag, "copy");
+    if (!sProgram)
     {
-        shaders[i] = gl.glCreateShader(i == 0 ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER);
-        const char* pParts[2] = {pHead, i == 0 ? pVert : pFrag};
-        gl.glShaderSource(shaders[i], 2, pParts, nullptr);
-        gl.glCompileShader(shaders[i]);
-        GLint ok = 0;
-        gl.glGetShaderiv(shaders[i], GL_COMPILE_STATUS, &ok);
-        if (!ok)
-        {
-            char text[512] = "";
-            gl.glGetShaderInfoLog(shaders[i], sizeof(text), nullptr, text);
-            fprintf(stderr, "[vr] the copy shader does not compile: %s\n", text);
-            return false;
-        }
-    }
-    sProgram = gl.glCreateProgram();
-    gl.glAttachShader(sProgram, shaders[0]);
-    gl.glAttachShader(sProgram, shaders[1]);
-    gl.glLinkProgram(sProgram);
-    gl.glDeleteShader(shaders[0]);
-    gl.glDeleteShader(shaders[1]);
-    GLint ok = 0;
-    gl.glGetProgramiv(sProgram, GL_LINK_STATUS, &ok);
-    if (!ok)
-    {
-        Log("the copy shader does not link");
         return false;
     }
     sImageLoc = gl.glGetUniformLocation(sProgram, "uImage");
@@ -976,8 +993,15 @@ void Init()
     if (Fake())
     {
         sState = kFake;
-        sEyeWant[0] = sEyeMost[0] = 1024;
-        sEyeWant[1] = sEyeMost[1] = 1120;
+        // REG2_VR_FAKE_SIZE=<width>x<height>: as many pixels as a real headset asks for, to measure what an eye costs.
+        int size[2] = {1024, 1120};
+        const char* pSize = getenv("REG2_VR_FAKE_SIZE");
+        const bool given = pSize && sscanf(pSize, "%dx%d", &size[0], &size[1]) == 2 && size[0] >= 64 && size[1] >= 64;
+        for (int i = 0; i < 2; i++)
+        {
+            sEyeWant[i] = size[i];
+            sEyeMost[i] = given ? 2 * size[i] : size[i];
+        }
         MakeChain(&sQuadChain, 1920, 1080);
         Log("fake headset: a fixed head pose and pictures of our own, no runtime");
         return;
@@ -1354,6 +1378,8 @@ bool EnsureFrame()
         {
             FakeViews();
             MakeRig();
+            const char* pRate = getenv("REG2_VR_FAKE_HZ"); // a screen's rate for the eyes' size to keep up with
+            sPeriodMs = pRate && atof(pRate) > 0.0 ? static_cast<float>(1000.0 / atof(pRate)) : 0.0f;
             sFrameBegun = sShouldRender = true;
         }
         return true;
@@ -1390,6 +1416,7 @@ bool EnsureFrame()
     }
     sFrameBegun = true;
     sDisplayTime = frame.predictedDisplayTime;
+    sPeriodMs = static_cast<float>(static_cast<double>(frame.predictedDisplayPeriod) * 1e-6);
     sShouldRender = frame.shouldRender == XR_TRUE;
     sRigReady = false;
     if (sShouldRender)
@@ -1461,7 +1488,8 @@ bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, 
     gl.glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
     // OpenGL ES copies a multisampled frame only to the very same place: from its corner, and the rest is cut off below.
     const int midW = x + width, midH = y + height;
-    if (sMidW != midW || sMidH != midH)
+    const bool eye = srcFbo == sEyeFbo && sEyeTex && midW == sEyeTexW && midH == sEyeTexH; // a plain picture: read where it is
+    if (!eye && (sMidW != midW || sMidH != midH))
     {
         if (sMidTex)
         {
@@ -1473,10 +1501,13 @@ bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, 
     }
     gl.glDisable(GL_SCISSOR_TEST);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
-    gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sMidFbo);
-    gl.glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sMidTex, 0);
-    gl.glBlitFramebuffer(0, 0, midW, midH, 0, 0, midW, midH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (!eye)
+    {
+        gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
+        gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sMidFbo);
+        gl.glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sMidTex, 0);
+        gl.glBlitFramebuffer(0, 0, midW, midH, 0, 0, midW, midH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
 
     const GLuint image = pChain->mImages[pChain->mShared >= 0 ? 0 : index];
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sOutFbo);
@@ -1502,7 +1533,7 @@ bool CopyToChain(GLRenderer* pRenderer, GLuint srcFbo, int x, int y, int width, 
                    static_cast<float>(height) / static_cast<float>(midH));
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindTexture(GL_TEXTURE_2D, sMidTex);
+    gl.glBindTexture(GL_TEXTURE_2D, eye ? sEyeTex : sMidTex);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
@@ -1747,6 +1778,21 @@ void MakePointer(GLRenderer* pRenderer)
     PixelsToChain(pRenderer, pixels, &sPointerChain);
 }
 
+// Where the HUD's layer hangs, and how wide it is: ahead of the player, or as a sheet on the left wrist's panel, which it
+// opens with. The messages are at the picture's foot, so they stand right over the dial.
+Pose HudPlace(float shape, float* pWide)
+{
+    if (HudAhead())
+    {
+        *pWide = HudWide();
+        return sHudPose;
+    }
+    const WristPanel& panel = sWrist[0];
+    *pWide = panel.mWide * kWordsWide * panel.mOpen;
+    const float up = (panel.mWide * static_cast<float>(kWristTall) / static_cast<float>(kWristWide) * panel.mOpen + *pWide * shape) * 0.5f;
+    return {Add(panel.mAt.mAt, Turn(panel.mAt.mTurn, {0.0f, up, 0.0f})), panel.mAt.mTurn};
+}
+
 // A picture that stands in the player's space: its part of the swapchain (0..1 across it) and its size in metres.
 struct Sheet
 {
@@ -1821,8 +1867,9 @@ void DumpPlaces(const std::string& path, bool eyes, bool quad)
     }
     if (quad)
     {
-        const float wide = eyes ? HudWide() : kScreenWide;
-        line(eyes ? "hud" : "quad", eyes ? sHudPose : Relative(sOrigin, sScreenPose), wide, wide * sShape, 0.0f, 1.0f);
+        float wide = kScreenWide;
+        const Pose at = eyes ? HudPlace(sShape, &wide) : Relative(sOrigin, sScreenPose);
+        line(eyes ? "hud" : "quad", at, wide, wide * sShape, 0.0f, 1.0f);
     }
     Sheet sheets[kMostSheets];
     const int count = Sheets(sheets);
@@ -1831,6 +1878,117 @@ void DumpPlaces(const std::string& path, bool eyes, bool quad)
         line(sheets[i].mName, sheets[i].mAt, sheets[i].mWide, sheets[i].mTall, sheets[i].mFrom, sheets[i].mTo);
     }
     fclose(pFile);
+}
+
+// What a frame costs the card: the time from its first pass to its last, by the card's own clock.
+class CardClock
+{
+public:
+    // Null when the driver has no such clock.
+    bool Ready()
+    {
+        if (mTried)
+        {
+            return mReady;
+        }
+        mTried = true;
+        const bool plain = SDL_GL_ExtensionSupported("GL_ARB_timer_query"), es = SDL_GL_ExtensionSupported("GL_EXT_disjoint_timer_query");
+        const auto find = [&](auto* pTo, const char* pName) {
+            void* p = plain ? reinterpret_cast<void*>(SDL_GL_GetProcAddress(pName)) : nullptr;
+            if (!p)
+            {
+                p = reinterpret_cast<void*>(SDL_GL_GetProcAddress((std::string(pName) + "EXT").c_str()));
+            }
+            *pTo = reinterpret_cast<std::remove_reference_t<decltype(*pTo)>>(p);
+            return p != nullptr;
+        };
+        mReady = (plain || es) && find(&mGen, "glGenQueries") && find(&mCounter, "glQueryCounter") && find(&mGet32, "glGetQueryObjectuiv") &&
+                 find(&mGet, "glGetQueryObjectui64v");
+        if (mReady)
+        {
+            mGen(kRing * 2, &mQueries[0][0]);
+        }
+        return mReady;
+    }
+    void Start()
+    {
+        if (Ready() && !mOpen)
+        {
+            mCounter(mQueries[mFrame % kRing][0], kTimestamp);
+            mOpen = true;
+        }
+    }
+    // The oldest frame's time in milliseconds, or 0 when there is none yet.
+    float Stop()
+    {
+        if (!mOpen)
+        {
+            return 0.0f;
+        }
+        mOpen = false;
+        mCounter(mQueries[mFrame % kRing][1], kTimestamp);
+        mFrame++;
+        if (mFrame < kRing)
+        {
+            return 0.0f;
+        }
+        const GLuint* pOld = mQueries[mFrame % kRing];
+        GLuint done = 0;
+        mGet32(pOld[1], 0x8867 /* GL_QUERY_RESULT_AVAILABLE */, &done);
+        if (!done)
+        {
+            return 0.0f; // rather a frame unmeasured than one that waits
+        }
+        unsigned long long from = 0, to = 0;
+        mGet(pOld[0], 0x8866 /* GL_QUERY_RESULT */, &from);
+        mGet(pOld[1], 0x8866, &to);
+        return to > from ? static_cast<float>(static_cast<double>(to - from) * 1e-6) : 0.0f;
+    }
+
+private:
+    static constexpr int kRing = 5;
+    static constexpr GLenum kTimestamp = 0x8E28;
+    void(APIENTRY* mGen)(GLsizei, GLuint*) = nullptr;
+    void(APIENTRY* mCounter)(GLuint, GLenum) = nullptr;
+    void(APIENTRY* mGet32)(GLuint, GLenum, GLuint*) = nullptr;
+    void(APIENTRY* mGet)(GLuint, GLenum, unsigned long long*) = nullptr;
+    GLuint mQueries[kRing][2] = {};
+    int mFrame = 0;
+    bool mTried = false, mReady = false, mOpen = false;
+};
+CardClock sCard;
+EyeScale sEyeScale;
+Uint64 sEyesFrom;
+
+// The pictures' size after what the last frames cost.
+void PaceEyes()
+{
+    float waited = 0.0f;
+    const float gpu = sVulkan ? PortVk3D::EyeFrameMs(&waited) : sCard.Stop();
+    const float cpu = static_cast<float>(SDL_GetTicksNS() - sEyesFrom) * 1e-6f - waited;
+    static const bool sOff = getenv("REG2_VR_PACE") && getenv("REG2_VR_PACE")[0] == '0';
+    if (sOff || gpu <= 0.0f)
+    {
+        return;
+    }
+    const float was = sEyeScale.Now();
+    if (sEyeScale.Update(gpu, cpu, sPeriodMs))
+    {
+        PortPass3D::SetEyeScale(sEyeScale.Now());
+        LogText("[vr] eyes at %.0f%% of their size, were at %.0f%% (the card takes %.1f ms, a frame is %.1f ms)\n", sEyeScale.Now() * 100.0f,
+                was * 100.0f, gpu, sPeriodMs);
+    }
+}
+
+float sEyePart[2][4]; // what each eye sees of its picture (PortPass3D::SetEyePart)
+
+int BlurSteps();
+
+// REG2_VR_WHOLE=1 draws the whole pictures again, to compare.
+bool PartsOnly()
+{
+    const char* pWhole = getenv("REG2_VR_WHOLE");
+    return BlurSteps() == 0 && !(pWhole && *pWhole == '1');
 }
 
 // The window shows what the right eye sees, cut to its own shape, under the HUD that is in `fbo` already.
@@ -1877,9 +2035,17 @@ void MirrorUnder(GLRenderer* pRenderer, GLuint fbo, int width, int height)
     gl.glUniform2f(sShadeLoc, sDark, 0.0f);
     gl.glUniform4f(sTintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
     const float shape = static_cast<float>(width) / static_cast<float>(height);
-    const float own = static_cast<float>(eyeW) / static_cast<float>(eyeH);
+    // Of the eye's picture the part that was drawn; its first row is the top one.
+    float part[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+    if (PartsOnly())
+    {
+        part[0] = sEyePart[1][0], part[1] = 1.0f - sEyePart[1][3], part[2] = sEyePart[1][2], part[3] = 1.0f - sEyePart[1][1];
+    }
+    const float partWide = part[2] - part[0], partTall = part[3] - part[1];
+    const float own = static_cast<float>(eyeW) * partWide / (static_cast<float>(eyeH) * partTall);
     const float wide = shape > own ? 1.0f : shape / own, tall = shape > own ? own / shape : 1.0f;
-    gl.glUniform4f(sCropLoc, (1.0f - wide) * 0.5f * partW, (1.0f - tall) * 0.5f * partH, wide * partW, tall * partH);
+    gl.glUniform4f(sCropLoc, (part[0] + (1.0f - wide) * 0.5f * partWide) * partW, (part[1] + (1.0f - tall) * 0.5f * partTall) * partH,
+                   wide * partWide * partW, tall * partTall * partH);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, picture);
@@ -2042,6 +2208,16 @@ void SetHud(float wide, float away)
 {
     sHudWide = wide;
     sHudAway = away;
+}
+
+void SetHudAhead(bool ahead)
+{
+    sHudIsAhead = ahead;
+}
+
+bool HudAhead()
+{
+    return sHudIsAhead || sMenuOpen;
 }
 
 void SetBuzz(float scale)
@@ -2267,6 +2443,12 @@ bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre, float pitch, f
         camera.mFwd = WayInLevel(Turn(own.mTurn, {0.0f, 0.0f, -1.0f}));
         sides[eye] = side;
         rises[eye] = rise;
+        // What the eye sees of the symmetric picture, and a little round it for the turn of the head till the picture is shown.
+        const float around = 0.025f;
+        sEyePart[eye][0] = fmaxf(0.5f + 0.5f * tanf(fov.angleLeft) / side - around, 0.0f);
+        sEyePart[eye][1] = fmaxf(0.5f + 0.5f * tanf(fov.angleDown) / rise - around, 0.0f);
+        sEyePart[eye][2] = fminf(0.5f + 0.5f * tanf(fov.angleRight) / side + around, 1.0f);
+        sEyePart[eye][3] = fminf(0.5f + 0.5f * tanf(fov.angleUp) / rise + around, 1.0f);
         camera.mTanHalfFov = rise;
         camera.mAspect = side / rise;
         camera.mValid = true;
@@ -2276,6 +2458,12 @@ bool HeadCamera(PortPass3D::Camera* pCamera, float cellsPerMetre, float pitch, f
         return false;
     }
     PortPass3D::SetEyeSize(sEyeChain[0].mW, sEyeChain[0].mH);
+    PortPass3D::SetEyeScale(sEyeScale.Now());
+    sEyesFrom = SDL_GetTicksNS();
+    if (!sVulkan)
+    {
+        sCard.Start();
+    }
     PlaceHud();
     // The camera of the frame itself, which the culling, the shadows and the sound go by: between the eyes, looking
     // the first eye's way, a little wider than either so that nothing an eye sees is left out.
@@ -2307,18 +2495,60 @@ int BlurSteps()
     return static_cast<int>(ceilf(sBlur * static_cast<float>(kBlurSteps) - 0.01f));
 }
 
-// The finished picture of an eye (sEyeFbo), halved a few times and brought up again step by step, smoothed at each. Vulkan
-// does the same in BlurPicture (vk3d.cpp).
+// One step of the blur, down to half the size or up to twice it: vulkan3d/eye_blur.comp.glsl has the same for Vulkan.
+struct BlurProgram
+{
+    GLuint mProgram = 0;
+    GLint mTexel = -1, mUp = -1;
+    bool mTried = false;
+
+    bool Ready()
+    {
+        if (!mTried)
+        {
+            mTried = true;
+            mProgram = LinkOver("uniform sampler2D uFrom;\n"
+                                "uniform vec2 uTexel;\n"
+                                "uniform float uUp;\n"
+                                "in vec2 vUv;\n"
+                                "out vec4 oColour;\n"
+                                "vec4 At(float x, float y) { return texture(uFrom, vUv + vec2(x, y) * uTexel); }\n"
+                                "void main()\n"
+                                "{\n"
+                                "    if (uUp < 0.5)\n"
+                                "    {\n"
+                                "        oColour = (At(0.0, 0.0) * 4.0 + At(-1.0, -1.0) + At(1.0, -1.0) + At(-1.0, 1.0) + At(1.0, 1.0)) / 8.0;\n"
+                                "        return;\n"
+                                "    }\n"
+                                "    vec4 sum = At(-1.0, 0.0) + At(1.0, 0.0) + At(0.0, -1.0) + At(0.0, 1.0);\n"
+                                "    sum += 2.0 * (At(-0.5, -0.5) + At(0.5, -0.5) + At(-0.5, 0.5) + At(0.5, 0.5));\n"
+                                "    oColour = sum / 12.0;\n"
+                                "}\n",
+                                "blur");
+            if (mProgram)
+            {
+                mTexel = Gl().glGetUniformLocation(mProgram, "uTexel");
+                mUp = Gl().glGetUniformLocation(mProgram, "uUp");
+            }
+        }
+        return mProgram != 0;
+    }
+};
+BlurProgram sBlurProgram;
+
+// The finished picture of an eye (sEyeFbo), copied to half its size, filtered down from there and up again. Vulkan does the
+// same in EyeBlur (vk3d_eye_blur.inl).
 void BlurEye(int steps)
 {
-    if (steps <= 0)
+    if (steps <= 0 || !sBlurProgram.Ready())
     {
         return;
     }
     const GLFuncs& gl = Gl();
-    GLint drawFbo = 0, readFbo = 0;
+    GLint drawFbo = 0, readFbo = 0, viewport[4] = {0, 0, 0, 0};
     gl.glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
     gl.glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+    gl.glGetIntegerv(GL_VIEWPORT, viewport);
     const auto wide = [](int i) { return PortPass3D::EyeBlurSide(sEyeTexW, i); };
     const auto tall = [](int i) { return PortPass3D::EyeBlurSide(sEyeTexH, i); };
     if (sBlurW != sEyeTexW || sBlurH != sEyeTexH)
@@ -2341,21 +2571,41 @@ void BlurEye(int steps)
         sBlurH = sEyeTexH;
     }
     gl.glDisable(GL_SCISSOR_TEST);
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_CULL_FACE);
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    const auto step = [&](int from, int to)
-    {
-        gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, from ? sBlurFbo[from - 1] : sEyeFbo);
-        gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to ? sBlurFbo[to - 1] : sEyeFbo);
-        gl.glBlitFramebuffer(0, 0, wide(from), tall(from), 0, 0, wide(to), tall(to), GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    const auto copy = [&](GLuint from, int fromStep, GLuint to, int toStep) {
+        gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, from);
+        gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to);
+        gl.glBlitFramebuffer(0, 0, wide(fromStep), tall(fromStep), 0, 0, wide(toStep), tall(toStep), GL_COLOR_BUFFER_BIT, GL_LINEAR);
     };
-    for (int i = 0; i < steps; i++)
+    copy(sEyeFbo, 0, sBlurFbo[0], 1);
+    gl.glUseProgram(sBlurProgram.mProgram);
+    gl.glBindSampler(0, 0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindVertexArray(sVao);
+    const auto filter = [&](int from, int to) {
+        gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sBlurFbo[to]);
+        gl.glViewport(0, 0, wide(to + 1), tall(to + 1));
+        gl.glBindTexture(GL_TEXTURE_2D, sBlurTex[from]);
+        gl.glUniform2f(sBlurProgram.mTexel, 1.0f / static_cast<float>(wide(from + 1)), 1.0f / static_cast<float>(tall(from + 1)));
+        gl.glUniform1f(sBlurProgram.mUp, to < from ? 1.0f : 0.0f);
+        gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    };
+    for (int i = 1; i < steps; i++)
     {
-        step(i, i + 1);
+        filter(i - 1, i);
     }
-    for (int i = steps; i > 0; i--)
+    for (int i = steps - 1; i > 0; i--)
     {
-        step(i, i - 1);
+        filter(i, i - 1);
     }
+    gl.glBindVertexArray(0);
+    gl.glBindTexture(GL_TEXTURE_2D, 0);
+    gl.glUseProgram(0);
+    copy(sBlurFbo[0], 1, sEyeFbo, 0);
+    gl.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
     gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
 }
@@ -2388,7 +2638,20 @@ void BeginEye(int eye)
         Gl().glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sEyeTex, 0);
         Gl().glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previous));
     }
+    if (PartsOnly() && !sVulkan)
+    {
+        const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        GLint previous = 0;
+        Gl().glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous);
+        Gl().glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sEyeFbo);
+        Gl().glDisable(GL_SCISSOR_TEST);
+        Gl().glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        Gl().glClearBufferfv(GL_COLOR, 0, black);
+        Gl().glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previous));
+    }
     PortPass3D::SetEyeTarget(sEyeFbo);
+    // Not under an open menu: its blur would bring the undrawn part in.
+    PortPass3D::SetEyePart(PartsOnly() ? sEyePart[eye != 0 ? 1 : 0] : nullptr);
 #if defined(REG2_VR_VULKAN)
     if (!sVulkan)
     {
@@ -2416,6 +2679,7 @@ void BeginEye(int eye)
 void SubmitEye(int eye, GLRenderer* pRenderer)
 {
     PortPass3D::SetEyeTarget(0);
+    PortPass3D::SetEyePart(nullptr);
     if (sVulkan)
     {
         const bool drawn = PortPass3D::DropEyeImage(&sEyeDrawnW, &sEyeDrawnH);
@@ -2426,6 +2690,10 @@ void SubmitEye(int eye, GLRenderer* pRenderer)
             sEyeSubmitted[eye] = drawn && released && sEyesReady;
         }
         sEyeAcquired = false;
+        if (eye == 1)
+        {
+            PaceEyes();
+        }
         return;
     }
     if (!sEyesReady || !pRenderer || eye < 0 || eye > 1)
@@ -2436,6 +2704,10 @@ void SubmitEye(int eye, GLRenderer* pRenderer)
     float tint[4];
     EyeTint(tint);
     sEyeSubmitted[eye] = CopyToChain(pRenderer, sEyeFbo, 0, 0, sEyeTexW, sEyeTexH, &sEyeChain[eye], false, sDark, sVignette, tint);
+    if (eye == 1)
+    {
+        PaceEyes();
+    }
 }
 
 void BeginHud(GLRenderer* pRenderer)
@@ -2493,7 +2765,7 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
     {
         // What the game drew over the eyes hangs ahead of the player; the window gets the right eye's picture
         // (the last one drawn) under it.
-        quad = CopyToChain(pRenderer, fbo, 0, 0, width, height, &sQuadChain, true, 0.0f, 0.0f);
+        quad = (HudAhead() || sWrist[0].mOpen > 0.03f) && CopyToChain(pRenderer, fbo, 0, 0, width, height, &sQuadChain, true, 0.0f, 0.0f);
         MirrorUnder(pRenderer, fbo, width, height);
         sHudTall = HudWide() * shape;
         sScreenPlaced = false;
@@ -2585,8 +2857,9 @@ void EndScene(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
             screen.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
             screen.subImage.swapchain = sQuadChain.mHandle;
             screen.subImage.imageRect.extent = {sQuadChain.mW, sQuadChain.mH};
-            screen.pose = X(eyes ? Absolute(sOrigin, sHudPose) : sScreenPose);
-            const float wide = eyes ? HudWide() : kScreenWide;
+            float wide = kScreenWide;
+            const Pose at = eyes ? HudPlace(shape, &wide) : Pose();
+            screen.pose = X(eyes ? Absolute(sOrigin, at) : sScreenPose);
             screen.size = {wide, wide * shape};
             pLayers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&screen);
         }

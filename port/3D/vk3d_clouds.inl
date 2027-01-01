@@ -1,7 +1,8 @@
-// Turn 1089: the clouds of the Vulkan path, two compute passes ahead of the colour pass (included by vk3d.cpp): the
-// clouds of the sky in a picture of a third of the frame (vulkan3d/sky_clouds.comp.glsl, laid over the sky by
-// sky_front.frag) and their shadow on the ground (vulkan3d/cloud_map.comp.glsl, read by every lit pixel). The OpenGL
-// path does the same with two small framebuffers (pass3d.cpp, DrawClouds and DrawCloudMap).
+// Turn 1089: the clouds of the Vulkan path, two compute passes (included by vk3d.cpp): their shadow on the ground ahead
+// of the colour pass (vulkan3d/cloud_map.comp.glsl, read by every lit pixel) and the clouds of the sky in a picture of
+// a third of the frame (vulkan3d/sky_clouds.comp.glsl, laid over the sky by sky_front.frag). Since turn 1154 the second
+// comes after the opaque world, whose depth tells it where no sky is seen. The OpenGL path does the same with two small
+// framebuffers (pass3d.cpp, DrawClouds and DrawCloudMap).
 struct CloudPass
 {
     static const unsigned int kMapSize = 512;
@@ -9,7 +10,8 @@ struct CloudPass
     GpuMemory mMemory[2] = {};
     VkImageView mView[2] = {};
     VkSampler mSampler = VK_NULL_HANDLE;
-    VkDescriptorSetLayout mWriteLayout = VK_NULL_HANDLE; // 0 the frame, 1 2 the two pictures as images
+    VkSampler mNearest = VK_NULL_HANDLE; // the scene's depth
+    VkDescriptorSetLayout mWriteLayout = VK_NULL_HANDLE; // 0 the frame, 1 2 the two pictures as images, 3 the depth
     VkDescriptorSetLayout mReadLayout = VK_NULL_HANDLE;  // 3 4 the two pictures as textures
     VkPipelineLayout mLayout = VK_NULL_HANDLE;
     VkPipeline mPipeline[2] = {};
@@ -34,9 +36,11 @@ struct CloudPass
         if (mWriteLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mWriteLayout, nullptr); }
         if (mReadLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mReadLayout, nullptr); }
         if (mSampler) { sVk.vkDestroySampler(sDevice, mSampler, nullptr); }
+        if (mNearest) { sVk.vkDestroySampler(sDevice, mNearest, nullptr); }
     }
 
-    bool Create(int width, int height, float scale)
+    // `sceneDepth`: the world's depth as a colour picture (R32_SFLOAT), what the clouds of the sky are cut by.
+    bool Create(int width, int height, float scale, VkImageView sceneDepth)
     {
         mWidth = static_cast<unsigned int>(static_cast<float>(width) * scale) + 1;
         mHeight = static_cast<unsigned int>(static_cast<float>(height) * scale) + 1;
@@ -54,11 +58,15 @@ struct CloudPass
         samplerInfo.magFilter = samplerInfo.minFilter = VK_FILTER_LINEAR;
         samplerInfo.addressModeU = samplerInfo.addressModeV = samplerInfo.addressModeW =
             VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        VkDescriptorSetLayoutBinding write[3] = {}, read[2] = {};
-        for (uint32_t i = 0; i < 3; i++)
+        VkSamplerCreateInfo nearestInfo = samplerInfo;
+        nearestInfo.magFilter = nearestInfo.minFilter = VK_FILTER_NEAREST;
+        VkDescriptorSetLayoutBinding write[4] = {}, read[2] = {};
+        for (uint32_t i = 0; i < 4; i++)
         {
             write[i].binding = i;
-            write[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            write[i].descriptorType = i == 0   ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                                      : i == 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                               : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             write[i].descriptorCount = 1;
             write[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         }
@@ -71,20 +79,21 @@ struct CloudPass
         }
         VkDescriptorSetLayoutCreateInfo writeInfo = {};
         writeInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        writeInfo.bindingCount = 3;
+        writeInfo.bindingCount = 4;
         writeInfo.pBindings = write;
         VkDescriptorSetLayoutCreateInfo readInfo = writeInfo;
         readInfo.bindingCount = 2;
         readInfo.pBindings = read;
         VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2},
-                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2}};
+                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3}};
         VkDescriptorPoolCreateInfo poolInfo = {};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         poolInfo.maxSets = 2;
         poolInfo.poolSizeCount = 3;
         poolInfo.pPoolSizes = sizes;
         if (sVk.vkCreateSampler(sDevice, &samplerInfo, nullptr, &mSampler) != VK_SUCCESS ||
+            sVk.vkCreateSampler(sDevice, &nearestInfo, nullptr, &mNearest) != VK_SUCCESS ||
             sVk.vkCreateDescriptorSetLayout(sDevice, &writeInfo, nullptr, &mWriteLayout) != VK_SUCCESS ||
             sVk.vkCreateDescriptorSetLayout(sDevice, &readInfo, nullptr, &mReadLayout) != VK_SUCCESS ||
             sVk.vkCreateDescriptorPool(sDevice, &poolInfo, nullptr, &mPool) != VK_SUCCESS)
@@ -121,6 +130,7 @@ struct CloudPass
                 i == 0 ? ShaderModule(names[i], kCloudMapCompSpv) : ShaderModule(names[i], kSkyCloudsCompSpv);
             VkComputePipelineCreateInfo info = {};
             info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+            info.flags = VK_PIPELINE_CREATE_DISPATCH_BASE_BIT; // DispatchPart
             info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
             info.stage.module = module;
@@ -138,7 +148,7 @@ struct CloudPass
             }
         }
         VkDescriptorImageInfo images[2];
-        VkWriteDescriptorSet writes[4] = {};
+        VkWriteDescriptorSet writes[5] = {};
         for (int i = 0; i < 2; i++)
         {
             images[i] = {mSampler, mView[i], VK_IMAGE_LAYOUT_GENERAL};
@@ -153,7 +163,12 @@ struct CloudPass
                 w.pImageInfo = &images[i];
             }
         }
-        sVk.vkUpdateDescriptorSets(sDevice, 4, writes, 0, nullptr);
+        const VkDescriptorImageInfo depth = {mNearest, sceneDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        writes[4] = writes[3];
+        writes[4].dstSet = mWriteSet;
+        writes[4].dstBinding = 3;
+        writes[4].pImageInfo = &depth;
+        sVk.vkUpdateDescriptorSets(sDevice, 5, writes, 0, nullptr);
         return true;
     }
 
@@ -198,13 +213,10 @@ struct CloudPass
         }
     }
 
-    void Record(VkCommandBuffer cmd, VkBuffer frame, bool map, const SkyPush* pSky)
+    // Ahead of the colour pass. It also names the frame's rows for RecordSky: a set may not change once a command has it.
+    void RecordMap(VkCommandBuffer cmd, VkBuffer frame, bool map)
     {
         LayOut(cmd);
-        if (!map && !pSky)
-        {
-            return;
-        }
         const VkDescriptorBufferInfo buffer = {frame, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSet write = {};
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -213,21 +225,30 @@ struct CloudPass
         write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         write.pBufferInfo = &buffer;
         sVk.vkUpdateDescriptorSets(sDevice, 1, &write, 0, nullptr);
-        // The shot before this one may still be reading them.
+        if (map)
+        {
+            Dispatch(cmd, 0, nullptr, {{0, 0}, {static_cast<uint32_t>(kMapSize), static_cast<uint32_t>(kMapSize)}});
+        }
+    }
+
+    // Between the opaque world and the sky, outside a render pass; the scene's depth is ready to be read.
+    void RecordSky(VkCommandBuffer cmd, const SkyPush& sky, const WorldParams& params)
+    {
+        Dispatch(cmd, 1, &sky, PartOf(params, static_cast<int>(mWidth), static_cast<int>(mHeight)));
+    }
+
+    void Dispatch(VkCommandBuffer cmd, int which, const SkyPush* pSky, const VkRect2D& part)
+    {
+        // The shot before this one may still be reading the picture.
         GatherPass::Barrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mLayout, 0, 1, &mWriteSet, 0, nullptr);
-        if (map)
-        {
-            sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[0]);
-            sVk.vkCmdDispatch(cmd, kMapSize / 8, kMapSize / 8, 1);
-        }
+        sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[which]);
         if (pSky)
         {
-            sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[1]);
             sVk.vkCmdPushConstants(cmd, mLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(*pSky), pSky);
-            sVk.vkCmdDispatch(cmd, (mWidth + 7) / 8, (mHeight + 7) / 8, 1);
         }
+        DispatchPart(cmd, part);
         GatherPass::Barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }

@@ -9,6 +9,7 @@
 #include "Hud.hpp"
 #include "RouteFinder.hpp"
 #include "fix16.hpp"
+#include <SDL3/SDL.h>
 
 #include <math.h>
 #include <string.h>
@@ -647,35 +648,42 @@ void Reset()
     }
 }
 
-void DrawCachedRoute(const PortMinimap::View& v, RouteCache* pCache, bool hasTarget, float targetX, float targetY,
-                     const u32* pColours)
+// The way in `pCache` brought up to date; true when it was worked out anew.
+bool UpdateRoute(float playerX, float playerY, RouteCache* pCache, bool hasTarget, float targetX, float targetY)
 {
     if (!hasTarget)
     {
         pCache->mHaveTarget = false;
         pCache->mPoints.clear();
-        return;
+        return false;
     }
     const u32 mapVersion = PortMinimap::sPictures[PortMinimap::kMapSlot][0].mVersion;
     pCache->mFrames++;
     const bool rebuild = !pCache->mHaveTarget || pCache->mFrames >= kRouteRefreshFrames ||
-                         mapVersion != pCache->mMapVersion || fabsf(v.mPlayerX - pCache->mPlayerX) > kRouteMove ||
-                         fabsf(v.mPlayerY - pCache->mPlayerY) > kRouteMove ||
+                         mapVersion != pCache->mMapVersion || fabsf(playerX - pCache->mPlayerX) > kRouteMove ||
+                         fabsf(playerY - pCache->mPlayerY) > kRouteMove ||
                          fabsf(targetX - pCache->mTargetX) > kRouteMove || fabsf(targetY - pCache->mTargetY) > kRouteMove;
     if (rebuild)
     {
         pCache->mHaveTarget = true;
-        pCache->mPlayerX = v.mPlayerX;
-        pCache->mPlayerY = v.mPlayerY;
+        pCache->mPlayerX = playerX;
+        pCache->mPlayerY = playerY;
         pCache->mTargetX = targetX;
         pCache->mTargetY = targetY;
         pCache->mMapVersion = mapVersion;
         pCache->mFrames = 0;
-        if (!BuildRoute(v.mPlayerX, v.mPlayerY, targetX, targetY, &pCache->mPoints))
+        if (!BuildRoute(playerX, playerY, targetX, targetY, &pCache->mPoints))
         {
             pCache->mPoints.clear();
         }
     }
+    return rebuild;
+}
+
+void DrawCachedRoute(const PortMinimap::View& v, RouteCache* pCache, bool hasTarget, float targetX, float targetY,
+                     const u32* pColours)
+{
+    UpdateRoute(v.mPlayerX, v.mPlayerY, pCache, hasTarget, targetX, targetY);
     if (pCache->mPoints.size() >= 2)
     {
         DrawPolyline(v, pCache->mPoints, pColours);
@@ -695,6 +703,90 @@ void DrawRoute(const PortMinimap::View& v)
                                    PortMinimap::Rgba(0.10f, 0.0f, 0.16f, 0.8f * v.mAlpha)};
     DrawCachedRoute(v, &sCaches[kWaypointRoute], dest.mWaypoint, dest.mWaypointX, dest.mWaypointY, waypointColours);
     DrawCachedRoute(v, &sCaches[kMissionRoute], dest.mMission, dest.mMissionX, dest.mMissionY, missionColours);
+}
+
+void SetWaypoint(float x, float y)
+{
+    PortMinimap::ToggleWaypoint(x, y, 0.0f);
+}
+
+Nav Navigation(float x, float y)
+{
+    static unsigned char sPixels[kNavSize * kNavSize * 4];
+    static u32 sVersion = 0, sMap = 0;
+    static float sAt[2] = {-1000.0f, 0.0f};
+    static std::vector<Pt> sDrawn;
+    static Uint64 sWhen = 0;
+    Nav out;
+    const unsigned char* pGround = PortMinimap::GroundKinds();
+    if (!pGround)
+    {
+        return out;
+    }
+    PortMinimap::View v;
+    v.mPlayerX = x;
+    v.mPlayerY = y;
+    const Destinations dest = FindDestinations(v);
+    const int kind = dest.mWaypoint ? kWaypointRoute : kMissionRoute;
+    out.mHasTarget = dest.mWaypoint || dest.mMission;
+    out.mTarget[0] = dest.mWaypoint ? dest.mWaypointX : dest.mMissionX;
+    out.mTarget[1] = dest.mWaypoint ? dest.mWaypointY : dest.mMissionY;
+    UpdateRoute(x, y, &sCaches[kind], out.mHasTarget, out.mTarget[0], out.mTarget[1]);
+    const std::vector<Pt>& way = sCaches[kind].mPoints;
+    const u32 map = PortMinimap::sPictures[PortMinimap::kMapSlot][0].mVersion;
+    const Uint64 now = SDL_GetTicks();
+    const bool other = way.size() != sDrawn.size() || (!way.empty() && memcmp(&way[0], &sDrawn[0], way.size() * sizeof(Pt)) != 0);
+    // The picture reaches 32 cells from where it was made and the tube shows 25; the way is shortened four times a second.
+    if (map != sMap || fabsf(x - sAt[0]) > 5.0f || fabsf(y - sAt[1]) > 5.0f || (other && now - sWhen > 250))
+    {
+        sMap = map;
+        sWhen = now;
+        sAt[0] = x;
+        sAt[1] = y;
+        sDrawn = way;
+        const int left = static_cast<int>(floorf(x)) - kNavSize / 2, top = static_cast<int>(floorf(y)) - kNavSize / 2;
+        for (int cy = top; cy < top + kNavSize; cy++)
+        {
+            for (int cx = left; cx < left + kNavSize; cx++)
+            {
+                unsigned char* p = &sPixels[((cy & (kNavSize - 1)) * kNavSize + (cx & (kNavSize - 1))) * 4];
+                const bool on = cx >= 0 && cy >= 0 && cx < PortMinimap::kMapBlocks && cy < PortMinimap::kMapBlocks;
+                const int ground = on ? pGround[cy * PortMinimap::kMapBlocks + cx] : 3;
+                p[0] = ground == 1 ? 255 : 0;
+                p[1] = ground == 2 ? 255 : 0;
+                p[2] = ground == 3 ? 255 : 0;
+                p[3] = 0;
+            }
+        }
+        const auto within = [](float at, int from) {
+            const int cell = static_cast<int>(floorf(at)) - from;
+            return from + (cell < 0 ? 0 : (cell > kNavSize - 1 ? kNavSize - 1 : cell));
+        };
+        const float kWide = 1.5f; // the way fades out over this much, half of it is its edge
+        for (size_t i = 0; i + 1 < way.size(); i++)
+        {
+            const Pt &a = way[i], &b = way[i + 1];
+            const float dx = b.mX - a.mX, dy = b.mY - a.mY;
+            const int x1 = within(fmaxf(a.mX, b.mX) + kWide, left), y1 = within(fmaxf(a.mY, b.mY) + kWide, top);
+            for (int cy = within(fminf(a.mY, b.mY) - kWide, top); cy <= y1; cy++)
+            {
+                for (int cx = within(fminf(a.mX, b.mX) - kWide, left); cx <= x1; cx++)
+                {
+                    const float px = static_cast<float>(cx) + 0.5f - a.mX, py = static_cast<float>(cy) + 0.5f - a.mY;
+                    float t = (px * dx + py * dy) / fmaxf(dx * dx + dy * dy, 1e-6f);
+                    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+                    const float ox = px - t * dx, oy = py - t * dy;
+                    const float near1 = 255.0f * fmaxf(0.0f, 1.0f - sqrtf(ox * ox + oy * oy) / kWide);
+                    unsigned char& shown = sPixels[((cy & (kNavSize - 1)) * kNavSize + (cx & (kNavSize - 1))) * 4 + 3];
+                    shown = static_cast<unsigned char>(fmaxf(static_cast<float>(shown), near1));
+                }
+            }
+        }
+        sVersion++;
+    }
+    out.mPixels = sPixels;
+    out.mVersion = sVersion;
+    return out;
 }
 } // namespace PortRadar3D
 

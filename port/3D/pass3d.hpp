@@ -227,7 +227,15 @@ float NearShadowExtent();
 // Optional floor query for the lamps (set by the 3D view from the map): the perspective cone of a street lamp has
 // to cover the light's whole pool on the floor under it, and a lamp close to the ground needs a much wider cone
 // than a tall one. Without a query the cone falls back to the fixed 6.0.
-void SetLampGroundQuery(float (*pQuery)(float x, float y, float z, float* pDeck)); // pDeck: the underside of what lies over the lamp
+// Turn 1167: the map also says from where a lamp's shadow is seen, which is not always where the lamp is (frame3d.cpp, LampEyeAt).
+struct LampEye
+{
+    float mX, mY;
+    float mGround; // the street under it
+    float mDeck;   // the underside of what lies over it, 1e6 none
+    bool mCasts;   // false: shut in a block, no shadow
+};
+void SetLampEyeQuery(LampEye (*pQuery)(float x, float y, float z));
 int BeginLampShadows(const Vec3& centre);
 bool LampShadowSlotActive(int slot);
 // The active slot's light: its position and the reach its pool needs (for deciding whether the pool can be on screen).
@@ -304,6 +312,12 @@ void SetPresentRect(float x, float w);
 // SetEyeTarget(fbo) and SetEyeTarget(0) the post pass and the composite draw into that frame buffer, all of it.
 void SetEyeSize(int width, int height);
 void SetEyeTarget(unsigned int fbo);
+// The part of the picture the eye sees, as shares of it from the bottom left (x0, y0, x1, y1); the passes of the frame leave the
+// rest undrawn. The projection is symmetric and an eye's own field is not, so about a third of the pixels are never shown.
+// Null: all of it. OpenGL only.
+void SetEyePart(const float* pPart);
+// The scale the headset asks for (PortVR::EyeScale), or 0 when no headset draws. Nothing where the menu (50, 75 %) or REG2_3D_RENDERSCALE pins it.
+void SetEyeScale(float scale);
 // The same for the Vulkan renderer, whose shot of the frame (PumpModelShots) goes into images of the headset's own device
 // (PortVk3D::WorldParams::mEyeImage). DropEyeImage ends it and says how much of the image, from its top left, was drawn;
 // false when nothing was.

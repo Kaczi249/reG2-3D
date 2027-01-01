@@ -24,6 +24,11 @@ def jobs():
         out["obj_%d" % (200 + k)] = ("objects", lambda k=k: weapons.pickup(k, weapons.draw(k)))
     for k in (*weapons.SPARE, *(30 + gun for gun in weapons.OPEN)):
         out["wpn_%d" % k] = ("weapons", lambda k=k: weapons.in_hand(k, weapons.draw(k)))
+    # the receiver of a phone in a VR player's fist: the top of what a fist holds is -z, its inside +x
+    out["wpn_25"] = ("weapons", lambda: kit.moved(__import__("street").receiver(), [[1, 0, 0], [0, 0, 1], [0, -1, 0]], shift=weapons.FIST))
+    # the cigarette between the first two fingers of a VR player's hand, and the one he has thrown away
+    out["wpn_26"] = ("weapons", weapons.cigarette)
+    out["wpn_27"] = ("weapons", lambda: weapons.cigarette(thrown=True))
     out["obj_218"] = ("objects", lambda: weapons.pickup(1, weapons.draw(1), weapons.RUST))
     for module, folder in (("pickups", "objects"), ("street", "objects"), ("plants", "vegetation")):
         if os.path.exists(os.path.join(HERE, module + ".py")):

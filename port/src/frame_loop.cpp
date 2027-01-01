@@ -1,4 +1,5 @@
 #include "frame_loop.hpp"
+#include "step_input.hpp"
 #include "Car.hpp"
 #include "Draw.hpp"
 #include "ExplodingScore_100.hpp"
@@ -28,6 +29,7 @@
 #include "view.hpp"
 // reG2-3D (turn 619): the shared effect particle layer (PortParticles).
 #include "particles.hpp"
+#include "weather.hpp"
 #include "winmain.hpp"
 // reG2-3D: the 3D view's CAMERA DISTANCE, for the in-game zoom keys (GitHub #214)
 #include "../3D/options3d.hpp"
@@ -715,6 +717,7 @@ void InfoKey()
 
 void AfterStep()
 {
+    PortStepInput::Leave(); // reG2-3D: a replay's recorded view and aim were the step's
     ZoomKeys(); // reG2-3D (GitHub #214)
     InfoKey();  // reG2-3D (GitHub #227)
     // reG2-3D (turn 986): the MOD MENU's keys and toggles (port/src/modmenu.cpp)
@@ -813,6 +816,7 @@ void BeginDraw()
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // reG2-3D (turn 619): a new frame's shared effect particle list (PortParticles, particles.hpp).
     PortParticles::BeginFrame();
+    PortWeather::HoldSounds(); // reG2-3D (turn 1162)
     if (sProfOn)
     {
         sProfDrawStart = port_NowNs();

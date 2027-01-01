@@ -234,12 +234,10 @@ def pistol(magazine=True):
 
 def smg_body(g, d=0, magazine=True):
     g.action(14 + d, 26 + d)
-    # the sights of both machine pistols: a hooded post, seen through a ring
+    # the sights of both machine pistols are the pistol's: a red bead on a post between two green dots
     row, back = SIGHTS[1][0], SIGHTS[1][1] + d
-    g.post(row, 10 + d, 3.6, .3, 1.2)
-    g.tube(DARK, row, [(1.75, 11 + d), (1.75, 8.4 + d), (1.9, 8.2 + d), (2.15, 8.2 + d), (2.3, 8.4 + d), (2.3, 11 + d), (2.15, 11.2 + d),
-                       (1.9, 11.2 + d), (1.75, 11 + d)], 28)
-    g.ring(row, back, 2.2, 1.3, 2.0)
+    g.post(row, 10 + d, 3.4, .38, 2.0)
+    g.notch(row, back, 2.4, 1.85, .84, 1.1)
     # the cocking handle in its slot on the left
     g.side(DARK, [(16 + d, 6.5), (25 + d, 6.5), (25 + d, 7.3), (16 + d, 7.3)], .2, .05, -3.45)
     kit.turned(g.m, LIGHT, (-3.3, -6.9, 17.6 + d), (-1, 0, 0), [(.45, 0), (.45, 1.1), (.8, 1.3), (.8, 2.4), (.6, 2.6), (0, 2.6)], 14)
@@ -469,7 +467,7 @@ def grenade():
 
 # weapon_type -> (row of the line of sight, column of the rear sight). The game puts the player's eye on that line when he looks
 # through the sights: `GunSights` in port/3D/models3d_draw.cpp has the same places as `sight_point` gives them, and changes with them.
-SIGHTS = {0: (.2, 32), 1: (-1.5, 44), 2: (3.6, 44), 3: (-1.0, 43), 6: (-1.7, 67), 8: (-1.6, 43.4), 9: (-1.5, 59), 10: (.2, 32)}
+SIGHTS = {0: (.2, 32), 1: (-.6, 44), 2: (3.6, 44), 3: (-1.0, 43), 6: (-1.7, 67), 8: (-1.6, 43.4), 9: (-.6, 59), 10: (.2, 32)}
 
 # weapon_type -> (drawing, the icon point in the fist, model units per icon pixel). Every two-handed gun has its
 # magazine, pump or tank 0.042 ahead of the grip: that is where the renderer's arm pose puts the left palm.
@@ -580,6 +578,23 @@ def in_hand(kind, mesh):
     _, (c, r), k = GUNS.get(kind if kind < 30 else kind - 30) or SPARE[kind]
     turn = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
     return kit.moved(mesh, turn, k, FIST - np.array([0, c, r]) * k)
+
+
+def cigarette(thrown=False):
+    """7.7 cm. In the hand: across the first bones of the index and the middle finger, the mouth's end on the palm's side
+    (vr_play.cpp, ForCigarette, has the same two ends). Thrown: its middle where the fist would be, the lit end ahead."""
+    paper, tip, ember = kit.colour("cig_paper", 224, 221, 210), kit.colour("cig_filter", 196, 132, 66), kit.colour("cig_flame", 250, 92, 24)
+    if thrown:
+        a, b = FIST + (0, .0093, 0), FIST - (0, .0093, 0)
+    else:
+        a, b = np.array([-.0629, .1730, -.0005]), np.array([-.0795, .1647, -.0005])
+    way = (b - a) / np.linalg.norm(b - a)
+    m = core.Mesh()
+    at = lambda s: s * float(np.linalg.norm(b - a))
+    kit.turned(m, tip, a, way, [(0, 0), (.00062, 0), (.00066, at(.03)), (.00066, at(.30))], 12)
+    kit.turned(m, paper, a, way, [(.00064, at(.30)), (.00064, at(.93))], 12)
+    kit.turned(m, ember, a, way, [(.00062, at(.93)), (.00058, at(.97)), (.0003, at(1.0)), (0, at(1.0))], 12)
+    return m
 
 
 def sight_point(kind):

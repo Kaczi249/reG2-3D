@@ -408,7 +408,7 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link
         {
             pTitle = PortSettings::Name(pIds[i]);
         }
-        else
+        else if (PortSettings::Listed(pIds[i]))
         {
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             // reG2-3D (turn 993): the first setting after the top links starts set apart from them
@@ -2209,9 +2209,12 @@ bool MouseMode()
 const f32 kGlyphHeight = 16;
 const f32 kListGlyphHeight = 10.0f * 16 / 14;
 const f32 kTextMiddle = 10;
+// The pictures are whole multiples of 16 pixels: MENU STYLE NEW's footer asks for larger ones, or they stay at the
+// smallest on a 1080-line screen (turn 1165).
+f32 sGlyphGrowth = 1.0f;
 f32 GlyphAt(PortPrompts::Glyph glyph, f32 x, f32 y, bool draw, bool selected = false, f32 height = kGlyphHeight)
 {
-    const f32 size = PortPrompts::Size(height * sScale);
+    const f32 size = PortPrompts::Size(height * sGlyphGrowth * sScale);
     if (draw)
     {
         PortPrompts::Draw(glyph, sLeft + x * sScale, sTop + (y + kTextMiddle) * sScale, size, TextColour(selected, false), false);
@@ -2686,6 +2689,8 @@ void Open()
     sSideFocus = true;
     sOptionsPage = kGamePage;
     memset(sModernScroll, 0, sizeof(sModernScroll));
+    sCloseHover = false;
+    sPartFocus = false;
     DiscardMouse();
 #if defined(GTA2_PORT_SDL)
     port_DeferRegistrySaves(true);
@@ -2847,7 +2852,7 @@ bool OnTranscript(f32* pTop, f32* pRoom)
     if (Modern())
     {
         *pTop = PortMenuShell::kContentTopTabs + 12;
-        *pRoom = PortMenuShell::kContentBottom - PortMenuShell::kContentTopTabs - 24;
+        *pRoom = ModernBottom() - PortMenuShell::kContentTopTabs - 24;
     }
     return sPage == kTranscriptPage;
 }
@@ -2861,7 +2866,7 @@ bool OnStatistics(f32* pTop, f32* pStep)
     {
         const f32 height = sStatRows * kStatStep;
         *pTop = Max(PortMenuShell::kContentTopTabs + 10,
-                    (PortMenuShell::kContentTopTabs + PortMenuShell::kContentBottom - height) / 2);
+                    (PortMenuShell::kContentTopTabs + ModernBottom() - height) / 2);
     }
     return sPage == kStatsPage;
 }
@@ -3409,9 +3414,47 @@ Result StepPauseTab(s32 step)
     return step < 0 ? kLowered : kRaised;
 }
 
+#if defined(GTA2_PORT_SDL)
+bool HoldPage()
+{
+    if (!Modern() || port_FrameCount() - sMouseFrame > 2)
+    {
+        return false;
+    }
+    sDragged = sFling = sDragSpeed = 0;
+    sDragTime = timeGetTime();
+    return true;
+}
+
+void DragPage(f32 travel)
+{
+    const u32 now = timeGetTime();
+    const f32 seconds = static_cast<f32>(now > sDragTime ? now - sDragTime : 1) / 1000.0f;
+    sDragged += travel;
+    // The speed over the last moves, not the last one's alone: a finger's events come unevenly.
+    const f32 k = seconds > 0.08f ? 1.0f : seconds / 0.08f;
+    sDragSpeed += (travel / seconds - sDragSpeed) * k;
+    sDragTime = now;
+}
+
+void DropPage()
+{
+    sFling = timeGetTime() - sDragTime < 80 ? sDragSpeed : 0.0f;
+    sFlingTime = timeGetTime();
+}
+#endif
+
 Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y)
 {
     // reG2-3D (turn 1011): MENU STYLE NEW's tab row
+    if (Modern() && PortMenuShell::CloseAt((x - left) / scale, (y - top) / scale))
+    {
+        return ModernClose();
+    }
+    if (Modern() && ModernBackButton() && PortMenuShell::BackAt((x - left) / scale, (y - top) / scale))
+    {
+        return kToHeadset;
+    }
     const s32 tab = Modern() ? ModernTabAt((x - left) / scale, (y - top) / scale)
                              : PortPauseMenuGta2::PauseTabAt((x - left) / scale, (y - top) / scale);
     return tab >= 0 ? ClickTab(tab) : kNothing;
@@ -3430,6 +3473,8 @@ void HoverPauseTab(f32 scale, f32 left, f32 top)
     float frameY = 0.0f;
     port_MousePos(&frameX, &frameY);
     sPauseTabHover = ModernTabAt((frameX - left) / scale, (frameY - top) / scale);
+    sCloseHover = PortMenuShell::CloseAt((frameX - left) / scale, (frameY - top) / scale);
+    sBackHover = ModernBackButton() && PortMenuShell::BackAt((frameX - left) / scale, (frameY - top) / scale);
 #else
     (void)scale;
     (void)left;
@@ -4008,13 +4053,14 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     // text and the gaps are scaled by kHintScale; positions are in the hint's own units (canvas / kHintScale), as
     // sScale carries the shrink on the screen, with the right edge at x 630 and the bottom line at y 452, below the
     // raised tabs (row 2 ends at y 436).
-    const f32 kHintScale = 0.55f;
+    const f32 kHintScale = modern ? 0.66f : 0.55f;
     const f32 oldScale = sScale;
     const f32 oldLeft = sLeft;
     const f32 oldTop = sTop;
     sScale = scale * kHintScale;
     sLeft = left;
     sTop = top;
+    sGlyphGrowth = modern ? 1.3f : 1.0f;
     const f32 gap = 24;
     const f32 lineStep = 17;
     // reG2-3D (turn 1011): MENU STYLE NEW's footer ends on the shell's content edge
@@ -4064,6 +4110,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
             x += widths[i] + gap;
         }
     }
+    sGlyphGrowth = 1.0f;
     sScale = oldScale;
     sLeft = oldLeft;
     sTop = oldTop;

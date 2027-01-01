@@ -1,3 +1,4 @@
+#include "step_input.hpp"
 #include "gore.hpp"
 #include "blood_effects.hpp"
 #include "Function.hpp"
@@ -53,7 +54,7 @@ bool Debug()
 // A single player run: a network game's simulation is shared, and a replay keeps what it was recorded with.
 bool Single()
 {
-    return !IsNetworkGame() && !PortSaves::Replaying();
+    return !IsNetworkGame() && (!PortSaves::Replaying() || PortStepInput::Playing());
 }
 
 Ped* LocalPlayerPed()
@@ -159,7 +160,7 @@ TrackedPool* NewPool(const Particle_4C* pParticle, f64 now)
 s32 KeptPedCounter(Ped* pPed)
 {
     const s32 index = BodyIndex(pPed);
-    if (!pPed || !PortSettings::KeepBodies() || !Single() || !Keepable(pPed) || !NearPlayer(pPed))
+    if (!pPed || !PortStepInput::Option(PortStepInput::kKeepBodies, PortSettings::KeepBodies()) || !Single() || !Keepable(pPed) || !NearPlayer(pPed))
     {
         if (index >= 0)
         {
@@ -240,7 +241,7 @@ void BeforePedState(Ped* pPed)
     {
         return;
     }
-    if (!PortSettings::KeepBodies() || !Single() || !Keepable(pPed) || !NearPlayer(pPed))
+    if (!PortStepInput::Option(PortStepInput::kKeepBodies, PortSettings::KeepBodies()) || !Single() || !Keepable(pPed) || !NearPlayer(pPed))
     {
         DropBody(index);
         if (Debug())
