@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bodymesh
 import facemesh
 import handmesh
+import pedshoes
 import tailor
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1101,12 +1102,12 @@ JAWS = [
      (-0.0170, 0.58, 0.68, -0.22),
      (-0.0145, 0.63, 0.76, -0.18)],
     # the hero's (8, turn 1072): the man of GTA2's cover: a slab of a jaw as wide as the cheekbones, a broad square chin
-    [(-0.0310, 0.395, 0.360, -0.466),
-     (-0.0260, 0.582, 0.570, -0.398),
-     (-0.0216, 0.676, 0.654, -0.282),
-     (-0.0190, 0.694, 0.680, -0.220),
-     (-0.0170, 0.702, 0.714, -0.185),
-     (-0.0145, 0.702, 0.766, -0.152)],
+    [(-0.0310, 0.450, 0.368, -0.466),
+     (-0.0260, 0.640, 0.578, -0.398),
+     (-0.0216, 0.712, 0.660, -0.282),
+     (-0.0190, 0.724, 0.684, -0.220),
+     (-0.0170, 0.734, 0.716, -0.185),
+     (-0.0145, 0.734, 0.766, -0.152)],
     # the hero's with the jacket (9): the man of GTA III: a long, lean face, straight down to a flat, squared chin
     [(-0.0318, 0.305, 0.315, -0.478),
      (-0.0268, 0.458, 0.530, -0.408),
@@ -1206,9 +1207,9 @@ FACE_TRAITS = [
          lids=0.86, tilt=0.004, droop=0.5, fold=1.8, frown=0.5, ridge=1.3, brow=(0.008, -0.014, 1.35)),
     # the hero (8): the glare of GTA2's cover (turn 1072): heavy brows drawn down over narrow eyes, deep folds from a
     # broad nose to a wide mouth whose corners hang
-    dict(bridge=1.18, nose_w=1.12, nose_len=0.98, tip=1.02, lips=0.88, cheek=1.15, hollow=1.10, chin=1.35, mouth=0.276,
-         root=0.9, orbit=1.1, turned=0.8, level=1.0,
-         lids=0.82, tilt=0.003, droop=0.55, fold=1.60, frown=1.00, ridge=1.85, brow=(0.058, 0.026, 1.05), stubble=0.21, worn=0.65),
+    dict(bridge=1.18, nose_w=1.12, nose_len=0.98, tip=1.02, lips=0.95, cheek=1.15, hollow=0.80, chin=1.40, mouth=0.292,
+         root=0.9, orbit=1.1, turned=0.4, level=1.0,
+         lids=0.80, tilt=0.003, droop=0.75, fold=1.35, frown=1.15, ridge=2.00, brow=(0.066, 0.030, 1.65), stubble=0.27, worn=0.65),
     # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
     # a thin level mouth
     dict(bridge=1.08, nose_w=0.90, nose_len=0.95, tip=0.96, lips=1.00, cheek=1.0, hollow=1.10, chin=1.10, mouth=0.256,
@@ -1353,8 +1354,10 @@ def build_face(face_id):
     heights = [-1.05 + 0.03 * k for k in range(37)]
     jaw = (heights, [skull_at(y * s, FACE_TABLES[face_id])[0] / skull_at(y * s, FACE_TABLES[0])[0] for y in heights])
     inside = 0.95 * _neck[-1][1] * neck_girth / (s * HEAD_SCALE)
+    # (the game draws the CLASSIC hero's head wider and deeper, ShapeHead in models3d_draw.cpp: the end of its neck stays inside the body's)
+    slim = (1.26, 1.24) if face_id == 8 else (1.0, 1.0)
     points = facemesh.on_skull(facemesh.shape(FACE_TRAITS[face_id], jaw), skull_radii,
-                               (inside / HEAD_SHAPE[0], inside / HEAD_SHAPE[1]))
+                               (inside / HEAD_SHAPE[0] / slim[0], inside / HEAD_SHAPE[1] / slim[1]))
     points, quads, source, border = facemesh.cut(points, FACE_TOP)
     sections = [skull_radii(q[1]) for q in points]
     angles = [math.atan2(q[0] / hx, (zc - q[2]) / hz) for q, (hx, hz, zc) in zip(points, sections)]
@@ -1920,11 +1923,12 @@ def smooth_cap(edge, material, k=1.022, k_top=1.050, out=0.0005, sides=40, rows=
 # wins, so two locks meet in a groove. (They were a hundred loose blades a head on a cap: scales with open edges.)
 def hair_mass(material, edge, flow, volume, locks, length, width, height, fall=None, taper=0.88, ear=0.0, teeth=30, tip=0.05,
               tip_length=0.40, tuck=1, thick=0.10, columns=112, rows=30, seed=0,
-              ragged=lambda a: 1.0, first_row=True):
+              ragged=lambda a: 1.0, first_row=True, deep_shade=0.46):
     """`volume(q)` is the hair's depth over the scalp in skull radii; `locks` ridges `length` long, `width` wide and `height`
     high lie on it. The lower edge follows `edge` and hangs `tip` under it in `teeth` rounded points. Below the height `fall`
     the hair leaves the scalp and hangs, its radius going down to `taper`; `tuck` rows close it `thick` deep on the inside.
-    `ragged` scales `tip` round the head; where it is small, `first_row` starts a row of locks at the hairline."""
+    `ragged` scales `tip` round the head; where it is small, `first_row` starts a row of locks at the hairline.
+    `deep_shade` is the shade between the locks and along the edge: dark in long hair, near 1 in a close crop (turn 1206)."""
     def upright(q, n):
         """Towards the height where the hair leaves the scalp its outward side turns level, so the two parts meet smoothly."""
         w = 0.0 if fall is None else 1.0 - step(fall, fall + 0.50, q.y)
@@ -2052,7 +2056,7 @@ def hair_mass(material, edge, flow, volume, locks, length, width, height, fall=N
             # the edge thins out, over a longer way where the hair is combed back from it
             loose = min(1.0, ragged(-math.pi + 2.0 * math.pi * c / columns))
             lip = (0.10 + 0.35 * loose) + (0.90 - 0.35 * loose) * step(0.0, 0.42 - 0.26 * loose, r / (rows - 1.0) * 1.6)
-            line.append(lay_vert(q, n, (volume(q) + top_) * lip + ear_at(q) + rounds[c][r], 0.46 + 0.62 * min(1.0, top_ / height) ** 0.8))
+            line.append(lay_vert(q, n, (volume(q) + top_) * lip + ear_at(q) + rounds[c][r], deep_shade + (1.08 - deep_shade) * min(1.0, top_ / height) ** 0.8))
         table.append(line)
     inner = []
     for r in range(tuck, 0, -1):                                             # the inside, from its highest row down to the edge
@@ -2061,7 +2065,7 @@ def hair_mass(material, edge, flow, volume, locks, length, width, height, fall=N
             k = min(rows - 1, int(round((rows * 0.72) * (r - 1) / max(tuck - 1, 1)))) if tuck > 1 else 0
             q, n = column[k]
             depth = -0.035 if tuck == 1 or q.y > 0.35 else (volume(q) + ear_at(q)) * 0.55 - thick * 0.5
-            line.append(lay_vert(q, n, depth, 0.55))
+            line.append(lay_vert(q, n, depth, max(0.55, deep_shade)))
         inner.append(line)
     whole = inner + table
     for r in range(len(whole) - 1):
@@ -2297,7 +2301,7 @@ def _crop_volume(q):
 
 
 hair_mass(HAIR_RECEDE, _CROP_EDGE, _crop_flow, _crop_volume, 620, 0.24, 0.066, 0.022, teeth=64, tip=0.030, tip_length=0.12,
-          columns=168, rows=44, seed=29, ragged=lambda a: 0.45 + 0.30 * step(0.35, 0.10, abs(a)) - 0.20 * bell(abs(a), 0.70, 0.25))
+          columns=168, rows=44, seed=29, ragged=lambda a: 0.45 + 0.30 * step(0.35, 0.10, abs(a)) - 0.20 * bell(abs(a), 0.70, 0.25), deep_shade=0.84)
 
 
 def hair_fade(edge, material, face_id, reach, over=0.015, seed=0, columns=168, rows=7):
@@ -2331,7 +2335,7 @@ def hair_fade(edge, material, face_id, reach, over=0.015, seed=0, columns=168, r
             q = to_head(at + out * 0.008)
             v = vert(q, "Head")
             dark = step(0.0, 0.68, t) * (0.88 + 0.12 * _jitter(c * 7 + r, seed + 2))
-            shade_of[v] = 1.0 - 0.72 * dark
+            shade_of[v] = 1.0 - 0.56 * dark
             line.append(q)
             made.append(v)
         lines.append(line)
@@ -3534,13 +3538,18 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     seam([around(TROUSER_CLOTH, math.pi / 2.0, y, 0.0, (hip[0], 0.0), sign) for y in
           [hip[1] - 0.004 - (hip[1] - 0.004 - _ankle_y - 0.004) * k / 16.0 for k in range(17)]], PANTS_LONG, leg_w,
          shade=0.62)
-    # The knee-high boot of the looks whose lower leg is the shoe's brown: its shaft goes up inside the breeches' hem.
-    cloth_tube([(Vector((ankle[0], y, z)), r * girth) for y, r, z in (
-        (SHORTS_HEM_Y + 0.004, 0.0186, 0.0), (knee[1], 0.0192, 0.0), (knee[1] - 0.012, 0.0196, 0.0010),
-        (knee[1] - 0.026, 0.0194, 0.0022), (_ankle_y + 0.030, 0.0170, 0.0010), (_ankle_y + 0.018, 0.0176, 0.0),
-        (_ankle_y + 0.0045, 0.0176, 0.0))], SHOES_TALL, leg_w, sides=18, depth=0.96, cap=(False, False),
-        fold=creases([(_ankle_y + 0.031, 0.0040, 0.0012, 0.0, 0.004, 1.0),
-                      (_ankle_y + 0.022, 0.0038, 0.0013, 0.5 * sign, 0.004, 1.0)]))
+    # The knee-high boot of the looks whose lower leg is the shoe's brown: its shaft goes up inside the breeches' hem. Turn 1205: it
+    # takes over from the ankle boot over the laces, narrow at the ankle, with a calf, a strap round its top and one over the instep.
+    _tall = lambda y, r, z, rise=0.0: (Vector((ankle[0], y, z)), r * girth + rise)
+    cloth_tube([_tall(*st) for st in (
+        (SHORTS_HEM_Y + 0.004, 0.0186, 0.0), (knee[1], 0.0190, 0.0), (knee[1] - 0.012, 0.0193, 0.0010),
+        (knee[1] - 0.026, 0.0190, 0.0016), (_ankle_y + 0.036, 0.0172, 0.0004), (_ankle_y + 0.022, 0.0168, -0.0008),
+        (_ankle_y + 0.0060, 0.0172, -0.0011), (_ankle_y + 0.0035, 0.0168, -0.0014))], SHOES_TALL, leg_w, sides=24, depth=1.04,
+        cap=(False, False), fold=creases([(_ankle_y + 0.031, 0.0040, 0.0010, 0.0, 0.004, 1.0),
+                                          (_ankle_y + 0.022, 0.0038, 0.0011, 0.5 * sign, 0.004, 1.0)]))
+    for _y, _r, _z, _w in ((_ankle_y + 0.0125, 0.0169, -0.0012, 0.0022), (knee[1] - 0.006, 0.0193, 0.0005, 0.0020)):
+        loft([_tall(_y + _w * a, _r, _z, lift) for a, lift in ((-1.1, -0.0006), (-1.0, 0.0006), (1.0, 0.0006), (1.1, -0.0006))],
+             SHOES_TALL, leg_w, sides=24, depth=1.04, cap=False)
     # The cargo pocket: a bellows pocket wrapped round the outside of each thigh, a little forward of the leg's
     # centre line so it clears the holster on the right thigh (the hero render's cargo trousers). Turn 985: the
     # pocket was a flat box standing on the leg's widest point. A box on a thigh this round only touches it along
@@ -3551,58 +3560,8 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # panel, a shade prouder and 10 mm wider, lying over its top edge.
     leg_panel(PANTS_POCKET, side, 0.44, 1.62, knee[1] + 0.028, hip[1] - 0.022, 0.0052, 8, 5)
     leg_panel(PANTS_POCKET, side, 0.36, 1.70, hip[1] - 0.032, hip[1] - 0.012, 0.0072, 10, 3, taper0=0.0, taper1=0.55)
-    # ---- the shoes and the boots: one shell of horizontal sections, sole to shaft ---------------------------
-    # Each section is the shoe's plan at one height above the ground: an egg-shaped superellipse in the x-z plane,
-    # the toe reaching F ahead of the ankle joint (-z), the heel B behind it (+z), half width W at the ball and the
-    # heel narrowed by `taper`. At the sole it is the whole foot; climbing, the toe box closes (F falls) and the
-    # heel tapers into the boot's shaft, whose ellipse is the loop once F = B = r and W = 0.94 r — the shaft loft
-    # carries on from that ring with the same vertices, so there is no seam at the ankle (the old boot was a foot
-    # blob and a shaft cylinder: the two surfaces cut each other in a ragged ring).
+    # ---- the shoes and the boots (pedshoes.py) ------------------------------------------------------------------
     FOOT_GROUND = -float(spec.get("ground_lift", 0.0))   # the mesh frame's ground plane (the lift below)
-    FOOT_SIDES = 22
-
-    # The boot: the toe box, the instep, the heel counter into the shaft ellipse at 0.0380.
-    BOOT_SECTIONS = (
-        (0.0042, 0.0536, 0.0190, 0.0158, 0.80, 2.40),   # the bottom, on the sole
-        (0.0080, 0.0530, 0.0190, 0.0160, 0.80, 2.40),
-        (0.0126, 0.0504, 0.0189, 0.0158, 0.82, 2.35),   # the toe box rounds down
-        (0.0164, 0.0452, 0.0188, 0.0158, 0.85, 2.30),
-        (0.0204, 0.0374, 0.0187, 0.0161, 0.88, 2.28),   # the instep
-        (0.0246, 0.0298, 0.0186, 0.0166, 0.92, 2.24),
-        (0.0288, 0.0240, 0.0184, 0.0172, 0.96, 2.18),
-        (0.0330, 0.0198, 0.0180, 0.0178, 1.00, 2.10),
-        (0.0372, 0.0156, 0.0156, 0.0166, 1.00, 2.00),   # the collar's own ellipse: x half r, z half 0.94 r
-    )
-    # The low shoe stays under the trouser hem (its bottom edge is 0.0347 above the ground): the ankle part is
-    # cut low and only the toe box rises.
-    LOW_SECTIONS = (
-        (0.0042, 0.0500, 0.0185, 0.0150, 0.78, 2.40),
-        (0.0080, 0.0495, 0.0185, 0.0152, 0.78, 2.40),
-        (0.0130, 0.0468, 0.0182, 0.0150, 0.80, 2.35),
-        (0.0175, 0.0415, 0.0178, 0.0148, 0.82, 2.30),
-        (0.0220, 0.0360, 0.0176, 0.0146, 0.85, 2.30),
-        (0.0260, 0.0320, 0.0176, 0.0146, 0.88, 2.30),
-        (0.0300, 0.0296, 0.0178, 0.0148, 0.90, 2.30),
-        (0.0335, 0.0286, 0.0182, 0.0150, 0.92, 2.30),   # the top edge, under the hem's bottom
-        (0.0344, 0.0240, 0.0150, 0.0110, 1.00, 2.00),   # rolled in onto the leg, hidden by the trousers
-    )
-    # The boot's collar: an ankle boot, not a tall rubber shaft. The shaft that climbed to 0.0790 with a turned-over
-    # cuff read as a wellington ("kalosz"); a combat boot ends just above the ankle and the trousers leave it there
-    # (the hem cuff sits inside the collar). The last ring rolls in onto the trouser leg, so the cap is hidden.
-    # the first ring is the boot's own top section (0.0166 at 0.0372) so the collar starts on the same vertices:
-    # an earlier version of this ring was narrower than the section below and left a visible step at the ankle.
-    BOOT_SHAFT = ((0.0372, 0.0166), (0.0410, 0.0162), (0.0450, 0.0161), (0.0492, 0.0161),
-                  (0.0502, 0.0159), (0.0508, 0.0130))
-
-    def shoe_at(sections, y):
-        """(F, B, W, taper, p) at height y above the ground, between the sections; held at the ends."""
-        if y <= sections[0][0]:
-            return sections[0][1:]
-        for a, b in zip(sections, sections[1:]):
-            if y <= b[0]:
-                t = (y - a[0]) / (b[0] - a[0])
-                return tuple(a[k] + (b[k] - a[k]) * t for k in range(1, 6))
-        return sections[-1][1:]
 
     def foot_bone(z):
         """The Foot/Toe blend along the foot: the ball (z -0.030..-0.012) mixes the two bones."""
@@ -3629,95 +3588,16 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
                 w[name] = w.get(name, 0.0) + val * shaft
         return w
 
-    def foot_weights_y(y):
-        """foot_weights on the instep, by height alone: the toe cap bends with the toe, the lacing with the foot."""
-        return foot_weights(Vector((ankle[0], y, -0.036 + 1.1 * max(0.0, y - FOOT_GROUND - 0.0090))))
+    def shoe_place(q):
+        return Vector((ankle[0] + sign * q[0] * girth, q[1] + FOOT_GROUND, -q[2] * girth))
 
-    def shoe_shell(sections, material, sides=FOOT_SIDES, caps=(True, True)):
-        """A shoe shell stacked in horizontal rings: sections as (height above the ground, F, B, W, taper, p)."""
-        ring_pts, ring_vs, ring_c = [], [], []
-        for y, F, B, W, taper, p in sections:
-            low = max(0.0, min(1.0, (0.0372 - y) / 0.0100))
-            F, W = F * (1.0 - 0.09 * low), W * (1.0 - 0.07 * low)      # a foot is a seventh of the height
-            pts = []
-            for k in range(sides):
-                a = 2.0 * math.pi * k / sides
-                c, s = math.cos(a), math.sin(a)
-                w_k = W * (1.0 - (1.0 - taper) * max(0.0, -c) ** 2) * girth
-                px = math.copysign(abs(s) ** (2.0 / p), s) * w_k
-                pz = math.copysign(abs(c) ** (2.0 / p), c) * (F if c >= 0.0 else B) * girth
-                pts.append(Vector((ankle[0] + px, y + FOOT_GROUND, -pz)))
-            ring_pts.append(pts)
-            ring_vs.append([vert(pt, foot_weights(pt)) for pt in pts])
-            ring_c.append((sum(p.x for p in pts) / sides, sum(p.z for p in pts) / sides))
-        for i in range(len(sections) - 1):
-            for k in range(sides):
-                j = (k + 1) % sides
-                quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
-                pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
-                c = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
-                cx = 0.5 * (ring_c[i][0] + ring_c[i + 1][0])
-                cz = 0.5 * (ring_c[i][1] + ring_c[i + 1][1])
-                face(quad, material, Vector((c.x - cx, 0.0, c.z - cz)))
-        for end, sign, wanted in ((0, -1.0, caps[0]), (len(sections) - 1, 1.0, caps[1])):
-            if not wanted:
-                continue
-            y = sections[end][0] + FOOT_GROUND
-            cv = vert(Vector((ring_c[end][0], y, ring_c[end][1])), foot_weights(Vector((ankle[0], y, 0.0))))
-            vs = ring_vs[end]
-            for k in range(sides):
-                j = (k + 1) % sides
-                face([cv, vs[k], vs[j]], material, Vector((0.0, sign, 0.0)))
+    def shoe_thread(faces):
+        for f_ in faces:
+            SHADE_FREE.add(f_)
+            STITCHES.update(f_.verts)
 
-    def sole_sections(upper):
-        """The sole: one rubber slab under the whole foot, a welt's width proud of the upper, the bottom rounded
-        and the top tucked into the upper."""
-        f0 = shoe_at(upper, 0.0042)
-        ft = shoe_at(upper, 0.0078)
-        welt = tuple(v + 0.0009 for v in f0[:3]) + f0[3:]
-        small = tuple(v - 0.0004 for v in welt[:3]) + welt[3:]
-        tucked = tuple(v - 0.0002 for v in ft[:3]) + ft[3:]
-        return ((0.0002,) + small, (0.0010,) + welt, (0.0028,) + welt, (0.0044,) + welt, (0.0058,) + tucked)
-
-    shoe_shell(LOW_SECTIONS, SHOES_LOW)
-    # the low shoe's lacing over the instep, the eyelet rows either side of it and the seam of the toe cap
-    def on_shoe(x, y, lift=0.0004):
-        F, _B, W, taper, power = shoe_at(LOW_SECTIONS, y)
-        low = max(0.0, min(1.0, (0.0372 - y) / 0.0100))
-        F, W = F * (1.0 - 0.09 * low), W * (1.0 - 0.07 * low) * taper
-        z = F * (1.0 - min(0.98, abs(x) / W) ** power) ** (1.0 / power)
-        return Vector((ankle[0] + x * girth, y + FOOT_GROUND + lift, -z * girth - lift))
-    for _i in range(5):
-        _y = 0.0165 + 0.0036 * _i
-        for f_ in loft([(on_shoe(_x, _y + 0.0012 * (_x / 0.0065 if _i % 2 else -_x / 0.0065)), 0.00080)
-                        for _x in (-0.0065, -0.0035, 0.0, 0.0035, 0.0065)], SHOES_LOW, foot_weights_y, sides=5):
-            shade_of.update((v, 1.35) for v in f_.verts)
-    for _s in (1.0, -1.0):
-        seam([on_shoe(_s * 0.0078, 0.0150 + 0.0170 * k / 5.0, 0.0002) for k in range(6)], SHOES_LOW, foot_weights_y)
-    seam([on_shoe(0.0125 * (k / 4.0 - 1.0), 0.0128 - 0.0040 * (k / 4.0 - 1.0) ** 2, 0.0001) for k in range(9)], SHOES_LOW,
-         foot_weights_y)
-    shoe_shell(BOOT_SECTIONS, SHOES_BOOT, caps=(True, False))
-    shoe_shell(sole_sections(BOOT_SECTIONS), SOLE)
-    # the heel block: its own rubber block under the back of the boot, so the profile has a step at the arch
-    box((ankle[0], 0.0034 + FOOT_GROUND, 0.0122), (0.0166 * girth, 0.0034, 0.0094), SOLE, "Foot" + side)
-
-    loft([(Vector((ankle[0], y + FOOT_GROUND, 0.0)), r * girth) for y, r in BOOT_SHAFT], SHOES_BOOT, leg_w,
-         sides=FOOT_SIDES, depth=0.94, cap=(False, True))
-
-    def shaft_radius(h):
-        for (y0, r0), (y1, r1) in zip(BOOT_SHAFT, BOOT_SHAFT[1:]):
-            if h <= y1:
-                return (r0 + (r1 - r0) * (h - y0) / (y1 - y0)) * girth
-        return BOOT_SHAFT[-1][1] * girth
-
-    # Laces: five cords up the front of the collar, each following the collar's own curve a shade proud of it
-    # (the old bars were flat boxes: they floated off the round shaft at their ends).
-    for _lh in (0.0390, 0.0415, 0.0440, 0.0465, 0.0490):
-        _lr = shaft_radius(_lh)
-        _rz = _lr * 0.94
-        loft([(Vector((ankle[0] + _t * _lr * 0.62, _lh + FOOT_GROUND,
-                       -_rz * math.sqrt(1.0 - (_t * 0.62) ** 2) - 0.0005)), 0.00072, 1.0, 1.0)
-              for _t in (-1.0, -0.5, 0.0, 0.5, 1.0)], SHOES_BOOT, leg_w, sides=6, cap=(True, True))
+    pedshoes.build(pedshoes.Cobbler(shoe_place, lambda q: vert(q, foot_weights(q)), face,
+                                    lambda vs, k: shade_of.update((v, k) for v in vs), shoe_thread), SHOES_LOW, SHOES_BOOT, SOLE)
 
 # ---- the leather jacket (the hero's look: the GTA 2 protagonist's reference sheet and render) ---------------------
 # A shell over the shirt from a hem just above the belt to the shoulder top and round the neck, open at the front in

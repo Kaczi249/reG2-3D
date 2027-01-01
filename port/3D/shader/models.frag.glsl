@@ -1507,8 +1507,9 @@ void main()
       vec3 lay = max((vec3(dot(n, uSunDir)) + wrap) / (vec3(1.0) + wrap), vec3(0.0));
       // Turn 1202: the sky and the sun are added as light. Summed as screen colours they left a body the same all round; the
       // side away from the sun is the sky's alone now, and what looks down has the street's faint warm light.
-      vec3 sky = mix(vec3(0.47, 0.45, 0.42), vec3(0.67, 0.70, 0.75), up);
-      vec3 day = sqrt(sky * sky + uSunColour * uSunColour * lay * (0.86 * gSunReach));
+      // Turn 1205: both are the very lights the street and the cars stand in (Shade).
+      vec3 sky = mix(gLightGround, gLightSky, up);
+      vec3 day = sqrt(sky * sky + uSunColour * uSunColour * gLightSun * lay * (gSunReach / max(uSunDir.z, 0.35)));
       own = mix(own, day, sunny);
       share *= mix(0.92, 0.85, sunny);
     }

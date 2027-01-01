@@ -13,6 +13,7 @@ Files:
 | `tools/models/blender/build_ped.py` | the real model: body, head, hair, beard, hands, boots, clothes; run inside Blender |
 | `tools/models/blender/facemesh.py`, `face_base.npz`, `save_face_base.py` | the faces: a realistic head, its shaping into the ten faces, and the script that extracts it |
 | `tools/models/pedpose.py` | poses the skinned model with the renderer's own joint maths to PNG strips (no game, no window) |
+| `tools/models/blender/pedshoes.py` | the shoes, the ankle boots and their sole |
 | `assets/models/peds/ped_000.glb`, `ped_158.glb`, `ped_316.glb` | the three builds (453 000–465 000 triangles each after `pedslim.py`, 207 materials, one look draws a part of them; 20 000–29 000 drawn per body) |
 | `port/3D/ped_looks.hpp`, `port/3D/models3d_draw.cpp` | palette slots, outfit bits, `PedWears`, `PedSlot`, `JointPose`, `JointAnim`, `VaultAnim`, `ClipKeys`, … |
 | `tools/models/pedclips.py` → `port/3D/ped_clips.hpp` | the action clips solved from the sprite frames (see §2b) |
@@ -282,9 +283,11 @@ Test switches: `REG2_3D_WOMEN=<percent>`, `REG2_3D_PHYSIQUE=<0..4>` for the whol
   projection chosen per vertex smeared the tile wherever two neighbours chose a different axis.
 - **The hips run out in the legs**: the lowest rows of `trouser_shell` sink into the thighs at a shallow angle; a
   steeper end shows as the hem of a skirt.
-- **Boots and soles**: `shoe()` is a 5-station 12-side loft (heel, heel, instep, ball, toe) with a toe-cap band and a
-  shaft; the sole is a segmented loft whose weights follow the shoe's own (`Foot` at the back, mix in the middle,
-  `Toe` at the tip) — a single `Foot`-weighted sole box pierced the boot toe when the toe bone bent.
+- **Shoes** (turn 1205, `pedshoes.py`): `Last.at(t, v)` is the surface of a shoe, `t` round the footprint `PLAN` from the back of the heel by the
+  outer side, `v` from the sole (0) to the collar (1) and up the boot's shaft (1.56). Everything sewn on is given in (t, v) and laid along the normal
+  (`patch`, `stitch`, `cord`), so a change of the last carries it along. `LOW` and `BOOT` share the sole, as `ped_sole` is drawn with both. The knee
+  boot's shaft (`build_ped.py`) goes over the ankle boot from 1.1 up, so keep it wider than the laces. The weights follow the foot (`foot_weights`):
+  a sole hung on `Foot` alone pierced the toe when the toe bone bent.
 - **Watch**: the face position must include the wrist's x (`wr[0] + 0.0116·girth`), otherwise it floats inside the
   belly.
 - **Cloth weights**: `chain_weights(chain, value, band)` blends across each joint (torso chain Pelvis→Chest, neck
@@ -352,6 +355,7 @@ python3 tools/models/peds.py --dump-spec tools/specs/peds/ped_spec.json
 blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
     tools/specs/peds/ped_spec.json assets/models/peds/ped_000.glb 0      # 158 → 1, 316 → 2
 python3 tools/models/pedslim.py --peds       # then thin them and add the far lists; run it once per build
+python3 tools/models/pedshoulders.py <in.glb> <out.glb>   # last, once per file: spreads the shoulders (asset.extras.shoulders = 1)
 # posed strips without the game
 python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/walk.png walk
 python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/gun2.png gun2 --weapon-model 1
@@ -390,7 +394,10 @@ number>`, `REG2_3D_TESTPED=<remap>`, `REG2_3D_TESTHAIR`, `REG2_3D_TESTBEARD`, `R
 
 - Faces 8 (CLASSIC) and 9 (NEW) are `FACE_TRAITS`. What made them look worn and heavy was the wide nose, the sunken eyes and the
   deep folds: smaller, more open and calmer now. CLASSIC glares again since turn 1203, after the picture of GTA2's cover the owner gave: brows drawn
-  down to the nose, narrow eyes, the corners of the mouth down, a broader jaw and nose. Keep `fold` near 1.6: at 2.2 the folds box the mouth in.
+  down to the nose, narrow eyes, the corners of the mouth down, a broader jaw and nose. Keep `fold` between 1.3 and 1.6: at 2.2 the folds box the mouth in.
+  The head is broad and short (turn 1206): all faces share one cranium, so `ShapeHead` in `models3d_draw.cpp` scales the head bone of face 8 by
+  `kClassicHead` (1.12 across, 0.955 up, 1.05 front to back), and `build_face` makes the buried end of its neck narrower by as much.
+  A close crop takes `deep_shade` near 1 in `hair_mass`; the 0.46 of the long cuts draws a black line along its edge.
 - `hair_cap(thin=...)` lets a close cut grow out of the skin: its depth falls to nothing at the hairline. The clearance over
   the skin is scaled with it; left whole, it stands off the forehead as a visor.
 - `slung_gun()` hangs a short submachine gun on the gilet's strap, on the right of the back, muzzle down, grip and magazine

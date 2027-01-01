@@ -221,6 +221,9 @@ vec3 gGlint = vec3(0.0);
 // widens the lobe by as much: a glint finer than a pixel would sparkle.
 float gNormalTurn = 0.0;
 bool gHoldGlint = false;
+// Turn 1205: one light for the map, the cars and the people. What Shade lit this surface with, for a person's own light
+// (models.frag.glsl): the sky and the ground as they light a face turned to them with the sun away, and the sun on a level street.
+vec3 gLightSky = vec3(0.65), gLightGround = vec3(0.45), gLightSun = vec3(0.70);
 // Turn 1145: smoke, spray and dust (models_sprite.frag.glsl) have no side turned to the eye: they take the light from all round.
 // With a normal that turns to the eye a jet of water was four times as bright below the horizon as above it, cut by a line.
 bool gCloudLit = false;
@@ -482,7 +485,26 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   if (linear)
   {
     // The sun's or the moon's tint belongs to its own light, not to the lamps'.
+#if defined(REG2_LOW)
     vec3 skyLight = (ambientTerm * shape + sunBounce) * uSunColour;
+#else
+    // Turn 1205: the sky and the sun are two lights, added as light, as a renderer does it. The sky comes from all round, and only
+    // it is lost in a corner or a narrow street; the sun is as strong in every street, and falls on a wall by its angle. Before, the
+    // sun was a share of the sky's light: a sunlit spot between tall houses was dull, and a wall square to the sun no brighter
+    // than the road. `kept` is what a street keeps when the sun leaves it.
+    float kept = 1.0 - (1.0 - mix(uShadeLo, 1.0, 0.10)) * uSunStrength;
+    kept = mix(kept, 1.0, gShadeEase * (1.0 - shadow));
+    vec3 level = vec3(1.0);
+#if defined(REG2_VK_UNIFORMS) || defined(REG2_GL_VKLOOK)
+    level = mix(vec3(1.0), uAmbientSky, 0.5 * clamp(uAmbientHemi * uVkLook, 0.0, 1.0));
+    gLightSky = uAmbientSky * kept;
+    gLightGround = uAmbientGround * kept;
+#endif
+    gLightSun = level * level * (1.0 - kept * kept);
+    vec3 skyPart = ambientTerm * kept;
+    vec3 sunPart = uAmbientLight * uAmbientLight * gLightSun * (min(ndl / max(uSunDir.z, 0.02), 1.35) * shadow);
+    vec3 skyLight = (sqrt(skyPart * skyPart + sunPart) + sunBounce * 0.6) * uSunColour;
+#endif
     // Turn 1137: what the sun is kept from is lit by the sky alone, and is the bluer for it; most when the sun is low and
     // warm, not at all under the moon.
     float skyOnly = (1.0 - shadow) * min(ndl / max(uSunDir.z, 0.02), 1.0) * uSunStrength * (1.0 - uNight) * (1.0 - plain);

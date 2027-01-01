@@ -4193,6 +4193,7 @@ static unsigned int PoseKey(const Instance& instance)
     };
     const PedClipPlay& clip = instance.mClip;
     mix(static_cast<unsigned int>(clip.mClip));
+    mix(static_cast<unsigned int>(instance.mFace)); // (the CLASSIC hero's head has a shape of its own: ShapeHead)
     mix(static_cast<unsigned int>(clip.mFrom));
     mix(static_cast<unsigned int>(clip.mOver));
     for (const float v : {clip.mReachAt[0], clip.mReachAt[1], clip.mReachAt[2]})
@@ -15536,6 +15537,36 @@ static const LookPhysique kLookPhysiques[] = {
 static const float kBuildBack = 0.018f;
 
 static void ShapeBody(const PortModels3D::Model* pModel, int physique, unsigned int outfit, int count, float* pBones)
+// The CLASSIC hero's head (face 8) is a broad and heavy one: wider, deeper and a little lower than the skull all the others share.
+// His face and his hair are made for it (build_ped.py), but the cranium, the ears and the eyes are everybody's.
+static const int kClassicFace = 8;
+static const float kClassicHead[3] = {1.12f, 0.955f, 1.05f}; // across, up, front to back
+
+static void ShapeHead(const PortModels3D::Model* pModel, int count, float* pBones)
+{
+    for (int j = 0; j < count; j++)
+    {
+        const PortModels3D::Joint& joint = pModel->mJoints[static_cast<size_t>(j)];
+        if ((joint.mPart & kJointHead) == 0u)
+        {
+            continue;
+        }
+        float* pM = &pBones[j * 16];
+        for (int i = 0; i < 3; i++)
+        {
+            // about the joint at the top of the neck, so the chin stays on the collar
+            for (int axis = 0; axis < 3; axis++)
+            {
+                pM[12 + i] += pM[axis * 4 + i] * -joint.mInverseBind[12 + axis] * (1.0f - kClassicHead[axis]);
+            }
+            for (int axis = 0; axis < 3; axis++)
+            {
+                pM[axis * 4 + i] *= kClassicHead[axis];
+            }
+        }
+    }
+}
+
 {
     const Physique* pBuild = physique > 0 && physique < kPhysiqueCount ? &kPhysiques[physique] : nullptr;
     for (const LookPhysique& build : kLookPhysiques)
@@ -15952,6 +15983,10 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
     {
         ShapeBody(pModel, instance.mPhysique, instance.mOutfit, pose.mBoneCount, pose.mBones);
     }
+        if (instance.mFace == kClassicFace)
+        {
+            ShapeHead(pModel, pose.mBoneCount, pose.mBones);
+        }
     tPoseFirstPerson = 0.0f;
     tPoseAimPitch = 0.0f;
     tOwnHands = nullptr;
