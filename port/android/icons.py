@@ -1,6 +1,6 @@
-"""The Android app's icons and splash from the reG2 logo (docs/images/reg2_logo_*.svg), and the store's feature graphic.
+"""The Android app's icons and splash from the application's icon (docs/images/icon_3d*.svg), and the store's feature graphic.
 
-Run by hand after a logo change (needs rsvg-convert and Pillow); its outputs are committed:
+Run by hand after port/resources/make_icon.py (needs rsvg-convert and Pillow); its outputs are committed:
     python3 port/android/icons.py
 The logo is cropped to its drawn pixels, then scaled as large as each format's safe circle allows: 66 of 108 dp for the
 adaptive icon's layers, 192 of 288 dp for the splash screen's icon.
@@ -23,7 +23,7 @@ def logo(variant, size=4096):
     """The logo rendered large, cropped to its drawn pixels (alpha above zero)."""
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "logo.png")
-        subprocess.run(["rsvg-convert", "-w", str(size), os.path.join(ROOT, "docs", "images", "reg2_logo_%s.svg" % variant),
+        subprocess.run(["rsvg-convert", "-w", str(size), os.path.join(ROOT, "docs", "images", variant + ".svg"),
                         "-o", out], check=True)
         img = Image.open(out).convert("RGBA")
         img.load()
@@ -47,17 +47,6 @@ def fit(img, canvas, diameter):
     return out
 
 
-def monochrome(img):
-    """The logo's dark parts (letters, outline) as the shape; its white body left out, so the letters read."""
-    out = Image.new("RGBA", img.size, (255, 255, 255, 0))
-    src, dst = img.load(), out.load()
-    for y in range(img.size[1]):
-        for x in range(img.size[0]):
-            r, g, b, a = src[x, y]
-            dst[x, y] = (255, 255, 255, round(a * (1 - min(r, g, b) / 255)))
-    return out
-
-
 def save(img, *path):
     full = os.path.join(*path)
     os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -66,12 +55,11 @@ def save(img, *path):
 
 
 def main():
-    dark = logo("black")  # white "re", for the dark background
-    light = logo("light")
+    dark = logo("icon_3d")
     save(dark, HERE, "build", "icons", "logo_cropped.png")
     # Adaptive icon layers at xxxhdpi (108 dp at 4 px), a single size the launcher scales.
     save(fit(dark, 432, 66 * 4), RES, "drawable-nodpi", "ic_launcher_foreground.png")
-    save(fit(monochrome(light), 432, 66 * 4), RES, "drawable-nodpi", "ic_launcher_monochrome.png")
+    save(fit(logo("icon_3d_mono"), 432, 66 * 4), RES, "drawable-nodpi", "ic_launcher_monochrome.png")
     # Splash screen icon without a background: 288 dp, within a 192 dp circle, at 3 px a dp.
     save(fit(dark, 864, 192 * 3), RES, "drawable-nodpi", "splash_icon.png")
     # Android TV home banner: 160x90 dp at xhdpi, the logo centred on the icon's background.

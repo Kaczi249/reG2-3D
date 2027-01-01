@@ -4778,3 +4778,14 @@ A set is moved or made smaller until the windscreen's frame hides none of it (`i
 **Problem.** The user's remark: in first person a jump over a car with a gun pushed the arm into the camera. With bare hands the shoulder and the collar filled the picture; with a submachine gun the forearm lay across it, and most weapons sank out of it until after the landing.
 **Cause.** `VaultAnim` lifts the pelvis by 66 cm and leans the trunk forward. The view does not follow that fast, so the eye was inside the body. The plain jump has kept the trunk still since turn 1161, the vault did not.
 **Fix.** Before the player's own eyes the vault moves the legs and bare arms only. The eye still goes up with the jump, and the third-person body jumps as before.
+
+## Turn 1180 — The application's icon: GTA 2 3D
+
+- **Date:** 2027-01-01
+- **Area:** tools | android
+- **Files:** `port/resources/make_icon.py` (new), `port/android/icons.py`, `port/resources/reg2.ico`, `docs/images/icon_3d*.svg` (new), `port/CMakeLists.txt`
+- **Verified:** every size of the icon is in the built exe and the launcher's picture in both APKs. Not looked at on Windows or on a phone.
+
+**Change.** The exe and the Android app have the badge of the original game's 32x32 icon (`Icon_1.ico`), traced as lines, with 3D under it in the game's large message font (`assets/fonts/bil_f6.ttf`). The 16-pixel size is drawn by hand. To make them again: `make_icon.py`, then `port/android/icons.py`.
+**Found.** A new `reg2.ico` did not reach an exe that was built before, as the resource compiler names no dependencies. `resources.rc` now depends on it.
+**Left.** The Linux packages and the welcome screen keep the reG2 logo.

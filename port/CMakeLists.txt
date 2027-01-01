@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(gta2_port C CXX)
+# The resource compiler names no dependencies: without this a new icon stays out of a build that is there already.
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/resources.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/resources/reg2.ico)
 if(ANDROID)
     # Reproducible: the build folder, named after a hash of the checkout's path by Gradle, mapped away for every target.
     add_compile_options(-ffile-prefix-map=${CMAKE_BINARY_DIR}=/build)
