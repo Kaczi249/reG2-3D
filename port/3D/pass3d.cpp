@@ -1,4 +1,5 @@
 #include "models3d_draw.hpp"
+#include "../src/photo_mode.hpp"
 #include "pass3d.hpp"
 #include "xr_session.hpp"
 
@@ -4632,6 +4633,17 @@ void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int heigh
         const bool ok = width > 0 && height > 0 ? WritePng(apiShot, pixels, width, height, false) : false;
         fprintf(stderr, "[render3d] api shot %dx%d to %s (%s)\n", width, height, apiShot, ok ? "ok" : "failed");
         PortTestApi::ShotDone(ok, apiShot);
+    }
+    if (PortPhoto::WantsPixels() && pRenderer && width > 0 && height > 0)
+    {
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 4, 0);
+        const GLFuncs& glPhoto = pRenderer->Funcs();
+        GLint previousFbo = 0;
+        glPhoto.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
+        glPhoto.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glPhoto.glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+        glPhoto.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previousFbo));
+        PortPhoto::Save(&pixels[0], width, height);
     }
     const char* pPath = getenv("REG2_3D_FULLSHOT");
     if (!pRenderer || !pPath || !pPath[0])

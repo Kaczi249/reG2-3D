@@ -5967,6 +5967,32 @@ World sprite cards (posters, street lamps, signs) have no collision of their own
 covered the screen/character; `models3d_draw.cpp` skips in the colour pass billboards whose sphere with radius
 `0,5·√(w²+h²)+0,25` cells touches the eye (the shadow pass still draws them, so the shadow does not flicker).
 
+## PHOTO MODE (turn 1190)
+
+`port/src/photo_mode.cpp`. Opened by the PHOTO MODE line of the pause menu (the GAME tab) or by F8 in the game, unless a control has that key. Not offered in the headset, in a network game, in a replay, or when the 3D view failed.
+
+The game stays paused, the HUD is not drawn and the player is drawn whole from outside, whichever view he plays in; that view is back afterwards. To the rest of the port it is a page of the pause menu: `PortPauseMenu::IsOpen()` stays true, so no key reaches the game.
+
+| | Keyboard and mouse | Gamepad | Touch |
+|---|---|---|---|
+| Take a photo | Enter, left click | A | PHOTO |
+| Fly | W A S D, arrows | left stick | left stick |
+| Look | mouse | right stick | drag on the right half |
+| Down, up | Q, E (Ctrl, Space) | LT, RT | arrows |
+| Faster | Shift | left stick pressed | |
+| Zoom | wheel, R and F | d-pad up, down | ZOOM IN, ZOOM OUT |
+| Tilt | Z, C | LB, RB | |
+| Time of day | T, G | d-pad right, left | |
+| Start over | Backspace | X | |
+| Hide the help | H | Y | |
+| Back to the game | Esc, F8 | B, Start | BACK |
+
+- The camera stays within 14 cells of the player, as further away the game has no traffic and no people, and does not go through walls.
+- The time of day changes the light of the picture only, not the game's clock.
+- The pictures go to `photos/<date> <time>.png` in the game's data folder, in the size the game renders at. On Android that is the app's own folder on the shared storage (`Android/data/<app>/files`).
+- A picture is the sixth frame without the help, the camera at rest (`kStill`): the frame read back is one or two frames old, and the anti-aliasing and the blur settle.
+- The HUD makes way in `Hud::DrawGui`, by `port/patches/Hud.cpp.patch`.
+
 ## What is done
 
 | area | file | status |
@@ -10553,7 +10579,7 @@ sprites above the radar, the test car its own, and the noted types are 2 (car) a
   behind it, and a point too near to head for is moved 0.55 cells on along the ray. `hitZ` is the level the game's bullet
   must be on there to hit (a body's feet, a car's wheels).
 - **The flight** (`shot3d.cpp`, `Register`): the heading is taken from the bullet's own spawn point to that point, without
-  the shooter's movement, so both guns of a pair meet there and a shot fired while strafing does not drift. A shotgun
+  the shooter's movement, so a shot fired while strafing does not drift and both guns of a pair meet there while he aims. Without aiming a pair's shots part by twelve degrees either side of the line, as in the original (turn 1187, `PairLoose`: third person without AIM, first person without the AIM control; never in the headset's own view, where each gun points for itself). Such shots have no BULLET MAGNET and no help of the aim assist, and each is drawn from the barrel on its side. A replay records it as `PortStepInput::kLoose`. A shotgun
   keeps its spread about the line. `EndOnGround`: a shot aimed at the ground ends there through its own definition timer (a
   rocket explodes); before, it slid on along the road past the crosshair. This needs 3D SHOTS on.
 - **The picture** (`frame3d.cpp`, `ShotFromBarrel`): bullet card, tracer and rocket lie on the straight line from the gun
@@ -10615,7 +10641,7 @@ games and replays stay the original's. `REG2_3D_SHOTDBG=1` logs what each shot t
 - *Feet* (`PlantFeet`): each foot stands on the ground under it, on slopes and kerbs, with the knee bent to fit (`Reach`). Ground
   further than `kFootStep` (31 cm) above or below the body does not count (turn 1178). `REG2_3D_FEETDBG=1` logs each foot's ground and its distance from it.
 - *The left hand* (`SupportHand`): put on the gun after everything else has moved the arms. On a long gun it is where the solved holds have it; the
-  pistol's hold is set out in `SupportHold`, the left palm over the fingers of the right fist. The arm behind it is laid by `GunArm` (turn 1147).
+  pistol's hold is set out in `SupportHold`, the left hand from below round the right fist (`kFitOver`, turn 1186). The arm behind it is laid by `GunArm` (turn 1147).
 - *Falls* (`Tumble`, `PoseDoll`): a body knocked down or killed falls by its own weight, from the pose and at the speed it had, over the ground that is
   there, and is drawn to the place the game keeps for it. Getting up goes through a crouch. Drowning, shocks and people in cars keep their clips.
 - *Settings*: OPTIONS > EFFECTS > PEOPLE: RAGDOLL (`port_ragdoll`) and BODY PHYSICS (`port_body_physics`, the springs alone), both on, read every frame,
@@ -10717,22 +10743,22 @@ of the springs is left out.
 - *Magazines.* Only a lock on the trigger over the game's ammunition (`Magazine`): the game's own count never changes. A reload by hand: the old magazine out
   (B, the trigger of an empty gun, or the left grip on it and a pull down; a long gun wants the left trigger squeezed as well), a new one from the belt with the left grip, and into the gun (`wpn_20`..`24.glb`, `SPARE` in
   `tools/models/propsmith/weapons.py`). The belt is anywhere round the hips (`AtBelt`), and follows the body, not the head. The gun is drawn without its
-  magazine while that is out (the gun's number and 30: `wpn_30`, `31`, `32`, `36`, `38`, `39`, `40.glb`, `OPEN`): the wells of the pistols, the machine pistols and the
-  launcher are real shafts, the shotgun has a loading port and the flamethrower an empty cradle. With the magazine out, a second B loads the gun
+  magazine while that is out (the gun's number and 30: `wpn_30`, `31`, `32`, `36`, `38`, `39`, `40.glb`, `OPEN`): the wells of the pistols and the machine pistols
+  are real shafts, the launcher is an open tube with no rocket in it, the shotgun has a loading port and the flamethrower an empty cradle. With the magazine out, a second B loads the gun
   by itself, so an empty gun can always be brought back without the belt.
 - *Where a magazine goes in* (`MagazineWell`, `WellOf`, `ToWell` in `vr_logic.*`; turn 1136). Each gun has its opening, the way in and how far a magazine stands out of it, in metres
   from the controller at the size the hand has the gun. If a gun is redrawn or its `OwnScale` changes, these numbers change with it. The upper end of the magazine in the left hand has to come within
-  5.5 cm of the opening (`kWellReach`), the right way up within 60 degrees; shells and the tank go in at any angle. From 11 cm on (`kWellGuide`) the drawn hand is brought into line with the
+  5.5 cm of the opening (`kWellReach`), the right way up within 60 degrees (a rocket: nose first, within about 80); shells and the tank go in at any angle. From 11 cm on (`kWellGuide`) the drawn hand is brought into line with the
   well. The magazine that is in is taken hold of within 9.5 cm of itself (`kWellPull`). Before this, 17 cm from the well or from the right fist was enough for both.
 - *The same hands in the flat views* (`FitGunHands`, `HandToGun`, `LeftOnGun` in `models3d_draw.cpp`; turn 1136), for every armed body within 7 cells of the eye. The pose says where the gun
-  is, and there it stays; the hands are fitted to it and the arms follow. The left hand closes round the magazine of a machine pistol or the launcher (`kFitWell`) or lies under
+  is, and there it stays; the hands are fitted to it and the arms follow. The left hand closes round the magazine of a machine pistol or the front grip of the launcher (`kFitWell`) or lies under
   the pump or the tank (`kFitPump`). In first person the gun has its real size (`OwnScale`) and is held a little higher and further ahead. A fit takes tens of milliseconds the first time, so
   it is worked out on another thread and the old hold is drawn until then (`FitOf`, `pPending`).
 - *What a hand holds* (`hand_fit.hpp`, `FitOf` in `models3d_draw.cpp`; turn 1111). `HandOf` reads the palm, the joints and the thickness of the fingers from the ped's rest
   pose. `Close` lays the thing on the palm (`ToPalm`), bends each finger until it touches (`Clearance`), looks for the thumb's place, and for a gun finds the first finger's bend
   along the guard and on the trigger. One fit is kept for each model and thing: a fist (guns, magazines), the support hand (`kFitFore`) and a bar (`kFitRim`: the steering wheel,
   the gunner's handle; `OwnHand::mRimThick` is half its thickness). The place in the hand where the controller is goes with the fit, so hand and thing cannot part.
-  A gun lies 14 degrees across the palm (`mYaw` -0.25), its back in the web between the thumb and the first finger. The thumb has a fourth way to move, out of the palm
+  A gun lies nearly along the palm (`GripPlace`, turn 1186), its back in the web between the thumb and the first finger. The thumb has a fourth way to move, out of the palm
   (`SwingThumb`, `kThumbSwings`), and is sought nearest to its place on the grip's far side, under the frame (`rest`; turn 1113). The other three fingers
   are then laid on the grip bone by bone, as far round it as they go (turn 1116): closed all at once, they stopped with their tips on its front and stayed stretched. The flesh gives
   by `press` (4 mm for a gun), or the fingers of this hand would not reach the grip's other side.
@@ -11193,3 +11219,23 @@ a passenger's hands lie inside the thigh's capsule; the short clips of being pul
 - The weights that go with it come from `tools/models/pedshoulders.py`: trunk (1-t)^2, collar bone 2t(1-t), arm t^2. Order for a new pedestrian: `build_ped.py`, `pedslim.py`, `pedshoulders.py`. It marks the file (`asset.extras.shoulders`) and leaves a marked one alone, so to change its numbers start again from the output of `pedslim.py`.
 - The gilet hides the shirt (`ped_shirt`), which would go further with the arm than the gilet does.
 - `REG2_3D_TESTWAVE=<wave>[,<hands up>[,<turn>]]` holds the test body in the gesture.
+
+## The headset: a gun's bulk and weight, the rocket from behind (turn 1184)
+
+- **The launcher is loaded from behind.** Its model has an open rear end with the rocket's fins in it and a fixed wooden grip where the box magazine was. `WellOf(2)` is the rear rim, 29 cm behind the fist, and the way in is ahead.
+  Fired, the rocket is gone (`Magazine::Update`, a magazine of one round): there is nothing to throw out. B, or the left hand pulling backwards, takes an unfired one out. The left trigger is not needed for that.
+- **How a magazine lies** in its gun is `LiesIn` (`MagazineWell::mLies` where it is not the way in: the tank lies along the barrel), where it comes out is `MiddleIn` and `WayOut`. `FallOut` drops it from there, the way it went in.
+- **The flamethrower's tank** drops by itself as the last flame goes out, with the trigger still held; the other guns wait for the next pull of the trigger.
+- **The gun in the hand is not the controller's** but the one that is seen (`sGunHeld`): the well, the aim and the muzzle go by it. It is worked out in `PlaceHands` in this order: both hands' barrel line, the weight, what is solid, the other hand.
+- **Weight** (`Heft`, `BulkOf().mKilos`): a damped spring. `Pace` is how fast a gun follows, twice as fast with two hands (1.9 times); `Sag` lets the muzzle of a heavy gun hang by up to 5 degrees in one hand.
+- **Bulk** (`GunBulk`): a thick line from the rear end to the muzzle, and the lowest part before the fist. `PointsOf` puts a place every 3.4 cm: further apart a wall passes between two of them. `WayClear` looks for the shortest way out (back, up, either side, down)
+  and keeps to the last one, so a gun does not jump about a post. With no room within 30 cm the gun does not fire. A person keeps it off too, but never stops the shot. If a gun is redrawn or its `OwnScale` changes, `BulkOf` and `WellOf` change with it.
+- **The other hand** (`KeepApart`): a free left fist with its open fingers, and the second pistol, do not go through the gun. The lighter gives way. A hand that carries the gun, pulls at its magazine or brings one is let through.
+- HAND COLLISION in the options turns all of it off but the weight. The cost is 6 microseconds a frame, about 36 against a wall.
+- **The wrist is not wrung** (`ForeTurn` in `vr_arm.hpp`): at most 34 degrees of the hand's turn stay on the wrist, the forearm takes the rest. `Straighten` turns the hinge of a nearly straight arm from the shoulder.
+- **The hands on a gun are set out by measurement (turn 1186).** `tools/audit/gripcheck.py` starts hidden games, puts every gun in the player's hands at the hip, over the sights and in the pretended headset, and reads `grips write <file>` (`WriteGrips`, `port/vr/grip_check.hpp`). It measures the posed vertices: how deep each finger, the thumb, the palm and the forearm are in the gun, in the other arm and in each other (winding number, so that an open gun part or a cut arm is no trouble), how far each part is off what it holds, the finger's way to the trigger, the wrist's angles, and where the thumb lies. Exit code 1 and a list when something is past the limits at the top of the script.
+  - Check: `python3 tools/audit/gripcheck.py --game <an isolated game folder> --runtime release/release-linux --work build/<folder>`, 24 holds in about 25 s. Run it after any change to a gun's model, the player's hands or `WorkFit`.
+  - Tune: `--tune <switch> --start=<numbers> --step=<numbers> --weapons <one> --views hip,aim --seconds 45` searches round the start and prints the best numbers, to be written into the code by hand. **Look at a picture of the result**: the search takes whatever the limits allow. It laid a thumb behind the grip and an arm over the sights before there was a limit for each.
+  - The numbers: `GripPlace` (the right hand, `kFitFist`, per gun; `REG2_VR_FITTUNE=<yaw>,<y>,<z>,<press>`), and in `WorkFit` `kFitOver` (the left hand under the other fist, pistol and shocker; `REG2_VR_OVERTUNE=<yaw>,<pitch>,<roll>,<along>,<down>,<press>,<thumb out>,<thumb down>`), `kFitWell` (round the magazine or the front grip; `REG2_VR_WELLTUNE=<yaw>,<along>,<down>,<press>,<lean>,<thumb out>,<thumb ahead>,<thumb low>`; the last three are where the thumb ends, behind what it holds and round to the far side, limit `WRAP`; the lean puts the wrist lower than the fingers, so that the forearm comes up to the gun from a low elbow, and the script has a limit for it, `FALL`) and `kFitPump` (`REG2_VR_PUMPTUNE=<lean>,<ahead>,<along>,<under>,<press>`).
+  - `kFitOver` closes the left hand on the gun together with the skin of the right hand as it lies there, so its fit waits for the right one's.
+- **The forearms in first person** (`GunArm`): `kWay[1]` for a hand on a grip, `kOverFist` for the left hand under the other fist on the pistol and the shocker. A change of the right hand's place moves what the left one holds: run the check again.

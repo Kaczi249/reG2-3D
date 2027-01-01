@@ -186,6 +186,7 @@ Step Sample(Player* pPlayer, u32 word)
         return s;
     }
     flag(kAiming, view.mAiming);
+    flag(kLoose, view.mLoose);
     flag(kFocus, view.mFocusValid);
     s.mYaw = view.mYaw;
     s.mPitch = view.mPitch;
@@ -227,6 +228,7 @@ void Enter(Player* pPlayer)
     PortFrame3D::StepView view = {};
     view.mOn = (sNow.mFlags & kView3D) != 0;
     view.mAiming = (sNow.mFlags & kAiming) != 0;
+    view.mLoose = (sNow.mFlags & kLoose) != 0;
     view.mFocusValid = (sNow.mFlags & kFocus) != 0;
     view.mPointValid = (sNow.mFlags & kPoint) != 0;
     view.mMuzzleValid = (sNow.mFlags & kMuzzle) != 0;

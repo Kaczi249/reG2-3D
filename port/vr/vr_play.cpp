@@ -530,21 +530,25 @@ void ReachForHolster()
 int MagazineModel(int weapon);
 
 // A magazine let go of, from the gun or from the hand: it drops to the ground and lies there for a while.
-void LetFall(const Vec& at, const Vec& speed)
+// `top` and `ahead`: the ways its upper end and its front look.
+void LetFall(const Vec& at, const Vec& speed, const Vec& top, const Vec& ahead)
 {
     const int model = MagazineModel(WeaponInHand(Local()));
     if (model < 0)
     {
         return;
     }
-    const Pose& gun = sRig.mHand[1].mAim;
     const auto level = [](const PortPass3D::Vec3& v) { return Vec{v.mX, v.mY, v.mZ}; };
     sFalling = Falling();
     sFalling.mModel = model;
     sFalling.mAt = level(PlaceInLevel(at));
     sFalling.mSpeed = level(WayInLevel(Scale(speed, kCellsPerMetre)));
-    sFalling.mAhead = level(WayInLevel(Turn(gun.mTurn, {0.0f, 0.0f, -1.0f})));
-    sFalling.mTop = level(WayInLevel(Turn(gun.mTurn, {0.0f, 1.0f, 0.0f})));
+    sFalling.mAhead = level(WayInLevel(ahead));
+    sFalling.mTop = level(WayInLevel(top));
+    if (sDbg)
+    {
+        fprintf(stderr, "[vr] model %d falls from %.3f %.3f %.3f, its top %.2f %.2f %.2f\n", model, at.x, at.y, at.z, top.x, top.y, top.z);
+    }
 }
 
 bool FallStep(Falling* pFalling, const Scene& scene, float lies, float outAt[3], float outAhead[3], float outTop[3])
@@ -563,7 +567,8 @@ bool FallStep(Falling* pFalling, const Scene& scene, float lies, float outAt[3],
         if (thing.mAge > 0.10f && scene.mSolid && scene.mSolid(place, 0.006f) != kFree)
         {
             thing.mLies = true; // on its side
-            const Vec flat = {thing.mAhead.x, thing.mAhead.y, 0.0f};
+            const Vec& lying = fabsf(thing.mTop.z) < 0.6f ? thing.mTop : thing.mAhead;
+            const Vec flat = {lying.x, lying.y, 0.0f};
             thing.mTop = Length(flat) > 0.05f ? Unit(flat) : Vec{1.0f, 0.0f, 0.0f};
             thing.mAhead = {-thing.mTop.y, thing.mTop.x, 0.0f};
         }
@@ -595,16 +600,22 @@ void Fall(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
 }
 
 // The gun he holds, as the magazine's place in it goes by it, and where the middle of a magazine that is in it is.
+// It is the gun that is seen: behind the hand by its weight and kept off by what is solid (PlaceHands).
+Pose sGunHeld;
+bool sGunHeldOk;
 Pose GunHeld()
 {
-    return {sRig.mHand[1].mGrip.mAt, sRig.mHand[1].mAim.mTurn};
+    return sGunHeldOk && sView == kViewEyes ? sGunHeld : Pose{sRig.mHand[1].mGrip.mAt, sRig.mHand[1].mAim.mTurn};
 }
 
-Vec InGun()
+// The magazine comes out of the gun and falls: the way it went in, and with the gun's own speed `speed`.
+void FallOut(const Vec& speed)
 {
-    const MagazineWell& well = WellOf(WeaponInHand(Local()));
+    const int weapon = WeaponInHand(Local());
     const Pose gun = GunHeld();
-    return Add(gun.mAt, Turn(gun.mTurn, Sub(well.mMouth, Scale(well.mWay, 0.5f * well.mHangs))));
+    const Vec lies = LiesIn(WellOf(weapon)), front = {0.0f, lies.z, -lies.y};
+    LetFall(MiddleIn(gun, weapon), Add(speed, Scale(WayOut(gun, weapon), weapon == weapon_type::rocket ? 1.1f : 0.4f)),
+            Turn(gun.mTurn, lies), Turn(gun.mTurn, front));
 }
 
 // The ways a hand's fingers and thumb go. A fist does not stand square on what it holds: at a straight wrist the handle leans
@@ -633,7 +644,7 @@ void PressEject()
     sPulling = false;
     if (in && !sMagazine.In())
     {
-        LetFall(InGun(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
+        FallOut(sRig.mHand[1].mSpeed);
     }
 }
 
@@ -691,9 +702,10 @@ void WorkMagazine()
     sPulling = sPulling && sGrip[0] && sMagazine.In();
     if (sPulling)
     {
-        // Down out of the gun. The left hand also carries a long gun by the same place, so there its trigger is squeezed too.
-        const float down = Dot(Sub(off, sPullFrom), Turn(sRig.mHand[1].mAim.mTurn, {0.0f, -1.0f, 0.0f}));
-        if (down > 0.08f && (!IsLong(weapon) || sTrigger[0]) && sMagazine.Pull())
+        // Out of the gun the way it went in: down, and a rocket backwards. The left hand also carries a long gun by the same place, so
+        // there its trigger is squeezed too; nobody carries the launcher by its rear end.
+        const float out = Dot(Sub(off, sPullFrom), WayOut(gun, weapon));
+        if (out > 0.08f && (!IsLong(weapon) || weapon == weapon_type::rocket || sTrigger[0]) && sMagazine.Pull())
         {
             sPulling = sMagazineAway = sTwoHands = false;
             Buzz(0, 0.7f, 0.06f);
@@ -717,14 +729,14 @@ void WorkMagazine()
         }
         if (!sGrip[0])
         {
-            LetFall(left.mGrip.mAt, left.mSpeed);
+            LetFall(left.mGrip.mAt, left.mSpeed, thumb, fingers);
             sMagazine.Drop(); // no round is lost: they are still counted on the belt
         }
         else if (sMagazineAway && turned && away < kWellReach)
         {
             if (sMagazine.In())
             {
-                LetFall(InGun(), {0.0f, -0.4f, 0.0f}); // the old one makes room
+                FallOut({}); // the old one makes room
             }
             if (sMagazine.Insert())
             {
@@ -2020,44 +2032,90 @@ Vec Stopped(const Scene& scene, int hand, const Vec& fingers)
     return sShown[hand];
 }
 
-// From the fist to the muzzle, in metres (assets/models/weapons).
-float BarrelOf(int weapon)
+// What the whole of a gun is in, moved by `by` (the player's own space). A body stops it as a wall does, but is shot all the same.
+struct GunAround
 {
-    switch (weapon)
-    {
-        case weapon_type::pistol:
-        case weapon_type::dual_pistol:
-            return 0.16f;
-        case weapon_type::smg:
-        case weapon_type::silence_smg:
-        case weapon_type::flamethrower:
-            return 0.34f;
-        case weapon_type::rocket:
-        case weapon_type::shotgun:
-            return 0.42f;
-        case weapon_type::shocker:
-            return 0.24f;
-        default:
-            return 0.0f;
-    }
-}
-
-// How far a gun held at `at` has to come back along its barrel to be out of a wall or a car, in metres. A body does not
-// stop it.
-float PushedBack(const Scene& scene, const Vec& at, const Vec& ahead, float barrel)
+    const Scene* mScene;
+    Vec mPoint[kBulkPoints]; // in the level
+    int mCount;
+    float mRadius;
+    bool mBodies;
+    int mLast; // the one that was in something the last time: it most likely is again
+};
+bool GunIn(const Vec& by, void* pWith)
 {
-    const PortPass3D::Vec3 way = WayInLevel(ahead);
-    for (float reach = 0.08f; reach <= barrel; reach += 0.03f)
+    GunAround& gun = *static_cast<GunAround*>(pWith);
+    const Vec off = Scale(WayOf(by), kCellsPerMetre);
+    for (int i = -1; i < gun.mCount; i++)
     {
-        const float k = reach * kCellsPerMetre;
-        const float place[3] = {at.x + way.mX * k, at.y + way.mY * k, at.z + way.mZ * k};
-        const Solid solid = scene.mSolid(place, 0.005f);
-        if (solid == kLevel || solid == kThing)
+        const int which = i < 0 ? gun.mLast : i;
+        if (i == gun.mLast)
         {
-            return barrel - reach + 0.03f;
+            continue;
+        }
+        const Vec at = Add(gun.mPoint[which], off);
+        const float place[3] = {at.x, at.y, at.z};
+        const Solid solid = gun.mScene->mSolid(place, gun.mRadius);
+        if (solid != kFree && (gun.mBodies || solid != kBody))
+        {
+            gun.mLast = which;
+            return true;
         }
     }
-    return 0.0f;
+    return false;
+}
+
+// What is between the level's place of a hand and the player's own of it, in his own space (metres).
+Vec InRoom(const Vec& way)
+{
+    const float k = 1.0f / kCellsPerMetre;
+    return {Dot(way, WayOf({1.0f, 0.0f, 0.0f})) * k, Dot(way, WayOf({0.0f, 1.0f, 0.0f})) * k, Dot(way, WayOf({0.0f, 0.0f, 1.0f})) * k};
+}
+
+// The gun at `gun`, the hand that holds it at `at` in the level: how far walls, cars, posts and people keep it off (metres, the
+// player's own space). *pBarred: it finds no room, and does not fire.
+Vec KeptOff(const Scene& scene, int hand, int weapon, const Pose& gun, const Vec& at, bool* pBarred)
+{
+    static Vec sLast[2];
+    *pBarred = false;
+    Vec room[kBulkPoints];
+    GunAround around = {&scene, {}, PointsOf(BulkOf(weapon), gun, room), fmaxf(BulkOf(weapon).mThick * kCellsPerMetre, 0.0050f), true, 0};
+    if (around.mCount <= 0)
+    {
+        sLast[hand] = {};
+        return {};
+    }
+    for (int i = 0; i < around.mCount; i++)
+    {
+        around.mPoint[i] = Add(at, Scale(WayOf(Sub(room[i], gun.mAt)), kCellsPerMetre));
+    }
+    const float kMost = 0.30f;
+    Vec by;
+    bool clear = WayClear(gun, kMost, GunIn, &around, sLast[hand], &by);
+    if (!clear)
+    {
+        around.mBodies = false; // in a crowd: only what stands for good counts
+        clear = WayClear(gun, kMost, GunIn, &around, sLast[hand], &by);
+    }
+    if (!clear)
+    {
+        by = Turn(gun.mTurn, {0.0f, 0.0f, kMost});
+        *pBarred = true;
+    }
+    sLast[hand] = by;
+    return by;
+}
+
+// The thick line of the gun in a hand, as it is seen.
+struct GunLine
+{
+    Vec mRear, mMuzzle;
+    float mThick = 0.0f;
+};
+GunLine LineOf(int weapon, const Pose& gun)
+{
+    const GunBulk& bulk = BulkOf(weapon);
+    return {Add(gun.mAt, Turn(gun.mTurn, {0.0f, bulk.mUp, bulk.mBehind})), Add(gun.mAt, Turn(gun.mTurn, {0.0f, bulk.mUp, -bulk.mAhead})), bulk.mThick};
 }
 
 // A hand over something it can take feels it, and takes it when it closes.
@@ -2322,6 +2380,67 @@ float KickOf(PairGun* pGun, float dt)
     return pGun->mKick;
 }
 
+// The left hand and the gun in the right one do not go through each other, nor do the two pistols. A hand at work on the gun (it
+// carries it, pulls at its magazine or brings one) is let through.
+void KeepApart(const Scene& scene, int weapon, const Vec& fingers, const bool guns[2], Pose shown[2], PortModels3DDraw::OwnBody* pBody, Vec moved[2])
+{
+    static bool sTouching;
+    static float sFree = 1.0f; // 0 while the hand is at work
+    const bool works = sTwoHands || sPulling || sMagazine.InHand();
+    sFree += ((works ? 0.0f : 1.0f) - sFree) * (1.0f - expf(-scene.mDt / 0.06f));
+    if (!PortSettings::VrCollision() || !guns[1] || !pBody->mHand[0].mOn || scene.mInCar)
+    {
+        sTouching = false;
+        return;
+    }
+    const GunLine right = LineOf(weapon, shown[1]);
+    Vec push;
+    if (guns[0])
+    {
+        const GunLine left = LineOf(weapon, shown[0]);
+        push = Apart(right.mRear, right.mMuzzle, right.mThick, left.mRear, left.mMuzzle, left.mThick);
+    }
+    else
+    {
+        const Vec fist = Add(sRig.mHand[0].mGrip.mAt, InRoom(moved[0]));
+        const float open = fmaxf(0.0f, fminf(1.0f, fmaxf(sFingers[0].mOpen[0], sFingers[0].mOpen[1]))); // the fingers, as far as they are out
+        push = Scale(Apart(right.mRear, right.mMuzzle, right.mThick, fist, Add(fist, Scale(fingers, 0.11f * open)), 0.034f), sFree);
+    }
+    const auto move = [&](int hand, const Vec& by) {
+        const Vec level = Scale(WayOf(by), kCellsPerMetre);
+        moved[hand] = Add(moved[hand], level);
+        pBody->mHand[hand].mAt[0] += level.x;
+        pBody->mHand[hand].mAt[1] += level.y;
+        pBody->mHand[hand].mAt[2] += level.z;
+        shown[hand].mAt = Add(shown[hand].mAt, by);
+    };
+    if (guns[0])
+    {
+        move(0, Scale(push, 0.5f));
+        move(1, Scale(push, -0.5f));
+        sGunHeld = shown[1];
+    }
+    else
+    {
+        // The lighter gives way: a fist can push a pistol aside, and goes round a launcher.
+        const float gives = 0.55f / (0.55f + BulkOf(weapon).mKilos);
+        move(0, Scale(push, 1.0f - gives));
+        move(1, Scale(push, -gives));
+        sGunHeld = shown[1];
+    }
+    const bool touching = Length(push) > (sTouching ? 0.001f : 0.004f);
+    if (touching && !sTouching)
+    {
+        Buzz(0, 0.30f, 0.025f);
+        Buzz(1, 0.30f, 0.025f);
+        if (sDbg)
+        {
+            fprintf(stderr, "[vr] the left hand touches the gun\n");
+        }
+    }
+    sTouching = touching;
+}
+
 // The gun in its holster, on the back or at the hip.
 void HangGun(PortModels3DDraw::OwnBody* pBody)
 {
@@ -2358,6 +2477,10 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
     Vec aim[2] = {{0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, -1.0f}};
     Vec moved[2]; // how far what is solid keeps the hands from where the player's own are
     static bool sPushed[2];
+    static Heft sHeft[2];
+    static Vec sOff[2]; // how far the guns are kept off, eased
+    Pose shown[2];      // the guns as they are seen, in the player's own space
+    bool guns[2] = {};
     const bool pair = !scene.mInCar && Pair();
     Vec along[2];
     for (int hand = 0; hand < 2; hand++)
@@ -2385,9 +2508,26 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
                 bool steadied = false;
                 fingers = Steadied(scene, fingers, weapon, &steadied);
             }
-            aim[hand] = fingers;
         }
         Vec at = Stopped(scene, hand, fingers);
+        guns[hand] = gun && c.mOn && !IsThrown(weapon) && BulkOf(weapon).mAhead > 0.0f;
+        if (guns[hand])
+        {
+            // Its weight: the gun comes after the hand, and the fist stays on it.
+            const Pose held = {c.mGrip.mAt, Facing(fingers, thumb)};
+            shown[hand] = sHeft[hand].Step(held, BulkOf(weapon).mKilos, hand == 1 ? sTwoEase : 0.0f, scene.mDt);
+            fingers = Turn(shown[hand].mTurn, {0.0f, 0.0f, -1.0f});
+            thumb = Turn(shown[hand].mTurn, {0.0f, 1.0f, 0.0f});
+            at = Add(at, Scale(WayOf(Sub(shown[hand].mAt, c.mGrip.mAt)), kCellsPerMetre));
+        }
+        else
+        {
+            sHeft[hand].Reset();
+        }
+        if (gun)
+        {
+            aim[hand] = fingers;
+        }
         if (hand == 0)
         {
             // The magazine slides into line with the well; once it is in, the hand eases back to where the player has his own.
@@ -2398,35 +2538,50 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
             if (sLine > 0.005f)
             {
                 const MagazineWell& well = WellOf(weapon);
-                if (well.mTurned)
+                if (well.mTurned || well.mRound)
                 {
-                    const Quat turn = sRig.mHand[1].mAim.mTurn;
-                    fingers = Unit(Add(Scale(fingers, 1.0f - sLine), Scale(Turn(turn, {0.0f, well.mWay.z, -well.mWay.y}), sLine)));
-                    thumb = Unit(Add(Scale(thumb, 1.0f - sLine), Scale(Turn(turn, well.mWay), sLine)));
+                    const Quat turn = GunHeld().mTurn;
+                    const Vec lies = LiesIn(well);
+                    Vec top = Turn(turn, lies), front = Turn(turn, {0.0f, lies.z, -lies.y});
+                    if (well.mRound)
+                    {
+                        // However the hand is turned about it; a tank also either end first.
+                        top = !well.mTurned && Dot(thumb, top) < 0.0f ? Scale(top, -1.0f) : top;
+                        front = Unit(Sub(fingers, Scale(top, Dot(fingers, top))));
+                    }
+                    fingers = Unit(Add(Scale(fingers, 1.0f - sLine), Scale(front, sLine)));
+                    thumb = Unit(Add(Scale(thumb, 1.0f - sLine), Scale(top, sLine)));
                 }
                 const PortPass3D::Vec3 way = WayInLevel(sLineWay);
                 const float k = sLine * kCellsPerMetre;
                 at = Add(at, {way.mX * k, way.mY * k, way.mZ * k});
             }
         }
-        if (gun && armed && c.mOn && PortSettings::VrCollision() && scene.mSolid && !scene.mBoarding)
+        if (guns[hand] && PortSettings::VrCollision() && scene.mSolid && !scene.mBoarding && !scene.mDown)
         {
-            // The barrel in a wall pushes the gun back; further than an arm gives, it does not fire.
-            const float back = PushedBack(scene, at, fingers, BarrelOf(weapon));
-            const PortPass3D::Vec3 way = WayInLevel(fingers);
-            const float k = fminf(back, 0.28f) * kCellsPerMetre;
-            at = Sub(at, {way.mX * k, way.mY * k, way.mZ * k});
-            if (back > 0.0f && !sPushed[hand])
+            // The whole of the gun stops at what is solid. Where it finds no room within an arm's give, it does not fire.
+            const Vec off = KeptOff(scene, hand, weapon, shown[hand], at, &sBarred[hand]);
+            const bool pushed = Length(off) > 0.004f;
+            if (pushed && !sPushed[hand])
             {
                 Buzz(hand, 0.35f, 0.03f);
             }
-            sPushed[hand] = back > 0.0f;
-            sBarred[hand] = back > 0.28f;
+            if (sDbg && pushed != sPushed[hand])
+            {
+                fprintf(stderr, "[vr] the %s gun is %s: %.3f %.3f %.3f%s\n", hand ? "right" : "left", pushed ? "kept off" : "clear", off.x, off.y, off.z,
+                        sBarred[hand] ? ", no room" : "");
+            }
+            sPushed[hand] = pushed;
+            // Out at once, back a little softer: it does not shake on an edge.
+            const bool out = Length(off) >= Length(sOff[hand]);
+            sOff[hand] = Add(sOff[hand], Scale(Sub(off, sOff[hand]), 1.0f - expf(-scene.mDt / (out ? 0.018f : 0.060f))));
         }
         else
         {
             sPushed[hand] = sBarred[hand] = false;
+            sOff[hand] = {};
         }
+        at = Add(at, Scale(WayOf(sOff[hand]), kCellsPerMetre));
         own.mKicks = pair;
         own.mKick = pair ? KickOf(&sPair[hand], scene.mDt) : 0.0f;
         moved[hand] = Sub(at, InLevel(c.mGrip.mAt));
@@ -2438,12 +2593,19 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
         Copy(own.mThumb, WayInLevel(thumb));
         EaseFingers(&sFingers[hand], FingersFor(c.mInput, own.mGun || (hand == 0 && (sMagazine.InHand() || sTwoHands))), scene.mDt);
         memcpy(own.mOpen, sFingers[hand].mOpen, sizeof(own.mOpen));
+        if (guns[hand])
+        {
+            shown[hand].mAt = Add(c.mGrip.mAt, InRoom(moved[hand]));
+        }
     }
+    sGunHeldOk = guns[1];
+    sGunHeld = shown[1];
+    KeepApart(scene, weapon, along[0], guns, shown, &body, moved);
     if (sTwoEase > 0.01f && body.mHand[0].mOn)
     {
         // The left hand lies under the barrel, wherever along it the player holds it.
         const float along = Dot(Sub(sRig.mHand[0].mGrip.mAt, sRig.mHand[1].mGrip.mAt), aim[1]);
-        const Vec under = Add(sRig.mHand[1].mGrip.mAt, Add(Scale(aim[1], along), Scale(Turn(sRig.mHand[1].mAim.mTurn, {0, 1, 0}), 0.02f)));
+        const Vec under = Add(sRig.mHand[1].mGrip.mAt, Add(Scale(aim[1], along), Scale(Turn(GunHeld().mTurn, {0, 1, 0}), 0.02f)));
         float to[3];
         Copy(to, PlaceInLevel(under));
         for (int i = 0; i < 3; i++)
@@ -2461,7 +2623,8 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
     body.mHand[0].mHolds = sMagazine.InHand() ? MagazineModel(weapon) : -1;
     ForReceivers(scene, &body, armed);
     ForCigarette(scene, &body, armed || baton);
-    body.mGunOpen = armed && MagazineSize(weapon) > 0 && !sMagazine.In();
+    // The launcher's one round is the rocket itself: fired, it is no longer in the tube.
+    body.mGunOpen = armed && MagazineSize(weapon) > 0 && (!sMagazine.In() || (weapon == weapon_type::rocket && sMagazine.Rounds() <= 0));
     Fall(scene, &body);
     if (scene.mInCar)
     {
@@ -2518,7 +2681,7 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
     PortModels3DDraw::SetOwnBody(body);
     const auto along3d = [&](int hand, const Vec& way, PortPass3D::Camera* pOut) {
         const Quat turn = Facing(way, {0.0f, 1.0f, 0.0f});
-        pOut->mEye = PlaceInLevel(Add(sRig.mHand[hand].mGrip.mAt, Scale(Turn(sRig.mHand[hand].mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.05f)));
+        pOut->mEye = PlaceInLevel(Add(sRig.mHand[hand].mGrip.mAt, Scale(Turn(guns[hand] ? shown[hand].mTurn : sRig.mHand[hand].mAim.mTurn, {0.0f, 1.0f, 0.0f}), 0.05f)));
         pOut->mEye.mX += moved[hand].x;
         pOut->mEye.mY += moved[hand].y;
         pOut->mEye.mZ += moved[hand].z;
@@ -3344,7 +3507,7 @@ unsigned int PairStep(const Player* p, unsigned int inputs, bool may, ReloadMode
     }
     if (click && sMagazine.EjectEmpty(mode))
     {
-        LetFall(InGun(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
+        FallOut(sRig.mHand[1].mSpeed);
     }
     return inputs;
 }
@@ -3510,12 +3673,17 @@ unsigned int InputWord(unsigned int inputs)
     if (attack && ((sBarred[1] && weapon >= 0) || !sMagazine.CanFire(mode)))
     {
         inputs &= ~input_bit::Attack;
-        if (!sAttackWas)
+        // The click of an empty gun: its magazine drops out. The flamethrower's tank does as its last flame goes out, the trigger
+        // still held.
+        if (!sAttackWas || weapon == weapon_type::flamethrower)
         {
-            Buzz(1, 0.25f, 0.02f); // the click of an empty gun: its magazine drops out
+            if (!sAttackWas || (sMagazine.In() && sMagazine.Rounds() <= 0))
+            {
+                Buzz(1, 0.25f, 0.02f);
+            }
             if (sMagazine.EjectEmpty(mode))
             {
-                LetFall(InGun(), Add(sRig.mHand[1].mSpeed, {0.0f, -0.4f, 0.0f}));
+                FallOut(sRig.mHand[1].mSpeed);
             }
         }
     }

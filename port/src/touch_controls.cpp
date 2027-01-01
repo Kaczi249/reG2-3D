@@ -15,6 +15,7 @@
 #include "modmenu.hpp" // reG2-3D (GitHub #65)
 #include "options_menu.hpp"
 #include "pause_menu.hpp"
+#include "photo_mode.hpp"
 #include "settings.hpp"
 // reG2-3D (turn 693): the touch CAMERA button toggles the 2D/3D camera (PortFrame3D).
 #include "../3D/frame3d.hpp"
@@ -99,9 +100,10 @@ enum Mode
     kMenu,
     kMap, // the pause menu's MAP: dragged, pinched and tapped like a phone's map
     kFoot3D, // reG2-3D: on foot in the 3D view, whatever the controls setting: the right half turns the camera
+    kPhoto, // reG2-3D (turn 1190): PHOTO MODE: the stick flies, the right half looks
 };
 const u32 kOnClassic = 1u << kClassic, kOnTwin = 1u << kTwin, kOnCar = 1u << kCar, kOnMenu = 1u << kMenu, kOnMap = 1u << kMap,
-          kOnFoot3D = 1u << kFoot3D;
+          kOnFoot3D = 1u << kFoot3D, kOnPhoto = 1u << kPhoto;
 const u32 kOnFoot = kOnClassic | kOnTwin | kOnFoot3D;
 const u32 kInGame = kOnFoot | kOnCar;
 
@@ -132,6 +134,10 @@ enum Label
     kAimLabel,
     kHandbrakeLabel,
     kModLabel, // reG2-3D (GitHub #65): opens the mod menu
+    // reG2-3D (turn 1190): PHOTO MODE
+    kShootLabel,
+    kZoomInLabel,
+    kZoomOutLabel,
     kNumLabels,
 };
 
@@ -140,22 +146,22 @@ const char kLanguageCodes[] = "efgis";
 // reG2-3D (turn 693): every row gains CAMERA, the 2D/3D view toggle. Short (turn 1057): its button is a small one.
 const char* const kLabels[5][kNumLabels] = {
     {"ATTACK", "JUMP", "ENTER", "GAS", "BRAKE", "FIRE", "HORN", "EXIT", "OK", "BACK", "<", ">", "II", "^",
-     "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "AIM", "HAND-\nBRAKE", "MOD"},
+     "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "AIM", "HAND-\nBRAKE", "MOD", "PHOTO", "ZOOM\nIN", "ZOOM\nOUT"},
     {"FRAPPER", "SAUTER", "MONTER", "GAZ", "FREIN", "TIRER", "KLAXON", "SORTIR", "OK", "RETOUR", "<", ">",
-     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "VISER", "FREIN\nA MAIN", "MOD"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "SCORES", "CHAT", "CAM", "VISER", "FREIN\nA MAIN", "MOD", "PHOTO", "ZOOM\nIN", "ZOOM\nOUT"}, // reG2-3D (turn 693)
     {"ANGRIFF", "SPRINGEN", "EIN-\nSTEIGEN", "GAS", "BREMSE", "FEUER", "HUPE", "AUS-\nSTEIGEN", "OK",
-     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAM", "ZIELEN", "HAND-\nBREMSE", "MOD"}, // reG2-3D (turn 693)
+     "ZURUECK", "<", ">", "II", "^", "v", "<", ">", "X", "PUNKTE", "CHAT", "KAM", "ZIELEN", "HAND-\nBREMSE", "MOD", "FOTO", "ZOOM\nIN", "ZOOM\nOUT"}, // reG2-3D (turn 693)
     {"ATTACCA", "SALTA", "SALI", "GAS", "FRENO", "SPARA", "CLACSON", "SCENDI", "OK", "INDIETRO", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAM", "MIRA", "FRENO\nA MANO", "MOD"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTI", "CHAT", "CAM", "MIRA", "FRENO\nA MANO", "MOD", "FOTO", "ZOOM\nIN", "ZOOM\nOUT"}, // reG2-3D (turn 693)
     {"ATACAR", "SALTAR", "SUBIR", "GAS", "FRENO", "DISPARAR", "CLAXON", "BAJAR", "OK", "ATRAS", "<", ">",
-     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAM", "APUNTAR", "FRENO\nDE MANO", "MOD"}, // reG2-3D (turn 693)
+     "II", "^", "v", "<", ">", "X", "PUNTOS", "CHAT", "CAM", "APUNTAR", "FRENO\nDE MANO", "MOD", "FOTO", "ZOOM\nIN", "ZOOM\nOUT"}, // reG2-3D (turn 693)
 };
 
 // The port's languages (PortLanguages): each label's key in <code>_ui.txt, NULL for the symbols. Drawn in the game's font
 // only, as lang kPortLabels; English where the translation lacks one.
 const char* const kLabelKeys[kNumLabels] = {"r2_327", "r2_328", "r2_329", "r2_330", "r2_331", "r2_332", "r2_333", "r2_334", "r2_335",
                                             "r2_336", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "r2_337", "r2_338", NULL, // reG2-3D (turn 693): CAMERA has no key
-                                            "r2_494", "r2_487", NULL}; // the pad layout page's AIM and HANDBRAKE
+                                            "r2_494", "r2_487", NULL, "r2_812", NULL, NULL}; // the pad layout page's AIM and HANDBRAKE
 const s32 kPortLabels = 5;
 
 // The label in the table's glyph codes, '\n' between its lines.
@@ -255,6 +261,13 @@ const Button kButtons[] = {
     {kChatLabel, 0, -1, kInGame, 152, kStrip, 40, true, SDL_SCANCODE_F10},
     // reG2-3D (GitHub #65): the mod menu, in SCORES' place: a network game has none (Active)
     {kModLabel, 0, -1, kInGame, 104, kStrip, 40},
+    // reG2-3D (turn 1190): PHOTO MODE: up and down on the triggers, the zoom on the d-pad
+    {kShootLabel, kA, -1, kOnPhoto, 20, 22, 84},
+    {kUpLabel, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, kOnPhoto, 36, 180, 54},
+    {kDownLabel, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, kOnPhoto, 36, 118, 54},
+    {kZoomInLabel, kUp, -1, kOnPhoto, 118, 84, 54},
+    {kZoomOutLabel, kDown, -1, kOnPhoto, 118, 22, 54},
+    {kBackLabel, kB, -1, kOnPhoto, 0, kStrip, 46},
     {kOkLabel, kA, -1, kOnMenu, 18, 22, 84},
     {kBackLabel, kB, -1, kOnMenu, 28, 128, 64},
     {kCloseLabel, kB, -1, kOnMap, 16, 0, 56},
@@ -489,6 +502,10 @@ void StickHome(s32 stick, f32* pX, f32* pY)
 
 Mode CurrentMode()
 {
+    if (port_GameRunning() && PortPhoto::Active()) // reG2-3D (turn 1190)
+    {
+        return kPhoto;
+    }
     if (port_GameRunning() && PortPauseMenu::IsOpen() && PortMenu::OnMap())
     {
         return kMap;
@@ -991,7 +1008,7 @@ void StartFinger(const SDL_TouchFingerEvent& t)
             return;
         }
         f32 minimap[4];
-        if (sMode != kMenu && PortMinimap::MinimapRect(minimap) && x >= minimap[0] && x < minimap[2] && y >= minimap[1] &&
+        if (sMode != kMenu && sMode != kPhoto && PortMinimap::MinimapRect(minimap) && x >= minimap[0] && x < minimap[2] && y >= minimap[1] &&
             y < minimap[3])
         {
             f.mKind = kBlocked;
@@ -1885,7 +1902,7 @@ f32 LeftStickTop()
 
 void Draw()
 {
-    if (!sVisible)
+    if (!sVisible || PortPhoto::Taking()) // reG2-3D (turn 1190): not in the picture
     {
         return;
     }

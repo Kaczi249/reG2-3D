@@ -133,6 +133,7 @@ enum Kind
     kRadio,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line (left / right pick a slot, Enter saves)
     kSaveSlot,
+    kPhoto, // reG2-3D (turn 1190): PHOTO MODE
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's view: ON FOOT / IN A CAR
     kPadView,
     kReady,
@@ -351,6 +352,7 @@ s32 sRetryMoney;
 long long sRetryTime;
 PortSaves::JobName sRetryJob;
 s32 sStatRows;
+bool sPhoto; // reG2-3D (turn 1190): PHOTO MODE is offered
 f32 sTranscript = -1; // MISSION TRANSCRIPT's height, -1 if not offered
 bool sMap;             // MAP offered
 // The station RADIO shows, NULL without the line.
@@ -504,6 +506,10 @@ s32 ClassicItems(Page page, Item* pItems)
                         {
                             Add(pItems, n, Item{kSaveSlot, 0, sRadio != NULL});
                         }
+                        if (sPhoto) // reG2-3D (turn 1190)
+                        {
+                            Add(pItems, n, Item{kPhoto, 0, false});
+                        }
                         Add(pItems, n, Item{kQuit, 0, true});
                         break;
                     default:
@@ -546,6 +552,10 @@ s32 ClassicItems(Page page, Item* pItems)
             if (inGame && !sNetwork && PortSaveAny::Enabled())
             {
                 Add(pItems, n, Item{kSaveSlot, 0, false});
+            }
+            if (inGame && sPhoto) // reG2-3D (turn 1190)
+            {
+                Add(pItems, n, Item{kPhoto, 0, false});
             }
             if (inGame && sMap)
             {
@@ -799,6 +809,8 @@ const wchar_t* EnglishName(const Item& item)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's line and the manual saves in the load list
         case kSaveSlot:
             return L"SAVE GAME";
+        case kPhoto: // reG2-3D (turn 1190)
+            return L"PHOTO MODE";
         // reG2-3D: the saves page's delete row and the confirmation's choice
         case kDeleteSave:
             return L"DELETE SAVE";
@@ -2691,6 +2703,7 @@ void Open()
     sQuitChoices = false;
     sQuitBlocked = NULL;
     sRadio = NULL;
+    sPhoto = false;
     sNetwork = false;
     sReady = 0;
     sVote[0] = 0;
@@ -2880,6 +2893,11 @@ bool OnStatistics(f32* pTop, f32* pStep)
                     (PortMenuShell::kContentTopTabs + ModernBottom() - height) / 2);
     }
     return sPage == kStatsPage;
+}
+
+void OfferPhoto(bool offered)
+{
+    sPhoto = offered;
 }
 
 void OfferRadio(const wchar_t* pStation)
@@ -3281,6 +3299,8 @@ Result HandleInput(Input input)
                     return kClosed;
                 case kRadio:
                     return kNextStation;
+                case kPhoto: // reG2-3D (turn 1190)
+                    return kPhotoMode;
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME writes the selected slot
                 case kSaveSlot:
                 {

@@ -43,6 +43,7 @@ enum Result
     kReadyChosen,
     kVotedYes,
     kVotedNo,
+    kPhotoMode, // reG2-3D (turn 1190): PHOTO MODE
     kToHeadset, // reG2-3D (turn 1165): the button back to the headset's own page (vr_menu.hpp)
 };
 
@@ -112,6 +113,8 @@ bool OnTranscript(f32* pTop, f32* pRoom);
 // After Open in game, again as the station changes: RADIO under RESUME with that station's name, left and right (or the
 // line's arrows) giving kPreviousStation and kNextStation, Enter kNextStation; no line if NULL.
 void OfferRadio(const wchar_t* pStation);
+// reG2-3D (turn 1190): the PHOTO MODE line (photo_mode.hpp)
+void OfferPhoto(bool offered);
 // A key (DIK code) in game: 1 if NEXT STATION's, 0 if PREVIOUS STATION's, else -1.
 s32 StationKey(s32 dik);
 // After Open in a network game, again as they change: no GAME page, PLAYERS, READY (1) or NOT READY (2) giving

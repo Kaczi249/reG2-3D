@@ -272,22 +272,34 @@ def silenced(magazine=True):
 
 
 def launcher(magazine=True):
+    """Loaded from behind: the tube is open at its rear end, where a rocket that is in shows its fins (`magazine`)."""
     g = Gun()
-    row = 13.6
+    row, bore = 13.6, 4.5
     g.tube(TUBE, row, [(5.0, 1.4), (5.3, 1.8), (5.3, 16), (4.9, 16.4), (4.9, 85)], 24)
     g.tube(DARK, row, [(3.9, 6), (3.9, 1.2), (4.2, 1), (4.9, 1), (5.1, 1.5)], 24)
-    g.tube(DARK, row, [(0, 5.6), (4, 5.6)], 24)
-    g.tube(LIGHT, row, [(0, 9), (1.2, 8.6), (2.6, 5.8), (0, 2.2)][::-1], 14)                      # the warhead, just inside
-    g.tube(BODY, row, [(4.8, 84), (6, 85.4), (6, 87.6), (5.6, 88), (4.2, 88), (4, 84)], 24)     # the rear flange
-    g.tube(DARK, row, [(4.1, 86), (0, 86)], 24)
+    g.tube(DARK, row, [(0, 12), (4, 12), (4, 5)], 24)
+    if magazine:
+        g.tube(LIGHT, row, [(0, 9), (1.2, 8.6), (2.6, 5.8), (0, 2.2)][::-1], 14)                  # the warhead, just inside
+    g.tube(BODY, row, [(4.8, 84), (6, 85.4), (6, 87.6), (5.6, 88), (bore + .3, 88), (bore, 87.6), (bore, 85)], 32)     # the rear flange
+    g.tube(DARK, row, [(bore, 85.2), (bore, 53), (0, 53)], 32)                                    # the bore behind the receiver
+    for s in (-1, 1):                                                                            # two rails the fins run on
+        g.line(LIGHT, [(s * 3.05, row + 3.05, 86.4), (s * 3.05, row + 3.05, 54)], .22, 6)
+    if magazine:
+        # the rocket of the left hand (SPARE 23) laid down, its fins a little inside the rear end
+        k = SPARE[23][2] / GUNS[2][2]
+        kit.join(g.m, kit.moved(rocket(), [[1, 0, 0], [0, 0, 1], [0, -1, 0]], k, (0, -row, 86.2 - 34.5 * k)))
     for c in (48, 64):
         g.tube(BODY, row, [(4.8, c), (5.25, c + .3), (5.25, c + 1.7), (4.8, c + 2)], 24)
-    g.side(BODY, kit.soft([(49, 15), (62, 13.6), (84, 12.4), (84, 13.8), (62, 15.2), (49, 17.4)], .4), 5.05, .3)
+    g.flanks(BODY, kit.soft([(50, 12.7), (84, 12.7), (84, 14.5), (50, 14.5)], .4), 4.9, .2)
+    g.side(BODY, kit.soft([(49, 17.8), (80, 17.8), (78, 19.2), (53, 20), (49, 20.4)], .3), 2.1, .3)
     g.action(17, 29, 9, 21, 5.4)
     g.side(BODY, kit.soft([(17, 20), (28.4, 20), (28.4, 23), (17, 23)], .3), 3.4, .5)
-    g.well(19.8, 26.2, 17, 28.4, 22.8, 27.6, 3.4, 2.35)
-    if magazine:
-        g.magazine(20, 26, 23.4, 46, 2.2)
+    # the upright grip of the left hand under the receiver
+    g.side(DARK, kit.soft([(18.6, 22.6), (27.6, 22.6), (26.8, 25), (19.4, 25)], .4), 2.9, .4)
+    g.side(WOOD, kit.soft([(20, 24.4), (26.2, 24.4), (25.7, 30), (26.1, 36), (26.6, 41.4), (20.2, 41.4), (19.8, 36), (20.3, 30)], .6), 2.35, .9)
+    for k in range(6):
+        g.flanks(CHECK, [(20.9, 27.2 + k * 2.2), (25.2, 27.2 + k * 2.2), (25.2, 27.9 + k * 2.2), (20.9, 27.9 + k * 2.2)], 2.3, .2)
+    g.side(BODY, kit.soft([(19.6, 41), (27.2, 41), (27, 42.8), (20, 42.8)], .4), 2.7, .4)
     g.rear(12, 7, 5.6, ribs=False)
     # the scope: a wide tube open from end to end, a lit cross at its far end, a drum for the range on top
     row, back = SIGHTS[2][:2]
@@ -535,7 +547,7 @@ def rocket():
     side = kit.Frame((1, 0, 0), (0, 1, 0), (0, 0, 1))
     across = kit.Frame((0, 0, 1), (0, 1, 0), (1, 0, 0))
     for s in (-1, 1):
-        fin = [(s * 2.6, -27), (s * 5.6, -30.5), (s * 5.6, -34.5), (s * 2.6, -34)]
+        fin = [(s * 2.6, -27), (s * 5.1, -30.5), (s * 5.1, -34.5), (s * 2.6, -34)]
         for f in (side, across):
             kit.plate(m, DARK, fin if s > 0 else fin[::-1], -.3, .3, .1, f)
     return m

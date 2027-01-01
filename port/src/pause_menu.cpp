@@ -36,6 +36,7 @@
 #include "mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL takes NEXT STATION in a radio car (port/src/radio_dial.cpp)
 #include "radio_dial.hpp"
+#include "photo_mode.hpp" // reG2-3D (turn 1190)
 #if defined(GTA2_TOUCH_CONTROLS)
 #include "touch_controls.hpp"
 #endif
@@ -284,6 +285,7 @@ void Close()
 {
     sOpen = false;
     sDismiss = false;
+    PortPhoto::Leave(); // reG2-3D (turn 1190)
     PortMenu::Close();
     if (!sNetwork && gGame_0x40->IsPaused())
     {
@@ -303,6 +305,13 @@ void Apply(PortMenu::Result result)
     {
         PortVRMenu::ComeHome();
         result = PortMenu::kWentBack;
+    }
+    if (result == PortMenu::kPhotoMode) // reG2-3D (turn 1190): the menu makes way, the game stays paused
+    {
+        PlaySound(PortMenu::kEntered);
+        PortMenu::Close();
+        PortPhoto::Open();
+        return;
     }
     // As the original's F1 and F2, with their wait between changes; the sound takes the change on its next frame.
     if (result == PortMenu::kPreviousStation || result == PortMenu::kNextStation)
@@ -441,6 +450,7 @@ void Release()
     sOpen = false;
     sNetworkChoice = 0;
     sStationPending = false;
+    PortPhoto::Leave(); // reG2-3D (turn 1190)
     PortMenu::Close();
     FreeStyle();
 }
@@ -540,6 +550,19 @@ bool HandleKey(s32 action, Player* pPlayer)
             sStationPending = sStationPending || gSound_obj.mRadioStationChangeMode != 0;
             return true;
         }
+        // reG2-3D (turn 1190): F8 opens PHOTO MODE at once, unless a control uses it.
+        if (action == DIK_F8 && !KeyBound(DIK_F8) && !pPlayer->mShowQuitMessage && pPlayer->IsUser() && PortPhoto::Offered())
+        {
+            sOpen = true;
+            sNetwork = false;
+            sMapDirect = false;
+            if (!gGame_0x40->IsPaused())
+            {
+                gGame_0x40->Pause();
+            }
+            PortPhoto::Open();
+            return true;
+        }
         // M opens the MAP at once, unless a control uses it. The MAP needs the SDL renderer.
 #if defined(GTA2_PORT_SDL)
         f32 page[4];
@@ -569,6 +592,7 @@ bool HandleKey(s32 action, Player* pPlayer)
             PortMenu::OfferRetry(kind, money, time, job, PortRetry::JustFailed(), PortRetry::Running());
         }
         PortMenu::OfferRadio(StationName());
+        PortMenu::OfferPhoto(PortPhoto::Offered()); // reG2-3D (turn 1190)
 #if defined(GTA2_PORT_SDL)
         if (!MapOnHudScreen(page))
         {
@@ -649,6 +673,14 @@ s32 TakeNetworkChoice()
 // An open menu's key.
 static bool Navigate(s32 action)
 {
+    if (PortPhoto::Active()) // reG2-3D (turn 1190)
+    {
+        if (!PortPhoto::Key(action))
+        {
+            Close();
+        }
+        return true;
+    }
     if (PortMenu::IsCapturing())
     {
         return true;
@@ -1047,6 +1079,16 @@ static void DrawMapPage(f32 scale, const f32* pPage)
         PortMenu::ScreenText(kHints[hints][i], keyLeft, hintsTop + i * lineHeight, hintScale, true);
     }
     UseGameStyle();
+}
+
+bool DrawPhotoMode()
+{
+    if (!sOpen || !PortPhoto::Active())
+    {
+        return false;
+    }
+    PortPhoto::Draw();
+    return true;
 }
 
 void Draw()

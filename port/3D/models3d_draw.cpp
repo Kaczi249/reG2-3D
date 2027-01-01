@@ -19,6 +19,7 @@
 #include "models3d.hpp"
 #include "pass3d.hpp"
 #include "hand_fit.hpp"
+#include "grip_check.hpp"
 #include "xr_session.hpp"
 #include "tex_rgba.hpp"
 
@@ -10200,7 +10201,9 @@ static const float kEyePistolAim[2][6] = {
 // the gun up in both hands at the chest) read as aiming for as long as the player's gun was down.
 static const float kTwoHandRest[2][6] = {
     // The right (weapon) arm. Its roll was +0.14, which is towards the body: the hand hung inside the hip.
-    {-0.150f, -0.100f, 0.120f, 0.320f, 0.000f, 0.050f},
+    // Turn 1189: it hangs like the free one, by its own weight. The elbow was folded twice as far as the other's and the
+    // hand turned in, which put the elbow out to the side: an arm held tense.
+    {0.040f, -0.075f, 0.050f, 0.140f, 0.000f, 0.010f},
     {0.000f, 0.000f, 0.000f, 0.160f, 0.000f, 0.000f},   // left: unused — the left arm takes the free-arm pose
 };
 // Turn 803: how each weapon type (weapon_type 0..10, Instance::mWeaponModel) rides in the hand when the body moves,
@@ -10824,12 +10827,12 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 // and the gun points at the road by his thigh — the old carry held it a forearm's length in front of
                 // the hip, a ready pose that never relaxed. Raised to the aim the rest terms drop out and the
                 // carry/aim angles are what they were; a body with no rest (a pedestrian) keeps the old carry.
-                const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.14f * restHold;
+                const float carry = 0.26f + 0.05f * amp * (1.0f - attack) - 0.20f * restHold;
                 // Turn 1068: below 0 is away from the body (it was 0.10..0.14, the arm inside the ribs).
-                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - (0.04f + 0.07f * paired) * restHold;
+                const float roll = eyes ? 0.13f : -0.06f + 0.03f * attack - (0.02f + 0.07f * paired) * restHold;
                 // Turn 803: the rest hold swings with the step by the weapon's own share (restStep: a pistol at the
                 // thigh follows the walk, a baton more, a launcher barely) and the aimed gun gives a little.
-                MatTwistAndRoll(0.0f, left ? -roll : roll,
+                MatArm((left ? -0.05f : 0.05f) * restHold, left ? -roll : roll,
                                 carry + 0.20f * attack + bob * (1.0f - gunAim) + 0.05f * recoilClamped +
                                     0.018f * still * breathe * restHold + restStep + aimGive, out);
             }
@@ -10925,7 +10928,8 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             if (twoHanded > 0.5f)
             {
                 const int arm = left ? 1 : 0;
-                float fold = twoHand(arm, 3) + (left ? 0.0f : 0.10f * recoilClamped);
+                // (A launcher's tube goes up along the arm: it stays a little ahead of it.)
+                float fold = twoHand(arm, 3) + (left ? 0.0f : 0.10f * recoilClamped + (pv.tube ? 0.10f * restHold : 0.0f));
                 if (left && restHold > 0.001f)
                 {
                     const float freeFold = pv.freeElbow + 0.10f * attack;
@@ -10952,7 +10956,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             // Turn 803: at rest the elbow lifts the lowered gun with the run and with the arm's step (restTuck); the
             // wrist takes the same angle back (Hand), so the gun keeps pointing at the road. Aiming it gives with
             // aimGive.
-            MatRotationX(0.62f - 0.30f * restHold + 0.45f * attack + 0.22f * recoilClamped +
+            MatRotationX(0.62f - 0.46f * restHold + 0.45f * attack + 0.22f * recoilClamped +
                              0.10f * amp * (1.0f - attack) + 0.015f * still * breathe * restHold + restTuck + restBob,
                          out);
             return;
@@ -11855,7 +11859,7 @@ static void HoldWheel(const PortModels3D::Model* pModel, const PedClipPlay& clip
                     arm.mShoulder.y, arm.mShoulder.z, arm.mElbow.x, arm.mElbow.y, arm.mElbow.z, newHand[12], newHand[13], newHand[14]);
         }
         // The bones lie along the joint's own hinge, and the forearm takes its share of the hand's turn.
-        const float turn = fmaxf(fminf(arm.mTwist, 1.5f), -1.5f) * PortVRArm::kShare;
+        const float turn = PortVRArm::Detail::ForeTurn(arm.mTwist);
         arm.mFore.x = PortVRArm::About(arm.mFore.x, arm.mFore.y, turn);
         arm.mFore.z = PortVRArm::About(arm.mFore.z, arm.mFore.y, turn);
         const float begins[3] = {arm.mShoulder.x, arm.mShoulder.y, arm.mShoulder.z};
@@ -12046,6 +12050,7 @@ enum FitKind
     kFitRim,  // the rim of a steering wheel
     kFitPump, // the left hand under the pump of a shotgun or the tank of a flamethrower
     kFitWell, // the left hand round the magazine of a machine pistol or the launcher
+    kFitOver, // the left hand over the fist that has a pistol
 };
 
 struct Fitted
@@ -12288,9 +12293,188 @@ static const PortVRHand::Hand* HandOf(const PortModels3D::Model* pModel)
     return known.mGood ? &hand : nullptr;
 }
 
+static int GripPart(unsigned int part)
+{
+    if (part & kJointFinger)
+    {
+        return part & kJointThumb ? PortGripCheck::kThumb
+                                  : (part & kJointIndex ? PortGripCheck::kIndex
+                                                        : (part & kJointMiddle ? PortGripCheck::kMiddle : (part & kJointRing ? PortGripCheck::kRing : PortGripCheck::kLittle)));
+    }
+    return part & kJointHand ? PortGripCheck::kPalm : (part & kJointForeArm ? PortGripCheck::kForeArm : PortGripCheck::kOther);
+}
+
+// The bare skin of one arm in a pose: `bones` as the renderer has them, from the rest pose to the posed one.
+static PortGripCheck::Skin ArmSkin(const PortModels3D::Model* pModel, bool left, const float* bones, int count)
+{
+    PortGripCheck::Skin out;
+    for (const PortModels3D::Mesh& mesh : pModel->mMeshes)
+    {
+        if (mesh.mMaterial < 0 || mesh.mJoints.size() < mesh.mPos.size() / 3 * 4 ||
+            strcmp(pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName, "ped_skin") != 0)
+        {
+            continue;
+        }
+        std::vector<int> place(mesh.mPos.size() / 3, -1);
+        for (size_t v = 0; v < place.size(); v++)
+        {
+            int most = 0;
+            for (int w = 1; w < 4; w++)
+            {
+                most = mesh.mWeights[v * 4 + static_cast<size_t>(w)] > mesh.mWeights[v * 4 + static_cast<size_t>(most)] ? w : most;
+            }
+            const int joint = mesh.mJoints[v * 4 + static_cast<size_t>(most)];
+            const unsigned int part = joint >= 0 && joint < count ? pModel->mJoints[static_cast<size_t>(joint)].mPart : 0;
+            if (!(part & (kJointFinger | kJointHand | kJointForeArm | kJointUpperArm)) || ((part & kJointLeft) != 0) != left)
+            {
+                continue;
+            }
+            const float* p = &mesh.mPos[v * 3];
+            float at[3] = {}, sum = 0.0f;
+            for (size_t w = 0; w < 4; w++)
+            {
+                const int b = mesh.mJoints[v * 4 + w];
+                const float weight = mesh.mWeights[v * 4 + w];
+                if (weight > 0.0f && b >= 0 && b < count)
+                {
+                    const float* m = &bones[b * 16];
+                    for (int i = 0; i < 3; i++)
+                    {
+                        at[i] += weight * (m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
+                    }
+                    sum += weight;
+                }
+            }
+            place[v] = static_cast<int>(out.mPoint.size());
+            sum = fmaxf(sum, 1e-6f);
+            out.mPoint.push_back({at[0] / sum, at[1] / sum, at[2] / sum});
+            out.mPart.push_back(GripPart(part));
+        }
+        for (size_t i = 0; i + 2 < mesh.mIdx.size(); i += 3)
+        {
+            const int a = place[mesh.mIdx[i]], b = place[mesh.mIdx[i + 1]], c = place[mesh.mIdx[i + 2]];
+            if (a >= 0 && b >= 0 && c >= 0)
+            {
+                out.mTriangle.insert(out.mTriangle.end(), {a, b, c});
+            }
+        }
+    }
+    return out;
+}
+
+static void FitFinger(unsigned int part, const HeldHand& held, bool left, float anim[16]);
+
+// The trigger of a gun whose grip is of size 1, from the fist, and how large each gun's grip is (tools/models/propsmith/weapons.py).
+static const PortVRHand::V3 kTrigger = {0.0f, -0.0112f, -0.0032f};
+static float GripSize(int variant)
+{
+    return variant == 1 || variant == 9 || variant == 2 ? 1.43f : (variant == 6 ? 1.18f : (variant == 3 || variant == 10 ? 1.07f : 1.0f));
+}
+
+// How the hand lies on each gun's grip: turned from the barrel's way, where the back of the grip goes in the hand and how far it is
+// pressed into the palm. Found by tools/audit/gripcheck.py --tune REG2_VR_FITTUNE, which measures the skin: look there first.
+static void GripPlace(int variant, float* pYaw, float* pY, float* pZ, float* pPress)
+{
+    static const float kPlace[][5] = {{0, 0.153f, -0.0167f, -0.0013f, 0.0012f}, {3, 0.026f, -0.0178f, -0.0010f, 0.0016f}, {10, 0.026f, -0.0178f, -0.0010f, 0.0016f},
+                                      {1, 0.100f, -0.0147f, -0.0015f, -0.0001f}, {9, 0.100f, -0.0147f, -0.0015f, -0.0001f}, {2, 0.198f, -0.0126f, -0.0005f, 0.0004f},
+                                      {6, 0.069f, -0.0142f, -0.0016f, 0.0003f}, {8, 0.021f, -0.0157f, -0.0013f, 0.0010f}};
+    const float* pRow = kPlace[0];
+    for (const float(&row)[5] : kPlace)
+    {
+        pRow = static_cast<int>(row[0]) == variant ? row : pRow;
+    }
+    *pYaw = pRow[1], *pY = pRow[2], *pZ = pRow[3], *pPress = pRow[4];
+}
+
+// The right hand closed round its gun, in the gun's own space (as the points of WorkFit before they are turned): what the left one
+// finds there when it goes over the fist. The arm goes on straight behind it.
+static std::vector<PortVRHand::Triangle> FistSkin(const PortModels3D::Model* pModel, const Fitted& fit)
+{
+    const int count = std::min(static_cast<int>(pModel->mJoints.size()), static_cast<int>(PortVkModels::kMaxBones));
+    std::vector<float> bones(static_cast<size_t>(count) * 16), global(static_cast<size_t>(count) * 16);
+    int hand = -1;
+    for (int j = 0; j < count; j++)
+    {
+        const unsigned int part = pModel->mJoints[static_cast<size_t>(j)].mPart;
+        hand = (part & kJointHand) && !(part & kJointLeft) ? j : hand;
+    }
+    if (hand < 0)
+    {
+        return {};
+    }
+    HeldHand held = {};
+    held.mFit = &fit;
+    held.mFitShare = 1.0f;
+    held.mOpen[0] = 0.95f; // off the trigger
+    const float* wrist = pModel->mJoints[static_cast<size_t>(hand)].mInverseBind;
+    for (int j = 0; j < count; j++)
+    {
+        float* at = &global[static_cast<size_t>(j) * 16];
+        MatIdentity(at);
+        const float* bind = pModel->mJoints[static_cast<size_t>(j)].mInverseBind;
+        for (int i = 0; i < 3; i++)
+        {
+            at[12 + i] = wrist[12 + i] - bind[12 + i];
+        }
+    }
+    // A finger's joints come after one another in the file's own order only by chance: three rounds are enough for three bones.
+    static const unsigned int kOrder[3] = {kJointFirst, kJointSecond, 0};
+    for (const unsigned int order : kOrder)
+    {
+        for (int j = 0; j < count; j++)
+        {
+            const PortModels3D::Joint& joint = pModel->mJoints[static_cast<size_t>(j)];
+            const bool now = order ? (joint.mPart & order) != 0 : !(joint.mPart & (kJointFirst | kJointSecond));
+            if (!(joint.mPart & kJointFinger) || (joint.mPart & kJointLeft) || !now || joint.mParent < 0 || joint.mParent >= count)
+            {
+                continue;
+            }
+            float anim[16], local[16];
+            FingerPose(joint.mPart, -0.5f, false, anim);
+            FitFinger(joint.mPart, held, false, anim);
+            MatMultiply(joint.mRest, anim, local);
+            MatMultiply(&global[static_cast<size_t>(joint.mParent) * 16], local, &global[static_cast<size_t>(j) * 16]);
+        }
+    }
+    for (int j = 0; j < count; j++)
+    {
+        MatMultiply(&global[static_cast<size_t>(j) * 16], pModel->mJoints[static_cast<size_t>(j)].mInverseBind, &bones[static_cast<size_t>(j) * 16]);
+    }
+    const PortGripCheck::Skin skin = ArmSkin(pModel, false, bones.data(), count);
+    float back[16];
+    RigidInverse(fit.mRigid, back);
+    std::vector<PortVRHand::Triangle> out = PortGripCheck::MeshOf(skin);
+    for (PortVRHand::Triangle& t : out)
+    {
+        for (PortVRHand::V3* p : {&t.a, &t.b, &t.c})
+        {
+            *p = {back[0] * p->x + back[4] * p->y + back[8] * p->z + back[12], back[1] * p->x + back[5] * p->y + back[9] * p->z + back[13],
+                  back[2] * p->x + back[6] * p->y + back[10] * p->z + back[14]};
+        }
+    }
+    return out;
+}
+
+// The tests' numbers in place of a hold's own: <a>,<b>,.. of the switch `pName`, as many as there are.
+static void Tuned(const char* pName, std::initializer_list<float*> values)
+{
+    const char* pText = getenv(pName);
+    for (float* pValue : values)
+    {
+        if (!pText || !*pText)
+        {
+            return;
+        }
+        char* pEnd = nullptr;
+        *pValue = strtof(pText, &pEnd);
+        pText = *pEnd == ',' ? pEnd + 1 : nullptr;
+    }
+}
+
 // How the right hand of this body closes round a thing (the left one's is the mirror image); worked out once for each.
 // What FitOf keeps, worked out: nothing but `pFit` is written, so any thread may do it.
-static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels3D::Model* pThing)
+// `fist`: FistSkin, for a hand that goes over the other one (kFitOver).
+static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels3D::Model* pThing, const std::vector<PortVRHand::Triangle>& fist)
 {
     using PortVRHand::V3;
     Fitted& fit = *pFit;
@@ -12302,14 +12486,29 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
     V3 goes = {0.0f, -0.0205f, 0.0005f};       // and where it goes in the hand: under the first bones of the fingers
     V3 trigger;
     float press = 0.0009f; // into the flesh of the palm
+    bool wrap = kind == kFitWell; // every bone of the fingers laid on it
+    V3 thumbTo = {0.0f, 0.0f, 0.0f};         // kFitWell: where its thumb ends
+    float thumbOut = 1.6f, thumbDown = 2.2f; // kFitOver: where its thumb belongs, in thicknesses of one
     const float s = fit.mScale;
     if (kind == kFitFore || kind == kFitPump)
     {
         // The palm looks up and a little inwards, the fingers go across under the barrel, the thumb ahead along it.
         // Before the player's own eyes (a gun of a real size) the forearm comes up from the lower corner of the picture, not in from
-        // the side: the fingers go up round the far side of the pump.
+        // the side: the palm is under the pump and the fingers go round its far side. Tipped up further (0.85 until turn 1184) the
+        // fingers stood beside it, stretched, and the elbow was folded sharply under the gun.
         const bool own = kind == kFitPump && s < 0.99f;
-        const float lean = own ? -0.85f : (kind == kFitPump ? -0.6f : 0.45f);
+        float lean = own ? -0.30f : (kind == kFitPump ? -0.6f : 0.45f), ahead = own ? 0.90f : 0.7f;
+        press = own ? 0.0015f : press;
+        float along = variant == 2 ? -0.068f : (variant == 9 ? -0.076f : (variant == 1 ? -0.069f : (variant == 3 ? -0.040f : -0.052f)));
+        float under = -0.010f;
+        if (own && variant == 8)
+        {
+            lean = -0.276f, ahead = 1.105f, along = -0.0409f, under = -0.0014f, press = 0.0040f;
+        }
+        if (kind == kFitPump)
+        {
+            Tuned("REG2_VR_PUMPTUNE", {&lean, &ahead, &along, &under, &press});
+        }
         const float c = cosf(lean), n = sinf(lean);
         x = {n, 0.0f, -c};
         y = {-c, 0.0f, -n};
@@ -12317,22 +12516,50 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
         if (kind == kFitPump)
         {
             // An arm that comes from its own shoulder: the fingers go on across and ahead, the wrist stays straight (GunArm).
-            const float ahead = own ? 0.84f : 0.7f, ac = cosf(ahead), an = sinf(ahead);
+            const float ac = cosf(ahead), an = sinf(ahead);
             const auto swing = [&](const V3& v) { return V3{v.x * ac + v.y * an, v.y * ac - v.x * an, v.z}; };
             x = swing(x);
             y = swing(y);
             z = swing(z);
         }
-        const float along = variant == 2 ? -0.068f : (variant == 9 ? -0.076f : (variant == 1 ? -0.069f : (variant == 3 ? -0.040f : -0.052f)));
-        middle = V3{0.0f, along, -0.010f} * s;
+        middle = V3{0.0f, along, under} * s;
     }
     else if (kind == kFitWell)
     {
         // Upright round the magazine under the receiver, the thumb up, the palm on its own side of it and the fingers across its front.
-        const float yaw = 0.4f, c = cosf(yaw), n = sinf(yaw);
+        const bool tube = variant == 2;
+        float yaw = tube ? 0.723f : 0.665f, along = tube ? -0.0402f : -0.0359f, down = tube ? 0.0290f : 0.0226f;
+        press = tube ? 0.0007f : 0.0008f;
+        float lean = tube ? 0.702f : 0.643f; // the wrist lower than the fingers: the forearm comes up to the gun, its elbow down
+        // The thumb goes round behind it to the far side, where the fingers come to meet it.
+        float out = tube ? 0.0060f : 0.0050f, ahead = tube ? -0.0458f : -0.0406f, low = tube ? 0.0128f : 0.0114f;
+        Tuned("REG2_VR_WELLTUNE", {&yaw, &along, &down, &press, &lean, &out, &ahead, &low});
+        thumbTo = V3{out, ahead, low} * s;
+        const float c = cosf(yaw), n = sinf(yaw);
         x = {c, n, 0.0f};
-        y = {-n, c, 0.0f};
-        middle = V3{0.0f, -0.0394f, 0.0190f} * s;
+        y = {-n * cosf(lean), c * cosf(lean), sinf(lean)};
+        z = PortVRHand::Cross(x, y);
+        middle = V3{0.0f, along, down} * s;
+    }
+    else if (kind == kFitOver)
+    {
+        // Under the fist and round it: the palm from below and from the side, the fingers ahead and across its front (`yaw` from the
+        // barrel's way, `pitch` down), the thumb up along the grip's near side (`roll`: a quarter turn and a bit from upright). Set
+        // out by tools/audit/gripcheck.py --tune REG2_VR_OVERTUNE, which measures the skin.
+        const bool pistol = variant == 0;
+        float yaw = pistol ? 0.804f : 0.685f, pitch = pistol ? -0.382f : -0.392f, roll = pistol ? -1.792f : -1.627f;
+        float along = pistol ? 0.0094f : 0.0072f, down = pistol ? 0.0125f : 0.0151f;
+        press = pistol ? 0.0006f : 0.0003f;
+        thumbOut = pistol ? 1.58f : 1.08f, thumbDown = pistol ? 2.83f : 3.01f;
+        Tuned("REG2_VR_OVERTUNE", {&yaw, &pitch, &roll, &along, &down, &press, &thumbOut, &thumbDown});
+        const V3 fingers = {sinf(yaw) * cosf(pitch), -cosf(yaw) * cosf(pitch), sinf(pitch)}; // already the mirror image: +x is the gun's right
+        const V3 up = {0.0f, 0.0f, -1.0f};
+        const V3 thumb = PortVRArm::About(PortVRArm::Unit(up - fingers * PortVRHand::Dot(up, fingers)), fingers, roll);
+        y = fingers * -1.0f;
+        z = thumb * -1.0f;
+        x = PortVRHand::Cross(y, z);
+        middle = V3{0.0f, along, down} * s;
+        wrap = true;
     }
     else if (kind == kFitFist && variant == 7)
     {
@@ -12353,20 +12580,19 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
     }
     else if (kind == kFitFist)
     {
-        // A gun: the back of its grip in the fork of the thumb, the guard on the middle finger.
+        // A gun: the back of its grip in the fork of the thumb, the guard on the middle finger. The hand lies along the grip's side,
+        // nearly the way the barrel looks, so that the forearm goes on straight behind it and the fingers get round to the far side.
+        // Turned out from the barrel (-0.25 until turn 1185) the back of the hand stood off the gun and the wrist was broken over it.
         fit.mTrigger = true;
-        fit.mYaw = -0.25f;
-        goes = {0.0f, -0.0140f, -0.0025f};
-        press = 0.0040f;
-        if (const char* pTune = getenv("REG2_VR_FITTUNE")) // <yaw>,<y>,<z>,<press>: the test's, to look for a better place
-        {
-            sscanf(pTune, "%f,%f,%f,%f", &fit.mYaw, &goes.y, &goes.z, &press);
-        }
-        const float grip = variant == 1 || variant == 9 || variant == 2 ? 1.43f : (variant == 6 ? 1.18f : (variant == 3 || variant == 10 ? 1.07f : 1.0f));
+        float y0, z0;
+        GripPlace(variant, &fit.mYaw, &y0, &z0, &press);
+        Tuned("REG2_VR_FITTUNE", {&fit.mYaw, &y0, &z0, &press}); // the test's, to look for a better place
+        goes = {0.0f, y0, z0};
+        const float grip = GripSize(variant);
         const float c = cosf(fit.mYaw), n = sinf(fit.mYaw);
         x = {c, n, 0.0f};
         y = {-n, c, 0.0f};
-        trigger = V3{0.0f, -0.0112f, -0.0032f} * (grip * s);
+        trigger = kTrigger * (grip * s);
         middle = V3{0.0f, 0.0f, 0.0012f} * (grip * s); // the back of the grip, under the tang
     }
     const auto turn = [&](const V3& v) { return V3{PortVRHand::Dot(x, v), PortVRHand::Dot(y, v), PortVRHand::Dot(z, v)}; };
@@ -12378,7 +12604,7 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
     }
     else
     {
-        const float side = kind == kFitFore || kind == kFitPump || kind == kFitWell ? -1.0f : 1.0f; // the gun in the right hand, seen by the left one's mirror image
+        const float side = kind == kFitFore || kind == kFitPump || kind == kFitWell || kind == kFitOver ? -1.0f : 1.0f; // the gun in the right hand, seen by the left one's mirror image
         for (const PortModels3D::Mesh& part : pThing->mMeshes)
         {
             const auto point = [&](uint32_t v) {
@@ -12387,9 +12613,10 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
             };
             for (size_t i = 0; i + 2 < part.mIdx.size(); i += 3)
             {
-                mesh.push_back({point(part.mIdx[i]), point(part.mIdx[i + 1]), point(part.mIdx[i + 2])});
+                const PortVRHand::Triangle t = {point(part.mIdx[i]), point(part.mIdx[i + 1]), point(part.mIdx[i + 2])};
+                mesh.push_back(side < 0.0f ? PortVRHand::Triangle{t.a, t.c, t.b} : t); // a mirror image is inside out
             }
-            for (size_t v = 0; fit.mTrigger && v * 3 + 2 < part.mPos.size(); v++)
+            for (size_t v = 0; (fit.mTrigger || kind == kFitOver) && v * 3 + 2 < part.mPos.size(); v++)
             {
                 const float* p = &part.mPos[v * 3];
                 const float ahead = p[1] - kWeaponFist[1], up = p[2] - kWeaponFist[2];
@@ -12400,11 +12627,23 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
             }
         }
     }
+    for (const PortVRHand::Triangle& t : fist)
+    {
+        const auto point = [&](const V3& p) { return turn({-p.x, p.y, p.z}); };
+        mesh.push_back({point(t.a), point(t.c), point(t.b)});
+    }
     const V3 centre = turn(middle);
     const V3 pull = turn(trigger);
-    const V3 rest = turn({across + 0.8f * hand.mThumbThick, trigger.y * 0.85f, trigger.z * 0.55f});
+    V3 rest = kind == kFitWell ? turn(thumbTo) : turn({across + 0.8f * hand.mThumbThick, trigger.y * 0.85f, trigger.z * 0.55f});
+    if (kind == kFitOver)
+    {
+        // Under the thumb of the fist and along it, the way the barrel looks. Left to itself it went round behind the grip, where
+        // it touches nothing it may not touch and lies on the other wrist.
+        const V3 pulls = kTrigger * (GripSize(variant) * s);
+        rest = turn({across + thumbOut * hand.mThumbThick, pulls.y * 0.85f, pulls.z * 0.55f + thumbDown * hand.mThumbThick});
+    }
     const Uint64 began = SDL_GetTicksNS();
-    fit.mGrasp = PortVRHand::Close(hand, mesh, {0.0f, goes.y - centre.y, goes.z - centre.z}, fit.mTrigger ? &pull : nullptr, fit.mTrigger ? &rest : nullptr, press, kind == kFitWell);
+    fit.mGrasp = PortVRHand::Close(hand, mesh, {0.0f, goes.y - centre.y, goes.z - centre.z}, fit.mTrigger ? &pull : nullptr, fit.mTrigger || kind == kFitOver || kind == kFitWell ? &rest : nullptr, press, wrap);
     const V3 shift = fit.mGrasp.mShift;
     const V3 rows[3] = {x, y, z};
     for (int r = 0; r < 3; r++)
@@ -12438,11 +12677,11 @@ static void WorkFit(Fitted* pFit, const PortVRHand::Hand& hand, const PortModels
 
 // `scale`: how large the thing is, 0 as it is in the player's own hands (OwnScale). A gun takes tens of milliseconds the first
 // time. With `pPending` it is worked out on another thread: null and *pPending set until it is there.
+static std::vector<std::unique_ptr<Fitted>> sFits;
 static const Fitted* FitOf(const PortModels3D::Model* pModel, FitKind kind, int variant, float scale = 0.0f, bool* pPending = nullptr)
 {
     scale = scale > 0.0f ? scale : OwnScale(variant);
     using PortVRHand::V3;
-    static std::vector<std::unique_ptr<Fitted>> sFits;
     for (const std::unique_ptr<Fitted>& fit : sFits)
     {
         if (fit->mModel == pModel && fit->mKind == kind && fit->mVariant == variant && fit->mScale == scale)
@@ -12458,6 +12697,16 @@ static const Fitted* FitOf(const PortModels3D::Model* pModel, FitKind kind, int 
             }
             return fit->mGrasp.mOn ? fit.get() : nullptr;
         }
+    }
+    std::vector<PortVRHand::Triangle> fist;
+    if (kind == kFitOver)
+    {
+        const Fitted* pRight = FitOf(pModel, kFitFist, variant, scale, pPending);
+        if (!pRight)
+        {
+            return nullptr;
+        }
+        fist = FistSkin(pModel, *pRight);
     }
     sFits.push_back(std::make_unique<Fitted>());
     Fitted& fit = *sFits.back();
@@ -12479,10 +12728,10 @@ static const Fitted* FitOf(const PortModels3D::Model* pModel, FitKind kind, int 
     if (pPending)
     {
         *pPending = true;
-        fit.mJob = std::async(std::launch::async, [&fit, hand = *pHand, pThing] { WorkFit(&fit, hand, pThing); });
+        fit.mJob = std::async(std::launch::async, [&fit, hand = *pHand, pThing, fist = std::move(fist)] { WorkFit(&fit, hand, pThing, fist); });
         return nullptr;
     }
-    WorkFit(&fit, *pHand, pThing);
+    WorkFit(&fit, *pHand, pThing, fist);
     return fit.mGrasp.mOn ? &fit : nullptr;
 }
 
@@ -12615,7 +12864,7 @@ static void OwnHandsOf(const Instance& instance, const PortModels3D::Model* pMod
 // One arm of a VR player after its hand (vr_arm.hpp): the hand goes to `newHand` with its fingers, the elbow where an arm
 // has it, the bones along their own hinge.
 static void PoseOwnArm(const PortModels3D::Model* pModel, int side, int limit, const float newHand[16], const float along[3],
-                       float global[PortVkModels::kMaxBones][16], const float* pLoose = nullptr)
+                       float global[PortVkModels::kMaxBones][16], const float* pLoose = nullptr, float hangs = 0.0f)
 {
     using PortVRArm::V3;
     int upper = -1, fore = -1, hand = -1;
@@ -12643,6 +12892,9 @@ static void PoseOwnArm(const PortModels3D::Model* pModel, int side, int limit, c
     arm.mHand = {{newHand[0], newHand[1], newHand[2]}, {newHand[4], newHand[5], newHand[6]}, {newHand[8], newHand[9], newHand[10]}};
     arm.mAlong = {along[0], along[1], along[2]};
     arm.mRight = side == 1;
+    // Turn 1189: the elbow of an arm that hangs looks back, not to the side.
+    arm.mOut += (0.12f - arm.mOut) * hangs;
+    arm.mBehind += (0.90f - arm.mBehind) * hangs;
     if (!tOwnHands)
     {
         // Seen from outside, sleeve and all: a shoulder that stays in its socket.
@@ -12665,7 +12917,7 @@ static void PoseOwnArm(const PortModels3D::Model* pModel, int side, int limit, c
     PortVRArm::Solved solved = pLoose ? PortVRArm::SolveLoose(arm, {pLoose[0], pLoose[1], pLoose[2]}, pLoose[3]) : PortVRArm::Solve(arm);
     if (pLoose)
     {
-        const float turn = fmaxf(fminf(solved.mTwist, 1.5f), -1.5f) * PortVRArm::kShare;
+        const float turn = PortVRArm::Detail::ForeTurn(solved.mTwist);
         solved.mFore.x = PortVRArm::About(solved.mFore.x, solved.mFore.y, turn);
         solved.mFore.z = PortVRArm::About(solved.mFore.z, solved.mFore.y, turn);
     }
@@ -13357,8 +13609,8 @@ static void SupportHold(const PortModels3D::Model* pModel, int kind, float aim, 
         if (right >= 0 && left >= 0)
         {
             constexpr float kPalm = 0.0085f, kPocket = 0.019f; // as PlaceHands'
-            static const float kFingers[3] = {-0.36f, -0.80f, 0.42f}, kThumb[3] = {0.10f, -0.42f, -0.90f};
-            static const float kGrip[3] = {0.0165f, -0.0215f, 0.0060f};
+            static const float kFingers[3] = {-0.64f, -0.77f, -0.04f}, kThumb[3] = {0.10f, -0.42f, -0.90f};
+            static const float kGrip[3] = {0.0100f, -0.0190f, 0.0055f};
             float x[3], y[3] = {-kFingers[0], -kFingers[1], -kFingers[2]}, z[3] = {-kThumb[0], -kThumb[1], -kThumb[2]};
             Normalise(y);
             Cross(y, z, x);
@@ -13838,7 +14090,7 @@ static void PoseDoll(const PortModels3D::Model* pModel, int limit, float global[
 // an elbow has, the forearm takes a part of the hand's turn and the wrist bends as little as it can (PortVRArm). Before the
 // player's own eyes the shoulder is out of the picture and comes along (SolveLoose). `share`: how much of it is on the gun.
 static void GunArm(const PortModels3D::Model* pModel, bool left, bool grip, int limit, const float to[16], float share,
-                   float global[PortVkModels::kMaxBones][16])
+                   float global[PortVkModels::kMaxBones][16], float hangs = 0.0f)
 {
     const int upper = JointOf(pModel, kJointUpperArm, left, limit), fore = JointOf(pModel, kJointForeArm, left, limit);
     if (upper < 0 || fore < 0)
@@ -13847,16 +14099,16 @@ static void GunArm(const PortModels3D::Model* pModel, bool left, bool grip, int 
     }
     // The way from the wrist to the elbow in the player's view (left, up, back) and the most the wrist gives for it: a hand under
     // the gun, and one on a grip.
-    static const float kWay[2][4] = {{0.50f, -0.62f, 0.60f, 0.35f}, {0.34f, -0.52f, 0.78f, 0.62f}};
-    // Two hands on a pistol (turn 1174): the forearms come up from the two lower corners of the picture, the left one's wrist bent
-    // over the other fist as far as such a hold has it. It lay across the picture before.
-    static const float kPistolWay[2][4] = {{0.60f, -0.70f, 0.50f, 1.10f}, {0.50f, -0.62f, 0.62f, 0.80f}};
-    const float* k = grip && tPosed && tPosed->mWeaponModel == 0 ? kPistolWay[left ? 0 : 1] : kWay[grip ? 1 : 0];
+    // Turn 1185: the one on a grip comes up flatter and more from behind, as the hand lies on it; the wrist is straight.
+    static const float kWay[2][4] = {{0.50f, -0.62f, 0.60f, 0.35f}, {0.30f, -0.34f, 0.86f, 0.80f}};
+    // The left hand over the other fist on a pistol (turn 1174): its forearm comes up from the lower corner of the picture.
+    static const float kOverFist[4] = {0.56f, -0.36f, 0.70f, 1.10f};
+    const float* k = grip && left && tPosed && (tPosed->mWeaponModel == 0 || tPosed->mWeaponModel == 3) ? kOverFist : kWay[grip ? 1 : 0];
     const float way[4] = {left ? k[0] : -k[0], k[1], k[2], k[3]};
     float was[2][16], mixed[16];
     memcpy(was[0], global[upper], sizeof(was[0]));
     memcpy(was[1], global[fore], sizeof(was[1]));
-    PoseOwnArm(pModel, left ? 0 : 1, limit, to, &to[4], global, tPoseFirstPerson > 0.5f ? way : nullptr);
+    PoseOwnArm(pModel, left ? 0 : 1, limit, to, &to[4], global, tPoseFirstPerson > 0.5f ? way : nullptr, hangs);
     if (share < 0.999f)
     {
         MatBlend(was[0], global[upper], share, mixed);
@@ -14131,6 +14383,7 @@ struct GunHands
     HeldHand mHand[2];                   // 0 the left one
     float mGun[2][16];                   // the gun in the space of the hand that has it, the left one's for the paired pistols
     bool mOn = false, mPaired = false;
+    float mHangs = 0.0f;                 // how far the gun is down at his side: 1, and the arm just hangs
 };
 
 static void FitGunHands(const PortModels3D::Model* pModel, float weapon, int weaponType, float attack, float recoil, float share,
@@ -14155,8 +14408,8 @@ static void FitGunHands(const PortModels3D::Model* pModel, float weapon, int wea
     HeldHand& right = pOut->mHand[1];
     bool pending = false;
     right.mFit = FitOf(pModel, kFitFist, weaponType, scale, &pending);
-    const bool twoHands = weaponType != 0 && weaponType != 3 && weaponType != 10;
-    const Fitted* pFore = twoHands ? FitOf(pModel, SupportFit(weaponType), weaponType, scale, &pending) : nullptr;
+    const FitKind other = weaponType == 0 || weaponType == 3 ? kFitOver : SupportFit(weaponType);
+    const Fitted* pFore = weaponType != 10 && !pending ? FitOf(pModel, other, weaponType, scale, &pending) : nullptr;
     if (!right.mFit || pending)
     {
         return;
@@ -14242,7 +14495,7 @@ static void HandToGun(const PortModels3D::Model* pModel, int limit, float global
     MatBlend(global[hand], to, held.mFitShare, placed);
     RigidInverse(placed, back);
     MatMultiply(back, gun, pHands->mGun[left ? 0 : 1]);
-    GunArm(pModel, left, true, limit, placed, held.mFitShare, global);
+    GunArm(pModel, left, true, limit, placed, held.mFitShare, global, pHands->mHangs);
 }
 
 // Where the left hand goes: on the gun in the right one, as it was fitted to it. False without a place of its own.
@@ -14395,6 +14648,266 @@ bool WriteJoints(const char* pPath)
                         static_cast<double>(one.mLow), one.mSum / one.mSeen, static_cast<double>(one.mHigh), static_cast<double>(range.mLow),
                         static_cast<double>(range.mHigh));
             }
+        }
+    }
+    fclose(pFile);
+    return true;
+}
+
+// ---- the hands' skin in the gun and in each other (turn 1186, vr/grip_check.hpp) ----------------------------------------
+// Only for the tests: with `grips on` the last armed body seen through its own eyes (or a VR player's) is kept as it was posed;
+// WriteGrips measures it. tools/audit/gripcheck.py reads that and looks for better holds.
+struct GripNotes
+{
+    const PortModels3D::Model *mBody = nullptr, *mGun = nullptr;
+    int mWeapon = -1, mBones = 0;
+    bool mVr = false;
+    float mPose[PortVkModels::kMaxBones * 16], mHand[16], mLeftHand[16];
+};
+static std::atomic<bool> sNoteGrips{false};
+static thread_local bool tGripFitted = false; // the hands of the body posed last are on their gun as fitted
+static std::mutex sGripNotesLock;
+static GripNotes sGripNotes;
+
+static void NoteGrips(const PortModels3D::Model* pModel, const Instance& instance, const Pose& pose)
+{
+    const int gun = PortModels3D::FindWeapon(instance.mWeaponModel);
+    if (gun < 0)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(sGripNotesLock);
+    if (!tGripFitted)
+    {
+        return; // the hold is still being worked out
+    }
+    sGripNotes.mBody = pModel;
+    sGripNotes.mGun = PortModels3D::Get(gun);
+    sGripNotes.mWeapon = instance.mWeaponModel;
+    sGripNotes.mBones = pose.mBoneCount;
+    sGripNotes.mVr = instance.mOwnHands;
+    memcpy(sGripNotes.mPose, pose.mBones, sizeof(float) * 16 * static_cast<size_t>(pose.mBoneCount));
+    memcpy(sGripNotes.mHand, pose.mHand, sizeof(pose.mHand));
+    memcpy(sGripNotes.mLeftHand, pose.mLeftHand, sizeof(pose.mLeftHand));
+}
+
+// Every hold is worked out anew (the tests' REG2_VR_*TUNE have changed). Between two frames only.
+void RefitGrips()
+{
+    for (const std::unique_ptr<Fitted>& fit : sFits)
+    {
+        if (fit->mJob.valid())
+        {
+            fit->mJob.wait();
+        }
+    }
+    sFits.clear();
+    std::lock_guard<std::mutex> lock(sGripNotesLock);
+    sGripNotes = GripNotes();
+}
+
+void WatchGrips(bool on)
+{
+    std::lock_guard<std::mutex> lock(sGripNotesLock);
+    sGripNotes = GripNotes();
+    sNoteGrips = on;
+}
+
+bool WriteGrips(const char* pPath)
+{
+    using namespace PortGripCheck;
+    std::lock_guard<std::mutex> lock(sGripNotesLock);
+    const GripNotes& n = sGripNotes;
+    FILE* pFile = n.mBody && n.mGun ? fopen(pPath, "w") : nullptr;
+    if (!pFile)
+    {
+        return false;
+    }
+    constexpr double kMillimetres = 4150.0;
+    const Skin hands[2] = {ArmSkin(n.mBody, true, n.mPose, n.mBones), ArmSkin(n.mBody, false, n.mPose, n.mBones)};
+    std::vector<Triangle> gun;
+    for (int which = 0; which < (n.mWeapon == 10 ? 2 : 1); which++)
+    {
+        float m[16];
+        memcpy(m, n.mHand, sizeof(m));
+        if (which)
+        {
+            PairedHandMatrix(n.mLeftHand, m);
+        }
+        for (const PortModels3D::Mesh& mesh : n.mGun->mMeshes)
+        {
+            const auto point = [&](uint32_t v) {
+                const float* p = &mesh.mPos[static_cast<size_t>(v) * 3];
+                return V3{m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+                          m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]};
+            };
+            for (size_t i = 0; i + 2 < mesh.mIdx.size(); i += 3)
+            {
+                const Triangle t = {point(mesh.mIdx[i]), point(mesh.mIdx[i + 1]), point(mesh.mIdx[i + 2])};
+                gun.push_back(which ? Triangle{t.a, t.c, t.b} : t); // the mirror image is inside out
+            }
+        }
+    }
+    constexpr size_t kSlices = 8;
+    std::vector<std::future<std::vector<Triangle>>> slices;
+    for (size_t i = 0; i < kSlices; i++)
+    {
+        slices.push_back(std::async(std::launch::async, [&, i] { return Outside(gun, hands, i, kSlices); }));
+    }
+    std::vector<Triangle> shell;
+    for (std::future<std::vector<Triangle>>& slice : slices)
+    {
+        const std::vector<Triangle> part = slice.get();
+        shell.insert(shell.end(), part.begin(), part.end());
+    }
+    const std::vector<Triangle> other[2] = {MeshOf(hands[1]), MeshOf(hands[0])};
+    fprintf(pFile, "gun\t%d\t%s\t%zu\t%zu\n", n.mWeapon, n.mVr ? "vr" : "fp", gun.size(), shell.size());
+    Depth depth[2][3][kParts];
+    float gap[2][kParts], share[2][kParts];
+    std::vector<std::future<void>> jobs;
+    for (int side = 0; side < 2; side++)
+    {
+        jobs.push_back(std::async(std::launch::async, [&, side] { DepthOf(hands[side], gun, shell, depth[side][0]); }));
+        jobs.push_back(std::async(std::launch::async, [&, side] { DepthOf(hands[side], other[side], other[side], depth[side][1]); }));
+        jobs.push_back(std::async(std::launch::async, [&, side] { DepthOfOwn(hands[side], depth[side][2]); }));
+        jobs.push_back(std::async(std::launch::async, [&, side] {
+            std::vector<Triangle> around = shell;
+            around.insert(around.end(), other[side].begin(), other[side].end());
+            GapOf(hands[side], around, 0.008f, 0.0006f, gap[side], share[side]);
+        }));
+    }
+    for (std::future<void>& job : jobs)
+    {
+        job.wait();
+    }
+    for (int side = 0; side < 2; side++)
+    {
+        const char* const pSide = side ? "R" : "L";
+        static const char* const kIn[3] = {"gun", "hand", "own"};
+        for (int k = 0; k < 3; k++)
+        {
+            for (int p = 0; p < kParts; p++)
+            {
+                const Depth& d = depth[side][k][p];
+                fprintf(pFile, "in\t%s\t%s\t%s\t%d\t%d\t%.2f\t%.2f\n", pSide, NameOf(p), kIn[k], d.mPoints, d.mIn, static_cast<double>(d.mDeepest) * kMillimetres,
+                        d.mIn ? d.mSum / d.mIn * kMillimetres : 0.0);
+            }
+        }
+        for (int p = 0; p < kForeArm; p++)
+        {
+            fprintf(pFile, "gap\t%s\t%s\t%.2f\t%.3f\n", pSide, NameOf(p), static_cast<double>(gap[side][p]) * kMillimetres, static_cast<double>(share[side][p]));
+        }
+    }
+    // Only the first finger belongs in the guard: how near the next one comes to the trigger.
+    const V3 pull = V3{kWeaponFist[0], kWeaponFist[1], kWeaponFist[2]} + kTrigger * GripSize(n.mWeapon);
+    const float* const m = n.mHand;
+    const V3 trigger = {m[0] * pull.x + m[4] * pull.y + m[8] * pull.z + m[12], m[1] * pull.x + m[5] * pull.y + m[9] * pull.z + m[13],
+                        m[2] * pull.x + m[6] * pull.y + m[10] * pull.z + m[14]};
+    float reach[kParts + 1];
+    std::fill(reach, reach + kParts + 1, 1.0f);
+    for (size_t i = 0; i < hands[1].mPoint.size(); i++)
+    {
+        float& least = reach[hands[1].mPart[i]];
+        least = fminf(least, Length(hands[1].mPoint[i] - trigger));
+    }
+    // Where the end of each thumb is beside the fist, and which way it goes: to the gun's left, ahead and up. Then how high the palm is,
+    // and how much the forearm falls from there to the elbow (the sine).
+    for (int side = 0; side < 2; side++)
+    {
+        V3 palm = {0.0f, 0.0f, 0.0f}, middle = palm, tip = palm, arm = palm;
+        float palms = 0.0f, thumbs = 0.0f, arms = 0.0f, far_ = 0.0f;
+        for (const int part : {static_cast<int>(kPalm), static_cast<int>(kThumb), static_cast<int>(kForeArm)})
+        {
+            V3& sum = part == kPalm ? palm : (part == kThumb ? middle : arm);
+            float& count = part == kPalm ? palms : (part == kThumb ? thumbs : arms);
+            for (size_t i = 0; i < hands[side].mPoint.size(); i++)
+            {
+                if (hands[side].mPart[i] == part)
+                {
+                    sum = sum + hands[side].mPoint[i];
+                    count += 1.0f;
+                }
+            }
+            sum = sum * (1.0f / fmaxf(count, 1.0f));
+        }
+        for (size_t i = 0; i < hands[side].mPoint.size(); i++)
+        {
+            const float away = Length(hands[side].mPoint[i] - palm);
+            if (hands[side].mPart[i] == kThumb && away > far_)
+            {
+                far_ = away;
+                tip = hands[side].mPoint[i];
+            }
+        }
+        const V3 fist = {m[0] * kWeaponFist[0] + m[4] * kWeaponFist[1] + m[8] * kWeaponFist[2] + m[12],
+                         m[1] * kWeaponFist[0] + m[5] * kWeaponFist[1] + m[9] * kWeaponFist[2] + m[13],
+                         m[2] * kWeaponFist[0] + m[6] * kWeaponFist[1] + m[10] * kWeaponFist[2] + m[14]};
+        const V3 way = PortVRArm::Unit(tip - middle), right = PortVRArm::Unit({m[0], m[1], m[2]}), back = PortVRArm::Unit({m[4], m[5], m[6]}), down = PortVRArm::Unit({m[8], m[9], m[10]});
+        fprintf(pFile, "thumb\t%s\t%.2f\t%.2f\t%.2f\t%.3f\t%.3f\t%.3f\t%.2f\t%.3f\n", side ? "R" : "L", static_cast<double>(Dot(tip - fist, right)) * kMillimetres,
+                -static_cast<double>(Dot(tip - fist, back)) * kMillimetres, -static_cast<double>(Dot(tip - fist, down)) * kMillimetres, static_cast<double>(Dot(way, right)),
+                -static_cast<double>(Dot(way, back)), -static_cast<double>(Dot(way, down)), -static_cast<double>(Dot(palm - fist, down)) * kMillimetres,
+                static_cast<double>(Dot(PortVRArm::Unit(arm - palm), down)));
+    }
+    // The left hand round a magazine or a front grip: how far the end of its thumb (the last 12 mm) is from the gun itself, and where
+    // it is from the middle of what it holds: to the gun's left, ahead.
+    {
+        V3 palm = {0.0f, 0.0f, 0.0f};
+        float count = 0.0f, far_ = 0.0f;
+        for (size_t i = 0; i < hands[0].mPoint.size(); i++)
+        {
+            if (hands[0].mPart[i] == kPalm)
+            {
+                palm = palm + hands[0].mPoint[i];
+                count += 1.0f;
+            }
+        }
+        palm = palm * (1.0f / fmaxf(count, 1.0f));
+        V3 tip = palm;
+        for (size_t i = 0; i < hands[0].mPoint.size(); i++)
+        {
+            const float away = Length(hands[0].mPoint[i] - palm);
+            if (hands[0].mPart[i] == kThumb && away > far_)
+            {
+                far_ = away;
+                tip = hands[0].mPoint[i];
+            }
+        }
+        Skin end;
+        for (size_t i = 0; i < hands[0].mPoint.size(); i++)
+        {
+            if (hands[0].mPart[i] == kThumb && Length(hands[0].mPoint[i] - tip) < 12.0f / static_cast<float>(kMillimetres))
+            {
+                end.mPoint.push_back(hands[0].mPoint[i]);
+                end.mPart.push_back(kThumb);
+            }
+        }
+        float off[kParts], near_[kParts];
+        GapOf(end, gun, 0.02f, 0.0006f, off, near_);
+        const V3 held = {kWeaponFist[0], kWeaponFist[1] - 0.042f, kWeaponFist[2]};
+        const V3 at = tip - V3{m[0] * held.x + m[4] * held.y + m[8] * held.z + m[12], m[1] * held.x + m[5] * held.y + m[9] * held.z + m[13],
+                               m[2] * held.x + m[6] * held.y + m[10] * held.z + m[14]};
+        fprintf(pFile, "wrap\t%.2f\t%.2f\t%.2f\n", static_cast<double>(off[kThumb]) * kMillimetres,
+                static_cast<double>(Dot(at, PortVRArm::Unit({m[0], m[1], m[2]}))) * kMillimetres, -static_cast<double>(Dot(at, PortVRArm::Unit({m[4], m[5], m[6]}))) * kMillimetres);
+    }
+    fprintf(pFile, "trigger\t%.2f\t%.2f\n", static_cast<double>(reach[kIndex]) * kMillimetres, static_cast<double>(reach[kMiddle]) * kMillimetres);
+    float global[PortVkModels::kMaxBones][16];
+    for (int j = 0; j < n.mBones; j++)
+    {
+        float bind[16];
+        RigidInverse(n.mBody->mJoints[static_cast<size_t>(j)].mInverseBind, bind);
+        MatMultiply(&n.mPose[j * 16], bind, global[j]);
+    }
+    PortJoints::Body body;
+    BodyJoints(n.mBody, n.mBones, global, &body);
+    for (int side = 0; side < 2; side++)
+    {
+        float is[PortJoints::kMeasures];
+        PortJoints::MeasureBody(body, side, is);
+        for (int m = PortJoints::kArmRaise; m < PortJoints::kMeasures; m++)
+        {
+            const PortJoints::Range& range = PortJoints::RangeOf(m);
+            fprintf(pFile, "joint\t%s\t%s\t%.1f\t%.0f\t%.0f\n", side ? "R" : "L", range.mName, static_cast<double>(is[m]), static_cast<double>(range.mLow),
+                    static_cast<double>(range.mHigh));
         }
     }
     fclose(pFile);
@@ -14640,6 +15153,8 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             EaseWrist(pModel, limit, global, side == 0, loose);
         }
     }
+    tGripFitted = gunHands.mOn || tOwnHands;
+    gunHands.mHangs = resting[0].rest * (1.0f - attack) * (1.0f - resting[0].port);
     if (gunHands.mOn)
     {
         HandToGun(pModel, limit, global, false, &gunHands);
@@ -15201,6 +15716,10 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
                                  instance.mGuard, pose.mBones, pose.mHand, pose.mLeftHand, instance.mClip,
                                  instance.mShock, instance.mRest,
                                  instance.mLook, instance.mWeaponModel);
+    if (sNoteGrips.load(std::memory_order_relaxed) && (instance.mFirstPerson || instance.mOwnHands) && instance.mWeapon > 0.5f)
+    {
+        NoteGrips(pModel, instance, pose);
+    }
     if (!instance.mNoHead && !instance.mOwnHands)
     {
         ShapeBody(pModel, instance.mPhysique, instance.mOutfit, pose.mBoneCount, pose.mBones);

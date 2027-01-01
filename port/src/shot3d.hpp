@@ -13,8 +13,8 @@
 // flown, so the bullet stays on that straight line as the game's friction slows it down.
 //
 // Turn 1068: the heading is this module's as well. Every shot goes from its own spawn point to the one point the
-// crosshair is on (PortFrame3D::TppShotAim), without the shooter's own movement and for both guns of a pair; a shotgun
-// keeps its spread about that line. A shot aimed at the ground ends there (EndOnGround). The picture of all this runs from
+// crosshair is on (PortFrame3D::TppShotAim), without the shooter's own movement and for both guns of a pair while he aims; a shotgun
+// keeps its spread about that line, and so does a pair fired without aiming (turn 1187). A shot aimed at the ground ends there (EndOnGround). The picture of all this runs from
 // the muzzle of the gun model to the same point (frame3d.cpp, ShotFromBarrel).
 //
 // reG2-3D (turn 831): BULLET MAGNET — with that setting on, a shot fired at the aim assist's locked body is steered in

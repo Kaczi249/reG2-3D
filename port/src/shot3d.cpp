@@ -4,6 +4,7 @@
 #include "ObjectDefinitions.hpp"
 #include "ObjectPool.hpp"
 #include "explosion_type.hpp"
+#include "enums.hpp"
 #include "Object_5C.hpp"
 #include "PedRefTable.hpp"
 #include "Ped.hpp"
@@ -11,6 +12,7 @@
 #include "sprite.hpp"
 #include "map_0x370.hpp"
 #include "twin_stick.hpp"
+#include "Weapon.hpp"
 #include "../3D/frame3d.hpp"
 #include "../3D/models3d_draw.hpp"
 #include "../vr/vr_play.hpp"
@@ -188,7 +190,14 @@ bool Register(Ped* pShooter, Object* pBullet)
     Ped* pTarget = static_cast<Ped*>(PortFrame3D::TppAimTargetPed());
     const Sprite* pTargetSprite = pTarget && pTarget != pShooter ? pTarget->GetSprite() : nullptr;
     const bool playerBullet = pBullet->mModel == objects::pistol_bullet_265 || pBullet->mModel == objects::machine_gun_bullet_254;
-    const bool magnet = PortStepInput::Option(PortStepInput::kBulletMagnet, PortSettings::BulletMagnet()) && playerBullet && pTargetSprite != nullptr;
+    // Turn 1187: a pair of pistols fires its two shots twelve degrees either side of the line, as the original's does, while nobody
+    // aims; aimed, both go to the one point. The magnet would bring them together again.
+    const Weapon* pGun = pShooter->mSelectedWeapon;
+    const bool pair = playerBullet && pGun && pGun->GetWeaponType() == weapon_type::dual_pistol && PortVRPlay::FiringHand() < 0;
+    const s32 line = PortTwinStick::ShotAngle(pShooter, pShooter->GetRotation()).rValue;
+    const s32 side = pair ? Diff(pBullet->mSprite->mRotation.rValue, line) : 0;
+    const bool loose = pair && PortFrame3D::PairLoose();
+    const bool magnet = !loose && PortStepInput::Option(PortStepInput::kBulletMagnet, PortSettings::BulletMagnet()) && playerBullet && pTargetSprite != nullptr;
     const bool shot3d = PortStepInput::Option(PortStepInput::kShot3D, PortSettings::Shot3D());
     if (sNumShots == kMaxShots)
     {
@@ -209,7 +218,7 @@ bool Register(Ped* pShooter, Object* pBullet)
     // Turn 1068: every shot goes to the one point the reticle is on: the locked body's chest, else what is under the
     // crosshair (frame3d.cpp's TppShotAim). The heading is taken from the bullet's own spawn point, a quarter of a cell
     // ahead of the ped and for a machine pistol a little beside him, and with none of the shooter's own movement in it;
-    // the shotgun keeps its spread about that line. A pair of pistols fired three degrees either side of it: both now
+    // the shotgun keeps its spread about that line. A pair of pistols fired twelve degrees either side of it: both now
     // go to the point. The climb is what brings the bullet to the level the collision reads there (a body's feet, a
     // car's wheels, else the point itself), and the lift is what is left up to the point, for the picture.
     f32 slope = 0.0f, lift = 0.30f, reach = 5.0f;
@@ -229,7 +238,7 @@ bool Register(Ped* pShooter, Object* pBullet)
         const s32 want = Fix16::atan2_fixed(Fix16(dy), Fix16(dx)).rValue;
         const s32 spread = pBullet->mModel == objects::shotgun_bullet_192
                                ? Diff(pSprite->mRotation.rValue, PortTwinStick::ShotAngle(pShooter, pSprite->mRotation).rValue)
-                               : 0;
+                               : (loose ? side : 0);
         const Ang16 heading(static_cast<s16>(((want + spread) % 1440 + 1440) % 1440), 0);
         pBullet->mObj3c->mAngle = heading;
         pSprite->set_ang_lazy(heading);
@@ -240,6 +249,13 @@ bool Register(Ped* pShooter, Object* pBullet)
             lift = aim[2] - (z0 + slope * reach);
             down = hitZ == aim[2] && aim[2] < z0 + 0.30f;
         }
+    }
+    else if (pair && !loose)
+    {
+        // No point to go to (a wall at the muzzle, his own feet): along the line, and not twelve degrees off it.
+        const Ang16 heading(static_cast<s16>(line), 0);
+        pBullet->mObj3c->mAngle = heading;
+        pSprite->set_ang_lazy(heading);
     }
     // reG2-3D (turn 831): a shot at a locked body lives long enough to reach it (the original's 25 steps are 5 cells)
     if (magnet)
@@ -266,14 +282,14 @@ bool Register(Ped* pShooter, Object* pBullet)
     s.mReach = reach;
     s.mbDown = down;
     s.mAge = 0;
-    s.mHand = PortVRPlay::FiringHand();
+    s.mHand = side != 0 ? (side > 0 ? 0 : 1) : PortVRPlay::FiringHand(); // drawn from the barrel on its own side
     s.mpTarget = magnet ? pTarget : nullptr;
     s.mpTargetSprite = magnet ? const_cast<Sprite*>(pTargetSprite) : nullptr;
     if (getenv("REG2_3D_SHOTDBG"))
     {
-        fprintf(stderr, "[shotdbg] shot model %d from %.2f %.2f z %.2f: climb %.3f a cell (%.3f a step at %.2f)%s%s\n",
-                pBullet->mModel, ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), z0, s.mSlope, s.mSlope * speed, speed,
-                pTargetSprite ? " at the locked body" : " along the view", magnet ? ", magnetised" : "");
+        fprintf(stderr, "[shotdbg] shot model %d from %.2f %.2f at %d of 1440 z %.2f: climb %.3f a cell (%.3f a step at %.2f)%s%s\n",
+                pBullet->mModel, ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), pSprite->mRotation.rValue, z0, s.mSlope, s.mSlope * speed, speed,
+                pTargetSprite ? " at the locked body" : " along the view", magnet ? ", magnetised" : (loose ? ", a pair apart" : ""));
     }
     // reG2-3D (turn 831): the magnet's own numbers: the flight's timer (25 steps and 5 cells in the original)
     if (getenv("REG2_3D_AIMDBG") && magnet)
@@ -281,7 +297,7 @@ bool Register(Ped* pShooter, Object* pBullet)
         fprintf(stderr, "[aimdbg] magnet: model %d timer %d (the original's 25) on the locked body\n", pBullet->mModel,
                 pBullet->mObj3c->mNextDefinitionTimer);
     }
-    return shot3d;
+    return shot3d || loose; // what is loosed off is not helped onto a body either
 }
 
 // The shot's z on its line: the spawn z plus the slope over the horizontal distance it has actually travelled. The

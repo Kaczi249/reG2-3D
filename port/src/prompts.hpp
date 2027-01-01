@@ -23,11 +23,12 @@ enum Glyph
     kPadRightStick,
     kPadLeftTrigger,
     kPadRightTrigger,
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the d-pad's arms, past the binding codes.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the d-pad's arms, past the binding codes, clockwise as in the
+    // pictures (turn 1190: down and right were each other's).
     kPadDpadLeft,
     kPadDpadUp,
-    kPadDpadDown,
     kPadDpadRight,
+    kPadDpadDown,
     kKeyEnter,
     kKeyEscape,
     kKeyDelete,

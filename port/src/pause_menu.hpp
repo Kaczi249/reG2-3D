@@ -28,6 +28,8 @@ s32 TakeNetworkChoice();
 
 // Drawn with the HUD.
 void Draw();
+// reG2-3D (turn 1190): PHOTO MODE (photo_mode.hpp) is on: its own picture in the place of the whole HUD.
+bool DrawPhotoMode();
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a station's name by its number (the game's data\gtaudio\<n>.wav), NULL
 // when there is none — the pause menu's RADIO line and the RADIO DIAL (port/src/radio_dial.cpp) show it.

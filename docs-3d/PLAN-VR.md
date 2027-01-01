@@ -20,6 +20,10 @@
 > i ludziach. Podnoszenie znajdziek i odbieranie telefonów dłonią, radio i hamulec ręczny w aucie, chodzenie własnymi krokami.
 > Obowiązujący układ przycisków (baza: Quest 3, Touch Plus) jest w tabeli w §4 i w grze na stronie GAMEPAD LAYOUT.
 
+> **2027-01-01 (tura 1184): bryła i waga broni.** Cała broń zatrzymuje się na ścianach, autach, przedmiotach i ludziach, nie przechodzi przez drugą
+> dłoń ani drugi pistolet, a cięższa nadąża za dłonią wolniej i w jednej ręce opuszcza lufę. Rakieta wchodzi od tyłu wyrzutni, pusty zbiornik
+> miotacza sam odpada. Do strojenia w goglach: masy (`BulkOf`) i tempo sprężyny (`Heft::Pace`).
+
 Stan na 2026-12-28. Zrobione są tekstury materiałów broni (§6.1) i bazowe modele dłoni (§3.4), reszta to plan. Liczby pochodzą z kodu, dokumentacji i plików
 `.glb` w drzewie roboczym z tego dnia. Czego nie udało się potwierdzić, zebrane jest w §10.
 

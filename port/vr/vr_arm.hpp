@@ -49,6 +49,7 @@ struct Arm
     float mElastic = 0.30f;  // how much shorter or longer the upper arm may be; small for an arm that is seen whole
     V3 mTrunk[2];            // the line inside the trunk that the elbow and the forearm keep `mTrunkAway` from; 0: not asked
     float mTrunkAway = 0.0f;
+    float mOut = 0.45f, mBehind = 0.35f; // where the elbow likes to be, against 1 down: out to the side, and back
 };
 struct Solved
 {
@@ -135,6 +136,24 @@ inline float Cost(const Arm& arm, const V3& shoulder, const Solved& s, const V3&
     cost += in * in * (s.mElbow.z > -0.030f ? 1.0f : 0.35f) + 0.8f * high * high;
     return cost;
 }
+// The hand's turn about a forearm that lies along `to` (its own +y) and folds about `hinge`.
+inline float TwistOn(const Axes& hand, const V3& to, const V3& hinge)
+{
+    const V3 axis = Cross(hand.y, to);
+    const float sine = Length(axis);
+    const V3 thumb = sine > 1e-4f ? About(hand.z, axis * (1.0f / sine), atan2f(sine, Dot(hand.y, to))) : hand.z;
+    const V3 ahead = Cross(Unit(hinge - to * Dot(hinge, to), hinge), to);
+    return atan2f(Dot(Cross(ahead, thumb), to), Dot(ahead, thumb));
+}
+// How far a forearm turns without a complaint, and what of the turn may stay on the wrist's own skin, in radians.
+constexpr float kTurns = 1.0f, kOnWrist = 0.60f;
+// The forearm's part of the hand's turn: kShare of it, and all that the wrist cannot take.
+inline float ForeTurn(float twist)
+{
+    const float size = fabsf(twist), left = size * (1.0f - kShare);
+    const float kept = left <= 0.5f * kOnWrist ? left : 0.5f * kOnWrist * (1.0f + tanhf((left - 0.5f * kOnWrist) / (0.5f * kOnWrist)));
+    return twist < 0.0f ? kept - size : size - kept;
+}
 // The player's own shoulder and the length of his arm are not known, and a wrist bent by what the guess is off by is what he
 // sees: his real one is straight more often than not. So the elbow goes on towards the place straight behind the hand, as
 // far as the shoulder can come along and the upper arm, which he hardly sees, can be a little shorter or longer.
@@ -195,12 +214,16 @@ inline void Straighten(const Arm& arm, float upper, Solved* pOut)
     }
     V3 shoulder;
     const V3 elbow = place(best, &shoulder);
-    // The joint's hinge stays across the two bones, on the side it was.
     const V3 up = Unit(elbow - shoulder), ahead = Unit(wrist - elbow);
+    // The joint's hinge stays across the two bones, on the side it was.
     V3 hinge = Cross(up, ahead);
     hinge = Dot(hinge, hinge0) < 0.0f ? hinge * -1.0f : hinge;
     const float bent = fminf(Length(hinge) / 0.25f, 1.0f); // of a straight arm the old one
     hinge = Unit(Unit(hinge, hinge0) * bent + hinge0 * (1.0f - bent), hinge0);
+    // An arm that is nearly straight turns in its shoulder: what is too much for the forearm goes there.
+    const float wrung = TwistOn(arm.mHand, ahead * -1.0f, hinge), loose = fmaxf(1.0f - Length(Cross(up, ahead)) / 0.65f, 0.0f);
+    const float spare = fmaxf(fabsf(wrung) - kTurns, 0.0f) * loose;
+    hinge = About(hinge, ahead * -1.0f, wrung < 0.0f ? -spare : spare);
     const auto lay = [&](const V3& way, Axes* pAxes) {
         pAxes->y = way * -1.0f;
         pAxes->x = Unit(hinge - pAxes->y * Dot(hinge, pAxes->y), hinge0);
@@ -212,10 +235,7 @@ inline void Straighten(const Arm& arm, float upper, Solved* pOut)
     lay(ahead, &pOut->mFore);
     const V3 to = pOut->mFore.y;
     pOut->mBend = acosf(fmaxf(fminf(Dot(arm.mHand.y, to), 1.0f), -1.0f));
-    const V3 turned = Cross(arm.mHand.y, to);
-    const float rest = Length(turned);
-    const V3 thumb = rest > 1e-4f ? About(arm.mHand.z, turned * (1.0f / rest), pOut->mBend) : arm.mHand.z;
-    pOut->mTwist = atan2f(Dot(Cross(pOut->mFore.z, thumb), to), Dot(pOut->mFore.z, thumb));
+    pOut->mTwist = TwistOn(arm.mHand, to, pOut->mFore.x);
     pOut->mThumb = ToThumb(arm.mHand, to);
 }
 } // namespace Detail
@@ -238,7 +258,7 @@ inline Solved Solve(const Arm& arm)
     const float along = (a * a - b * b + d * d) / (2.0f * d);
     const float off = sqrtf(fmaxf(a * a - along * along, 0.0f));
     // Round the line from the shoulder to the wrist: the way down, out and back is where the elbow likes to be.
-    const V3 want = Unit({arm.mRight ? -0.45f : 0.45f, -1.0f, 0.35f});
+    const V3 want = Unit({arm.mRight ? -arm.mOut : arm.mOut, -1.0f, arm.mBehind});
     V3 hang = want - reach * Dot(want, reach);
     hang = Length(hang) > 0.05f ? Unit(hang) : Unit(Cross(reach, {arm.mRight ? -1.0f : 1.0f, 0.0f, 0.0f}), {0.0f, 0.0f, 1.0f});
     float bestCost = 1e30f, bestAngle = 0.0f;
@@ -275,7 +295,7 @@ inline Solved Solve(const Arm& arm)
     best.mStretch = stretch;
     Detail::Straighten(arm, a, &best);
     // The forearm's own share of the turn.
-    const float turn = fmaxf(fminf(best.mTwist, 1.5f), -1.5f) * kShare;
+    const float turn = Detail::ForeTurn(best.mTwist);
     best.mFore.x = About(best.mFore.x, best.mFore.y, turn);
     best.mFore.z = About(best.mFore.z, best.mFore.y, turn);
     return best;

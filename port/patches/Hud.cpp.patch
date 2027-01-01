@@ -1,0 +1,17 @@
+Not a bug of the original: PHOTO MODE (port/src/photo_mode.hpp) draws its own few words in the place of the whole HUD, which
+begins and ends in this one function.
+
+--- a/Source/Hud.cpp
++++ b/Source/Hud.cpp
+@@ -3600,6 +3600,11 @@
+     {
+         SetFullAmbient();
+ #if defined(GTA2_PORT)
++        // reG2-3D (turn 1190): PHOTO MODE: a picture without the HUD
++        if (PortPauseMenu::DrawPhotoMode())
++        {
++            return;
++        }
+         // reG2-3D: with HUD STYLE NEW the new HUD (port/src/hud_sa.cpp) draws the stats, wanted level, health and the
+         // game's banners in its own layout instead.
+         const bool saHud = PortHudSa::Active();

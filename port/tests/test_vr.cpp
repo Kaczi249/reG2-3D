@@ -1,5 +1,6 @@
 // reG2-3D: the rules of the VR controls (port/vr/vr_logic.cpp).
 #include "../3D/gun_swing.hpp"
+#include "../vr/grip_check.hpp"
 #include "../vr/hand_fit.hpp"
 #include "../vr/vr_arm.hpp"
 #include "../vr/vr_logic.hpp"
@@ -308,6 +309,9 @@ static void TestArm()
                 last.mHand.x = A::About(arm.mHand.x, arm.mHand.y, roll - 0.035f);
                 last.mHand.z = A::About(arm.mHand.z, arm.mHand.y, roll - 0.035f);
                 CHECK(A::Length(A::Solve(turned).mElbow - A::Solve(last).mElbow) < 0.012f);
+                // However the hand is turned, its skin is not wrung: the forearm takes what is too much (turn 1184).
+                const A::Solved now = A::Solve(turned);
+                CHECK(fabsf(A::Detail::TwistOn(turned.mHand, now.mFore.y, now.mFore.x)) < 0.62f);
             }
         }
     }
@@ -381,6 +385,18 @@ static void TestMagazine()
         simple.Update(6, 17, kReloadSimple, 0.03f);
     }
     CHECK(simple.Rounds() == 6 && simple.CanFire(kReloadSimple));
+    // A rocket that has been fired is gone: nothing is left in the tube to throw out, and the next one goes in.
+    Magazine rocket;
+    rocket.Update(2, 4, manual, 0.03f);
+    CHECK(rocket.In() && rocket.Rounds() == 1);
+    rocket.Update(2, 3, manual, 0.03f);
+    CHECK(!rocket.In() && !rocket.CanFire(manual) && !rocket.EjectEmpty(manual) && !rocket.Pull());
+    CHECK(rocket.Take() && rocket.Insert() && rocket.In() && rocket.CanFire(manual));
+    // The flamethrower's empty tank comes off.
+    Magazine flames;
+    flames.Update(8, 150, manual, 0.03f);
+    flames.Update(8, 50, manual, 0.03f);
+    CHECK(flames.Rounds() == 0 && flames.In() && flames.EjectEmpty(manual) && !flames.In() && flames.Take() && flames.Insert() && flames.Rounds() == 50);
     // The fists and what is thrown have none.
     Magazine none;
     none.Update(-1, 0, manual, 0.03f);
@@ -403,11 +419,11 @@ static void TestWell()
         Vec way;
         const Vec under = Sub(mouth, Scale(well.mWay, well.mTip));
         CHECK(ToWell(gun, weapon, under, well.mWay, ahead, &way) && Length(way) < 0.02f);
-        CHECK(ToWell(gun, weapon, Sub(under, Scale(up, 0.08f)), well.mWay, ahead, &way) && Length(way) > kWellReach);
+        CHECK(ToWell(gun, weapon, Sub(under, Scale(well.mWay, 0.08f)), well.mWay, ahead, &way) && Length(way) > kWellReach);
         // Beside the fist that holds the gun is not at its opening any more.
         CHECK(!ToWell(gun, weapon, Add(gun.mAt, {-0.12f, 0.0f, 0.02f}), up, ahead, &way) || Length(way) > kWellReach);
         // Upside down it does not go in, where that tells.
-        CHECK(ToWell(gun, weapon, under, Scale(up, -1.0f), ahead, &way) != well.mTurned);
+        CHECK(ToWell(gun, weapon, under, Scale(well.mWay, -1.0f), ahead, &way) != well.mTurned);
         // The one that is in is taken by the part that stands out.
         CHECK(FromMagazine(gun, weapon, Sub(mouth, Scale(well.mWay, 0.5f * well.mHangs))) < 0.001f);
         CHECK(FromMagazine(gun, weapon, Sub(mouth, Scale(well.mWay, well.mHangs + 0.12f))) > kWellPull);
@@ -418,6 +434,15 @@ static void TestWell()
     const Pose turned = {{}, YawTurn(1.5707963f)};
     const Vec at = Turn(turned.mTurn, WellOf(1).mMouth);
     CHECK(ToWell(turned, 1, Sub(at, {0.0f, WellOf(1).mTip, 0.0f}), up, Turn(turned.mTurn, ahead), &way) && Length(way) < 0.02f);
+    // The rocket goes in from behind, its nose ahead: the opening is behind the fist, and it comes out the same way.
+    const MagazineWell& tube = WellOf(2);
+    CHECK(tube.mMouth.z > 0.25f && tube.mWay.z < -0.99f && LiesIn(tube).z < -0.99f);
+    CHECK(WayOut(gun, 2).z > 0.99f && MiddleIn(gun, 2).z < Add(gun.mAt, tube.mMouth).z - 0.05f);
+    const Vec behind = Sub(Add(gun.mAt, tube.mMouth), Scale(tube.mWay, tube.mTip));
+    CHECK(behind.z > gun.mAt.z + 0.35f);
+    CHECK(ToWell(gun, 2, behind, Unit({0.0f, 1.0f, -0.5f}), ahead, &way) && !ToWell(gun, 2, behind, Unit({0.0f, 1.0f, 0.5f}), ahead, &way));
+    // The flamethrower's tank lies along the barrel and comes off downwards.
+    CHECK(LiesIn(WellOf(8)).z < -0.99f && WayOut(gun, 8).y < -0.99f && WayOut(gun, 0).y < 0.0f && LiesIn(WellOf(1)).y > 0.99f);
     // Nothing goes into a fist.
     CHECK(WellOf(-1).mTip == 0.0f && WellOf(5).mHangs == 0.0f);
 }
@@ -672,6 +697,103 @@ PortVRHand::Hand PlainHand()
     return hand;
 }
 
+struct Block // what is solid in TestBulk: everything further ahead than mWall, and a post
+{
+    Vec mPoint[kBulkPoints];
+    int mCount;
+    float mWall;
+    bool mPost, mAll;
+};
+static bool InBlock(const Vec& by, void* pWith)
+{
+    const Block& block = *static_cast<const Block*>(pWith);
+    for (int i = 0; i < block.mCount; i++)
+    {
+        const Vec at = Add(block.mPoint[i], by);
+        if (block.mAll || at.z < block.mWall || (block.mPost && fabsf(at.x - 0.01f) < 0.05f && fabsf(at.z + 0.20f) < 0.05f))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void TestBulk()
+{
+    const int guns[] = {0, 1, 2, 3, 6, 8, 9, 10};
+    for (int weapon : guns)
+    {
+        const GunBulk& bulk = BulkOf(weapon);
+        CHECK(bulk.mAhead > 0.1f && bulk.mKilos > 0.5f && bulk.mThick > 0.01f);
+        Block block = {{}, 0, -99.0f, false, false};
+        block.mCount = PointsOf(bulk, {}, block.mPoint);
+        CHECK(block.mCount >= 4 && block.mCount <= kBulkPoints);
+        float least = 0.0f, most = 0.0f;
+        for (int i = 0; i < block.mCount; i++)
+        {
+            least = fminf(least, block.mPoint[i].z);
+            most = fmaxf(most, block.mPoint[i].z);
+        }
+        CHECK(fabsf(least + bulk.mAhead) < 0.001f && fabsf(most - bulk.mBehind) < 0.001f);
+        Vec by;
+        CHECK(WayClear({}, 0.3f, InBlock, &block, {}, &by) && Length(by) < 1e-6f);
+        // A wall that the muzzle is five centimetres in pushes the gun back by those.
+        block.mWall = -bulk.mAhead + 0.05f;
+        CHECK(WayClear({}, 0.3f, InBlock, &block, {}, &by) && fabsf(by.z - 0.05f) < 0.004f && fabsf(by.x) < 0.001f);
+        // No room anywhere: false.
+        block.mAll = true;
+        CHECK(!WayClear({}, 0.3f, InBlock, &block, {}, &by));
+    }
+    // A post beside the barrel: the gun goes round it on the nearer side, and stays there while that is about as good.
+    Block post = {{}, 0, -99.0f, true, false};
+    post.mCount = PointsOf(BulkOf(6), {}, post.mPoint);
+    Vec by;
+    CHECK(WayClear({}, 0.3f, InBlock, &post, {}, &by) && by.x < -0.03f && by.x > -0.05f);
+    CHECK(WayClear({}, 0.3f, InBlock, &post, {0.05f, 0.0f, 0.0f}, &by) && by.x > 0.05f && by.x < 0.07f);
+
+    // Two thick lines.
+    const Vec a = {0, 0, 0}, b = {0, 0, -0.4f};
+    CHECK(Length(Apart(a, b, 0.03f, {0.08f, 0, -0.2f}, {0.08f, 0, -0.2f}, 0.04f)) < 1e-6f);
+    const Vec side = Apart(a, b, 0.03f, {0.05f, 0, -0.2f}, {0.05f, 0, -0.2f}, 0.04f);
+    CHECK(fabsf(side.x - 0.02f) < 1e-4f && fabsf(side.z) < 1e-4f);
+    const Vec cross = Apart(a, b, 0.03f, {-0.2f, 0.01f, -0.2f}, {0.2f, 0.01f, -0.2f}, 0.03f);
+    CHECK(fabsf(cross.y - 0.05f) < 1e-4f);
+    const Vec through = Apart(a, b, 0.03f, {0, 0, -0.2f}, {0, 0, -0.2f}, 0.04f);
+    CHECK(fabsf(Length(through) - 0.07f) < 1e-4f && fabsf(through.z) < 1e-4f);
+
+    // The weight: a heavy gun follows later, two hands help, all of them arrive, none of them shakes.
+    float late[3] = {};
+    const float kilos[3] = {0.9f, 3.6f, 6.5f};
+    for (int k = 0; k < 3; k++)
+    {
+        Heft heft;
+        heft.Step({}, kilos[k], 1.0f, 1.0f / 72.0f);
+        const Pose turned = {{0.1f, 0.0f, 0.0f}, YawTurn(0.5f)};
+        float past = 0.0f;
+        for (int i = 0; i < 72; i++)
+        {
+            const Pose is = heft.Step(turned, kilos[k], 1.0f, 1.0f / 72.0f);
+            const float yaw = YawOf(is.mTurn);
+            late[k] += yaw < 0.45f ? 1.0f : 0.0f;
+            past = fmaxf(past, yaw - 0.5f);
+        }
+        const Pose is = heft.Step(turned, kilos[k], 1.0f, 1.0f / 72.0f);
+        CHECK(fabsf(YawOf(is.mTurn) - 0.5f) < 0.002f && fabsf(is.mAt.x - 0.1f) < 0.0005f && past < 0.02f);
+    }
+    CHECK(late[0] < late[1] && late[1] < late[2] && late[0] <= 5.0f && late[2] < 14.0f);
+    CHECK(Heft::Sag(0.9f, 0.0f) == 0.0f && Heft::Sag(6.5f, 1.0f) == 0.0f && Heft::Sag(6.5f, 0.0f) > 0.05f && Heft::Sag(6.5f, 0.0f) < 0.12f);
+    Heft hangs;
+    Pose is;
+    for (int i = 0; i < 100; i++)
+    {
+        is = hangs.Step({}, 6.5f, 0.0f, 1.0f / 72.0f);
+    }
+    CHECK(Turn(is.mTurn, {0.0f, 0.0f, -1.0f}).y < -0.05f);
+    // The player's space jumps (a new middle of the room): the gun is there at once.
+    is = hangs.Step({{3.0f, 0.0f, 0.0f}, {}}, 6.5f, 0.0f, 1.0f / 72.0f);
+    CHECK(fabsf(is.mAt.x - 3.0f) < 1e-4f);
+}
+
 void TestGrasp()
 {
     using namespace PortVRHand;
@@ -841,8 +963,99 @@ static void TestGunSwing()
     CHECK(SwingFor(60.0f, true, 0.95f, other).mTurn[1] > SwingFor(60.0f, false, 0.95f, other).mTurn[1] + 0.03f);
 }
 
+// A box of triangles that look outwards; without its lid (the side at +z) when `open`.
+std::vector<PortVRHand::Triangle> PlainBox(PortVRHand::V3 middle, float half, bool open)
+{
+    std::vector<PortVRHand::Triangle> out;
+    for (int axis = 0; axis < 3; axis++)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            if (open && axis == 2 && side == 1)
+            {
+                continue;
+            }
+            PortVRHand::V3 corner[4];
+            for (int i = 0; i < 4; i++)
+            {
+                const float u = (i == 1 || i == 2 ? half : -half) * static_cast<float>(side), v = i >= 2 ? half : -half;
+                float at[3];
+                at[axis] = half * static_cast<float>(side);
+                at[(axis + 1) % 3] = u;
+                at[(axis + 2) % 3] = v;
+                corner[i] = middle + PortVRHand::V3{at[0], at[1], at[2]};
+            }
+            out.push_back({corner[0], corner[1], corner[2]});
+            out.push_back({corner[0], corner[2], corner[3]});
+        }
+    }
+    return out;
+}
+
+// The measure of a grip (grip_check.hpp): what is inside, how deep, and how far off.
+void TestGripCheck()
+{
+    using namespace PortGripCheck;
+    const std::vector<Triangle> box = PlainBox({0.0f, 0.0f, 0.0f}, 0.005f, false), open = PlainBox({0.0f, 0.0f, 0.0f}, 0.005f, true);
+    CHECK(box.size() == 12 && open.size() == 10);
+    CHECK(Within({0.0f, 0.0f, 0.0f}, box) && Within({0.0045f, 0.0f, 0.0f}, box) && !Within({0.0055f, 0.0f, 0.0f}, box));
+    // A part without a lid still has an inside, and nothing beside or behind it counts as in it.
+    CHECK(Within({0.0f, 0.0f, -0.003f}, open) && !Within({0.0f, 0.0f, 0.008f}, open) && !Within({0.006f, 0.001f, 0.002f}, open));
+
+    Skin hands[2];
+    hands[1].mPoint = {{0.004f, 0.0f, 0.0f}, {0.0052f, 0.0f, 0.0f}, {0.0f, 0.003f, 0.0f}, {0.0f, 0.0f, 0.009f}, {0.0f, 0.0f, 0.0f}};
+    hands[1].mPart = {kIndex, kIndex, kThumb, kPalm, kOther};
+    std::vector<Triangle> sides = Outside(box, hands);
+    CHECK(sides.size() == 12);
+    Depth depth[kParts];
+    DepthOf(hands[1], box, sides, depth);
+    CHECK(depth[kIndex].mPoints == 2 && depth[kIndex].mIn == 1 && Near(depth[kIndex].mDeepest, 0.001f, 0.00001f));
+    CHECK(depth[kThumb].mIn == 1 && Near(depth[kThumb].mDeepest, 0.002f, 0.00001f));
+    CHECK(depth[kPalm].mPoints == 1 && depth[kPalm].mIn == 0 && depth[kMiddle].mPoints == 0);
+    float gap[kParts], share[kParts];
+    GapOf(hands[1], box, 0.02f, 0.0005f, gap, share);
+    CHECK(Near(gap[kPalm], 0.004f, 0.00001f) && Near(gap[kIndex], 0.0002f, 0.00001f) && Near(gap[kMiddle], 0.02f, 0.00001f));
+    CHECK(Near(share[kIndex], 0.5f, 0.001f) && share[kPalm] == 0.0f);
+
+    // A small box in the big one is no way out of it: the walls inside are not its outside.
+    std::vector<Triangle> both = box;
+    const std::vector<Triangle> core = PlainBox({0.0f, 0.0f, 0.0f}, 0.002f, false);
+    both.insert(both.end(), core.begin(), core.end());
+    sides = Outside(both, hands);
+    CHECK(sides.size() == 12);
+    size_t parts = 0;
+    for (size_t slice = 0; slice < 3; slice++)
+    {
+        parts += Outside(both, hands, slice, 3).size();
+    }
+    CHECK(parts == sides.size());
+
+    // Two fingers of one hand in each other, and beside each other.
+    for (const float apart : {0.008f, 0.012f})
+    {
+        Skin skin;
+        for (int finger = 0; finger < 2; finger++)
+        {
+            for (const Triangle& t : PlainBox({static_cast<float>(finger) * apart, 0.0f, 0.0f}, finger ? 0.004f : 0.005f, false))
+            {
+                for (const V3& p : {t.a, t.b, t.c})
+                {
+                    skin.mTriangle.push_back(static_cast<int>(skin.mPoint.size()));
+                    skin.mPoint.push_back(p);
+                    skin.mPart.push_back(finger);
+                }
+            }
+        }
+        CHECK(MeshOf(skin).size() == 24 && MeshOf(skin, kMiddle).size() == 12);
+        Depth own[kParts];
+        DepthOfOwn(skin, own);
+        CHECK(apart > 0.01f ? own[kMiddle].mIn == 0 : own[kMiddle].mIn > 0 && Near(own[kMiddle].mDeepest, 0.001f, 0.00001f));
+    }
+}
+
 int main()
 {
+    TestGripCheck();
     TestGunSwing();
     TestLooseArm();
     TestCarry();
@@ -854,6 +1067,7 @@ int main()
     TestBrake();
     TestMagazine();
     TestWell();
+    TestBulk();
     TestArm();
     TestBody();
     TestThrow();

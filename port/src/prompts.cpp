@@ -110,7 +110,7 @@ s32 CellOf(Glyph glyph)
     SDL_Gamepad* pPad = port_ActivePad();
     const s32 cells = PadCells(pPad);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the d-pad's arms are adjacent cells from the left one.
-    if (glyph >= kPadDpadLeft && glyph <= kPadDpadRight)
+    if (glyph >= kPadDpadLeft && glyph <= kPadDpadDown)
     {
         return kDpadLeftCell + glyph - kPadDpadLeft;
     }

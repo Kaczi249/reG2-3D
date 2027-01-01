@@ -56,6 +56,8 @@ void SetView3D(bool on);
 
 // The same toggle as a press of V (with the dive/swoop): the touch controls' CAMERA button asks for it.
 void RequestViewToggle();
+// Turn 1190: the 3D view can be drawn here (PHOTO MODE needs it, whichever view is on).
+bool Has3DView();
 
 // The touch controls' look: turns the 3D view's camera at its next frame, in radians, right and down positive.
 void AddLook(float yaw, float pitch);
@@ -91,7 +93,7 @@ float CameraYaw();
 // the 3D view looks where the player looked.
 struct StepView
 {
-    bool mOn, mAiming, mPointValid, mFocusValid, mMuzzleValid;
+    bool mOn, mAiming, mLoose, mPointValid, mFocusValid, mMuzzleValid;
     float mYaw, mPitch, mSlope, mReach;
     float mPoint[3], mPointZ, mPointYaw;
     float mLock[3], mFocus[2];
@@ -150,6 +152,9 @@ bool TppAimPoint(float* pX, float* pY, float* pZ);
 // Turn 1068: the point a shot of the player's has to go through to land on the reticle (the locked body's chest, else the
 // point under the crosshair: a body, a car or the level) and the level the game's bullet has to be on there to hit it.
 bool TppShotAim(float out[3], float* pHitZ);
+// Turn 1187: a pair of pistols is fired without aiming, and its shots part as the original's do. In first person, where the
+// body is in its aiming mode all the time, only the AIM control counts; in the headset each gun points for itself.
+bool PairLoose();
 
 // What the camera looks at (the player's position, or the cell REG2_3D_CAMAT pointed it at): the coordinates the
 // debug overlay shows so a place on a screenshot can be reported and found again.

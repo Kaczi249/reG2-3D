@@ -360,6 +360,10 @@ void Magazine::Update(int weaponType, int rounds, ReloadMode mode, float dt)
     if (fired > 0)
     {
         mLoaded[mType] = mLoaded[mType] > fired ? mLoaded[mType] - fired : 0;
+        if (MagazineSize(mType) == 1 && mode == kReloadManual && mLoaded[mType] <= 0)
+        {
+            mIn[mType] = false; // the rocket is gone: nothing is left in the tube to throw out
+        }
     }
     // Never more in the gun than there is (a lost life takes the rounds away).
     mLoaded[mType] = mLoaded[mType] > mTotal ? mTotal : mLoaded[mType];
@@ -545,6 +549,161 @@ bool Carry::Next(int way, const bool has[kTypes])
         }
     }
     return false;
+}
+
+// ---- a gun's bulk and weight ------------------------------------------------------------------------------------------
+
+const GunBulk& BulkOf(int weaponType)
+{
+    // The models' own measures at the size a hand has them (tools/models/propsmith/weapons.py, OwnScale).
+    static const GunBulk kNone;
+    static const GunBulk kPistol = {0.149f, 0.046f, 0.078f, 0.020f, {}, 0.9f};
+    static const GunBulk kSmg = {0.231f, 0.050f, 0.079f, 0.026f, {0.0f, -0.105f, -0.108f}, 1.9f};
+    static const GunBulk kSilenced = {0.317f, 0.050f, 0.079f, 0.026f, {0.0f, -0.105f, -0.108f}, 2.3f};
+    static const GunBulk kLauncher = {0.264f, 0.285f, 0.090f, 0.036f, {0.0f, -0.090f, -0.119f}, 6.5f};
+    static const GunBulk kShocker = {0.228f, 0.048f, 0.081f, 0.026f, {}, 1.4f};
+    static const GunBulk kShotgun = {0.398f, 0.053f, 0.076f, 0.026f, {}, 3.6f};
+    static const GunBulk kFlamer = {0.319f, 0.047f, 0.080f, 0.033f, {0.0f, 0.035f, -0.166f}, 5.0f};
+    switch (weaponType) // weapon_type (Source/enums.hpp)
+    {
+        case 0: case 10: return kPistol;
+        case 1: return kSmg;
+        case 2: return kLauncher;
+        case 3: return kShocker;
+        case 6: return kShotgun;
+        case 8: return kFlamer;
+        case 9: return kSilenced;
+        default: return kNone;
+    }
+}
+
+int PointsOf(const GunBulk& bulk, const Pose& gun, Vec out[kBulkPoints])
+{
+    const float length = bulk.mAhead + bulk.mBehind;
+    if (length <= 0.0f)
+    {
+        return 0;
+    }
+    int count = 0;
+    const int steps = static_cast<int>(ceilf(length / 0.034f));
+    for (int i = 0; i <= steps && count < kBulkPoints - 1; i++)
+    {
+        const float z = -bulk.mAhead + length * static_cast<float>(i) / static_cast<float>(steps);
+        out[count++] = Add(gun.mAt, Turn(gun.mTurn, {0.0f, bulk.mUp, z}));
+    }
+    if (Length(bulk.mLow) > 0.0f)
+    {
+        out[count++] = Add(gun.mAt, Turn(gun.mTurn, bulk.mLow));
+    }
+    return count;
+}
+
+bool WayClear(const Pose& gun, float most, GunBlocked pBlocked, void* pWith, const Vec& last, Vec* pOut)
+{
+    *pOut = {};
+    if (!pBlocked({}, pWith))
+    {
+        return true;
+    }
+    static const Vec kWays[5] = {{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}, {0, -1, 0}};
+    const float kStep = 0.02f;
+    const Vec before = Length(last) > 1e-4f ? Turn(Inverse(gun.mTurn), Unit(last)) : Vec();
+    float best = 1e9f;
+    Vec found;
+    for (const Vec& own : kWays)
+    {
+        const Vec way = Turn(gun.mTurn, own);
+        const float weight = Dot(before, own) > 0.8f ? 0.6f : 1.0f; // the way it went before
+        for (float far = kStep; far <= most && (far - kStep) * weight < best; far += kStep)
+        {
+            if (pBlocked(Scale(way, far), pWith))
+            {
+                continue;
+            }
+            float in = far - kStep, out = far; // the edge between the two
+            for (int i = 0; i < 4; i++)
+            {
+                const float middle = 0.5f * (in + out);
+                (pBlocked(Scale(way, middle), pWith) ? in : out) = middle;
+            }
+            if (out * weight < best)
+            {
+                best = out * weight;
+                found = Scale(way, out);
+            }
+            break;
+        }
+    }
+    if (best > 1e8f)
+    {
+        return false;
+    }
+    *pOut = found;
+    return true;
+}
+
+Vec Apart(const Vec& a, const Vec& b, float thick, const Vec& c, const Vec& d, float other)
+{
+    // The nearest two places of the two lines (Ericson, Real-Time Collision Detection 5.1.9).
+    const Vec u = Sub(b, a), v = Sub(d, c), w = Sub(a, c);
+    const float uu = Dot(u, u), vv = Dot(v, v), uv = Dot(u, v), uw = Dot(u, w), vw = Dot(v, w);
+    const auto unit = [](float x) { return fminf(fmaxf(x, 0.0f), 1.0f); };
+    const float size = uu * vv - uv * uv;
+    float s = size > 1e-9f ? unit((uv * vw - uw * vv) / size) : 0.0f;
+    float t = vv > 1e-9f ? unit((uv * s + vw) / vv) : 0.0f;
+    s = uu > 1e-9f ? unit((uv * t - uw) / uu) : 0.0f;
+    const Vec off = Sub(Add(c, Scale(v, t)), Add(a, Scale(u, s)));
+    const float far = Length(off), want = thick + other;
+    if (far >= want)
+    {
+        return {};
+    }
+    // Right through each other: to the side that is across both.
+    const Vec across = CrossOf(u, {0.0f, 1.0f, 0.0f});
+    const Vec way = far > 1e-4f ? Scale(off, 1.0f / far) : (Length(across) > 1e-4f ? Scale(Unit(across), -1.0f) : Vec{-1.0f, 0.0f, 0.0f});
+    return Scale(way, want - far);
+}
+
+float Heft::Pace(float kilos, float steady)
+{
+    return 52.0f / (0.55f + 0.30f * kilos) * (1.0f + 0.9f * steady);
+}
+
+float Heft::Sag(float kilos, float steady)
+{
+    return 0.016f * fmaxf(kilos - 1.0f, 0.0f) * (1.0f - steady);
+}
+
+Pose Heft::Step(const Pose& held, float kilos, float steady, float dt)
+{
+    const float sag = Sag(kilos, steady);
+    const Vec ahead0 = Turn(held.mTurn, {0.0f, 0.0f, -1.0f}), top0 = Turn(held.mTurn, {0.0f, 1.0f, 0.0f});
+    // The muzzle hangs towards the ground, less the steeper it points already.
+    const Vec ahead = Unit(Add(ahead0, {0.0f, -sag * sqrtf(fmaxf(1.0f - ahead0.y * ahead0.y, 0.0f)), 0.0f}));
+    if (!mOn || dt <= 0.0f || dt > 0.25f || Length(Sub(held.mAt, mAt)) > 0.45f || Dot(mAhead, ahead) < -0.2f)
+    {
+        mOn = true;
+        mAt = held.mAt;
+        mAhead = ahead;
+        mTop = top0;
+        mSpeed = mAheadSpeed = mTopSpeed = {};
+        return {mAt, Facing(mAhead, mTop)};
+    }
+    const float pace = Pace(kilos, steady), kDamp = 0.85f;
+    // The hand itself carries the weight better than the wrist turns it.
+    const auto follow = [](Vec* pIs, Vec* pSpeed, const Vec& to, float w, float damp, float step) {
+        *pSpeed = Add(*pSpeed, Scale(Sub(Scale(Sub(to, *pIs), w * w), Scale(*pSpeed, 2.0f * damp * w)), step));
+        *pIs = Add(*pIs, Scale(*pSpeed, step));
+    };
+    for (float left = dt; left > 0.0f; left -= 0.003f)
+    {
+        const float step = fminf(left, 0.003f);
+        follow(&mAt, &mSpeed, held.mAt, pace * 1.5f, 1.0f, step);
+        follow(&mAhead, &mAheadSpeed, ahead, pace, kDamp, step);
+        follow(&mTop, &mTopSpeed, top0, pace, kDamp, step);
+    }
+    mAhead = Unit(mAhead);
+    return {mAt, Facing(mAhead, mTop)};
 }
 
 // ---- what is solid ----------------------------------------------------------------------------------------------------
@@ -975,10 +1134,11 @@ const MagazineWell& WellOf(int weaponType)
     static const MagazineWell kPistol = {{0.0f, -0.043f, 0.028f}, {0.0f, 0.949f, -0.316f}, 0.010f, 0.066f, true};
     static const MagazineWell kPaired = {{0.0f, -0.046f, 0.028f}, {0.0f, 0.949f, -0.316f}, 0.010f, 0.066f, true};
     static const MagazineWell kSmg = {{0.0f, 0.003f, -0.108f}, {0.0f, 1.0f, 0.0f}, 0.106f, 0.084f, true};
-    static const MagazineWell kLauncher = {{0.0f, 0.002f, -0.119f}, {0.0f, 1.0f, 0.0f}, 0.116f, 0.131f, true};
+    // The rear end of the tube: the rocket goes in from behind, its nose first.
+    static const MagazineWell kLauncher = {{0.0f, 0.090f, 0.291f}, {0.0f, 0.0f, -1.0f}, 0.0f, 0.131f, true, {}, true, 0.085f};
     static const MagazineWell kShotgun = {{0.0f, 0.038f, -0.119f}, {0.0f, 1.0f, 0.0f}, 0.0f, 0.041f, false};
     // The tank is laid into its cradle by its middle.
-    static const MagazineWell kFlamer = {{0.0f, 0.051f, -0.166f}, {0.0f, 1.0f, 0.0f}, 0.0f, 0.0f, false};
+    static const MagazineWell kFlamer = {{0.0f, 0.051f, -0.166f}, {0.0f, 1.0f, 0.0f}, 0.0f, 0.0f, false, {0.0f, 0.0f, -1.0f}, true, 0.0f};
     switch (weaponType) // weapon_type (Source/enums.hpp)
     {
         case 0: return kPistol;
@@ -997,7 +1157,24 @@ bool ToWell(const Pose& gun, int weaponType, const Vec& hand, const Vec& thumb, 
     // The hand closes round the front half of the magazine: its middle line runs a little behind the controller.
     const Vec tip = Add(hand, Add(Scale(Unit(thumb), well.mTip), Scale(Unit(fingers), well.mTurned ? -0.010f : 0.0f)));
     *pWay = Sub(Add(gun.mAt, Turn(gun.mTurn, well.mMouth)), tip);
-    return !well.mTurned || Dot(Unit(thumb), Turn(gun.mTurn, well.mWay)) > 0.5f;
+    // A rocket's nose is brought round by the tube's rim: it only must not come tail first.
+    return !well.mTurned || Dot(Unit(thumb), Turn(gun.mTurn, well.mWay)) > (well.mRound ? 0.2f : 0.5f);
+}
+
+Vec LiesIn(const MagazineWell& well)
+{
+    return Length(well.mLies) > 0.5f ? well.mLies : well.mWay;
+}
+
+Vec MiddleIn(const Pose& gun, int weaponType)
+{
+    const MagazineWell& well = WellOf(weaponType);
+    return Add(gun.mAt, Turn(gun.mTurn, Add(well.mMouth, Scale(well.mWay, well.mDeep - 0.5f * well.mHangs))));
+}
+
+Vec WayOut(const Pose& gun, int weaponType)
+{
+    return Scale(Turn(gun.mTurn, WellOf(weaponType).mWay), -1.0f);
 }
 
 float FromMagazine(const Pose& gun, int weaponType, const Vec& hand)

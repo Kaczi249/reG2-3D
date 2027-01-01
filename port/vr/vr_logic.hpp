@@ -313,7 +313,12 @@ struct MagazineWell
     float mHangs = 0.0f;  // how far one that is in stands out
     float mTip = 0.0f;    // from the hand that brings one to its upper end
     bool mTurned = false; // it only goes in the right way up
+    Vec mLies;            // the way its upper end looks while it is in, where that is not the way it goes in
+    bool mRound = false;  // a rocket, a tank: however the hand is turned about it
+    float mDeep = 0.0f;   // how far past the opening the middle of one that is in lies, where none of it stands out
 };
+// The way the upper end of a magazine looks while it is in the gun.
+Vec LiesIn(const MagazineWell& well);
 const MagazineWell& WellOf(int weaponType);
 const float kWellReach = 0.055f; // the magazine's end this near to the opening goes in
 const float kWellGuide = 0.110f; // and from here on it is drawn towards it
@@ -323,6 +328,52 @@ const float kWellPull = 0.095f;  // a hand this near to the one that is in takes
 bool ToWell(const Pose& gun, int weaponType, const Vec& hand, const Vec& thumb, const Vec& fingers, Vec* pWay);
 // How far a hand is from the magazine that is in the gun.
 float FromMagazine(const Pose& gun, int weaponType, const Vec& hand);
+// The middle of the magazine that is in the gun, and the way it comes out of it.
+Vec MiddleIn(const Pose& gun, int weaponType);
+Vec WayOut(const Pose& gun, int weaponType);
+
+// ---- a gun's bulk and weight (turn 1184) ------------------------------------------------------------------------------
+// A gun as a hand has it, in metres from the controller in the fist: a thick line from its rear end to its muzzle.
+struct GunBulk
+{
+    float mAhead = 0.0f, mBehind = 0.0f; // the line's two ends
+    float mUp = 0.0f;                    // how high the line runs over the controller
+    float mThick = 0.0f;                 // its radius
+    Vec mLow;                            // the lowest part before the fist (a magazine, a front grip), 0: none
+    float mKilos = 0.0f;                 // what it weighs
+};
+const GunBulk& BulkOf(int weaponType); // a length of 0 for what is no gun
+const int kBulkPoints = 20;
+// Places along the gun, so near to each other that not even a thin wall passes between two of them: the muzzle first. Returns how many.
+int PointsOf(const GunBulk& bulk, const Pose& gun, Vec out[kBulkPoints]);
+
+// The least way that brings a gun out of what is solid: back along the barrel, up, to either side or down. `pBlocked` says
+// whether the gun moved by a way is in something. `pLast` is the way of the last time (0: none), which is kept while it is
+// about as good, so that the gun does not jump from one side of a post to the other. False when nothing within `most` helps.
+typedef bool (*GunBlocked)(const Vec& by, void* pWith);
+bool WayClear(const Pose& gun, float most, GunBlocked pBlocked, void* pWith, const Vec& last, Vec* pOut);
+
+// What brings the line c-d out of the line a-b, both thick: 0 while they are clear of each other.
+Vec Apart(const Vec& a, const Vec& b, float thick, const Vec& c, const Vec& d, float other);
+
+// A gun follows the hand as its weight lets it: a light one at once, a heavy one a moment later and a little past it, and held
+// by one hand its muzzle hangs. The hand that holds it goes with the gun.
+class Heft
+{
+public:
+    void Reset() { mOn = false; }
+    // `held` the controller's place and the turn the gun is to have, `steady` 0..1 the other hand's share of it.
+    Pose Step(const Pose& held, float kilos, float steady, float dt);
+    // How quickly a gun of this weight follows, in radians a second of its spring, and how far its muzzle hangs.
+    static float Pace(float kilos, float steady);
+    static float Sag(float kilos, float steady);
+
+private:
+    bool mOn = false;
+    Vec mAt, mSpeed;       // the place and how fast it goes
+    Vec mAhead, mTop;      // the barrel's way and the top's
+    Vec mAheadSpeed, mTopSpeed;
+};
 
 // A blow: the hand came faster than a reach does, going away from the body, and was slower just before.
 class Swing

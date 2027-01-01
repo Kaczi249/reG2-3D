@@ -52,6 +52,7 @@ enum Flag
     kLookFurther = 1 << 7,
     kPadMode = 1 << 8,
     kTouchAim = 1 << 9,
+    kLoose = 1 << 10, // PortFrame3D::PairLoose; a replay from before turn 1187 has it nowhere, and its pairs fire as one
     // the options that change what the controls do
     kTwinStick = 1 << 16,
     kHybrid = 1 << 17,

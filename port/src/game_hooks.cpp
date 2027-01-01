@@ -7,6 +7,7 @@
 #include "debug.hpp"
 #include "menu.hpp"
 #include "pause_menu.hpp"
+#include "photo_mode.hpp"
 #include "settings.hpp"
 #include "net_hooks.hpp"
 #include "saves.hpp"
@@ -52,7 +53,7 @@ int port_NetRoundPad()
 
 bool port_MenuUsesMouse()
 {
-    return port_FrontendActive() || PortPauseMenu::IsOpen();
+    return port_FrontendActive() || (PortPauseMenu::IsOpen() && !PortPhoto::Active()); // reG2-3D (turn 1190)
 }
 
 bool port_DebugKeys()

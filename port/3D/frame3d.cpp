@@ -67,6 +67,7 @@ static bool TouchShown()
 #include "testapi.hpp"
 
 #include "../src/pause_menu.hpp"
+#include "../src/photo_mode.hpp"
 // reG2-3D (turn 778): the MAP picture is made from the world this file bakes (PortMinimap::BuildWorldMap).
 #include "../src/minimap.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's frames stay out of the top-down lighting pass.
@@ -453,6 +454,8 @@ TopDownPose CurrentTopDownPose()
 // picture never rolls 180 degrees the moment the camera leaves the straight-down pose.
 const float kTopDownYaw = 3.1415927f;
 float sSwoop = 1.0f;
+bool sPhotoBehind; // PHOTO MODE began in first person or in the top-down view (ViewForPhoto)
+bool sPhotoOn;     // the 3D picture is PHOTO MODE's
 int sSwoopDir;
 // The view change's screen veil (ViewTransitionVeil): a radial zoom blur over the final picture that hides the swap
 // between the 2D frame and the 3D models — pure blur, no colour (turn 916 dropped the warm light burst). It peaks on
@@ -1368,6 +1371,43 @@ void StartEyeDive(int dir)
 
 // V switches the view. Read here rather than through the game's controls: it belongs to the port, and the game's key
 // state is the frontend's only.
+// The hour the picture is lit for when it is not the game's own: PHOTO MODE's, or REG2_3D_HOUR, for looking at the lighting
+// without waiting for the clock. Below 0: the game's.
+static float ForcedHour()
+{
+    if (PortPhoto::Hour() >= 0.0f)
+    {
+        return PortPhoto::Hour();
+    }
+    const char* pHour = getenv("REG2_3D_HOUR");
+    return pHour ? static_cast<float>(atof(pHour)) : -1.0f;
+}
+
+// Turn 1190: PHOTO MODE flies in the 3D picture, whichever view he plays in. The view's own change stands still meanwhile and goes
+// on, where it was, once it is over.
+static void ViewForPhoto()
+{
+    static bool sOn;
+    static float sWasSwoop;
+    static int sWasDir;
+    const bool on = PortPhoto::Active() && !Broken3D();
+    if (on != sOn)
+    {
+        sOn = on;
+        if (on)
+        {
+            sPhotoBehind = EyeViewNow() || !sTppOn || sSwoop < 1.0f;
+            sWasSwoop = sSwoop;
+            sWasDir = sSwoopDir;
+        }
+        sSwoop = on ? 1.0f : sWasSwoop;
+        sSwoopDir = on ? 0 : sWasDir;
+        sViewReady = false;
+    }
+    sPhotoOn = on;
+    sTppOn = sTppOn || on;
+}
+
 bool PollToggle()
 {
     static bool sWasDown;
@@ -1562,6 +1602,7 @@ bool PollToggle()
         }
     }
     sTppOn = sView3DOn == 1 && !sRideTopDown && !Broken3D();
+    ViewForPhoto();
     // Turn 486: the top-down view is drawn through the same 3D pipeline as the 3D view (RENDERER = OPENGL through the
     // GL passes, RENDERER = VULKAN through the Vulkan frame, turn 355), with the game's sprites in place of the
     // models; the game's own 2D frame is skipped then (SkipsWorld2D, HideSprite). REG2_3D_TD2D=1 restores the classic
@@ -2784,6 +2825,41 @@ float Clearance(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, floa
     return allowed < wanted ? allowed : wanted;
 }
 
+// Turn 1190: the camera of PHOTO MODE (port/src/photo_mode.cpp). It starts where the view was, or behind his back when that was
+// his eyes or the sky.
+static void PhotoCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera)
+{
+    PortPhoto::Pose pose = {};
+    if (PortPhoto::WantsStart())
+    {
+        const PortPass3D::Camera& was = PortPass3D::GetCamera();
+        if (was.mValid && !sPhotoBehind)
+        {
+            pose = {was.mEye.mX, was.mEye.mY, was.mEye.mZ, atan2f(was.mFwd.mX, was.mFwd.mY), asinf(ClampTo(was.mFwd.mZ, -1.0f, 1.0f)), 0.0f,
+                    was.mTanHalfFov};
+        }
+        else
+        {
+            const PortPass3D::Vec3 fwd = CameraForward(sYaw, -0.15f);
+            const float back = Clearance(focus, fwd, 1.1f);
+            pose = {focus.mX - fwd.mX * back, focus.mY - fwd.mY * back, focus.mZ - fwd.mZ * back + 0.05f, sYaw, -0.15f, 0.0f, 0.55f};
+        }
+    }
+    pose = PortPhoto::Camera(pose, focus.mX, focus.mY, focus.mZ, sWalkDt, [](float x, float y, float z) {
+        return CameraBlocked({x, y, z}, 0.045f, 0.045f);
+    });
+    BuildCameraBasis(pose.mYaw, pose.mPitch, pCamera);
+    const float c = cosf(pose.mRoll), s = sinf(pose.mRoll);
+    const PortPass3D::Vec3 r = pCamera->mRight, u = pCamera->mUp;
+    pCamera->mRight = {r.mX * c - u.mX * s, r.mY * c - u.mY * s, r.mZ * c - u.mZ * s};
+    pCamera->mUp = {u.mX * c + r.mX * s, u.mY * c + r.mY * s, u.mZ * c + r.mZ * s};
+    pCamera->mEye = {pose.mX, pose.mY, pose.mZ};
+    pCamera->mTanHalfFov = pose.mTanHalfFov;
+    pCamera->mAspect = ViewAspect();
+    pCamera->mNear = 0.03f;
+    pCamera->mValid = true;
+}
+
 // Turn 625: the free height above the road the car stands on, up to the underside of the lowest lid over its cell:
 // a bridge deck or elevated road plane (its slab, kLidSlabThickness below the lid), a solid block (its own bottom).
 // Open sky gives a large number. The bonnet view (BuildCamera) reads it: a low deck sends the camera over the car.
@@ -3558,7 +3634,7 @@ float CarTubes(const Car* pCar)
 
 bool EyeViewNow()
 {
-    if (sAway)
+    if (sAway || (PortPhoto::Active() && sPhotoOn))
     {
         return false;
     }
@@ -4250,6 +4326,25 @@ void PollMouse(SDL_Window* pWindow)
     // keyboard worked in the pause). The view behind no longer turns either (nor from the pad's right stick, which
     // PollMouse reads) and the motion is drained rather than left to pile up, or the first frame after RESUME would
     // snap the camera round by everything the mouse moved in the menu.
+    if (PortPhoto::Active()) // turn 1190: its camera turns with the mouse as the view does, and with a finger
+    {
+        static const bool sNoMouse = getenv("REG2_3D_NOMOUSE") != nullptr;
+        float x = 0.0f, y = 0.0f;
+        if (pWindow && !sNoMouse)
+        {
+            const bool fresh = !SDL_GetWindowRelativeMouseMode(pWindow);
+            if (fresh)
+            {
+                SDL_SetWindowRelativeMouseMode(pWindow, true);
+            }
+            SDL_GetRelativeMouseState(&x, &y);
+            x = fresh ? 0.0f : x;
+            y = fresh ? 0.0f : y;
+        }
+        PortPhoto::Look(-x * kMouseYaw * LookScale() - sTouchLookX, -y * kMousePitch * LookScale() - sTouchLookY);
+        sTouchLookX = sTouchLookY = 0.0f;
+        return;
+    }
     if (PortPauseMenu::IsOpen())
     {
         if (pWindow && SDL_GetWindowRelativeMouseMode(pWindow))
@@ -7264,6 +7359,11 @@ void AddLook(float yaw, float pitch)
     sTouchLookY += pitch;
 }
 
+bool Has3DView()
+{
+    return !Broken3D();
+}
+
 bool TppActive()
 {
     return sTppOn;
@@ -7298,6 +7398,20 @@ bool TppAiming()
     // First person on foot is the aiming mode all the time: the body faces where the view looks, the keys strafe, the
     // reticle shows and the weapon is held up.
     return port_AimHeld() || getenv("REG2_3D_FORCEAIM") != nullptr || (sEyeView && !sTopDownAudit && !sTopDownGamePose);
+}
+
+bool PairLoose()
+{
+    if (spStep)
+    {
+        return spStep->mLoose;
+    }
+    if (!sTppOn || (PortVR::Running() && EyeViewNow()))
+    {
+        return false;
+    }
+    static const bool sForced = getenv("REG2_3D_FORCEAIM") != nullptr;
+    return EyeViewNow() ? !port_AimHeld() && !sForced : !TppAiming();
 }
 
 bool ThroughSights()
@@ -7917,6 +8031,7 @@ void GetStepView(StepView* pView)
     *pView = {};
     pView->mOn = s.mOn;
     pView->mAiming = TppAiming();
+    pView->mLoose = PairLoose();
     pView->mYaw = CameraYaw();
     pView->mPitch = sPitch;
     pView->mSlope = ViewSlope();
@@ -13071,7 +13186,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 // here, for the area around the character.
                 if (SkipsWorld2D())
                 {
-                    const bool ownHour = getenv("REG2_3D_HOUR") != nullptr;
+                    const bool ownHour = ForcedHour() >= 0.0f;
                     const float was = ownHour ? port_SetLightScale(share) : 0.0f;
                     PortLights::Submit3D(focus.mX, focus.mY);
                     if (ownHour)
@@ -13458,15 +13573,15 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
     // fixed NOON/DUSK look when LIGHTING is not on the cycle. The 3D view reads the same state the top-down tiles
     // are drawn with instead of keeping a clock and a sun of its own.
     PortDayNight::LevelLighting levelLight = PortDayNight::Lighting();
-    if (const char* pHour = getenv("REG2_3D_HOUR"))
+    const float forced = ForcedHour();
+    if (forced >= 0.0f)
     {
-        // Debug override: a fixed hour of the cycle, for looking at the lighting without waiting for the clock.
-        levelLight = PortDayNight::LightingAtHour(static_cast<float>(atof(pHour)));
+        levelLight = PortDayNight::LightingAtHour(forced);
     }
     float hour = PortDayNight::Hour();
-    if (const char* pHour = getenv("REG2_3D_HOUR"))
+    if (forced >= 0.0f)
     {
-        hour = static_cast<float>(atof(pHour));
+        hour = forced;
     }
     else if (!PortSettings::DayNightCycle())
     {
@@ -13678,6 +13793,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
 //                                        that turns one thing off and on in the same run
+//   grips <on|off|refit|write <file>>    the player's hands on the gun measured, skin against mesh (tools/audit/gripcheck.py)
 //   rebake                               the whole level baked again on the next frame
 //   block <get|remove|lower|change|add|copy> <numbers>  a block of the map read, or changed as a mission script does it
 //   bakesum                              sums of the baked level, to hold a patched one against a whole bake
@@ -13916,6 +14032,25 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         snprintf(pReply, static_cast<size_t>(replySize), "%s", !write || PortModels3DDraw::WriteJoints(pCommand + 13) ? "ok joints" : "err joints: cannot write");
         return;
     }
+    // grips on | off | refit | write <path>: the hands on the gun of the body seen last, as tools/audit/gripcheck.py reads them.
+    if (strncmp(pCommand, "grips ", 6) == 0)
+    {
+        bool good = true;
+        if (strncmp(pCommand + 6, "write ", 6) == 0)
+        {
+            good = PortModels3DDraw::WriteGrips(pCommand + 12);
+        }
+        else if (strcmp(pCommand + 6, "refit") == 0)
+        {
+            PortModels3DDraw::RefitGrips();
+        }
+        else
+        {
+            PortModels3DDraw::WatchGrips(strcmp(pCommand + 6, "on") == 0);
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "%s", good ? "ok grips" : "err grips: nothing to write");
+        return;
+    }
     // bakesum: sums over all the bake made; a level patched by `block` and the same after `rebake` must agree.
     if (strcmp(pCommand, "bakesum") == 0)
     {
@@ -14073,6 +14208,10 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
                 return;
             }
             const bool given = pPed->AddWeaponWithAmmo(kind, static_cast<char_type>(ammo));
+            if (pPlayer->mCurrWeaponIdx != kind && kind >= 0 && kind < 15 && pPlayer->mWeapons[kind] && pPlayer->mWeapons[kind]->HasAmmo())
+            {
+                pPlayer->mCurrWeaponIdx = kind; // the game itself changes only from empty hands
+            }
             snprintf(pReply, static_cast<size_t>(replySize), "ok weapon %d %d", kind, given ? 1 : 0);
             return;
         }
@@ -15366,7 +15505,7 @@ void PresentTpp()
     {
         static const bool sNoPauseSkip = getenv("REG2_3D_NOPAUSESKIP") != nullptr;
         // PLAN-VR: in the headset the street stays around the menu.
-        if (!sNoPauseSkip && PortPauseMenu::IsOpen() && !PortVR::Running())
+        if (!sNoPauseSkip && PortPauseMenu::IsOpen() && !PortPhoto::Active() && !PortVR::Running())
         {
             PortModels3DDraw::Clear();
             PortModels3DDraw::ResetModelFades();
@@ -16001,9 +16140,16 @@ void PresentTpp()
     }
     else
     {
-        BuildCamera(focus, &camera, ViewAspect());
+        if (PortPhoto::Active())
+        {
+            PhotoCamera(focus, &camera);
+        }
+        else
+        {
+            BuildCamera(focus, &camera, ViewAspect());
+        }
         // Seen from the eyes a car or a passer-by he walks up to stays solid; on the camera's way in and out they still give way.
-        PortModels3DDraw::SetNearSolid(EyeViewNow() && sEyeDiveDir == 0);
+        PortModels3DDraw::SetNearSolid((EyeViewNow() && sEyeDiveDir == 0) || PortPhoto::Active());
         if (EyeViewNow())
         {
             SwayWithLook(camera);

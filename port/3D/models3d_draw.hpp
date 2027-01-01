@@ -523,6 +523,10 @@ void SetLastGauges(float speed, float health, float trip, float tubes);
 // For the tests: measures every pose made from now on (joint_limits.hpp), and writes what was seen as a table.
 void WatchJoints(bool on);
 bool WriteJoints(const char* pPath);
+// The same for the hands on a gun: how deep their skin is in it and in each other (vr/grip_check.hpp).
+void WatchGrips(bool on);
+bool WriteGrips(const char* pPath);
+void RefitGrips();
 void SetTubeRadio(int station, float megahertz);
 // The navigation's tube: PortRadar3D::Navigation's picture, kTubeMapSize texels square, the player's place and the target's or null.
 constexpr int kTubeMapSize = 64;

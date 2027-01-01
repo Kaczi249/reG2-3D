@@ -380,9 +380,14 @@ inline Grasp Close(const Hand& hand, const std::vector<Triangle>& thing, const V
                 V3 p[4];
                 FingerAt(hand, 0, angle, p);
                 const V3 pad = p[2] + (p[3] - p[2]) * 0.55f;
-                const float room = Clearance(p[0], p[1], held, hand.mThick[0][0]) + Clearance(p[1], p[2], held, hand.mThick[0][1]);
-                const float need = 0.7f * (hand.mThick[0][0] + hand.mThick[0][1]);
-                const float off = Length({pad.x - to.x, pad.y - to.y, 0.0f}) + fmaxf(need - room, 0.0f) * 1.5f;
+                // Each bone for itself: with the two added up one went through the guard while the other had room to spare. The last
+                // one is on the trigger and gives there.
+                float off = Length({pad.x - to.x, pad.y - to.y, 0.0f});
+                for (int i = 0; i < 3 && off < best; i++)
+                {
+                    const float need = (i < 2 ? kTouch : 0.5f) * hand.mThick[0][i];
+                    off += 3.0f * fmaxf(need - Clearance(p[i], p[i + 1], held, hand.mThick[0][i]), 0.0f);
+                }
                 if (off < best)
                 {
                     best = off;

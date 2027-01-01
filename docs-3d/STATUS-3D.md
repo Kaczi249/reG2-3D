@@ -4818,3 +4818,80 @@ A set is moved or made smaller until the windscreen's frame hides none of it (`i
 - **Verified:** the page looked at in a hidden game with a pretended headset: all four controllers, on foot and in a car, the three views, the sticks changed over, both menu styles, English and Polish. The detection of the controllers was not tried with a real headset.
 
 **Change.** In place of the two columns of text there are the controllers themselves, drawn in the same line as the pads of GAMEPAD LAYOUT: Quest and Rift, Index, Windows Mixed Reality and Vive, picked by what the headset reports. The new page VR CONTROLLERS is in the options as well. The text about throwing a grenade had no translation in seven languages; it has now.
+
+## Turn 1184 — The rocket goes in from behind, guns have weight and bulk in the headset, calmer wrists
+
+- **Date:** 2027-01-01
+- **Area:** weapons | input | peds
+- **Files:** `port/vr/vr_logic.cpp`, `port/vr/vr_logic.hpp`, `port/vr/vr_play.cpp`, `port/vr/vr_arm.hpp`, `port/3D/models3d_draw.cpp`, `port/tests/test_vr.cpp`, `tools/models/propsmith/weapons.py`, `assets/models/weapons/wpn_2.glb`, `wpn_23.glb`, `wpn_32.glb`, `assets/models/objects/obj_202.glb`
+- **Verified:** all 13 `ctest` tests; hidden games with a pretended headset and pictures of each step: a rocket in from behind, fired, thrown out; the tank by B, when empty and put back; a shotgun, the launcher and a pistol against a wall; two pistols and a free hand against each other; all eleven weapons in the headset and in first person with the joint checker. Not tried in a real headset.
+
+**Problem.** The user's remarks: the rocket should go into the launcher from the rear and the flamethrower's tank should come off; guns in the headset should collide with the hands and the surroundings and have weight; wrists are sometimes contorted and fingers lie badly, in the headset and in first person.
+**Fix.** The launcher is redrawn with an open rear end and loaded there. The tank drops when it is empty: the trigger was still held then, and only a new pull threw a magazine out. Each gun has a bulk and a weight (REFERENCE-3D.md, "a gun's bulk and weight"). The forearm takes the turn that the wrist cannot. New holds for the pump, the tank, the pistol and the shocker.
+**Measured.** The turn left on the wrist, 20,000 natural poses: at most 133 -> 34 degrees, over 40 degrees in 45 % -> none. First person, the aimed pistol's left wrist to the little finger 57 -> 25 degrees (the limit is 32), the shocker's 36 -> 32. The wall test first failed with a shotgun (places 5.5 cm apart let a wall through); it holds at 3.4 cm. Cost 6 to 36 microseconds a frame.
+**Left.** The whole turn of the forearm is still past its range in many poses in the headset (up to 153 degrees of 85): the player's own shoulder is not known. It shows at the elbow, not at the wrist. How heavy the guns feel wants a real headset.
+
+## Turn 1185 — The hand lies along a gun's grip: a straight wrist with the pistols
+
+- **Date:** 2027-01-01
+- **Area:** weapons | peds
+- **Files:** `port/3D/models3d_draw.cpp`
+- **Verified:** all 13 `ctest` tests; hidden games and pictures: every weapon in the headset (pretended) from four sides and in first person at the hip, up, down and over the sights; the joint checker. Not tried in a real headset.
+
+**Problem.** The user saw no improvement with the pistols after turn 1184: the wrist is still bent, could the grip itself be better. The joint checker had passed it, as its limits are what a wrist can do and not what it does at rest. The hand was turned outwards on the grip by 14 degrees while the forearm comes from the same side, and the fingers only reached the front of the grip.
+**Fix.** The hand is turned the other way and lies along the grip, with three fingers round it. In first person the left hand over the fist was set out anew and the forearm of a hand on a grip comes up flatter.
+**Measured.** The headset, a pistol held out straight: the wrist's bend to the back 18 -> 1.5 degrees. First person, the pistol over the sights: the right wrist 36 to the back and 28 to the side -> 13 and 21, the left one 13 and 25 -> 11 and 17. The long guns' right wrist to the side 32 -> 21.
+
+## Turn 1186 — A test measures the hands on the guns and sets them out
+
+- **Date:** 2027-01-01
+- **Area:** weapons | peds | tests
+- **Files:** `tools/audit/gripcheck.py`, `port/vr/grip_check.hpp`, `port/vr/hand_fit.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/models3d_draw.hpp`, `port/3D/frame3d.cpp`, `port/tests/test_vr.cpp`
+- **Verified:** `gripcheck.py`: 0 of 24 holds past the limits (8 weapons at the hip, over the sights and in the pretended headset); the `ctest` suite with a new test of the measure itself; pictures of every gun. Not tried in a real headset.
+
+**Problem.** With the pistol the thumb of the second hand went into the first one. The user asked for a test that looks at the vertices and the skeleton and sets the grips out by itself, instead of pictures looked at by eye.
+**Found.** 24 of 24 holds were past the limits: the pistol's left thumb 16 mm inside the right hand, its other fingers up to 16 mm, the right palm 10 to 12 mm inside every grip and the thumbs 6 to 10 mm. The hands were closed by bones with a thickness, and the left one on the pistol did not know that the right one was there.
+**Fix.** The game measures the skin against the gun and the other arm, and a script checks the limits and searches for better numbers. The left hand on the pistol and the shocker is closed on the gun and the right hand together; it now lies under the fist with its thumb up along the near side. The right hand has its own place on each gun. The trigger finger is kept clear of the gun bone by bone.
+**Also.** The test command `weapon` now takes the gun in hand; the game itself changes the weapon only from empty hands.
+**Seen.** With eight games starting at once under the GL renderer one of them often ended inside Mesa (`amdgpu: command stream overflowed`). It did not happen with a game on its own; the script starts that game again.
+
+## Turn 1187 — A low elbow under the machine pistols, and two pistols that part without aiming
+
+- **Date:** 2027-01-01
+- **Area:** weapons | peds | input
+- **Files:** `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `port/3D/frame3d.hpp`, `port/src/shot3d.cpp`, `port/src/shot3d.hpp`, `port/src/step_input.cpp`, `port/src/step_input.hpp`, `tools/audit/gripcheck.py`
+- **Verified:** `gripcheck.py` 0 of 24 past the limits with the new one for the elbow; a recording and its replay with the same 16 headings; the headings of the shots logged in first and third person, with and without AIM, and in the pretended headset; the `ctest` suite; pictures. Not tried in a real headset.
+
+**The elbow.** The left hand round the magazine of the SMG and the silenced SMG lay level, so the forearm came in level from the side and the wrist was wrung. The hand leans now with its wrist low (47 degrees, the launcher's front grip 38). The wrist in first person: 13 to the palm, 16 to the thumb and 26 of twist before, 1, 8 and 4 now.
+**The pair.** Since turn 1068 both shots went to the point under the crosshair at all times. The user wants the original's fire without aiming. The two shots leave twelve degrees either side of the line, the original's own angle; with AIM held both go to the one point. First person counts as aiming only while AIM is held.
+
+## Turn 1188 — The left thumb closes round the magazine and the launcher's front grip
+
+- **Date:** 2027-01-01
+- **Area:** weapons | peds
+- **Files:** `port/3D/models3d_draw.cpp`, `tools/audit/gripcheck.py`
+- **Verified:** `gripcheck.py` 0 of 24 past the limits with the new one for the thumb; close pictures of the SMGs and the launcher from both sides; the `ctest` suite. Not tried in a real headset.
+
+**Problem.** After turn 1187 the left thumb stood off backwards from the magazine, at the trigger guard. The check had passed it: it took the nearest point of the whole thumb, and the root of it touches, and it counted the other hand as something held.
+**Fix.** `kFitWell` has a place for the end of the thumb, as the grips have: behind the magazine and round to the far side, where the fingers come to meet it. The check measures the last 12 mm of the thumb against the gun alone, and on which side of the magazine it ends.
+
+## Turn 1189 — The arm with a gun hangs loose at rest
+
+- **Date:** 2027-01-01
+- **Area:** peds | weapons
+- **Files:** `port/3D/models3d_draw.cpp`, `port/vr/vr_arm.hpp`
+- **Verified:** pictures before and after of the pistol, the pair, the SMGs, the launcher, the shotgun and the flamethrower from the front, the side and behind, standing; the SMG and the launcher walking and running; `gripcheck.py` and the `ctest` suite. Not tried in a real headset.
+
+**Problem.** The user's picture: the arm that holds the SMG looks tense while he just stands there. Its elbow stood out to the side and the hand came back in to the thigh.
+**Cause.** Two things. The rest pose folded that elbow twice as far as the free arm's and turned the hand in. And the solver that lays the arm to a hand on a gun (`PortVRArm::Solve`) likes an elbow out to the side, which is right for a raised arm.
+**Fix.** The rest pose is close to the free arm's (`kTwoHandRest`, and the one-handed terms at `restHold`). While the gun is down, the elbow looks back instead of out (`Arm::mOut`, `mBehind`). The launcher keeps a little more fold, as its tube goes up along the arm.
+
+## Turn 1190 — PHOTO MODE
+
+- **Date:** 2027-01-01
+- **Area:** camera | menu | input | hud
+- **Files:** `port/src/photo_mode.cpp`, `port/src/photo_mode.hpp`, `port/patches/Hud.cpp.patch`, `port/src/pause_menu.cpp`, `port/src/menu.cpp`, `port/src/touch_controls.cpp`, `port/src/prompts.hpp`, `port/src/prompts.cpp`, `port/src/game_hooks.cpp`, `port/src/settings.cpp`, `port/resources/translations/*_ui.txt`, `port/3D/frame3d.cpp`, `port/3D/pass3d.cpp`
+- **Verified:** hidden games with pictures of each step: OpenGL and Vulkan; from third person, first person, the top-down view and a car's seat; the keys, a pretended gamepad and, in a `REG2_TOUCH_DESKTOP` build, fingers; by F8 and from the pause menu; English and Polish; the saved pictures have no word and no button on them, and the view before it is back afterwards. The mouse's look was not tried, as a hidden window gets no mouse motion; nor was a phone.
+
+**Change.** The user asked for a photo mode. PHOTO MODE in the pause menu (GAME), or F8 in the game: everything stands still, the HUD is gone and the camera flies. See REFERENCE-3D.md, "PHOTO MODE".
+**Found on the way.** The first pictures had the help line on them: the frame that is read back is one or two frames old under Vulkan. The picture is now the sixth frame after everything has gone from the screen. The pictures of the d-pad's down and right arms were each other's in every hint.
