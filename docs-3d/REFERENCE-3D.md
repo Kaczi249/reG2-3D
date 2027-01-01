@@ -7499,6 +7499,9 @@ game's translation unit is compiled as C++ through the prelude); the other three
 It acts at once, also in the middle of a drive. In the MODE table it is 0 / 0 / 1: ORIGINAL in CLASSIC and RE-G2, MODERN
 in MODERN.
 
+- **By the steering wheel in the headset it is always MODERN** (turn 1181), whatever the setting says: `PortVRPlay::WheelDrives` adds
+  `kModernInput` to the step's inputs (`PortPlayExtras::LiveInputs`), so a replay has it as well. It holds from the first turn of the rim
+  until the stick steers, the player gets out or the view changes: hands that let go on a straight change nothing. Not in a network game.
 - **ORIGINAL** is `Source/CarPhysics.cpp` as it was.
 - **MODERN** takes the place of `UpdateSteeringAngle`, `ApplyInputsAndIntegratePhysics`, `StabilizeVelocityAtSpeed` and
   `EnforceGearSensitiveMaxSpeed` in state 2 of `ProcessCarPhysicsStateMachine`. The car itself is
@@ -10825,8 +10828,20 @@ further off. The hands are not drawn meanwhile. `REG2_3D_TESTGORE=-1:me` and `-1
 
 **The menu** (`vr_menu.*`; turn 1109). The menu button opens a sheet that stands still in the room, 2.2 m wide at 1.75 m. The right hand's beam is the mouse, the
 trigger its button; the stick, A and B work too. Its first page has CONTINUE, CENTRE THE VIEW, MAP, VR SETTINGS, CONTROLS, BRIEF, STATS, OPTIONS, LOAD and SAVE
-OR QUIT. VR SETTINGS has the settings below in groups with - and + and sliders; CONTROLS is the table above. The main menu takes the beam as well
-(`port_PointMouse`, `mouse.cpp`).
+OR QUIT. VR SETTINGS has the settings below in groups with - and + and sliders; CONTROLS is the picture of the controllers below. The main menu takes the beam
+as well (`port_PointMouse`, `mouse.cpp`).
+
+**The sticks and the beam take turns** (turn 1182; `Point` in `vr_menu.cpp`). A push of either stick puts the beam away; meanwhile the trigger takes the
+chosen row, as A does. The beam comes back once the hand points 4.5% of the sheet away from where it was when the stick came to rest. Either stick
+goes through the rows, one way at a time (up and down, or left and right, whichever is pushed further), and held up or down it goes on after 0.4 s, nine rows a second
+(`PortVRPlay::Axis`). On the MAP page both work at once as before: the right stick moves the map and the beam points at a place.
+
+**VR CONTROLLERS** (turn 1183; `PortPadLayout::DrawVr`, `pad_layout.cpp`). The two controllers with a line to each control and what it does ON FOOT
+and IN A CAR, for the chosen VR VIEW, MOVE STICK and STEERING WHEEL. Pause > CONTROLS in the headset's menu, OPTIONS > VIRTUAL REALITY > VR CONTROLLERS, and under MENU
+STYLE CLASSIC OPTIONS > CONTROLS > VR CONTROLLERS; listed only where the headset plays. Four pictures in the pads' own line (`pad_pics.py`'s `draw_vr`:
+`vr_touch.png`, `vr_index.png`, `vr_wmr.png`, `vr_vive.png`): Quest and Rift, Index, Windows Mixed Reality, Vive. `PortVR::ControllerKind` picks it by
+the interaction profile the runtime reports; `REG2_VR_FAKE_PAD=0..3` picks it in a test. `kVrAt` has the same places as `pad_pics.py`, `kVrRows` what the controls do:
+a change of a control in `Held` (`vr_play.cpp`) needs its row there. GAMEPAD LAYOUT shows the pad in the headset too.
 
 **The intro and the credits** (turn 1113). A movie's frame ends the headset's frame as well (`GLRenderer::PresentImage`), on the flat screen in the movie's shape. The first
 movie stands on its first frame until the headset shows the game, 5 s at most. Either trigger or any button ends a movie, and in the credits, which come after QUIT, the game

@@ -18,6 +18,8 @@ bool Pointing();
 void Open();
 // One of this file's pages has the pause menu, not the pause menu's own.
 bool Shown();
+// The MAP page is up, not this menu over it (the pause opens on that tab): there the right stick moves the map.
+bool MovesMap();
 // Back from one of the pause menu's own pages to the home page. False without a headset.
 bool ComeHome();
 // The keys, and the page with the pointer on it. Both in the frontend's style; the canvas is the pause menu's.

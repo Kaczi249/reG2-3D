@@ -23,4 +23,9 @@ s32 PictureKind();
 // menu canvas, in canvas units: from areaTop down to areaBottom, the picture centred between them).
 // Needs the frontend's style (the menu's fonts).
 void Draw(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom);
+#if defined(REG2_VR)
+// reG2-3D (PLAN-VR, turn 1183): the same page for the headset's controllers: those in the player's hands, and what they do
+// in the chosen VR VIEW.
+void DrawVr(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom);
+#endif
 } // namespace PortPadLayout

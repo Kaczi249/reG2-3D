@@ -37,6 +37,11 @@ int sHand = 1;           // the hand that pulled its trigger last
 bool sDown, sOn;
 float sU, sV, sToldU = -1.0f, sToldV = -1.0f;
 Uint64 sLast;
+// reG2-3D (turn 1182): the sticks and the pointer take turns. A stick pushed in a menu puts the pointer away, and a clear
+// move of the hand brings it back: a hand that shakes while its thumb pushes does not choose another row each time.
+bool sAsleep;
+float sSleepU, sSleepV; // where the hand pointed as the stick came to rest
+Uint64 sAwakeFrom;
 
 // The home page's tiles, on a grid of four columns.
 enum Action
@@ -430,7 +435,7 @@ void DrawControls(f32 x, f32 y, bool click, PortMenu::Result* pResult)
     }
     // The layout is as wide as the canvas: larger, about the canvas's middle, where the frame has more room.
     const f32 grow = fminf((PortMenuShell::Right() - PortMenuShell::Left()) / (PortMenuShell::kRight - PortMenuShell::kMargin), 1.3f);
-    PortPadLayout::Draw(sScale * grow, sLeft + 320.0f * (1.0f - grow) * sScale, sTop, (kTop + 50.0f) / grow, (kBottom - 4.0f) / grow);
+    PortPadLayout::DrawVr(sScale * grow, sLeft + 320.0f * (1.0f - grow) * sScale, sTop, (kTop + 50.0f) / grow, (kBottom - 4.0f) / grow);
 }
 } // namespace
 
@@ -446,6 +451,7 @@ void Point(const Rig& rig)
             port_PointMouse(0.0f, 0.0f, false, -1, 0.0f);
         }
         sOn = sDown = false;
+        sAsleep = false;
         sToldU = -1.0f;
         SetPointer(false, {}, {}, false);
         return;
@@ -475,7 +481,34 @@ void Point(const Rig& rig)
     float u = 0.0f, v = 0.0f;
     Vec hit;
     const bool was = sOn;
-    sOn = c.mOn && PointAt(c.mAim, &u, &v, &hit);
+    const bool pushed = fmaxf(fmaxf(fabsf(rig.mHand[0].mStick[0]), fabsf(rig.mHand[0].mStick[1])),
+                              fmaxf(fabsf(rig.mHand[1].mStick[0]), fabsf(rig.mHand[1].mStick[1]))) > 0.35f;
+    const bool hits = c.mOn && PointAt(c.mAim, &u, &v, &hit);
+    // On the map both are at work at once: the stick moves it, the hand points at a place. And a pulled trigger drags on.
+    if (pushed && !sDown && !press && !MovesMap())
+    {
+        if (!sAsleep)
+        {
+            port_PointMouse(0.5f, 0.999f, true, 0, 0.0f); // off the rows and the buttons: none stays lit
+        }
+        sAsleep = true;
+        sAwakeFrom = now + 200;
+        sSleepU = u;
+        sSleepV = v;
+    }
+    else if (sAsleep && now > sAwakeFrom)
+    {
+        const float du = u - sSleepU, dv = v - sSleepV;
+        sAsleep = hits && du * du + dv * dv < 0.045f * 0.045f;
+    }
+    if (sAsleep)
+    {
+        sOn = sDown = false; // the trigger takes the chosen row meanwhile, as A does (PortVRPlay::Button)
+        sToldU = -1.0f;
+        SetPointer(false, {}, {}, false);
+        return;
+    }
+    sOn = hits;
     if (!sOn)
     {
         if (sDown)
@@ -502,10 +535,7 @@ void Point(const Rig& rig)
         press = 0; // it ends the movie (PortVRPlay::Button): the page after it is not clicked as well
     }
     sDown = press > 0 || (sDown && press == 0);
-    // Its stick moves long pages. The map takes the right one itself.
-    const float stick = c.mStick[1];
-    const float wheel = fabsf(stick) > 0.35f && !(sHand == 1 && PortMenu::OnMap()) && sHand == 1 ? stick * 9.0f * dt : 0.0f;
-    port_PointMouse(sU, sV, moved, press, wheel);
+    port_PointMouse(sU, sV, moved, press, 0.0f);
     if (press > 0)
     {
         Buzz(sHand, 0.4f, 0.02f);
@@ -529,6 +559,11 @@ void Open()
 bool Shown()
 {
     return sShown && Running();
+}
+
+bool MovesMap()
+{
+    return PortMenu::OnMap() && !Shown();
 }
 
 bool ComeHome()

@@ -73,6 +73,7 @@ namespace
     X(xrCreateActionSet)                                                                                               \
     X(xrCreateAction)                                                                                                  \
     X(xrSuggestInteractionProfileBindings)                                                                             \
+    X(xrGetCurrentInteractionProfile)                                                                                  \
     X(xrAttachSessionActionSets)                                                                                       \
     X(xrCreateActionSpace)                                                                                             \
     X(xrSyncActions)                                                                                                   \
@@ -2275,6 +2276,49 @@ bool PointAt(const Pose& aim, float* pU, float* pV, Vec* pHit)
     *pV = 0.5f - hit.y / (wide * sShape);
     *pHit = Add(sheet.mAt, Turn(sheet.mTurn, hit));
     return *pU >= 0.0f && *pU <= 1.0f && *pV >= 0.0f && *pV <= 1.0f;
+}
+
+int ControllerKind()
+{
+    if (const char* pFake = getenv("REG2_VR_FAKE_PAD")) // the test's: 0..3
+    {
+        return atoi(pFake) & 3;
+    }
+    static int sKind;
+    static Uint64 sAsked;
+    const Uint64 now = SDL_GetTicks();
+    if (Fake() || sSession == XR_NULL_HANDLE || (sAsked && now < sAsked + 1000))
+    {
+        return sKind;
+    }
+    sAsked = now;
+    static const struct
+    {
+        const char* mPath;
+        int mKind;
+    } kProfiles[] = {{"/interaction_profiles/oculus/touch_controller", 0},
+                     {"/interaction_profiles/meta/touch_controller_plus", 0},
+                     {"/interaction_profiles/valve/index_controller", 1},
+                     {"/interaction_profiles/microsoft/motion_controller", 2},
+                     {"/interaction_profiles/htc/vive_controller", 3}};
+    for (int hand = 0; hand < 2; hand++)
+    {
+        XrInteractionProfileState state = {XR_TYPE_INTERACTION_PROFILE_STATE};
+        if (XR_FAILED(xr.xrGetCurrentInteractionProfile(sSession, sHandPath[hand], &state)) || state.interactionProfile == XR_NULL_PATH)
+        {
+            continue;
+        }
+        for (const auto& profile : kProfiles)
+        {
+            XrPath path = XR_NULL_PATH;
+            if (XR_SUCCEEDED(xr.xrStringToPath(sInstance, profile.mPath, &path)) && path == state.interactionProfile)
+            {
+                sKind = profile.mKind;
+                return sKind;
+            }
+        }
+    }
+    return sKind;
 }
 
 void SetPointer(bool on, const Vec& from, const Vec& to, bool pressed)

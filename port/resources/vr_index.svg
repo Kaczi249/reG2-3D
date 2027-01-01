@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="930" viewBox="0 0 100 93">
+<rect x="24.70" y="1.00" width="7.60" height="11.00" rx="3.80" ry="3.80" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="28.50" y="4.96" font-family="Noto Sans" font-weight="800" font-size="2.6" fill="#DCE3EC" text-anchor="middle" dominant-baseline="central">LT</text>
+<path d="M 9.30,25.20 C 6.00,24.00 4.00,20.40 2.40,21.40 C 0.80,26.00 0.60,46.00 1.80,57.00 C 3.40,76.00 12.00,92.40 30.00,92.40 C 34.60,92.40 36.40,87.40 32.00,86.60 C 17.00,85.00 8.00,72.00 5.60,55.00 C 4.60,46.00 5.20,39.00 8.70,37.00 Z" fill="rgba(255,255,255,0.075)"/>
+<path d="M 9.30,25.20 C 6.00,24.00 4.00,20.40 2.40,21.40 C 0.80,26.00 0.60,46.00 1.80,57.00 C 3.40,76.00 12.00,92.40 30.00,92.40 C 34.60,92.40 36.40,87.40 32.00,86.60 C 17.00,85.00 8.00,72.00 5.60,55.00 C 4.60,46.00 5.20,39.00 8.70,37.00" fill="none" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 12.80,44.40 C 13.60,57.00 15.80,69.00 18.50,80.90 M 30.90,86.20 C 32.00,73.00 34.00,58.00 37.00,46.40" fill="none" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 12.80,44.40 C 13.60,57.00 15.80,69.00 18.50,80.90 L 30.90,86.20 C 32.00,73.00 34.00,58.00 37.00,46.40 C 30.00,51.00 19.20,50.80 12.80,44.40 Z" fill="rgba(255,255,255,0.075)"/>
+<circle cx="26.00" cy="32.00" r="18.00" fill="rgba(255,255,255,0.075)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="16.20" cy="29.60" r="5.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="16.20" cy="29.60" r="3.80" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<rect x="23.10" y="24.00" width="7.80" height="15.40" rx="3.90" ry="3.90" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="37.40" cy="26.40" r="3.00" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="37.40" y="26.50" font-family="Noto Sans" font-weight="800" font-size="4.5" fill="#F0625D" text-anchor="middle" dominant-baseline="central">B</text>
+<circle cx="35.80" cy="36.60" r="3.00" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="35.80" y="36.70" font-family="Noto Sans" font-weight="800" font-size="4.5" fill="#5BCB77" text-anchor="middle" dominant-baseline="central">A</text>
+<circle cx="27.00" cy="44.20" r="1.50" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.6400000000000001"/>
+<rect x="67.70" y="1.00" width="7.60" height="11.00" rx="3.80" ry="3.80" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="71.50" y="4.96" font-family="Noto Sans" font-weight="800" font-size="2.6" fill="#DCE3EC" text-anchor="middle" dominant-baseline="central">RT</text>
+<path d="M 90.70,25.20 C 94.00,24.00 96.00,20.40 97.60,21.40 C 99.20,26.00 99.40,46.00 98.20,57.00 C 96.60,76.00 88.00,92.40 70.00,92.40 C 65.40,92.40 63.60,87.40 68.00,86.60 C 83.00,85.00 92.00,72.00 94.40,55.00 C 95.40,46.00 94.80,39.00 91.30,37.00 Z" fill="rgba(255,255,255,0.075)"/>
+<path d="M 90.70,25.20 C 94.00,24.00 96.00,20.40 97.60,21.40 C 99.20,26.00 99.40,46.00 98.20,57.00 C 96.60,76.00 88.00,92.40 70.00,92.40 C 65.40,92.40 63.60,87.40 68.00,86.60 C 83.00,85.00 92.00,72.00 94.40,55.00 C 95.40,46.00 94.80,39.00 91.30,37.00" fill="none" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 87.20,44.40 C 86.40,57.00 84.20,69.00 81.50,80.90 M 69.10,86.20 C 68.00,73.00 66.00,58.00 63.00,46.40" fill="none" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 87.20,44.40 C 86.40,57.00 84.20,69.00 81.50,80.90 L 69.10,86.20 C 68.00,73.00 66.00,58.00 63.00,46.40 C 70.00,51.00 80.80,50.80 87.20,44.40 Z" fill="rgba(255,255,255,0.075)"/>
+<circle cx="74.00" cy="32.00" r="18.00" fill="rgba(255,255,255,0.075)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="83.80" cy="29.60" r="5.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="83.80" cy="29.60" r="3.80" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<rect x="69.10" y="24.00" width="7.80" height="15.40" rx="3.90" ry="3.90" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="62.60" cy="26.40" r="3.00" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="62.60" y="26.50" font-family="Noto Sans" font-weight="800" font-size="4.5" fill="#F0625D" text-anchor="middle" dominant-baseline="central">B</text>
+<circle cx="64.20" cy="36.60" r="3.00" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="64.20" y="36.70" font-family="Noto Sans" font-weight="800" font-size="4.5" fill="#5BCB77" text-anchor="middle" dominant-baseline="central">A</text>
+<circle cx="73.00" cy="44.20" r="1.50" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.6400000000000001"/>
+</svg>

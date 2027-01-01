@@ -11,6 +11,7 @@
 #include "minimap.hpp" // reG2-3D (turn 843): the brief's band, which the stamina bar stands above
 #include "settings.hpp"
 #include "twin_stick.hpp"
+#include "../vr/vr_play.hpp"  // reG2-3D (turn 1181)
 #include "../3D/frame3d.hpp" // reG2-3D (turn 1050): is the player a 3D body or a sprite
 #include "saves.hpp"
 #include "step_input.hpp"
@@ -159,7 +160,8 @@ u32 LiveInputs(u32 controls)
     {
         extras |= PortSettings::Sprint() && SprintHeld() ? kSprintInput : 0;
         extras |= PortSettings::JumpAssist() ? kJumpAssistInput : 0;
-        extras |= PortSettings::ModernHandling() ? kModernInput : 0;
+        // reG2-3D (turn 1181): and always by the steering wheel in the headset, whatever VEHICLE HANDLING says
+        extras |= PortSettings::ModernHandling() || PortVRPlay::WheelDrives() ? kModernInput : 0;
     }
     return extras;
 }

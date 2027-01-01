@@ -112,6 +112,9 @@ bool Control(int control);
 bool Drive(float* pForward, float* pBackward, float* pSteer);
 // The player's hands on the wheel steer this car now: the ORIGINAL handling keeps its smallest turns (CarPhysics.cpp.patch).
 bool SteersFinely(const Car* pCar);
+// reG2-3D (turn 1181): the player drives by the steering wheel in the hands: such a car always has the MODERN handling
+// (PortPlayExtras::LiveInputs). Until the stick steers it, or the player gets out.
+bool WheelDrives();
 
 // The whole quarters of a degree in an angle of `raw` 1/16384 radians, with what was left over the last time. One count for
 // each `of`: 0 the turn of the car, 1 its front wheels, 2 its rear ones.
@@ -214,6 +217,7 @@ inline float Axis(int) { return 0.0f; }
 inline bool Control(int) { return false; }
 inline bool Drive(float*, float*, float*) { return false; }
 inline bool SteersFinely(const Car*) { return false; }
+inline bool WheelDrives() { return false; }
 inline int WholeTurn(int, int raw) { return raw / 71; }
 inline float TurnLeft() { return 0.0f; }
 inline void Rumble(float, float, int) {}

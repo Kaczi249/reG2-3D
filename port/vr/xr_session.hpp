@@ -96,6 +96,9 @@ void SetMenu(bool open);
 bool PointAt(const Pose& aim, float* pU, float* pV, Vec* pHit);
 // The beam from a hand to the place it points at.
 void SetPointer(bool on, const Vec& from, const Vec& to, bool pressed);
+// The controllers in the hands, for their picture: 0 the Quest's and the Rift's, 1 the Index's, 2 Windows Mixed Reality's,
+// 3 the Vive's. 0 while the headset has not said.
+int ControllerKind();
 
 // The panels over the wrists, each kWristWide x kWristTall pixels: where one hangs (its -z away from the player), how
 // wide it is (metres) and how far it is open (0..1).
@@ -162,6 +165,7 @@ inline void SetMood(float, float, float, float) {}
 inline void SetMenu(bool) {}
 inline bool PointAt(const Pose&, float*, float*, Vec*) { return false; }
 inline void SetPointer(bool, const Vec&, const Vec&, bool) {}
+inline int ControllerKind() { return 0; }
 inline void SetWrist(int, const Pose&, float, float) {}
 inline void SetTag(const Pose&, float, float) {}
 inline bool WristOpen(int) { return false; }

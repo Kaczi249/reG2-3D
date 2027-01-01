@@ -6,6 +6,8 @@
 # port/src/pad_layout.cpp draws its labels in (its anchors are the same numbers). Needs rsvg-convert (librsvg), at the
 # time the pictures are rebuilt only:
 #     python3 port/resources/pad_pics.py
+# reG2-3D (turn 1183): and the headsets' controllers in the same line (vr_touch.png, vr_index.png, vr_wmr.png,
+# vr_vive.png), a left and a right one side by side in a 100 x 93 box: draw_vr.
 import io
 import os
 import subprocess
@@ -59,10 +61,10 @@ class Svg:
         self.add('<text x="%.2f" y="%.2f" font-family="Noto Sans" font-weight="%d" font-size="%s" fill="%s" '
                  'text-anchor="middle" dominant-baseline="central">%s</text>' % (x, y, weight, size, fill, esc(text)))
 
-    def render(self):
+    def render(self, box_h=BOX_H):
         return ('<?xml version="1.0" encoding="UTF-8"?>\n'
                 '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %1.0f %2.0f">\n%s\n</svg>\n'
-                % (WIDTH, round(WIDTH * BOX_H / BOX_W), BOX_W, BOX_H, "\n".join(self.body)))
+                % (WIDTH, round(WIDTH * box_h / BOX_W), BOX_W, box_h, "\n".join(self.body)))
 
 
 # The one body outline (the 100 x 87 design box, x right, y down): the Xbox pad's flat top with rounded shoulders,
@@ -210,8 +212,135 @@ def draw_pad(style):
     return s
 
 
+# reG2-3D (turn 1183): the headsets' controllers. Each is drawn as the left hand's, x from its own middle with the outer
+# side negative, and the right hand's is its mirror image. port/src/pad_layout.cpp's kVrAt carries the same numbers.
+VR_BOX_H = 93.0
+VR_MIDDLE = 26.0  # the left one's middle; the right one's is at 100 less this
+
+
+class Hand:
+    def __init__(self, svg, right):
+        self.s, self.right = svg, right
+
+    def x(self, x):
+        return 100.0 - VR_MIDDLE - x if self.right else VR_MIDDLE + x
+
+    def shape(self, d, fill="none", stroke=STROKE, sw=SW):
+        # d: path commands and "x,y" pairs, all absolute
+        out = []
+        for part in d.split():
+            if "," in part:
+                x, y = part.split(",")
+                part = "%.2f,%.2f" % (self.x(float(x)), float(y))
+            out.append(part)
+        self.s.path(" ".join(out), fill, stroke, sw)
+
+    def body(self, d, close=None):
+        # `close` ends the fill where another part covers the edge, which gets no line of its own there
+        if close:
+            self.shape(d + " " + close, BODY_FILL, None)
+        self.shape(d, "none" if close else BODY_FILL)
+
+    def button(self, x, y, r, text=None, colour=STROKE):
+        self.s.circle(self.x(x), y, r, WELL)
+        if text:
+            self.s.text(self.x(x), y + 0.1, text, r * 1.5, colour)
+
+    def stick(self, x, y, base=5.6, cap=4.1):
+        self.s.circle(self.x(x), y, base, WELL)
+        self.s.circle(self.x(x), y, cap, WELL)
+
+    def menu(self, x, y, r=2.2):
+        self.s.circle(self.x(x), y, r, WELL)
+        for k in (-0.75, 0.0, 0.75):
+            self.s.line(self.x(x) - 1.0, y + k, self.x(x) + 1.0, y + k, SW * 0.75)
+
+    def pill(self, x, y, w, h, text=None):
+        self.s.rect(self.x(x) - w / 2, y - h / 2, w, h, min(w, h) / 2, WELL)
+        if text:
+            self.s.text(self.x(x), y - (h * 0.14 if h > w else 0), text, 2.6)
+
+
+def draw_vr(kind):
+    s = Svg()
+    for right in (False, True):
+        h = Hand(s, right)
+        side = "R" if right else "L"
+        low, high = ("A", "B") if right else ("X", "Y")
+        cols = {"A": "#5BCB77", "B": "#F0625D", "X": "#4C8DEB", "Y": "#F1C74A"}
+        if kind == "touch":
+            h.pill(2.5, 6.5, 7.6, 11.0, side + "T")
+            h.pill(4.0, 65.0, 5.2, 14.0)
+            # the grip, then the round face over its top
+            h.body("M -18.6,46.6 C -18.9,55.0 -19.2,62.0 -18.4,72.0 C -17.6,84.0 -15.4,92.4 -9.6,92.4 "
+                   "C -3.4,92.4 -0.6,84.0 0.2,74.0 C 0.7,67.0 1.0,62.0 2.0,56.9", "C -6.8,57.3 -14.4,53.2 -18.6,46.6 Z")
+            s.circle(h.x(0), 35.4, 21.5, BODY_FILL)
+            h.stick(-9.6, 31.0)
+            h.button(6.2, 27.6, 3.4, high, cols[high])
+            h.button(1.0, 38.8, 3.4, low, cols[low])
+            if right:
+                s.circle(h.x(-11.8), 43.8, 2.2, WELL)
+                s.circle(h.x(-11.8), 43.8, 0.9, "none", STROKE, SW * 0.7)
+            else:
+                h.menu(-11.8, 43.8)
+        elif kind == "index":
+            h.pill(2.5, 6.5, 7.6, 11.0, side + "T")
+            # the strap round the hand, the grip and the face
+            h.body("M -16.7,25.2 C -20.0,24.0 -22.0,20.4 -23.6,21.4 C -25.2,26.0 -25.4,46.0 -24.2,57.0 C -22.6,76.0 -14.0,92.4 4.0,92.4 "
+                   "C 8.6,92.4 10.4,87.4 6.0,86.6 C -9.0,85.0 -18.0,72.0 -20.4,55.0 C -21.4,46.0 -20.8,39.0 -17.3,37.0", "Z")
+            h.shape("M -13.2,44.4 C -12.4,57.0 -10.2,69.0 -7.5,80.9 M 4.9,86.2 C 6.0,73.0 8.0,58.0 11.0,46.4")
+            h.shape("M -13.2,44.4 C -12.4,57.0 -10.2,69.0 -7.5,80.9 L 4.9,86.2 C 6.0,73.0 8.0,58.0 11.0,46.4 "
+                    "C 4.0,51.0 -6.8,50.8 -13.2,44.4 Z", BODY_FILL, None)
+            s.circle(h.x(0), 32.0, 18.0, BODY_FILL)
+            h.stick(-9.8, 29.6, 5.2, 3.8)
+            s.rect(h.x(1.0) - 3.9, 24.0, 7.8, 15.4, 3.9, WELL)
+            h.button(11.4, 26.4, 3.0, "B", cols["B"])
+            h.button(9.8, 36.6, 3.0, "A", cols["A"])
+            s.circle(h.x(1.0), 44.2, 1.5, WELL, STROKE, SW * 0.8)
+        elif kind == "wmr":
+            # the ring of lights and its opening, the trigger in it
+            s.add('<path fill-rule="evenodd" d="M %.2f,14.0 a 24,13.6 0 1 0 48,0 a 24,13.6 0 1 0 -48,0 Z M %.2f,15.4 a 18.6,9 0 1 0 37.2,0 a 18.6,9 0 1 0 -37.2,0 Z" '
+                  'fill="%s" stroke="%s" stroke-width="%s"/>' % (h.x(0) - 24, h.x(0) - 18.6, BODY_FILL, STROKE, SW))
+            h.pill(-3.5, 15.4, 7.6, 11.0, side + "T")
+            h.pill(5.0, 66.0, 5.2, 12.0)
+            h.body("M -16.6,46.0 C -16.6,58.0 -16.4,72.0 -15.6,86.0 C -15.4,90.6 -13.6,92.2 -7.0,92.2 C -0.4,92.2 1.4,90.6 1.6,86.0 "
+                   "C 2.0,74.0 2.0,64.0 2.0,54.0", "C -4.0,53.4 -12.0,51.4 -16.6,46.0 Z")
+            h.body("M -6.4,29.4 C 0.0,29.2 9.0,31.0 12.4,33.0 C 18.6,36.6 19.4,45.6 15.0,50.6 C 12.6,53.4 9.0,54.4 5.0,54.2 "
+                   "C -2.0,53.8 -9.0,52.4 -13.0,49.8 C -19.4,45.4 -19.2,35.4 -13.6,31.4 C -11.6,30.0 -9.0,29.4 -6.4,29.4 Z")
+            s.circle(h.x(-8.0), 39.8, 7.4, WELL)
+            s.circle(h.x(-8.0), 39.8, 0.6, STROKE, STROKE, 0.1)
+            h.stick(9.0, 42.2, 5.6, 4.1)
+            h.menu(0.8, 48.6, 2.0)
+            s.circle(h.x(-8.0), 57.6, 2.0, WELL, STROKE, SW * 0.8)
+        else:
+            # the ring's head and the long handle
+            s.add('<path fill-rule="evenodd" d="%s M %.2f,15.0 a 8.6,8.6 0 1 0 17.2,0 a 8.6,8.6 0 1 0 -17.2,0 Z" fill="%s" stroke="%s" '
+                  'stroke-width="%s" stroke-linejoin="round"/>'
+                  % ("M %(a).2f,1.0 C %(b).2f,1.0 %(c).2f,2.6 %(d).2f,8.0 L %(e).2f,12.4 C %(f).2f,14.0 %(f).2f,16.0 %(e).2f,19.6 "
+                     "C %(g).2f,23.6 %(h).2f,23.6 %(i).2f,24.8 C %(j).2f,26.8 %(j).2f,30.0 %(j).2f,33.0 C %(j).2f,52.0 %(k).2f,70.0 %(l).2f,84.0 "
+                     "C %(m).2f,90.0 %(n).2f,92.4 %(a).2f,92.4 C %(N).2f,92.4 %(M).2f,90.0 %(L).2f,84.0 C %(K).2f,70.0 %(J).2f,52.0 %(J).2f,33.0 "
+                     "C %(J).2f,30.0 %(J).2f,26.8 %(I).2f,24.8 C %(H).2f,23.6 %(G).2f,23.6 %(E).2f,19.6 C %(F).2f,16.0 %(F).2f,14.0 %(E).2f,12.4 "
+                     "L %(D).2f,8.0 C %(C).2f,2.6 %(B).2f,1.0 %(a).2f,1.0 Z"
+                     % dict([("a", h.x(0))] + [(k, h.x(v)) for k, v in
+                            zip("bcdefghijklmn", (-6.0, -9.6, -12.6, -22.0, -24.0, -19.6, -17.0, -13.6, -11.0, -8.6, -7.6, -7.0, -4.4))]
+                            + [(k.upper(), h.x(-v)) for k, v in
+                               zip("bcdefghijklmn", (-6.0, -9.6, -12.6, -22.0, -24.0, -19.6, -17.0, -13.6, -11.0, -8.6, -7.6, -7.0, -4.4))]),
+                     h.x(0) - 8.6, BODY_FILL, STROKE, SW))
+            h.menu(0.0, 30.4, 2.2)
+            s.circle(h.x(0), 43.6, 8.6, WELL)
+            s.circle(h.x(0), 43.6, 0.6, STROKE, STROKE, 0.1)
+            s.circle(h.x(0), 57.6, 2.0, WELL, STROKE, SW * 0.8)
+            h.pill(14.6, 47.0, 6.4, 10.0, side + "T")
+            h.pill(11.6, 66.0, 3.4, 11.0)
+            h.pill(-11.6, 66.0, 3.4, 11.0)
+    return s
+
+
 def render_pad(name, style):
-    svg = draw_pad(style).render()
+    write(name, draw_pad(style).render())
+
+
+def write(name, svg):
     svg_path = os.path.join(HERE, name + ".svg")
     with open(svg_path, "w", encoding="utf-8") as f:
         f.write(svg)
@@ -226,6 +355,8 @@ def main():
     render_pad("pad_xbox", "xbox")
     render_pad("pad_playstation", "playstation")
     render_pad("pad_nintendo", "nintendo")
+    for kind in ("touch", "index", "wmr", "vive"):
+        write("vr_" + kind, draw_vr(kind).render(VR_BOX_H))
     return 0
 
 

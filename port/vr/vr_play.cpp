@@ -114,6 +114,7 @@ SteeringWheel sSteer;
 SteerFeel sFeel;
 float sWheels;           // what the front wheels get of the steering wheel, -1 (right) .. 1 (left)
 bool sByWheel;           // the wheel steers, else the stick
+bool sWheelDrive;        // the wheel was the last to steer this car: WheelDrives
 struct Still
 {
     Vec mHub, mAxis, mUp, mRight;
@@ -1230,7 +1231,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     if (sDbg && (sTold += scene.mDt) > 1.0f)
     {
         sTold = 0.0f;
-        printf("[vr] steer angle %.3f share %.3f out %.3f wheels %.3f\n", sSteer.Angle(), sSteer.Steer(), sFeel.Now(), sWheels);
+        printf("[vr] steer angle %.3f share %.3f out %.3f wheels %.3f, by the wheel %d, modern %d\n", sSteer.Angle(), sSteer.Steer(), sFeel.Now(), sWheels, sWheelDrive, PortDriving::Modern());
         const Vec gun = FromLevel(Of(sCabin.mTrigger));
         printf("[vr] wheel at %.3f %.3f %.3f axis %.2f %.2f %.2f radius %.3f held %d %d ease %.2f %.2f on %d, trigger %d at %.3f %.3f %.3f held %d\n", hub.x, hub.y, hub.z, axis.x,
                axis.y, axis.z, radius, sSteer.Held(0), sSteer.Held(1), sRimEase[0], sRimEase[1], pBody->mHand[1].mOn, sCabin.mHasTrigger, gun.x, gun.y, gun.z, sAtGun);
@@ -1525,6 +1526,19 @@ void PlacePie(float dt)
 void Steer(const Scene& scene)
 {
     sByWheel = scene.mInCar && sView == kViewEyes && (sSteer.AnyHeld() || fabsf(sSteer.Angle()) > 0.05f || (sDbg && getenv("REG2_VR_FAKE_WHEEL")));
+    // Hands that let go on a straight have not given the wheel up: the stick has to steer, or he gets out.
+    if (!scene.mInCar || sView != kViewEyes || PortSettings::VrSteer())
+    {
+        sWheelDrive = false;
+    }
+    else if (sByWheel)
+    {
+        sWheelDrive = true;
+    }
+    else if (fabsf(sRig.mHand[0].mStick[0]) > 0.3f)
+    {
+        sWheelDrive = false;
+    }
     if (!sByWheel)
     {
         sFeel.Reset();
@@ -2666,6 +2680,26 @@ float Axis(int axis)
         right[1] = fmaxf(fminf(off.y / 0.10f, 1.0f), -1.0f);
     }
     float walk[2] = {pLeft[0], pLeft[1]};
+    if (menu && !PortVRMenu::MovesMap())
+    {
+        // reG2-3D (turn 1182): either stick goes through a menu, one way at a time: a push up or down that leans aside
+        // changes no value on its way.
+        const float* pMost = fmaxf(fabsf(right[0]), fabsf(right[1])) > fmaxf(fabsf(pLeft[0]), fabsf(pLeft[1])) ? right : pLeft;
+        const bool up = fabsf(pMost[1]) >= fabsf(pMost[0]);
+        walk[0] = up ? 0.0f : pMost[0];
+        walk[1] = up ? pMost[1] : 0.0f;
+        // Held up or down it goes on by itself, nine rows a second, as the menus take a press and not a hold.
+        static Uint64 sSince;
+        static int sWay;
+        const Uint64 now = SDL_GetTicks();
+        const int way = fabsf(walk[1]) > 0.5f ? (walk[1] > 0.0f ? 1 : -1) : 0;
+        sSince = way != sWay ? now : sSince;
+        sWay = way;
+        if (way && now > sSince + 400 && (now - sSince - 400) % 110 < 45)
+        {
+            walk[1] = 0.0f;
+        }
+    }
     if (!menu && !sInCar && (sRoomPush.x != 0.0f || sRoomPush.y != 0.0f))
     {
         // His steps about the room (RoomWalk), as the stick would say them: against the way it walks by (WalkYaw).
@@ -2824,6 +2858,11 @@ bool SteersFinely(const Car* pCar)
     }
     const Player* p = Local();
     return p && p->mPlayerPed && p->mPlayerPed->get_car() == pCar;
+}
+
+bool WheelDrives()
+{
+    return sWheelDrive && sInCar && Playing();
 }
 
 namespace

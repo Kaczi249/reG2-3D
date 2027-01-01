@@ -27,6 +27,7 @@ int port_PadKind();
 int port_FacePedalCode(int control); // reG2-3D: a control's button in a car with PEDALS on FACE BUTTONS
 // port/renderer/gbh_api.cpp: slot -1 draws untextured triangles (the leader lines), 13..15 the pad pictures.
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
+void port_DrawPictureVersioned(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 #endif
 
 namespace PortPadLayout
@@ -410,99 +411,269 @@ s32 PictureKind()
 #if defined(REG2_VR)
 namespace
 {
-// reG2-3D (PLAN-VR, turn 1104): the headset's two controllers, as the Quest 3's have their buttons, in place of the pad's
-// picture: a column for each hand.
-void DrawHeadset(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
+// reG2-3D (PLAN-VR, turn 1183): the headset's two controllers in the pads' own line (port/resources/vr_*.png, pad_pics.py's
+// draw_vr), with what each control does beside them.
+const unsigned char kVrTouchPng[] = {
+#embed "../resources/vr_touch.png"
+};
+const unsigned char kVrIndexPng[] = {
+#embed "../resources/vr_index.png"
+};
+const unsigned char kVrWmrPng[] = {
+#embed "../resources/vr_wmr.png"
+};
+const unsigned char kVrVivePng[] = {
+#embed "../resources/vr_vive.png"
+};
+const s32 kVrKinds = 4, kVrSlot = 19;
+const f32 kVrBoxW = 100.0f, kVrBoxH = 93.0f, kVrMiddle = 26.0f;
+
+enum VrControl
 {
-    struct Row
+    kVrTrigger,
+    kVrStick,
+    kVrPrimary,   // X or A
+    kVrSecondary, // Y or B
+    kVrMenuButton,
+    kVrSqueeze,
+    kVrControls
+};
+// Where a control's line ends, from the left hand's middle, the outer side negative (the right hand's is its mirror image),
+// and the controls from the top label to the last: an order whose lines go round the other controls.
+struct VrPlace
+{
+    VrControl mControl;
+    f32 mX, mY;
+};
+const VrPlace kVrAt[kVrKinds][kVrControls] = {
+    {{kVrTrigger, 2.5f, 9.4f}, {kVrSecondary, 4.0f, 24.9f}, {kVrStick, -15.2f, 31.0f}, {kVrPrimary, -2.4f, 38.8f}, {kVrMenuButton, -14.0f, 43.8f}, {kVrSqueeze, 4.0f, 65.0f}},
+    {{kVrTrigger, 2.5f, 9.4f}, {kVrSecondary, 9.2f, 24.3f}, {kVrStick, -15.0f, 29.6f}, {kVrMenuButton, -2.6f, 36.6f}, {kVrPrimary, 8.4f, 39.3f}, {kVrSqueeze, -1.5f, 62.0f}},
+    {{kVrTrigger, -3.5f, 18.4f}, {kVrStick, 6.6f, 37.2f}, {kVrPrimary, -15.4f, 39.8f}, {kVrSecondary, -1.2f, 48.8f}, {kVrMenuButton, -1.2f, 48.8f}, {kVrSqueeze, 5.0f, 66.0f}},
+    {{kVrSecondary, -2.2f, 30.4f}, {kVrMenuButton, -2.2f, 30.4f}, {kVrStick, -8.6f, 43.6f}, {kVrTrigger, 14.6f, 50.4f}, {kVrSqueeze, -11.6f, 66.0f}, {kVrPrimary, 0.0f, 0.0f}}};
+// Whether this hand's controller has the control (xr_session.cpp's bindings).
+bool VrHas(s32 kind, s32 hand, VrControl control)
+{
+    const bool oneMenu = kind >= 2; // the menu button is the menu's on the left hand and B on the right one
+    switch (control)
     {
-        const wchar_t* mButton;
-        const wchar_t* mFoot[2]; // what it does, and what else
-        const wchar_t* mCar[2];
-    };
-    static const s32 kRows = 7;
-    // From the eyes (VR VIEW).
-    static const Row kHands[2][kRows] = {{{L"STICK", {L"MOVE", NULL}, {L"STEER", NULL}},
-                                          {L"L3", {L"SPRINT", L"TAUNT"}, {L"RADIO DIAL", NULL}},
-                                          {L"TRIGGER", {L"AIM", NULL}, {L"BRAKE", NULL}},
-                                          {L"GRIP", {L"GRAB", L"RELOAD"}, {L"STEERING WHEEL", NULL}},
-                                          {L"X", {L"DRAW OR PUT AWAY", L"HOLD: PAUSE"}, {L"NEXT STATION", L"HOLD: PAUSE"}},
-                                          {L"Y", {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}},
-                                          {L"MENU", {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}, {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}}},
-                                         {{L"STICK", {L"TURN", L"NEXT WEAPON"}, {L"NEXT STATION", L"NEXT WEAPON"}},
-                                          {L"R3", {L"WEAPON WHEEL", NULL}, {L"HORN", NULL}},
-                                          {L"TRIGGER", {L"ATTACK", NULL}, {L"GAS", NULL}},
-                                          {L"GRIP", {L"DRAW OR PUT AWAY", L"GRAB"}, {L"STEERING WHEEL", L"HANDBRAKE"}},
-                                          {L"A", {L"JUMP", NULL}, {L"ATTACK", NULL}},
-                                          {L"B", {L"RELOAD", NULL}, {L"HANDBRAKE", NULL}},
-                                          {L"GRENADE", {L"HOLD, SWING, LET GO", NULL}, {NULL, NULL}}}};
-    // Seen from outside: behind the back, and from above, where the right stick aims.
-    static const Row kOutside[2][kRows] = {{{L"STICK", {L"MOVE", NULL}, {L"STEER", NULL}},
-                                            {L"L3", {L"SPRINT", L"TAUNT"}, {L"RADIO DIAL", NULL}},
-                                            {L"TRIGGER", {L"AIM", NULL}, {L"BRAKE", NULL}},
-                                            {L"GRIP", {L"PREVIOUS WEAPON", NULL}, {L"PREVIOUS WEAPON", NULL}},
-                                            {L"X", {L"DRAW OR PUT AWAY", L"HOLD: PAUSE"}, {L"NEXT STATION", L"HOLD: PAUSE"}},
-                                            {L"Y", {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}},
-                                            {L"MENU", {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}, {L"PAUSE, HOLD: CENTRE THE VIEW", NULL}}},
-                                           {{L"STICK", {L"TURN", NULL}, {L"LOOK AROUND", NULL}},
-                                            {L"R3", {L"WEAPON WHEEL", NULL}, {L"HORN", NULL}},
-                                            {L"TRIGGER", {L"ATTACK", NULL}, {L"GAS", NULL}},
-                                            {L"GRIP", {L"NEXT WEAPON", NULL}, {L"NEXT WEAPON", NULL}},
-                                            {L"A", {L"JUMP", NULL}, {L"ATTACK", NULL}},
-                                            {L"B", {L"PUNCH", NULL}, {L"HANDBRAKE", NULL}}}};
-    static const Row kAimStick = {L"STICK", {L"AIM", NULL}, {L"AIM", NULL}};
-    const s32 view = PortSettings::VrView();
-    // The hands side by side, as large as the page has the room for: it is read on a screen two metres off.
-    const f32 step = fminf(42.0f, (areaBottom - areaTop) / static_cast<f32>(kRows + 1));
-    const f32 kColumn = 290.0f, kDoes = 88.0f;
-    wchar_t text[96];
-    const size_t room = sizeof(text) / sizeof(text[0]);
-    // A text on a row, made smaller where it is wider than its place.
-    const auto put = [&](const wchar_t* pText, f32 x, f32 y, f32 size, f32 most, bool small)
+        case kVrPrimary:
+            return kind != 3;
+        case kVrSecondary:
+            return !oneMenu || hand == 1;
+        case kVrMenuButton:
+            return hand == 0;
+        default:
+            return true;
+    }
+}
+
+struct VrDoes
+{
+    const wchar_t* mText[2]; // what it does, and what else
+    const wchar_t* mMore[2]; // the line under it: a stick pressed
+};
+struct VrRow
+{
+    VrDoes mFoot, mCar;
+};
+// What each control does, by VrControl, for the left and the right hand: from the eyes, and seen from outside (VR VIEW).
+const VrRow kVrRows[2][2][kVrControls] = {
+    {{{{{L"AIM"}, {}}, {{L"BRAKE"}, {}}},
+      {{{L"MOVE"}, {L"SPRINT", L"TAUNT"}}, {{L"STEER"}, {L"RADIO DIAL"}}},
+      {{{L"DRAW OR PUT AWAY", L"HOLD: PAUSE"}, {}}, {{L"NEXT STATION", L"HOLD: PAUSE"}, {}}},
+      {{{L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {}}, {{L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {}}},
+      {{{L"PAUSE, HOLD: CENTRE THE VIEW"}, {}}, {{L"PAUSE, HOLD: CENTRE THE VIEW"}, {}}},
+      {{{L"GRAB", L"RELOAD"}, {}}, {{L"STEERING WHEEL"}, {}}}},
+     {{{{L"ATTACK"}, {}}, {{L"GAS"}, {}}},
+      {{{L"TURN", L"NEXT WEAPON"}, {L"WEAPON WHEEL"}}, {{L"NEXT STATION", L"NEXT WEAPON"}, {L"HORN"}}},
+      {{{L"JUMP"}, {}}, {{L"ATTACK"}, {}}},
+      {{{L"RELOAD"}, {}}, {{L"HANDBRAKE"}, {}}},
+      {},
+      {{{L"DRAW OR PUT AWAY", L"GRAB"}, {}}, {{L"STEERING WHEEL", L"HANDBRAKE"}, {}}}}},
+    {{{{{L"AIM"}, {}}, {{L"BRAKE"}, {}}},
+      {{{L"MOVE"}, {L"SPRINT", L"TAUNT"}}, {{L"STEER"}, {L"RADIO DIAL"}}},
+      {{{L"DRAW OR PUT AWAY", L"HOLD: PAUSE"}, {}}, {{L"NEXT STATION", L"HOLD: PAUSE"}, {}}},
+      {{{L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {}}, {{L"ENTER OR EXIT", L"HOLD: NEXT VIEW"}, {}}},
+      {{{L"PAUSE, HOLD: CENTRE THE VIEW"}, {}}, {{L"PAUSE, HOLD: CENTRE THE VIEW"}, {}}},
+      {{{L"PREVIOUS WEAPON"}, {}}, {{L"PREVIOUS WEAPON"}, {}}}},
+     {{{{L"ATTACK"}, {}}, {{L"GAS"}, {}}},
+      {{{L"TURN"}, {L"WEAPON WHEEL"}}, {{L"LOOK AROUND"}, {L"HORN"}}},
+      {{{L"JUMP"}, {}}, {{L"ATTACK"}, {}}},
+      {{{L"PUNCH"}, {}}, {{L"HANDBRAKE"}, {}}},
+      {},
+      {{{L"NEXT WEAPON"}, {}}, {{L"NEXT WEAPON"}, {}}}}}};
+
+std::vector<u32> sVrPixels;
+s32 sVrWidth, sVrHeight, sVrLoaded = -1;
+bool LoadVr(s32 kind)
+{
+    if (sVrLoaded != kind)
     {
-        const f32 wide = PortMenu::ScreenRawText(pText, 0, 0, size, small, false);
-        const f32 fit = wide > most ? most / wide : 1.0f;
-        PortMenu::ScreenRawText(pText, left + x * scale, top + (y + 8.0f * size * (1.0f - fit)) * scale, scale * size * fit, small, true);
-    };
-    for (s32 hand = 0; hand < 2; hand++)
-    {
-        const f32 x = hand ? 326.0f : 24.0f;
-        put(PortSettings::Translate(hand ? L"RIGHT" : L"LEFT"), x, areaTop + step * 0.2f, 1.4f, kColumn, true);
-        for (s32 i = 0; i < kRows && (view ? kOutside : kHands)[hand][i].mButton; i++)
+        sVrLoaded = kind;
+        const unsigned char* const kPngs[kVrKinds] = {kVrTouchPng, kVrIndexPng, kVrWmrPng, kVrVivePng};
+        const size_t kSizes[kVrKinds] = {sizeof(kVrTouchPng), sizeof(kVrIndexPng), sizeof(kVrWmrPng), sizeof(kVrVivePng)};
+        if (!PortPng::Decode(kPngs[kind], kSizes[kind], &sVrPixels, &sVrWidth, &sVrHeight))
         {
-            const Row& row = view == 2 && hand && i == 0 ? kAimStick : (view ? kOutside : kHands)[hand][i];
-            const wchar_t* const* pDoes = sInCar ? row.mCar : row.mFoot;
-            const f32 y = areaTop + step * (static_cast<f32>(i) + 0.95f);
-            if (!pDoes[0])
-            {
-                continue; // nothing in a car
-            }
-            put(PortSettings::Translate(row.mButton), x, y, 1.0f, kDoes - 10.0f, false);
-            if (pDoes[1])
-            {
-                PortSettings::Format(text, room, L"%ls / %ls", PortSettings::Translate(pDoes[0]), PortSettings::Translate(pDoes[1]));
-            }
-            else
-            {
-                PortSettings::Format(text, room, L"%ls", PortSettings::Translate(pDoes[0]));
-            }
-            put(text, x + kDoes, y, 1.0f, kColumn - kDoes, false);
+            sVrPixels.clear();
         }
+    }
+    return !sVrPixels.empty();
+}
+
+// One or two of them, translated: "NEXT STATION / NEXT WEAPON".
+void VrText(const wchar_t* const pDoes[2], wchar_t* pOut, size_t size)
+{
+    if (pDoes[1])
+    {
+        PortSettings::Format(pOut, size, L"%ls / %ls", PortSettings::Translate(pDoes[0]), PortSettings::Translate(pDoes[1]));
+    }
+    else
+    {
+        PortSettings::Format(pOut, size, L"%ls", PortSettings::Translate(pDoes[0]));
     }
 }
 } // namespace
+
+void DrawVr(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
+{
+    const s32 kind = PortVR::ControllerKind();
+    if (!LoadVr(kind) || areaBottom - areaTop < 40.0f)
+    {
+        return;
+    }
+    const s32 view = PortSettings::VrView();
+    const f32 kNote = 20.0f; // the line under the picture
+    const f32 areaHeight = areaBottom - areaTop - kNote;
+    // The labels' columns are as wide as the picture leaves them; it is read on a screen two metres off.
+    const f32 ph = fminf(areaHeight, 232.0f), pw = ph * kVrBoxW / kVrBoxH, u = pw / kVrBoxW;
+    const f32 px = 320.0f - pw * 0.5f, py = areaTop + (areaHeight - ph) * 0.5f;
+    const f32 kEdge = 4.0f, kLine = 14.0f;
+    const f32 most = px - kEdge - kLine;
+    wchar_t text[128];
+    const size_t room = sizeof(text) / sizeof(text[0]);
+    // A text made smaller where it is wider than its place, its middle on y: to the left from x (-1), about it, to the right.
+    const auto put = [&](const wchar_t* pText, f32 x, f32 y, f32 size, f32 widest, s32 align, bool small)
+    {
+        const f32 plain = PortMenu::ScreenRawText(pText, 0, 0, size, small, false);
+        const f32 fit = plain > widest ? widest / plain : 1.0f;
+        const f32 at = align < 0 ? x : (align > 0 ? x - plain * fit : x - plain * fit * 0.5f);
+        PortMenu::ScreenRawText(pText, left + at * scale, top + (y - 8.0f * size * fit) * scale, scale * size * fit, small, true);
+        return plain * fit;
+    };
+    // A text cut in two at the space nearest its middle: the second half, NULL for a single word.
+    const auto split = [](wchar_t* pText) -> wchar_t*
+    {
+        const size_t length = wcslen(pText);
+        size_t best = 0;
+        for (size_t i = 1; i + 1 < length; i++)
+        {
+            const auto off = [&](size_t at) { return at * 2 > length ? at * 2 - length : length - at * 2; };
+            if (pText[i] == L' ' && (!best || off(i) < off(best)))
+            {
+                best = i;
+            }
+        }
+        if (!best)
+        {
+            return NULL;
+        }
+        pText[best] = 0;
+        return pText + best + 1;
+    };
+    const u32 kLineColour = 0xBEC8B48Cu, kDotColour = 0xFF8CE1F0u; // the pads' own
+    const f32 sx0 = left + px * scale, sy0 = top + py * scale, sx1 = left + (px + pw) * scale, sy1 = top + (py + ph) * scale;
+    const u32 white = 0xFFFFFFFFu;
+    const f32 xyuv[24] = {sx0, sy0, 0, 0, sx1, sy0, 1, 0, sx1, sy1, 1, 1, sx0, sy0, 0, 0, sx1, sy1, 1, 1, sx0, sy1, 0, 1};
+    const u32 colours[6] = {white, white, white, white, white, white};
+    port_DrawPictureVersioned(kVrSlot, sVrWidth, sVrHeight, sVrPixels.data(), static_cast<u32>(kind), xyuv, colours, 6, false);
+    for (s32 hand = 0; hand < 2; hand++)
+    {
+        const auto doesOf = [&](VrControl control) -> VrDoes
+        {
+            // MOVE STICK changes the two sticks over.
+            const s32 of = control == kVrStick && PortSettings::VrStickRight() ? 1 - hand : hand;
+            const VrRow& row = kVrRows[view != 0][of][control];
+            VrDoes does = sInCar ? row.mCar : row.mFoot;
+            if (control == kVrStick && of == 1 && view == 2)
+            {
+                does.mText[0] = L"AIM";
+            }
+            if (control == kVrSqueeze && sInCar && !view && PortSettings::VrSteer())
+            {
+                does.mText[0] = hand ? L"HANDBRAKE" : NULL; // STEERING WHEEL: BY STICK
+                does.mText[1] = NULL;
+            }
+            return does;
+        };
+        const VrPlace* places[kVrControls];
+        s32 n = 0;
+        for (const VrPlace& place : kVrAt[kind])
+        {
+            if (VrHas(kind, hand, place.mControl) && doesOf(place.mControl).mText[0])
+            {
+                places[n++] = &place;
+            }
+        }
+        const f32 step = fminf(44.0f, areaHeight / static_cast<f32>(n));
+        for (s32 i = 0; i < n; i++)
+        {
+            const VrDoes does = doesOf(places[i]->mControl);
+            const f32 y = areaTop + areaHeight * 0.5f + step * (static_cast<f32>(i) - static_cast<f32>(n - 1) * 0.5f);
+            const f32 x = hand ? 640.0f - kEdge : kEdge;
+            // The texts stand against the page's edge, so that the two columns read as one table: two things a control does
+            // one under the other where a line has no room for both, and what its press does below.
+            wchar_t lines[3][128];
+            s32 count = 0;
+            VrText(does.mText, lines[count++], room);
+            f32 size = 0.92f;
+            const bool tight = PortMenu::ScreenRawText(lines[0], 0, 0, size, false, false) > most * 1.05f;
+            if (tight && does.mText[1])
+            {
+                PortSettings::Format(lines[0], room, L"%ls", PortSettings::Translate(does.mText[0]));
+                PortSettings::Format(lines[count++], room, L"%ls", PortSettings::Translate(does.mText[1]));
+            }
+            else if (const wchar_t* pRest = tight ? split(lines[0]) : NULL)
+            {
+                PortSettings::Format(lines[count++], room, L"%ls", pRest);
+            }
+            if (does.mMore[0] && count < 3)
+            {
+                wchar_t what[96];
+                VrText(does.mMore, what, sizeof(what) / sizeof(what[0]));
+                PortSettings::Format(lines[count++], room, L"%ls: %ls", PortSettings::Translate(L"PRESS"), what);
+            }
+            size = count == 3 ? 0.78f : size;
+            const f32 apart = count == 3 ? 14.0f : 17.0f;
+            f32 wide = 0.0f;
+            for (s32 line = 0; line < count; line++)
+            {
+                wide = fmaxf(wide, put(lines[line], x, y + apart * (static_cast<f32>(line) - static_cast<f32>(count - 1) * 0.5f), size, most, hand ? 1 : -1, false));
+            }
+            const f32 ax = px + (hand ? kVrBoxW - kVrMiddle - places[i]->mX : kVrMiddle + places[i]->mX) * u, ay = py + places[i]->mY * u;
+            // Level to the column's end, then to the control: no line runs through the next label.
+            const f32 lx = hand ? x - wide - 4.0f : x + wide + 4.0f, bend = hand ? x - most - 4.0f : x + most + 4.0f;
+            LinePx(left + lx * scale, top + y * scale, left + bend * scale, top + y * scale, 0.9f * scale, kLineColour);
+            LinePx(left + bend * scale, top + y * scale, left + ax * scale, top + ay * scale, 0.9f * scale, kLineColour);
+            DotPx(left + ax * scale, top + ay * scale, 1.6f * scale, kDotColour);
+        }
+    }
+    // Under it: the view these are for, and a grenade's throw, which no button makes.
+    const wchar_t* pView = PortSettings::Translate(view == 0 ? L"FROM THE EYES" : (view == 1 ? L"BEHIND THE BACK" : L"FROM ABOVE"));
+    if (view == 0 && !sInCar)
+    {
+        PortSettings::Format(text, room, L"%ls     %ls - %ls", pView, PortSettings::Translate(L"GRENADE"), PortSettings::Translate(L"HOLD, SWING, LET GO"));
+    }
+    else
+    {
+        PortSettings::Format(text, room, L"%ls", pView);
+    }
+    put(text, 320.0f, areaBottom - kNote * 0.5f, 1.2f, 620.0f, 0, true);
+}
 #endif
 
 void Draw(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom)
 {
 #if defined(GTA2_PORT_SDL)
-#if defined(REG2_VR)
-    if (PortVR::Running()) // reG2-3D (PLAN-VR)
-    {
-        DrawHeadset(scale, left, top, areaTop, areaBottom);
-        return;
-    }
-#endif
     const s32 kind = PictureKind();
     if (!Load(kind) || areaBottom - areaTop < 40.0f)
     {

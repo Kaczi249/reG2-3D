@@ -4789,3 +4789,32 @@ A set is moved or made smaller until the windscreen's frame hides none of it (`i
 **Change.** The exe and the Android app have the badge of the original game's 32x32 icon (`Icon_1.ico`), traced as lines, with 3D under it in the game's large message font (`assets/fonts/bil_f6.ttf`). The 16-pixel size is drawn by hand. To make them again: `make_icon.py`, then `port/android/icons.py`.
 **Found.** A new `reg2.ico` did not reach an exe that was built before, as the resource compiler names no dependencies. `resources.rc` now depends on it.
 **Left.** The Linux packages and the welcome screen keep the reG2 logo.
+
+## Turn 1181 — By the steering wheel in the headset the handling is always MODERN
+
+- **Date:** 2027-01-01
+- **Area:** cars | input
+- **Files:** `port/vr/vr_play.cpp`, `port/src/playextras.cpp`, `port/src/settings.cpp`
+- **Verified:** hidden game with a pretended headset, VEHICLE HANDLING ORIGINAL: original in the car and with the gas alone, modern once the wheel turns and after it is let go, original again when the stick steers. With MODERN set it stays modern throughout. Not tried in a real headset.
+
+**Problem.** The user's remark: driving by hand with the wheel works much better with the MODERN handling, so it should always have it. Without the wheel the player's own setting should stay.
+**Fix.** `PortVRPlay::WheelDrives` is true from the first turn of the rim until the stick steers, the player gets out or the view changes. `LiveInputs` adds the MODERN bit of the step's inputs then, and the setting itself is not touched. The STEERING WHEEL help says so, in all languages.
+
+## Turn 1182 — The sticks and the beam no longer fight in the headset's menus
+
+- **Date:** 2027-01-01
+- **Area:** input | frontend
+- **Files:** `port/vr/vr_menu.cpp`, `port/vr/vr_play.cpp`
+- **Verified:** hidden game with a pretended headset, a hand shaking by 0.8 degrees on the options while the right stick is pushed six times: the old build stayed on one row from the third push to the sixth while the page scrolled, the new one moves one row each time. A held stick goes on to the end of the list, a push leaning aside changes no value, the map still moves with the right stick.
+
+**Problem.** The user's remark: in the headset's menus the stick and the pointer fight when a list is scrolled, and the options jump. The right stick turned the wheel, which moved the chosen row and the page, and the next shake of the hand chose the row that had come under the beam.
+**Fix.** They take turns: a push of a stick puts the beam away, a clear move of the hand brings it back. Either stick goes through a menu, one way at a time, and held up or down it goes on by itself.
+
+## Turn 1183 — Pictures of the headset's controllers with what each control does
+
+- **Date:** 2027-01-01
+- **Area:** frontend
+- **Files:** `port/resources/pad_pics.py`, `port/resources/vr_*.png`, `port/src/pad_layout.cpp`, `port/src/menu.cpp`, `port/src/menu_modern.inl`, `port/vr/xr_session.cpp`
+- **Verified:** the page looked at in a hidden game with a pretended headset: all four controllers, on foot and in a car, the three views, the sticks changed over, both menu styles, English and Polish. The detection of the controllers was not tried with a real headset.
+
+**Change.** In place of the two columns of text there are the controllers themselves, drawn in the same line as the pads of GAMEPAD LAYOUT: Quest and Rift, Index, Windows Mixed Reality and Vive, picked by what the headset reports. The new page VR CONTROLLERS is in the options as well. The text about throwing a grenade had no translation in seven languages; it has now.

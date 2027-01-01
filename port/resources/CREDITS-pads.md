@@ -8,3 +8,8 @@ only the button markings change (face letters or PlayStation shapes, the shoulde
 the PlayStation picture swaps the left stick and the d-pad. No third-party art, logos or brand names are used.
 Rebuild the pictures with `python3 port/resources/pad_pics.py` (needs rsvg-convert and Pillow, at the time the
 pictures are rebuilt only); the PNGs are embedded into the game with `#embed`.
+
+`vr_touch.png` (Meta Quest and Rift), `vr_index.png` (Valve Index), `vr_wmr.png` (Windows Mixed Reality) and
+`vr_vive.png` (HTC Vive) are the headsets' controllers in the same line, drawn by the same script: the left hand's
+and its mirror image in a 100 x 93 box. They are drawn by hand in `pad_pics.py`; the proportions were looked up on the
+WebXR input profiles' models (https://github.com/immersive-web/webxr-input-profiles, MIT), none of which is included.

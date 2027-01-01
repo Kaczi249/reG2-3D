@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="930" viewBox="0 0 100 93">
+<path fill-rule="evenodd" d="M 26.00,1.0 C 20.00,1.0 16.40,2.6 13.40,8.0 L 4.00,12.4 C 2.00,14.0 2.00,16.0 4.00,19.6 C 6.40,23.6 9.00,23.6 12.40,24.8 C 15.00,26.8 15.00,30.0 15.00,33.0 C 15.00,52.0 17.40,70.0 18.40,84.0 C 19.00,90.0 21.60,92.4 26.00,92.4 C 30.40,92.4 33.00,90.0 33.60,84.0 C 34.60,70.0 37.00,52.0 37.00,33.0 C 37.00,30.0 37.00,26.8 39.60,24.8 C 43.00,23.6 45.60,23.6 48.00,19.6 C 50.00,16.0 50.00,14.0 48.00,12.4 L 38.60,8.0 C 35.60,2.6 32.00,1.0 26.00,1.0 Z M 17.40,15.0 a 8.6,8.6 0 1 0 17.2,0 a 8.6,8.6 0 1 0 -17.2,0 Z" fill="rgba(255,255,255,0.075)" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round"/>
+<circle cx="26.00" cy="30.40" r="2.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<path d="M 25.00,29.65 L 27.00,29.65" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<path d="M 25.00,30.40 L 27.00,30.40" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<path d="M 25.00,31.15 L 27.00,31.15" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<circle cx="26.00" cy="43.60" r="8.60" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="26.00" cy="43.60" r="0.60" fill="#DCE3EC" stroke="#DCE3EC" stroke-width="0.1"/>
+<circle cx="26.00" cy="57.60" r="2.00" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.6400000000000001"/>
+<rect x="37.40" y="42.00" width="6.40" height="10.00" rx="3.20" ry="3.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="40.60" y="45.60" font-family="Noto Sans" font-weight="800" font-size="2.6" fill="#DCE3EC" text-anchor="middle" dominant-baseline="central">LT</text>
+<rect x="35.90" y="60.50" width="3.40" height="11.00" rx="1.70" ry="1.70" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<rect x="12.70" y="60.50" width="3.40" height="11.00" rx="1.70" ry="1.70" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<path fill-rule="evenodd" d="M 74.00,1.0 C 80.00,1.0 83.60,2.6 86.60,8.0 L 96.00,12.4 C 98.00,14.0 98.00,16.0 96.00,19.6 C 93.60,23.6 91.00,23.6 87.60,24.8 C 85.00,26.8 85.00,30.0 85.00,33.0 C 85.00,52.0 82.60,70.0 81.60,84.0 C 81.00,90.0 78.40,92.4 74.00,92.4 C 69.60,92.4 67.00,90.0 66.40,84.0 C 65.40,70.0 63.00,52.0 63.00,33.0 C 63.00,30.0 63.00,26.8 60.40,24.8 C 57.00,23.6 54.40,23.6 52.00,19.6 C 50.00,16.0 50.00,14.0 52.00,12.4 L 61.40,8.0 C 64.40,2.6 68.00,1.0 74.00,1.0 Z M 65.40,15.0 a 8.6,8.6 0 1 0 17.2,0 a 8.6,8.6 0 1 0 -17.2,0 Z" fill="rgba(255,255,255,0.075)" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round"/>
+<circle cx="74.00" cy="30.40" r="2.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<path d="M 73.00,29.65 L 75.00,29.65" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<path d="M 73.00,30.40 L 75.00,30.40" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<path d="M 73.00,31.15 L 75.00,31.15" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<circle cx="74.00" cy="43.60" r="8.60" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="74.00" cy="43.60" r="0.60" fill="#DCE3EC" stroke="#DCE3EC" stroke-width="0.1"/>
+<circle cx="74.00" cy="57.60" r="2.00" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.6400000000000001"/>
+<rect x="56.20" y="42.00" width="6.40" height="10.00" rx="3.20" ry="3.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="59.40" y="45.60" font-family="Noto Sans" font-weight="800" font-size="2.6" fill="#DCE3EC" text-anchor="middle" dominant-baseline="central">RT</text>
+<rect x="60.70" y="60.50" width="3.40" height="11.00" rx="1.70" ry="1.70" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<rect x="83.90" y="60.50" width="3.40" height="11.00" rx="1.70" ry="1.70" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+</svg>

@@ -176,6 +176,8 @@ Układ zrobiony w turze 1104:
 | Y | wsiądź | wysiądź |
 | Menu (lewy) | pauza; przytrzymanie 0,7 s: wyprostuj widok | to samo |
 
+Obowiązujący układ pokazuje w grze strona VR CONTROLLERS (tura 1183, `kVrRows` w `port/src/pad_layout.cpp`); tabela wyżej to stan z tury 1104.
+
 Zamiana gałek: ustawienie MOVE STICK. Pełny układ dla leworęcznych (lustro) zostaje do zrobienia. Profil OpenXR:
 `/interaction_profiles/meta/touch_controller_plus`, zapasowo `/interaction_profiles/oculus/touch_controller`.
 

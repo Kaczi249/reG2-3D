@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="930" viewBox="0 0 100 93">
+<rect x="24.70" y="1.00" width="7.60" height="11.00" rx="3.80" ry="3.80" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="28.50" y="4.96" font-family="Noto Sans" font-weight="800" font-size="2.6" fill="#DCE3EC" text-anchor="middle" dominant-baseline="central">LT</text>
+<rect x="27.40" y="58.00" width="5.20" height="14.00" rx="2.60" ry="2.60" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<path d="M 7.40,46.60 C 7.10,55.00 6.80,62.00 7.60,72.00 C 8.40,84.00 10.60,92.40 16.40,92.40 C 22.60,92.40 25.40,84.00 26.20,74.00 C 26.70,67.00 27.00,62.00 28.00,56.90 C 19.20,57.30 11.60,53.20 7.40,46.60 Z" fill="rgba(255,255,255,0.075)"/>
+<path d="M 7.40,46.60 C 7.10,55.00 6.80,62.00 7.60,72.00 C 8.40,84.00 10.60,92.40 16.40,92.40 C 22.60,92.40 25.40,84.00 26.20,74.00 C 26.70,67.00 27.00,62.00 28.00,56.90" fill="none" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="26.00" cy="35.40" r="21.50" fill="rgba(255,255,255,0.075)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="16.40" cy="31.00" r="5.60" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="16.40" cy="31.00" r="4.10" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="32.20" cy="27.60" r="3.40" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="32.20" y="27.70" font-family="Noto Sans" font-weight="800" font-size="5.1" fill="#F1C74A" text-anchor="middle" dominant-baseline="central">Y</text>
+<circle cx="27.00" cy="38.80" r="3.40" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="27.00" y="38.90" font-family="Noto Sans" font-weight="800" font-size="5.1" fill="#4C8DEB" text-anchor="middle" dominant-baseline="central">X</text>
+<circle cx="14.20" cy="43.80" r="2.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<path d="M 13.20,43.05 L 15.20,43.05" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<path d="M 13.20,43.80 L 15.20,43.80" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<path d="M 13.20,44.55 L 15.20,44.55" stroke="#DCE3EC" stroke-width="0.6000000000000001" stroke-linecap="round"/>
+<rect x="67.70" y="1.00" width="7.60" height="11.00" rx="3.80" ry="3.80" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="71.50" y="4.96" font-family="Noto Sans" font-weight="800" font-size="2.6" fill="#DCE3EC" text-anchor="middle" dominant-baseline="central">RT</text>
+<rect x="67.40" y="58.00" width="5.20" height="14.00" rx="2.60" ry="2.60" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<path d="M 92.60,46.60 C 92.90,55.00 93.20,62.00 92.40,72.00 C 91.60,84.00 89.40,92.40 83.60,92.40 C 77.40,92.40 74.60,84.00 73.80,74.00 C 73.30,67.00 73.00,62.00 72.00,56.90 C 80.80,57.30 88.40,53.20 92.60,46.60 Z" fill="rgba(255,255,255,0.075)"/>
+<path d="M 92.60,46.60 C 92.90,55.00 93.20,62.00 92.40,72.00 C 91.60,84.00 89.40,92.40 83.60,92.40 C 77.40,92.40 74.60,84.00 73.80,74.00 C 73.30,67.00 73.00,62.00 72.00,56.90" fill="none" stroke="#DCE3EC" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="74.00" cy="35.40" r="21.50" fill="rgba(255,255,255,0.075)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="83.60" cy="31.00" r="5.60" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="83.60" cy="31.00" r="4.10" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="67.80" cy="27.60" r="3.40" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="67.80" y="27.70" font-family="Noto Sans" font-weight="800" font-size="5.1" fill="#F0625D" text-anchor="middle" dominant-baseline="central">B</text>
+<circle cx="73.00" cy="38.80" r="3.40" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<text x="73.00" y="38.90" font-family="Noto Sans" font-weight="800" font-size="5.1" fill="#5BCB77" text-anchor="middle" dominant-baseline="central">A</text>
+<circle cx="85.80" cy="43.80" r="2.20" fill="rgba(0,0,0,0.28)" stroke="#DCE3EC" stroke-width="0.8"/>
+<circle cx="85.80" cy="43.80" r="0.90" fill="none" stroke="#DCE3EC" stroke-width="0.5599999999999999"/>
+</svg>

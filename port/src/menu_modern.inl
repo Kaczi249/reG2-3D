@@ -129,7 +129,7 @@ const ModernCategory kModernCategories[] = {
     {L"SOUND", 1, {kSoundPage}},
     {L"CONTROLS", 5, {kGeneralPage, kAimingPage, kPadPage, kPadLayoutPage, kKeyBindingsPage}},
 #if defined(REG2_VR)
-    {L"VIRTUAL REALITY", 1, {kVrPage}}, // reG2-3D (PLAN-VR)
+    {L"VIRTUAL REALITY", 2, {kVrPage, kVrPadPage}}, // reG2-3D (PLAN-VR)
 #endif
 };
 const s32 kNumModernCategories = GTA2_COUNTOF_S(kModernCategories);
@@ -1429,14 +1429,23 @@ void ModernDraw(f32 scale, f32 left, f32 top)
         }
 
         // GAMEPAD LAYOUT's pad picture and its labels between the rows and the help, at the panel's width.
-        if (sPage == kPadLayoutPage && layout.mCount > 0)
+        if ((sPage == kPadLayoutPage || sPage == kVrPadPage) && layout.mCount > 0)
         {
             const f32 areaTop = layout.mY[layout.mCount - 1] + layout.mLineStep + 6;
             const f32 areaBottom = view.mHelpY - 10;
             const f32 fit = (view.mPanel[2] - view.mPanel[0] - 8) / 640.0f;
             const f32 padScale = scale * fit;
             const f32 padLeft = left + (view.mPanel[0] + view.mPanel[2]) / 2 * scale - 320.0f * padScale;
-            PortPadLayout::Draw(padScale, padLeft, top, areaTop / fit, areaBottom / fit);
+#if defined(REG2_VR)
+            if (sPage == kVrPadPage) // reG2-3D (PLAN-VR, turn 1183)
+            {
+                PortPadLayout::DrawVr(padScale, padLeft, top, areaTop / fit, areaBottom / fit);
+            }
+            else
+#endif
+            {
+                PortPadLayout::Draw(padScale, padLeft, top, areaTop / fit, areaBottom / fit);
+            }
         }
 
         // The help strip: the selected row's help, or what it needs while it is greyed.

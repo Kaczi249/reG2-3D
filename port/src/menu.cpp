@@ -100,6 +100,8 @@ enum Page
     kMinimapPage,
     // reG2-3D (PLAN-VR, turn 1104): VIRTUAL REALITY, a page of the options' own list
     kVrPage,
+    // reG2-3D (PLAN-VR, turn 1183): the headset's controllers and what they do, a subpage of CONTROLS (MENU STYLE NEW: of VIRTUAL REALITY)
+    kVrPadPage,
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -172,7 +174,7 @@ const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"C
                                            L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT",
                                            // reG2-3D (turn 993): CONTROLS's AIMING and DISPLAY's MINIMAP subpages
                                            L"AIMING", L"MINIMAP",
-                                           L"VIRTUAL REALITY", // reG2-3D (PLAN-VR)
+                                           L"VIRTUAL REALITY", L"VR CONTROLLERS", // reG2-3D (PLAN-VR)
                                            L"STATISTICS",
                                            L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"DELETE SAVE", L"QUIT GAME",
                                            L"PLAYERS"};
@@ -189,7 +191,7 @@ const s32 kNumOptionPages = GTA2_COUNTOF_S(kOptionPages);
 // reG2-3D (PLAN-VR, turn 1109): VIRTUAL REALITY is listed only in a game that plays in the headset
 bool PageShown(s32 page)
 {
-    return page != kVrPage || PortVR::Wanted();
+    return (page != kVrPage && page != kVrPadPage) || PortVR::Wanted();
 }
 
 // reG2-3D: the page a subpage goes back to (Back in GAME, GRAPHICS or CONTROLS), else the main page.
@@ -205,6 +207,7 @@ Page ParentPage(Page page)
         case kKeyBindingsPage:
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT is CONTROLS's subpage too
         case kPadLayoutPage:
+        case kVrPadPage: // reG2-3D (PLAN-VR, turn 1183)
         // reG2-3D (turn 993): AIMING is CONTROLS's subpage
         case kAimingPage:
         // reG2-3D (turn 997): GENERAL and PAD are CONTROLS's categories
@@ -596,6 +599,10 @@ s32 ClassicItems(Page page, Item* pItems)
             return SettingsPage(pItems, PortSettings::kCameraSettings, PortSettings::kNumCameraSettings);
         case kVrPage: // reG2-3D (PLAN-VR)
             return SettingsPage(pItems, PortSettings::kVrSettings, PortSettings::kNumVrSettings);
+        case kVrPadPage: // reG2-3D (PLAN-VR, turn 1183)
+            Add(pItems, n, Item{kPadView, 0, false});
+            Add(pItems, n, Item{kBack, 0, true});
+            break;
         // reG2-3D (turn 993): DISPLAY opens the MINIMAP subpage (the minimap's own options)
 #if defined(GTA2_PORT_SDL)
         case kDisplayPage:
@@ -673,6 +680,10 @@ s32 ClassicItems(Page page, Item* pItems)
             Add(pItems, n, Item{kGoTo, kAimingPage, false});
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT, the pad's picture and its labels
             Add(pItems, n, Item{kGoTo, kPadLayoutPage, false});
+            if (PageShown(kVrPadPage)) // reG2-3D (PLAN-VR, turn 1183): the headset's page has no room for a link
+            {
+                Add(pItems, n, Item{kGoTo, kVrPadPage, false});
+            }
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kGoTo, kKeyBindingsPage, false});
             Add(pItems, n, Item{kBack, 0, true});
@@ -1208,7 +1219,7 @@ Result Back()
         // reG2-3D: a subpage goes back to the page that opens it, not straight to the tab's root
         if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage ||
             sPage == kPadLayoutPage || sPage == kAimingPage || sPage == kMinimapPage || sPage == kGeneralPage ||
-            sPage == kPadPage)
+            sPage == kPadPage || sPage == kVrPadPage)
         {
             sPage = ParentPage(sPage);
             return kWentBack;
@@ -1816,7 +1827,7 @@ bool HidesLogo()
 {
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT hides it too
-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kMinimapPage;
+    return !port_GameRunning() && sPage >= kGamePage && sPage <= kVrPadPage;
 }
 
 f32 ListTop()
@@ -1931,7 +1942,7 @@ void GetLayout(Layout* pLayout)
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
     // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kMinimapPage;
+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kVrPadPage;
     const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
 
     // The first column at its place, or further right for longer names, each a gap after the longest
@@ -2080,7 +2091,7 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
     // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
     // of the tab grid.
-    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kMinimapPage;
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kVrPadPage;
     const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
     const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
     const f32 minStep = kMinLineStep;
@@ -2130,7 +2141,7 @@ void GetLayout(Layout* pLayout)
     // load warning's question counts as the page's first line.
     pLayout->mOffsetY = 0;
     if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage &&
-        sPage != kPadLayoutPage)
+        sPage != kPadLayoutPage && sPage != kVrPadPage)
     {
         const f32 top = 66;
         const f32 bottom = 376;
@@ -2148,7 +2159,7 @@ void GetLayout(Layout* pLayout)
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT: the rows sit under the page's title, the pad picture
     // takes the middle of the screen and the help line goes under the picture, so selecting a row never moves it.
-    if (sPage == kPadLayoutPage && count > 0)
+    if ((sPage == kPadLayoutPage || sPage == kVrPadPage) && count > 0)
     {
         const f32 offset = (sPauseTabsActive ? 58.0f : ListTop()) - pLayout->mY[0];
         for (s32 i = 0; i < count; i++)
@@ -3835,6 +3846,12 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const f32 areaBottom = sPauseTabsActive ? 342.0f : 388.0f;
         PortPadLayout::Draw(scale, left, top, areaTop, areaBottom);
     }
+#if defined(REG2_VR)
+    if (sPage == kVrPadPage) // reG2-3D (PLAN-VR, turn 1183)
+    {
+        PortPadLayout::DrawVr(scale, left, top, layout.mY[layout.mCount - 1] + layout.mLineStep + 6.0f, sPauseTabsActive ? 342.0f : 388.0f);
+    }
+#endif
     // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen tabs own their control legend; don't draw the old centered hints.
     if (!sPauseTabsActive)
     {
@@ -3975,7 +3992,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     }
     // reG2-3D: the options pages and their subpages use the options hints
     // reG2-3D (turn 1011): MENU STYLE NEW's categories are a list (the items' hints below)
-    else if (sPage >= kGamePage && sPage <= kMinimapPage && !(Modern() && sSideFocus))
+    else if (sPage >= kGamePage && sPage <= kVrPadPage && !(Modern() && sSideFocus))
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));
