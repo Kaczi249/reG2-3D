@@ -56,7 +56,7 @@ The missions are those of the original, and most extras can be switched off.
 <!-- reG2-3D: the new menus -->
 | City map | Options |
 | --- | --- |
-| ![The city map with districts and gang territories](docs-3d/screenshots/menu-map.png) | ![The camera options](docs-3d/screenshots/menu-settings.png) |
+| ![The city map with districts and gang territories](docs-3d/screenshots/menu-map.png) | ![The options menu](docs-3d/screenshots/menu-settings.png) |
 
 <!-- reG2-3D: instead of upstream's chapters on each extra -->
 ## Controls
