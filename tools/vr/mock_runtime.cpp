@@ -789,6 +789,12 @@ XRAPI_ATTR XrResult XRAPI_CALL Haptic(XrSession, const XrHapticActionInfo*, cons
     return XR_SUCCESS;
 }
 
+// The controllers of a Quest, as `SuggestBindings` is given them.
+XRAPI_ATTR XrResult XRAPI_CALL CurrentProfile(XrSession, XrPath, XrInteractionProfileState* pOut)
+{
+    return StringToPath(XR_NULL_HANDLE, "/interaction_profiles/oculus/touch_controller", &pOut->interactionProfile);
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL GetProc(XrInstance, const char* pName, PFN_xrVoidFunction* pOut)
 {
     static const std::map<std::string, PFN_xrVoidFunction> sTable = {
@@ -835,6 +841,7 @@ XRAPI_ATTR XrResult XRAPI_CALL GetProc(XrInstance, const char* pName, PFN_xrVoid
         F(xrDestroyAction, DestroyAction),
         F(xrSuggestInteractionProfileBindings, SuggestBindings),
         F(xrAttachSessionActionSets, AttachSets),
+        F(xrGetCurrentInteractionProfile, CurrentProfile),
         F(xrSyncActions, SyncActions),
         F(xrGetActionStateBoolean, GetBoolean),
         F(xrGetActionStateFloat, GetFloat),

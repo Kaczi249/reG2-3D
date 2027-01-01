@@ -4907,3 +4907,5 @@ A set is moved or made smaller until the windscreen's frame hides none of it (`i
 **Found.** Two hidden OpenGL games in the headset's mode at once reset the graphics card (`amdgpu: command stream overflowed`, then a ring timeout; Mesa 26.3.3, RX 9070 XT), which took other
 programs down with them. The same message ended several games of parallel test runs on the same day, each time inside `libgallium`, from different places of the game.
 Run test games that use OpenGL one at a time, or on the integrated card (`DRI_PRIME=pci-0000_7b_00_0`), where a reset leaves the desktop alone.
+**Also.** `tools/vr/mock_runtime.cpp` had no `xrGetCurrentInteractionProfile`, which the game calls since turn 1183, so the pretended runtime turned the game away; real runtimes all have it.
+The portable Linux package then ran with it on OpenGL and OpenGL ES: 1788 frames each, 0 errors.
