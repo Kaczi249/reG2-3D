@@ -33,7 +33,7 @@ const u32 kDarkRed = 0x7A1A1A;
 const u32 kPanel = 0x000000;
 const u32 kLine = 0xFFFFFF;
 
-// MENU STYLE is NEW (PortSettings::MenuStyleNew; never without SDL).
+// MENU STYLE is NEW (PortSettings::MenuStyleNew; never without SDL), or the game runs in a headset.
 bool Active();
 
 // Where the canvas is on the screen (a canvas unit is scale pixels, its top left at left, top) and the box it may
@@ -48,8 +48,12 @@ f32 FrameRight();
 f32 Left();
 f32 Right();
 
-// A flat rectangle in canvas units, alpha 0..1.
-void Fill(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alpha = 1.0f);
+// A flat rectangle in canvas units, alpha 0..1. Its edges fall on whole pixels, and lines given as thick are as thick
+// (port_SnapRect); with atEnd a line hangs on its bottom or right edge.
+void Fill(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alpha = 1.0f, bool atEnd = false);
+// A red line across the page, its top at y: every one of them is kRuleThick (turn 1219).
+const f32 kRuleThick = 1.5f;
+void Rule(f32 left, f32 right, f32 y, u32 rgb);
 // The same with the alpha running from alphaStart (left, or top if vertical) to alphaEnd.
 void Fade(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alphaStart, f32 alphaEnd, bool vertical);
 

@@ -107,6 +107,9 @@ class IRenderer
 
     // Later draws only inside that rectangle (screen pixels, right and bottom excluded); none for one covering the frame.
     virtual void SetClipRect(f32 left, f32 top, f32 right, f32 bottom) = 0;
+    // reG2-3D (turn 1219): where the interface's coordinates fall in the picture: pixel = (coordinate + shift) * scale. A scale
+    // of 0: not known.
+    virtual void UiGrid(f32* pShiftX, f32* pShiftY, f32* pScaleX, f32* pScaleY) const { *pShiftX = *pShiftY = *pScaleX = *pScaleY = 0.0f; }
 
     virtual const RenderOptions& Options() const = 0;
     // reG2-3D (turn 471): the output's pixels per logical frame pixel, for the font glyphs built at a draw's scale.

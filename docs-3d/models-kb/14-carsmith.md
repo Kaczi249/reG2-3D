@@ -78,6 +78,13 @@ car taller than its `H`, `GROW_WHEEL` (1.08) enlarges the wheels with it. Vans, 
 the axles instead (`vehicles.taller`, 1.15) and never pass `TALLEST` = 0.95: one block of the map is 1.0. The tallest is
 the bank van with 0.87.
 
+`level_bonnet` (turn 1222) runs last in `resolve()`: a passenger car's nose stands at least `BONNET_FALL` (.045) under the foot of
+the windscreen, a shell grille at most `SHELL_OVER` (.030) over the nose, and the mouth goes down with the metal. So no bonnet climbs
+towards the grille, whatever `LOOK` and the row add. Wrecks are left alone.
+
+`ROOF_ARCH` (.70, turn 1221) takes that share of a passenger car's roof arch: of `roof_crown` across, and of the fall to the
+screens' heads (`head_h`, `rear_h`) lengthwise. The beetles (`BEETLES`: 8, 38) and the vans keep their own numbers.
+
 Nothing thin may stand far over the roof: on a ramp the car leans with the road, and under a low deck a stack that is
 .18 over the cab goes through the ceiling the cab clears. The truck cabs' stacks (63, 64, 73; `trucks.tractor`) end .02
 over the roof and stand clear of the .422 a trailer's corner can sweep round the hitch.
@@ -148,7 +155,23 @@ Spans, hinges and slides come from the spec (`door_art`). Two things in `styles.
 Turn 1208: the Van and the TV Van take their roof from the sprite (`VAN` in `styles.py`): 26.5 of 42 art columns wide, the cabin's foot 33,
 a shoulder of the body outside it; it was 36.5, nearly the whole body. `long_ribs` are pressings along a roof. `roof_even` keeps a roof one width
 from screen to screen: the limousines use it, and a box needs it when its roof is much narrower than its cabin (without it the rail
-widens towards the tail). A limousine's `TALL` grille runs from the bumper to past the edge of the nose, 0.185 to 0.208 cells along the sheet.
+widens towards the tail). Turn 1212: the limousines
+(28, 32, 33) have a `shell` radiator that stands from the bumper to the edge of the bonnet; the `TALL` grille of turn 1208 folded over that edge and
+lay on the bonnet. `nose_rake` lays the nose back (cells per cell of height), and the front of the bonnet with it, so that the radiator ends at the
+art row where the sprite's ends: 16 on the Stretch, 13 on the Sports. `hood_rows` gives the bonnet's width at single rows, where it does not widen
+evenly: the Sports Limousine's is a narrow prow that flares behind the headlamps. The sixth value of `shell` thins the blades, or the dark between them
+does not show from above.
+Turn 1213: the trucks and vans take their face from `FACE` in `trucks.py`: a raised crown on the bonnet, wings lower than it, and a chrome bumper that stands
+`bumper_gap` ahead of the nose, so that it throws a line of shadow. 7 (Box Truck), 21 and 63 have a `shell` radiator of their own, 7 with a bonnet that narrows
+to it (`hood_rows`); the others have a larger `MOUTH`. Both read flat when the grille lay in the plane of the nose.
+
+**A nose that is not flat (turn 1214).** `nose_cleft` draws the metal between the radiator and the wings back by so many cells (`nose_cleft_x`: where
+across the half width it is deepest), so the radiator stands on a prow and the wings on noses of their own. The families have values for it and for
+`nose_rake` (fifties .024/.18, forties .028/.18, sport .016/.16, bubble .024/.20). 0 for both where the sprite's front is flat or the windscreen is
+part of the nose (69, 75). **A boot** wants its lid above its wings: `boot_h` over `fend_tail`, `tail_h` a little under it; below the wings it looks sagged (33).
+
+The pressings of their roofs come from the sprites too (`roof_fields`, `long_ribs`): a ridge down the middle of 28, three square fields on 32, and on 33 a
+field between two ribs over the driver with a long, wider one behind it. They stand 0.0085 to 0.0115 cells high: at 0.0075 they hardly showed in the game.
 
 A van is a box: both sides run parallel (`_glass_house` in `hull.py`), `straight` keeps the roof's width from end to end,
 `roof_exp` flattens the roof and leaves a small radius at its edge. Total heights in cells: Van .49, SWAT .62, TV Van .65
@@ -165,7 +188,7 @@ before `vehicles.taller`, which makes everything above the wheels 1.15 times as 
 | `car.py` | cuts windows, doors, arches out of the hull; frames, gaps; hangs the parts on |
 | `interior.py` | everything behind the glass |
 | `tubes.py` | the picture tubes on the dashboards: which car has which |
-| `turret.py` | the tank's room, seen only from its driver's eyes; built on the finished body, with the hole for it cut out |
+| `turret.py` | the tank's room, seen only from its driver's eyes: he sits left of the gun behind a window of his own, a rack of shells on the gun's other side, and all of it turns with the turret; built on the finished body, with the hole for it cut out |
 | `parts.py`, `extras.py` | lamps, bumpers, wheels, mirrors, grilles / light bars, beacons, taxi signs, wings, guns |
 | `footprint.py` | the rule above |
 | `lacquer.py`, `lacquer.json` | the paint: which colours a car has and where in its sprite each is read |
@@ -437,6 +460,10 @@ two-bone IK (`HoldWheel` in `models3d_draw.cpp`) and follow it for .62 of its an
 materials. Its plate, cheeks and ratchet stand still and are ordinary cabin metal. The model says where it is: `cockpit.brake` = the pin and the middle
 of the grip as it lies let go, `cockpit.brake_turn` = its whole way in radians about the car's cross axis (.45; the tank .27).
 
+The tank has a second one, `car_trim_cabin_firelever` (and `_metal`), which fires its gun: `cockpit.fire` and `fire_turn`, told the same way. `_loaded` in a cabin
+material's name = the foot of the round in the gun, drawn only while it is loaded. `cockpit.gun` is the middle of the breech's mouth, `shells` the two ends of the rack
+at the shells' middle height, `turret` the axis the room turns about.
+
 - Two seats: it lies between them, the grip .010 over the cushions. A wide cab: beside the driver's own seat, on a box as high as he sits.
 - A bench, and the tank: it stands on the floor in front of the seat (`upright`), leaning ahead so that a fist has room when it is pulled.
 - `BrakeMatrix` (`models3d_draw.cpp`) turns it by `Instance::mBrake`, 0..1. `CarBrakeLever` (`frame3d.cpp`) sets that from
@@ -449,7 +476,7 @@ built before has neither and its needles stand still.
 
 **Picture tubes** (turns 1166 and 1169). Every car with a cabin has its own set. `SETS` in `tubes.py` says which: a line per car, the
 case (`CASES`: bakelite, steel, cream, brass, slim, chrome) and up to three tubes as `place.picture.tone`. The head of the file lists
-the places; `SIZE` lists the pictures and `TONES` the colours. The tank's two are in `turret.py`.
+the places; `SIZE` lists the pictures and `TONES` the colours. The tank's three are in `turret.py`; its `aim` shows the gun over the hull.
 
 - Everything of a set is in materials that end in `_set` (`car_trim_cabin_crt_<picture>_<tone>_set`). The renderer neither draws nor
   uploads them but for the car the player sits in, so the board has to look finished without them.
@@ -568,6 +595,10 @@ flat wagon, 61), against 0.958 and 0.904 for the Blender fleet; carcheck 0 flagg
   both screens. The centre line's corners (roof front, roof rear, tail) are each rounded by their own blend.
 - The side windows' top is one concave arc under the roof rail and their sill one straight line (`car._glass_band`).
 - The gutter follows the lattice (`car.wall_line`) between the first and last window, inside the roof zone.
+- Bonnets (turn 1226): `hood_fair` (`styles.py`, .016) is how far the bonnet and the valleys beside it may be moved to lie smooth from
+  wing crest to wing crest (`hull.hood_fair`, by `_sheet`).
+- Black lines: the bonnet's front line is always drawn and moves back where the nose rolls down; `_join` bridges the loose ends of the
+  door gap at the windscreen's post (.012 to .10 apart); `_thin` makes a gap of .0030; `win_r` .012 rounds the windows' corners.
 - `core._square` recomputes an outline's outward direction from normal and tangent, so a swept frame does not twist.
 
 ## The lattice under the windows

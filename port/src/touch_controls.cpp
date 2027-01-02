@@ -207,6 +207,7 @@ struct Button
     bool mViewToggle; // reG2-3D (turn 693): toggles the 2D/3D camera with the dive, as V does
     bool mLatch; // a tap holds it down until the next tap
     bool mLooks; // in the 3D view, the finger on it dragged turns the camera too
+    s32 mSteer; // reG2-3D (turn 1227): steers left (-1) or right (1); mRight is then from the left edge
 };
 const f32 kRow = -1.0f, kStrip = -2.0f;
 // The HUD's corner group (weapon, clock, bars, money, the lives beside the weapon and the wanted heads under them) in
@@ -253,6 +254,9 @@ const Button kButtons[] = {
     // Out of the driving thumb's way: a slip from GAS must not leave the car
     {kHornLabel, kB, -1, kOnCar, 68, kRow, kRowSize},
     {kExitLabel, kY, -1, kOnCar, 14, kRow, kRowSize},
+    // reG2-3D (turn 1227): CAR STEERING at BUTTONS: the left thumb's two arrows in the steering slider's place
+    {kLeftLabel, 0, -1, kOnCar, 16, 22, 92, false, SDL_SCANCODE_UNKNOWN, false, false, false, -1},
+    {kRightLabel, 0, -1, kOnCar, 122, 22, 92, false, SDL_SCANCODE_UNKNOWN, false, false, false, 1},
     {kPauseLabel, kStart, -1, kInGame, 0, kStrip, 40},
     // reG2-3D (turn 693): the 2D <-> 3D camera toggle (V on a keyboard).
     {kCameraLabel, 0, -1, kInGame, 48, kStrip, 40, false, SDL_SCANCODE_UNKNOWN, true},
@@ -414,6 +418,10 @@ void ButtonPlace(const Button& b, f32* pX, f32* pY, f32* pR)
     *pR = b.mSize * l.mUnit / 2;
     *pX = l.mRight - b.mRight * l.mUnit - *pR;
     *pY = l.mBottom - b.mBottom * l.mUnit - *pR;
+    if (b.mSteer) // reG2-3D (turn 1227)
+    {
+        *pX = l.mLeft + b.mRight * l.mUnit + *pR;
+    }
     if (b.mBottom == kRow)
     {
         *pY = l.mHudBottom + 4 * l.mUnit + *pR;
@@ -455,6 +463,10 @@ bool Active(const Button& b)
     }
     // reG2-3D (GitHub #65)
     if (b.mLabel == kModLabel && !PortModMenu::Offered())
+    {
+        return false;
+    }
+    if (b.mSteer && !PortSettings::TouchSteerButtons()) // reG2-3D (turn 1227)
     {
         return false;
     }
@@ -930,6 +942,40 @@ bool OnSkipPage()
         (gFrontend->mCurrentPageIdx == MENUPAGE_PLAY_INTRO || gFrontend->mCurrentPageIdx == MENUPAGE_CREDITS);
 }
 
+// reG2-3D (turn 1227): the steering arrow nearer to a finger at x, -1 while the slider steers.
+s32 SteerButtonAt(f32 x)
+{
+    s32 nearest = -1;
+    f32 best = 0;
+    for (s32 i = 0; i < kNumButtons; i++)
+    {
+        if (kButtons[i].mSteer && Active(kButtons[i]))
+        {
+            f32 bx, by, r;
+            ButtonPlace(kButtons[i], &bx, &by, &r);
+            if (nearest < 0 || fabsf(x - bx) < best)
+            {
+                nearest = i;
+                best = fabsf(x - bx);
+            }
+        }
+    }
+    return nearest;
+}
+
+// reG2-3D (turn 1227): the finger holds this steering arrow from now on.
+void HoldSteerButton(Finger& f, s32 button)
+{
+    f.mKind = kButtonFinger;
+    f.mButton = button;
+    ButtonState& state = sButtons[button];
+    state.mFingers++;
+    // The later press steers while both arrows are held (Update)
+    state.mPressedAt = SDL_GetTicks();
+    state.mPressedFrame = port_FrameCount();
+    Tick();
+}
+
 void StartFinger(const SDL_TouchFingerEvent& t)
 {
     Finger* pFree = NULL;
@@ -973,6 +1019,11 @@ void StartFinger(const SDL_TouchFingerEvent& t)
                 hit = i;
                 nearest = d;
             }
+        }
+        if (hit >= 0 && kButtons[hit].mSteer) // reG2-3D (turn 1227)
+        {
+            HoldSteerButton(f, hit);
+            return;
         }
         if (hit >= 0)
         {
@@ -1030,6 +1081,13 @@ void StartFinger(const SDL_TouchFingerEvent& t)
         {
             // reG2-3D (turn 1057): the 3D view has no camera stick: a drag anywhere on the right turns the camera.
             const s32 stick = x < (l.mLeft + l.mRight) / 2 ? 0 : (sMode == kTwin ? 1 : -1);
+            // reG2-3D (turn 1227): the arrows take the whole left half, as the slider does: a thumb need not look for them
+            const s32 steer = stick == 0 ? SteerButtonAt(x) : -1;
+            if (steer >= 0)
+            {
+                HoldSteerButton(f, steer);
+                return;
+            }
             if (stick >= 0 && !sSticks[stick].mOn)
             {
                 f.mKind = stick ? kAimStick : kMoveStick;
@@ -1089,6 +1147,12 @@ void MoveFinger(const SDL_TouchFingerEvent& t)
             if (kButtons[pF->mButton].mLooks)
             {
                 Look(*pF, x, y);
+            }
+            // reG2-3D (turn 1227): a thumb slides from one arrow to the other without lifting
+            else if (const s32 steer = kButtons[pF->mButton].mSteer ? SteerButtonAt(x) : -1; steer >= 0 && steer != pF->mButton)
+            {
+                sButtons[pF->mButton].mFingers--;
+                HoldSteerButton(*pF, steer);
             }
             break;
         case kDpadFinger:
@@ -1741,7 +1805,8 @@ void Update()
     {
         // A layout's held controls do not carry over to the next one, but the left stick's thumb does between on foot
         // and a vehicle.
-        const bool keepMove = visible == sVisible && (kInGame & (1u << mode)) && (kInGame & (1u << sMode));
+        const bool keepMove = visible == sVisible && (kInGame & (1u << mode)) && (kInGame & (1u << sMode)) &&
+            !(mode == kCar && PortSettings::TouchSteerButtons()); // reG2-3D (turn 1227): the arrows have no slider
         for (Finger& f : sFingers)
         {
             if (f.mKind != kNone && f.mKind != kMouseFinger && !(keepMove && f.mKind == kMoveStick))
@@ -1780,6 +1845,7 @@ void Update()
     const bool tapA = now < sTapAUntil || (frame < sTapAFrame && now < sTapAUntil - kMinPressMs + kMaxPressWaitMs);
     u32 buttons = sDpadApplied | (tapA ? kA : 0);
     s32 axes[SDL_GAMEPAD_AXIS_COUNT] = {};
+    Uint64 steeredAt = 0; // reG2-3D (turn 1227)
     for (s32 i = 0; i < kNumButtons; i++)
     {
         // reG2-3D: A latch is down by its state alone, not by the finger that has just let it go.
@@ -1787,7 +1853,15 @@ void Update()
                           (sButtons[i].mPressedAt && (now < sButtons[i].mPressedAt + kMinPressMs ||
                                                       (frame < sButtons[i].mPressedFrame + kMinPressFrames &&
                                                        now < sButtons[i].mPressedAt + kMaxPressWaitMs)));
-        if (down && kButtons[i].mAxis >= 0)
+        if (kButtons[i].mSteer) // reG2-3D (turn 1227): all the way, as the arrow keys; the later of two held wins
+        {
+            if (down && sButtons[i].mPressedAt >= steeredAt)
+            {
+                steeredAt = sButtons[i].mPressedAt;
+                axes[SDL_GAMEPAD_AXIS_LEFTX] = kButtons[i].mSteer * 32767;
+            }
+        }
+        else if (down && kButtons[i].mAxis >= 0)
         {
             axes[kButtons[i].mAxis] = 32767;
         }
@@ -1882,7 +1956,7 @@ f32 GameButtonsLeft() // reG2-3D (turn 1000)
     for (const Button& b : kButtons)
     {
         // Those in the corner, which reach the bottom edge
-        if (Active(b) && b.mBottom >= 0 && b.mBottom < 60)
+        if (Active(b) && !b.mSteer && b.mBottom >= 0 && b.mBottom < 60) // reG2-3D (turn 1227): the arrows are on the left
         {
             f32 x, y, r;
             ButtonPlace(b, &x, &y, &r);
@@ -1959,6 +2033,10 @@ void Draw()
     const f32 stickR = kStickRadius * sLayout.mUnit;
     for (s32 i = 0; i < (sMode == kTwin ? 2 : 1); i++)
     {
+        if (i == 0 && sMode == kCar && PortSettings::TouchSteerButtons()) // reG2-3D (turn 1227)
+        {
+            continue;
+        }
         const Stick& s = sSticks[i];
         f32 x, y;
         StickHome(i, &x, &y);

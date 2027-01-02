@@ -25,6 +25,7 @@
 #include "options_menu.hpp"
 #include "registry.hpp"
 #include "root_sound.hpp"
+#include "saveany.hpp"
 #include "settings.hpp"
 #include "sound_obj.hpp"
 #include "winmain.hpp"
@@ -337,7 +338,8 @@ void Apply(PortMenu::Result result)
         Close();
     }
     // A failed save leaves the player in game, SAVE FAILED on the HUD.
-    if (result == PortMenu::kQuitGame || (result == PortMenu::kSaveAndQuitGame && PortAutosave::SaveToQuit()))
+    if (result == PortMenu::kQuitGame || (result == PortMenu::kSaveAndQuitGame &&
+                                            (PortSettings::Autosave() ? PortAutosave::SaveToQuit() : PortSaveAny::SaveSelected())))
     {
         gGame_0x40->ExitGameNoBonus(1, GameExitType::PlayerQuit_2);
     }
@@ -431,6 +433,11 @@ s32 StationNow()
 bool IsOpen()
 {
     return sOpen;
+}
+
+bool CoversGame()
+{
+    return sOpen && !PortPhoto::Active() && (PortMenu::PauseTabsActive() || PortMenu::OnMap());
 }
 
 void Preload()
@@ -611,9 +618,14 @@ bool HandleKey(s32 action, Player* pPlayer)
             PortSaves::Entry saves[PortSaves::kMaxSaves];
             bool cities[PortSaves::kNumCities];
             PortMenu::OfferSaves(saves, PortOptionsMenu::ListSaves(NULL, saves, cities), cities);
+            PortSaveAny::PointAtOwnSlot();
             if (PortSettings::Autosave())
             {
                 PortMenu::OfferQuitChoices(PortAutosave::QuitSaveBlocked());
+            }
+            else if (PortSettings::SaveAnywhere()) // turn 1214: into the slot of SAVE GAME
+            {
+                PortMenu::OfferQuitChoices(PortSaveAny::BlockedReason());
             }
         }
         if (!gGame_0x40->IsPaused())
@@ -722,7 +734,7 @@ static bool Navigate(s32 action)
     }
     // reG2-3D (turn 1011): MENU STYLE NEW: Page Up and Page Down (the pad's LB and RB), Q and E switch the tabs from
     // any page but the saves (their cities, below) and a key being bound.
-    if (PortMenu::ModernStyle() && PortMenu::PauseTabsActive() && !PortMenu::OnSaves() &&
+    if (PortMenu::PauseTabsActive() && !PortMenu::OnSaves() &&
         (action == DIK_PRIOR || action == DIK_Q || action == DIK_NEXT || action == DIK_E))
     {
         Apply(PortMenu::StepPauseTab(action == DIK_PRIOR || action == DIK_Q ? -1 : 1));
@@ -1126,7 +1138,10 @@ void Draw()
     {
         PortMenuShell::SetFrame(scale, left, top, -left / scale, -top / scale, 640.0f + left / scale, 480.0f + top / scale, true);
     }
-    PortPauseMenuGta2::SetMapLayout(modern);
+    if (modern)
+    {
+        PortPauseMenuGta2::SetMapLayout();
+    }
     PortMenu::OfferRadio(sNetwork ? NULL : StationName());
     if (PortVRMenu::Shown()) // reG2-3D (PLAN-VR)
     {
@@ -1159,6 +1174,14 @@ void Draw()
         DrawMapPage(fminf((page[2] - page[0]) / 640.0f, (page[3] - page[1]) / 480.0f) * (1 - 2 * PortSettings::SafeArea()), page);
         PortHudScreen::SetGroup(PortHudScreen::kWorld);
     }
+    else if (sOnMap && !PortMenu::PauseTabsActive())
+    {
+        // Turn 1220: MENU STYLE CLASSIC: the map over the whole screen, its key and controls in a column
+        const f32 screen[4] = {0, 0, static_cast<f32>(gViewCamera->mScreenPxWidth), static_cast<f32>(gViewCamera->mScreenPxHeight)};
+        PortMinimap::SetCityMapPanel(0, 0, 0, 0);
+        DrawMapPage(scale, screen);
+        return;
+    }
     else if (sOnMap)
     {
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the integrated fullscreen MAP page: the map, its buttons, the legend
@@ -1187,17 +1210,8 @@ void Draw()
         }
         UseFrontendStyle(false);
         PortPauseMenuGta2::DrawMapText(scale, left, menuTop);
-        // reG2-3D (turn 1011): MENU STYLE NEW: the shell's header, tab row and footer
-        if (modern)
-        {
-            PortMenu::DrawModernChrome(scale, left, menuTop);
-        }
-        else
-        {
-            // reG2-3D (turn 742, turn 770): the pause pages' header (the page's title and the logo; no red title bar).
-            PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, PortMenu::Title());
-            PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
-        }
+        // reG2-3D (turn 1011): the shell's header, tab row and footer
+        PortMenu::DrawModernChrome(scale, left, menuTop);
         UseGameStyle();
         if (back)
         {
@@ -1228,8 +1242,8 @@ void Draw()
         PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
     }
     PortMenu::Draw(scale, left, menuTop, true);
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): position briefing text only in the legacy pause layout.
-    if (!sNetwork && !PortMenu::PauseTabsActive())
+    // In CLASSIC's list, whose panel leaves it room; its pages may be as wide as the screen.
+    if (!sNetwork && !PortMenu::PauseTabsActive() && PortMenu::OnRoot())
     {
         DrawPosition(scale, briefRight, briefTop); // a network game has the ping there
     }
@@ -1248,14 +1262,6 @@ void Draw()
     if (PortMenu::OnTranscript(&rowTop, &room))
     {
         Transcript(rowTop, room, scale, left, menuTop);
-    }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the category bar over every fullscreen pause page.
-    // reG2-3D (turn 1011): MENU STYLE NEW's tab row is the page's own (PortMenu::Draw)
-    if (PortMenu::PauseTabsActive() && !modern)
-    {
-        UseFrontendStyle(false);
-        PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
-        UseGameStyle();
     }
 }
 } // namespace PortPauseMenu

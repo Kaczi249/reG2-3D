@@ -209,8 +209,8 @@ struct RayScene
                     g.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
                     g.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
                     g.geometry.triangles.vertexData.deviceAddress =
-                        vertexAddress + static_cast<VkDeviceAddress>(first[i]) * sizeof(PortWorld3D::VulkanVertex);
-                    g.geometry.triangles.vertexStride = sizeof(PortWorld3D::VulkanVertex);
+                        vertexAddress + static_cast<VkDeviceAddress>(first[i]) * sizeof(WorldVertex);
+                    g.geometry.triangles.vertexStride = sizeof(WorldVertex);
                     g.geometry.triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
                     geometry.push_back(g);
                     mFirstTriangle[part].push_back(first[i] / 3);

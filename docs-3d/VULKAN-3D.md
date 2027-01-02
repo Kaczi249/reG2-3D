@@ -1112,3 +1112,9 @@ multiplies the occlusion.
 
 The environment reflection needs no cube map here: `SceneEnv` (`core.glsl`) evaluates the formula the OpenGL cube is
 filled with. The sky's top colour travels in the frame block's three spare floats (rows 11, 16, 17 `w`).
+
+## Turn 1217: two frames that take turns
+
+Everything the host writes for a shot exists twice (`ShotLane`): `TurnLanes` swaps them, `mLaneBuilt` says what of the scene a lane already holds. Each lane has a fence, a command pool and a shared
+picture. `PumpModelShots` builds and submits the next frame first, then `CompositeVulkanFrame` waits for the one before it and shows that. `WaitForCard` still empties the card before anything both lanes
+share is changed or destroyed: uploads, a new size, a switch of the renderer. `ShotGoesFirst` (`pass3d.cpp`) names the cases that keep the old order.

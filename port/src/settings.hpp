@@ -50,9 +50,7 @@ enum Id
     kBlood,
     kUpdateCheck,
     kShowFps,
-    kAutosave,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slots (port/src/saveany.cpp)
-    kSaveAnywhere,
+    kSaving, // turn 1214: SAVING, one of SaveSystem: AUTOSAVE and SAVE ANYWHERE were two switches, both on
     kRetry,
     kKfRespawn,
     kInfiniteLives,
@@ -67,6 +65,7 @@ enum Id
     kTouchControls,
     kTouchSize,
     kTouchOpacity,
+    kTouchSteer, // reG2-3D (turn 1227): a slider or two arrow buttons
     kAspectRatio,
     kGunEffects,
     kBloodEffects,
@@ -415,9 +414,17 @@ bool UpdateCheck();
 // SHOW FPS: the frames drawn per second in a corner of the HUD (frame_loop.hpp).
 bool ShowFps();
 
+// Turn 1214: SAVING: what writes a save beside the church. Turn 1225: one system: AUTOSAVE has the pause menu's SAVE GAME too, as
+// both switches on had before 1214; SAVE ANYWHERE is SAVE GAME alone. Saves of either kind can always be loaded.
+enum SaveSystem
+{
+    kSaveChurch,   // the church alone, as the original
+    kSaveAuto,     // AUTOSAVE, and SAVE GAME
+    kSaveAnywhere, // SAVE ANYWHERE: SAVE GAME, no autosaves
+};
 // AUTOSAVE: a save after each job and on quitting, beside the church's (autosave.hpp).
 bool Autosave();
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE: the pause menu's SAVE GAME into one of ten slots.
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pause menu's SAVE GAME into one of ten slots: with AUTOSAVE and with SAVE ANYWHERE.
 bool SaveAnywhere();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT (hold to run 1.4 x until the stamina bar runs out) and JUMP ASSIST.
 bool Sprint();
@@ -528,6 +535,7 @@ const wchar_t* Help(Id id);
 s32 TouchControls();
 f32 TouchSize();
 f32 TouchOpacity();
+bool TouchSteerButtons(); // reG2-3D (turn 1227): a vehicle is steered with two arrow buttons, not with the slider
 
 // SAFE AREA: the part of the screen's width or height kept clear at each edge, 0 to 0.1.
 f32 SafeArea();

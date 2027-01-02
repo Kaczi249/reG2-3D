@@ -107,16 +107,25 @@ vec2 GrassWind(vec2 at)
   wave *= 0.75 + 0.60 * sin(dot(at, vec2(0.55, 0.31)) - uTime * 0.9); // gusts that cross the lawn
   return vec2(0.80, 0.60) * (0.40 + wave) * 0.60;
 }
+// Tufts: the height of the blades follows a broad pattern too, not only the single blade.
+float GrassTuft(vec2 at)
+{
+  vec2 p = at * 76.0;
+  return 0.80 + 0.20 * sin(p.x * 0.61 + 1.7 * sin(p.y * 0.37)) * cos(p.y * 0.53);
+}
 // false: no blade here. `t` is the layer's height, 0 the ground to 1 the longest tip.
-bool GrassBlade(vec2 at, float t, float far, vec2 wind, out vec3 normal, out float tone)
+bool GrassBlade(vec2 at, float t, float far, float tuft, vec2 wind, out vec3 normal, out float tone)
 {
   const float kBlades = 76.0; // to a side of a map cell: one in about 5 cm
   float best = 1e9;
   normal = vec3(0.0, 0.0, 1.0);
   tone = 1.0;
   vec2 p = at * kBlades;
-  vec2 base = floor(p - wind * t * t - 0.5);
-  for (int i = 0; i < 4; i++)
+  // Turn 1213: from two cells on a blade is a pixel or two wide, and the one that stands in this spacing is enough. The other
+  // three only reach in from next door.
+  int blades = far < 0.13 ? 4 : 1;
+  vec2 base = floor(p - wind * t * t - (blades > 1 ? 0.5 : 0.0));
+  for (int i = 0; i < blades; i++)
   {
     vec2 id = base + vec2(float(i & 1), float(i >> 1));
     vec2 key = mod(id, 4096.0);
@@ -124,12 +133,11 @@ bool GrassBlade(vec2 at, float t, float far, vec2 wind, out vec3 normal, out flo
     h += dot(h, h.yxz + 33.33);
     h = fract((h.xxy + h.yzz) * h.zyx);
     float a = h.x, b = h.y, c = h.z;
-    // Tufts: the height follows a broad pattern too, not only the single blade.
-    float tall = (0.42 + 0.58 * a) * (0.80 + 0.20 * sin(key.x * 0.61 + 1.7 * sin(key.y * 0.37)) * cos(key.y * 0.53));
+    float tall = (0.42 + 0.58 * a) * tuft;
     if (t >= tall) { continue; }
     float k = t / tall;
-    float turn = b * 6.2831853;
-    vec2 side = vec2(cos(turn), sin(turn));
+    // (which way it bends: a sine and a cosine for every blade a ray looks at were most of the grass's cost)
+    vec2 side = normalize(vec2(b - 0.5, fract(b * 61.7) - 0.5) + 1e-3);
     vec2 root = id + 0.5 + (vec2(a, c) - 0.5) * 0.8;
     vec2 d = p - (root + side * (0.55 * k * k) + wind * k * k);
     // A flat blade: wide across, thin along the way it bends, narrowing to its tip. Far off it is drawn wider, or it would
@@ -140,7 +148,7 @@ bool GrassBlade(vec2 at, float t, float far, vec2 wind, out vec3 normal, out flo
     if (q < 1.0 && q < best)
     {
       best = q;
-      normal = normalize(vec3(side * (0.55 - 0.35 * k) + vec2(-side.y, side.x) * (across / wide) * 0.30 + wind * k * 0.25, 1.0));
+      normal.xy = side * (0.55 - 0.35 * k) + vec2(-side.y, side.x) * (across / wide) * 0.30 + wind * k * 0.25;
       tone = 0.86 + 0.28 * c;
     }
   }
@@ -191,19 +199,24 @@ void main()
     float slabs = floor(uGrass), lid = fract(uGrass) / max(fade, 0.05), deep = lid / (slabs + 1.0);
     vec3 sight = vWorld - uEye;
     vec2 drift = sight.xy / max(-sight.z, 0.22 * length(sight.xy) + 1e-4) * REG2_GRASS_HEIGHT * fade;
-    int steps = int(ceil((away < 2.0 ? 14.0 : (away < 5.0 ? 9.0 : 5.0)) * deep * max(fade, 0.05)));
     vec3 broadArt = textureLod(uTile, TileTextureUv(vUv), 2.0).rgb;
     float green = GrassGreen(broadArt);
     if (fade <= 0.02 || green < 0.08) { discard; }
     vec2 wind = GrassWind(vWorld.xy);
+    float tuft = GrassTuft(vWorld.xy + drift * 0.5 * deep);
     vec3 bladeN;
     float tone, t = 0.0;
+    // Turn 1213: as many steps as the ray needs to cross the blades it passes, no more: one that looks down crosses few. It starts
+    // at the tips of this tuft; over them there is nothing to find.
+    float skip = clamp(lid - tuft, 0.0, deep);
+    float crossed = length(drift) * 76.0 * (deep - skip);
+    int steps = int(clamp(ceil(crossed * mix(1.0, 0.5, far) + 0.5), 1.0, mix(8.0, 4.0, far)));
     bool hit = false;
     for (int i = 0; i < steps && i < 20 && !hit; i++)
     {
-      float down = deep * (float(i) + 0.5) / float(steps);
+      float down = mix(skip, deep, (float(i) + 0.5) / float(steps));
       t = lid - down;
-      hit = t < 1.0 && GrassBlade(vWorld.xy + drift * down, t, far, wind, bladeN, tone);
+      hit = t < 1.0 && GrassBlade(vWorld.xy + drift * down, t, far, tuft, wind, bladeN, tone);
     }
     if (!hit) { discard; }
     // At the edge of the green the blades are few and short.
@@ -212,7 +225,7 @@ void main()
     // Dark between the roots, the tile's own brightness half way up, lighter at the tips where the light comes through.
     vec3 blade = mix(own, broadArt, 0.55) * mix(tone, 1.0, far) * mix(mix(0.66, 0.98, far), mix(1.42, 1.14, far), smoothstep(0.0, 0.85, t));
     blade *= mix(vec3(1.0), vec3(1.06, 1.03, 0.86), t * 0.8);
-    vec3 bn = normalize(up + vec3(bladeN.xy, 0.0) * mix(0.75, 0.25, far));
+    vec3 bn = normalize(up + vec3(normalize(bladeN).xy, 0.0) * mix(0.75, 0.25, far));
     float nook = mix(mix(0.72, 1.0, t), 1.0, far);
     float bao = SceneOcclusion(up, vWorld) * nook;
 #ifdef REG2_PATH_LIT

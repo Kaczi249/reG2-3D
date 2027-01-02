@@ -14,6 +14,11 @@ namespace
 // The surface type of our BinkBufferOpen: RGBA rows.
 const u32 kSurfaceRgba = 0x100;
 
+// reG2-3D (turn 1226): intro.bik (1661 frames of 640 x 480) opens with a logo scene smaller than its frame, with black to the
+// right of it and below. Until the black picture after it that part alone is shown, over the whole window.
+const s32 kIntroFrames = 1661;
+const s32 kLogoFrames = 122, kLogoWidth = 627, kLogoHeight = 467;
+
 struct Movie
 {
     BINK mHeader; // what the game reads: first, the handle points to it
@@ -30,6 +35,7 @@ struct Buffer
     std::vector<u8> mPixels;
     s32 mWidth;
     bool mFilled; // a frame was copied in since the last blit
+    bool mLogo = false; // reG2-3D (turn 1226): that frame is of the intro's first scene
 };
 
 Movie* M(BINK* hbink)
@@ -211,6 +217,7 @@ BINKDEC s32 __stdcall BinkCopyToBuffer(BINK* hbink, void* dest, s32 destpitch, s
         }
     }
     sCopyBuffer->mFilled = true;
+    sCopyBuffer->mLogo = m->mHeader.total_frames == kIntroFrames && m->mHeader.current_frame <= kLogoFrames && w == 640 && h == 480; // reG2-3D (turn 1226)
     return 0;
 }
 
@@ -265,7 +272,19 @@ BINKDEC void __stdcall BinkBufferBlit(BINKBUFFER* hbinkbuffer, void*, s32)
     if (b->mFilled)
     {
         b->mFilled = false;
-        port_ShowMovieFrame(b->mPixels.data(), b->mWidth, b->mHeader.height);
+        if (b->mLogo) // reG2-3D (turn 1226)
+        {
+            std::vector<u8> part(static_cast<size_t>(kLogoWidth) * kLogoHeight * 4);
+            for (s32 y = 0; y < kLogoHeight; y++)
+            {
+                memcpy(&part[static_cast<size_t>(y) * kLogoWidth * 4], &b->mPixels[static_cast<size_t>(y) * b->mWidth * 4], static_cast<size_t>(kLogoWidth) * 4);
+            }
+            port_ShowMovieFrame(part.data(), kLogoWidth, kLogoHeight);
+        }
+        else
+        {
+            port_ShowMovieFrame(b->mPixels.data(), b->mWidth, b->mHeader.height);
+        }
     }
 }
 

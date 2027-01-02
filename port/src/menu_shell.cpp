@@ -2,14 +2,19 @@
 #include "menu_shell.hpp"
 #include "pause_menu_gta2.hpp"
 #include "settings.hpp"
-// timeGetTime (the selected row's breathing accent), as pause_menu_gta2.cpp has it
+// timeGetTime (the selected row's breathing accent), as pause_menu_gta2.cpp has it; before xr_session.hpp:
+// its OpenGL header asks for the short <windows.h>, which has no timeGetTime
 #include "Draw.hpp"
+#include "xr_session.hpp" // reG2-3D (PLAN-VR)
 #include <math.h>
 
 #if defined(GTA2_PORT_SDL)
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 void port_ClipMinimap(const f32* pRect);
+void port_SnapRect(f32* pLeft, f32* pTop, f32* pRight, f32* pBottom, f32 scale, bool atEnd);
 #endif
+
+bool port_GameRunning();
 
 namespace PortMenuShell
 {
@@ -30,9 +35,13 @@ u32 Rgba(u32 rgb, f32 alpha)
 }
 
 void Quad(s32 slot, s32 width, s32 height, const u32* pPixels, f32 left, f32 top, f32 right, f32 bottom, u32 topLeft,
-          u32 topRight, u32 bottomRight, u32 bottomLeft)
+          u32 topRight, u32 bottomRight, u32 bottomLeft, bool atEnd = false)
 {
-    const f32 x0 = sLeft + left * sScale, y0 = sTop + top * sScale, x1 = sLeft + right * sScale, y1 = sTop + bottom * sScale;
+    f32 x0 = sLeft + left * sScale, y0 = sTop + top * sScale, x1 = sLeft + right * sScale, y1 = sTop + bottom * sScale;
+    if (slot < 0)
+    {
+        port_SnapRect(&x0, &y0, &x1, &y1, sScale, atEnd);
+    }
     const f32 xyuv[24] = {x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1};
     const u32 colours[6] = {topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft};
     port_DrawPicture(slot, width, height, pPixels, xyuv, colours, 6, false);
@@ -53,7 +62,8 @@ u32 Pulse(u32 rgb)
 
 bool Active()
 {
-    return PortSettings::MenuStyleNew();
+    // Turn 1220: the headset's page in the game leads to the tabs, which only this style has.
+    return PortSettings::MenuStyleNew() || (PortVR::Running() && port_GameRunning());
 }
 
 void SetFrame(f32 scale, f32 left, f32 top, f32 frameLeft, f32 frameTop, f32 frameRight, f32 frameBottom, bool wide)
@@ -100,10 +110,15 @@ bool BackAt(f32 x, f32 y)
 }
 
 #if defined(GTA2_PORT_SDL)
-void Fill(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alpha)
+void Fill(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alpha, bool atEnd)
 {
     const u32 colour = Rgba(rgb, alpha);
-    Quad(-1, 0, 0, NULL, left, top, right, bottom, colour, colour, colour, colour);
+    Quad(-1, 0, 0, NULL, left, top, right, bottom, colour, colour, colour, colour, atEnd);
+}
+
+void Rule(f32 left, f32 right, f32 y, u32 rgb)
+{
+    Fill(left, y, right, y + kRuleThick, rgb);
 }
 
 void Fade(f32 left, f32 top, f32 right, f32 bottom, u32 rgb, f32 alphaStart, f32 alphaEnd, bool vertical)
@@ -164,9 +179,9 @@ void Header(bool logo, bool band)
     {
         Logo(Right() - kCloseWidth - 12.0f - kLogoWidth * 0.5f, kLogoMiddleY, kLogoWidth);
     }
-    // The rule: dark red across the content, bright over its first stretch (under the title).
-    Fill(Left(), kHeaderRuleY, Right(), kHeaderRuleY + 1.5f, kDarkRed);
-    Fill(Left(), kHeaderRuleY, Left() + 120.0f, kHeaderRuleY + 1.5f, kRed);
+    // One shade across the content (turn 1221: a brighter first stretch looked thicker); under the tabs the lit one has a
+    // bright stretch as thick as the rule.
+    Rule(Left(), Right(), kHeaderRuleY, kDarkRed);
 }
 
 void Close(bool lit)
@@ -216,9 +231,9 @@ void Panel(f32 left, f32 top, f32 right, f32 bottom)
 {
     Fill(left, top, right, bottom, kPanel, 0.46f);
     Fill(left, top, right, top + 1.0f, kLine, 0.10f);
-    Fill(left, bottom - 1.0f, right, bottom, kLine, 0.10f);
+    Fill(left, bottom - 1.0f, right, bottom, kLine, 0.10f, true);
     Fill(left, top + 1.0f, left + 1.0f, bottom - 1.0f, kLine, 0.10f);
-    Fill(right - 1.0f, top + 1.0f, right, bottom - 1.0f, kLine, 0.10f);
+    Fill(right - 1.0f, top + 1.0f, right, bottom - 1.0f, kLine, 0.10f, true);
 }
 
 void SelectedRow(f32 left, f32 top, f32 right, f32 bottom, bool focused)
@@ -235,7 +250,11 @@ void ScrollBar(f32 x, f32 top, f32 bottom, f32 start, f32 share)
     Fill(x, thumbTop, x + 3.0f, fminf(bottom, thumbTop + fmaxf(8.0f, height * share)), kRed);
 }
 #else
-void Fill(f32, f32, f32, f32, u32, f32)
+void Fill(f32, f32, f32, f32, u32, f32, bool)
+{
+}
+
+void Rule(f32, f32, f32, u32)
 {
 }
 

@@ -18,7 +18,8 @@ struct GatherPass
     VkPipelineLayout mLayout = VK_NULL_HANDLE;
     VkPipeline mPipeline[4] = {}; // gather, blur, reduce, gather with rays (null without them)
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkDescriptorSet mSet[3] = {};
+    VkDescriptorSet mSets[6] = {};   // three to a shot, and the last shot may still be with the card
+    VkDescriptorSet* mSet = mSets;   // this shot's
     unsigned int mWidth = 0, mHeight = 0;
     bool mTried = false;
     bool mFresh = true; // the images still have to be brought into their layout
@@ -105,25 +106,25 @@ struct GatherPass
         }
         const VkDescriptorSetLayout pipelineSets[2] = {mSetLayout, cloudLayout};
         layoutInfo.pSetLayouts = pipelineSets;
-        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 9},
-                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 18},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}};
+        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 18},
+                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 36},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 12}};
         VkDescriptorPoolCreateInfo poolInfo = {};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = 3;
+        poolInfo.maxSets = 6;
         poolInfo.poolSizeCount = 3;
 #if defined(REG2_VK_RAYS)
         if (sRaysAvailable)
         {
-            sizes[3] = {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 3};
+            sizes[3] = {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 6};
             poolInfo.poolSizeCount = 4;
         }
 #endif
         poolInfo.pPoolSizes = sizes;
-        const VkDescriptorSetLayout layouts[3] = {mSetLayout, mSetLayout, mSetLayout};
+        const VkDescriptorSetLayout layouts[6] = {mSetLayout, mSetLayout, mSetLayout, mSetLayout, mSetLayout, mSetLayout};
         VkDescriptorSetAllocateInfo allocate = {};
         allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocate.descriptorSetCount = 3;
+        allocate.descriptorSetCount = 6;
         allocate.pSetLayouts = layouts;
         if (sVk.vkCreatePipelineLayout(sDevice, &layoutInfo, nullptr, &mLayout) != VK_SUCCESS ||
             sVk.vkCreateDescriptorPool(sDevice, &poolInfo, nullptr, &mPool) != VK_SUCCESS)
@@ -131,7 +132,7 @@ struct GatherPass
             return false;
         }
         allocate.descriptorPool = mPool;
-        if (sVk.vkAllocateDescriptorSets(sDevice, &allocate, mSet) != VK_SUCCESS)
+        if (sVk.vkAllocateDescriptorSets(sDevice, &allocate, mSets) != VK_SUCCESS)
         {
             return false;
         }
@@ -182,6 +183,7 @@ struct GatherPass
     // Every shot: the light buffers grow and the shadow maps are swapped behind the cached shot's back.
     void Write(const Inputs& in, VkSampler nearest)
     {
+        mSet = mSet == mSets ? mSets + 3 : mSets;
         VkDescriptorImageInfo out[kPictures];
         for (int i = 0; i < kPictures; i++)
         {

@@ -29,6 +29,8 @@ def jobs():
     # the cigarette between the first two fingers of a VR player's hand, and the one he has thrown away
     out["wpn_26"] = ("weapons", weapons.cigarette)
     out["wpn_27"] = ("weapons", lambda: weapons.cigarette(thrown=True))
+    out["wpn_28"] = ("weapons", weapons.tank_shell)      # the tank's round in a VR player's hand, and its empty case
+    out["wpn_29"] = ("weapons", lambda: weapons.tank_shell(spent=True))
     out["obj_218"] = ("objects", lambda: weapons.pickup(1, weapons.draw(1), weapons.RUST))
     for module, folder in (("pickups", "objects"), ("street", "objects"), ("plants", "vegetation")):
         if os.path.exists(os.path.join(HERE, module + ".py")):

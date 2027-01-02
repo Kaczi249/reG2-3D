@@ -15,6 +15,7 @@
 #include "script_versions.hpp"
 #include "map_0x370.hpp"
 #include "sprite.hpp"
+#include "weather.hpp"
 #include <stdio.h>
 #include <string.h>
 #include <vector>
@@ -95,7 +96,7 @@ struct ExtraHeader
     u32 mSize;
 };
 const char kExtraTag[4] = {'r', 'e', 'G', '2'};
-const u32 kExtraVersion = 2;
+const u32 kExtraVersion = 3;
 const u32 kMaxExtraBytes = 64 * 1024;
 
 // The save and the map changes as ScriptManager::LoadSave reads them, the file then after them: false if cut short.
@@ -501,10 +502,12 @@ bool Write(const char_type* pFileName, const Part* pParts, s32 count)
     memcpy(extra.mTag, kExtraTag, sizeof(kExtraTag));
     extra.mVersion = kExtraVersion;
     const u16 minute = PortDayNight::Minute();
-    extra.mSize = PortExplored::kBytes + sizeof(minute);
+    u8 weather[PortWeather::kKeptBytes];
+    PortWeather::Keep(weather);
+    extra.mSize = PortExplored::kBytes + sizeof(minute) + sizeof(weather);
     ok = ok && fwrite(&extra, sizeof(extra), 1, pFile) == 1 &&
         fwrite(PortExplored::Bits(), PortExplored::kBytes, 1, pFile) == 1 &&
-        fwrite(&minute, sizeof(minute), 1, pFile) == 1;
+        fwrite(&minute, sizeof(minute), 1, pFile) == 1 && fwrite(weather, sizeof(weather), 1, pFile) == 1;
     ok = pFile && fclose(pFile) == 0 && ok;
     sWritten = ok && Commit(temp, pFileName);
     if (!sWritten)

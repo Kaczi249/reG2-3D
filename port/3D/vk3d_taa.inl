@@ -12,11 +12,11 @@ struct TaaPass
     VkDescriptorSetLayout mJoinSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mJoinLayout = VK_NULL_HANDLE;
     VkPipeline mJoin = VK_NULL_HANDLE;
-    VkDescriptorSet mJoinSet = VK_NULL_HANDLE;
+    VkDescriptorSet mJoinSet[2] = {}; // these and the rows go with mNow: two shots may be with the card
     unsigned int mTargetWidth = 0, mTargetHeight = 0;
     VkSampler mLinear = VK_NULL_HANDLE, mNearest = VK_NULL_HANDLE;
-    VkBuffer mRows = VK_NULL_HANDLE;
-    GpuMemory mRowsMemory = VK_NULL_HANDLE;
+    VkBuffer mRows[2] = {};
+    GpuMemory mRowsMemory[2] = {};
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mLayout = VK_NULL_HANDLE;
     VkPipeline mPipeline = VK_NULL_HANDLE;
@@ -40,8 +40,11 @@ struct TaaPass
         if (mJoin) { sVk.vkDestroyPipeline(sDevice, mJoin, nullptr); }
         if (mJoinLayout) { sVk.vkDestroyPipelineLayout(sDevice, mJoinLayout, nullptr); }
         if (mJoinSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mJoinSetLayout, nullptr); }
-        if (mRows) { sVk.vkDestroyBuffer(sDevice, mRows, nullptr); }
-        if (mRowsMemory) { FreeMemory(mRowsMemory); }
+        for (int i = 0; i < 2; i++)
+        {
+            if (mRows[i]) { sVk.vkDestroyBuffer(sDevice, mRows[i], nullptr); }
+            if (mRowsMemory[i]) { FreeMemory(mRowsMemory[i]); }
+        }
         if (mPipeline) { sVk.vkDestroyPipeline(sDevice, mPipeline, nullptr); }
         if (mPool) { sVk.vkDestroyDescriptorPool(sDevice, mPool, nullptr); }
         if (mLayout) { sVk.vkDestroyPipelineLayout(sDevice, mLayout, nullptr); }
@@ -97,7 +100,8 @@ struct TaaPass
         }
         sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
         if (sVk.vkCreateSampler(sDevice, &sampler, nullptr, &mLinear) != VK_SUCCESS ||
-            !CreateHostBuffer(sizeof(float) * 4 * PortPass3D::kTaaRows, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &mRows, &mRowsMemory))
+            !CreateHostBuffer(sizeof(float) * 4 * PortPass3D::kTaaRows, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &mRows[0], &mRowsMemory[0]) ||
+            !CreateHostBuffer(sizeof(float) * 4 * PortPass3D::kTaaRows, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &mRows[1], &mRowsMemory[1]))
         {
             return false;
         }
@@ -121,12 +125,12 @@ struct TaaPass
         layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         layoutInfo.setLayoutCount = 1;
         layoutInfo.pSetLayouts = &mSetLayout;
-        const VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3},
-                                               {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11},
-                                               {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3}};
+        const VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4},
+                                               {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16},
+                                               {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4}};
         VkDescriptorPoolCreateInfo poolInfo = {};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = 3;
+        poolInfo.maxSets = 4;
         poolInfo.poolSizeCount = 3;
         poolInfo.pPoolSizes = sizes;
         if (sVk.vkCreatePipelineLayout(sDevice, &layoutInfo, nullptr, &mLayout) != VK_SUCCESS ||
@@ -158,10 +162,10 @@ struct TaaPass
             return false;
         }
         layoutInfo.pSetLayouts = &mJoinSetLayout;
-        allocate.descriptorSetCount = 1;
-        allocate.pSetLayouts = &mJoinSetLayout;
+        const VkDescriptorSetLayout joinLayouts[2] = {mJoinSetLayout, mJoinSetLayout};
+        allocate.pSetLayouts = joinLayouts;
         if (sVk.vkCreatePipelineLayout(sDevice, &layoutInfo, nullptr, &mJoinLayout) != VK_SUCCESS ||
-            sVk.vkAllocateDescriptorSets(sDevice, &allocate, &mJoinSet) != VK_SUCCESS)
+            sVk.vkAllocateDescriptorSets(sDevice, &allocate, mJoinSet) != VK_SUCCESS)
         {
             return false;
         }
@@ -213,7 +217,7 @@ struct TaaPass
         {
             rows[7][3] = 1.0f;
         }
-        if (!UploadBuffer(mRows, mRowsMemory, rows, sizeof(rows)))
+        if (!UploadBuffer(mRows[mNow], mRowsMemory[mNow], rows, sizeof(rows)))
         {
             return false;
         }
@@ -222,7 +226,7 @@ struct TaaPass
                                                  {mNearest, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                                  {mLinear, mView[1 - mNow], VK_IMAGE_LAYOUT_GENERAL},
                                                  {VK_NULL_HANDLE, mView[mNow], VK_IMAGE_LAYOUT_GENERAL}};
-        const VkDescriptorBufferInfo buffer = {mRows, 0, VK_WHOLE_SIZE};
+        const VkDescriptorBufferInfo buffer = {mRows[mNow], 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSet writes[5] = {};
         for (uint32_t i = 0; i < 5; i++)
         {
@@ -261,7 +265,7 @@ struct TaaPass
             for (uint32_t i = 0; i < 7; i++)
             {
                 joins[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                joins[i].dstSet = mJoinSet;
+                joins[i].dstSet = mJoinSet[mNow];
                 joins[i].dstBinding = i;
                 joins[i].descriptorCount = 1;
                 joins[i].descriptorType = JoinType(i);
@@ -272,7 +276,7 @@ struct TaaPass
             GatherPass::Barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
             sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mJoin);
-            sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mJoinLayout, 0, 1, &mJoinSet, 0, nullptr);
+            sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mJoinLayout, 0, 1, &mJoinSet[mNow], 0, nullptr);
             sVk.vkCmdDispatch(cmd, (mTargetWidth + 7) / 8, (mTargetHeight + 7) / 8, 1);
             GatherPass::Barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);

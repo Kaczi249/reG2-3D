@@ -470,22 +470,24 @@ def row(n, family, ws, cab, roof, hood, **kw):
 
 CAB = dict(tail_from_sprite=False, tail_in=.0, tail_d=.016, tail_exp=.35, tail_c=.17, tail_glass=(.13, .68, .86, .010), quarter=False, rim="truck",
            glass_frame="car_trim", quarter_min=.10, wheel=.082, tyre=.050)
+# A lorry's face in relief: a bonnet that stands out of lower, rounder wings, and a deep bumper clear of both.
+FACE = dict(valley_f=.44, fend_nose=.41, fend_f=.49, fend_round=.032, hood_crown=.05, bumper=("car_chrome", .14, .050, .024), bumper_gap=.010)
 BLIND = dict(CAB, tail_glass=None)      # the load stands right behind the cab: a rear window showed nothing but its dark front wall
-row(4, "van", (22, 28, 6), 36, 32, (22, 30), cab_end=62.5, load=bank, H=.48, H_all=.61, split_front=.008, grille=MOUTH(.10, .22, .36, 5), lamps=("round", .019, .36, .74), **BLIND)
-row(52, "van", (28, 36, 5), 36, 32, (23, 31), cab_end=71.5, load=swat, H=.48, H_all=.60, split_front=.016, grille=MOUTH(.09, .22, .34, 4), lamps=("round", .018, .34, .76), extras=("roof_pods",), **BLIND)
-row(7, "van", (46.5, 51.5, 3), 27, 23, (13, 23), cab_end=83, load=boxtruck, H=.50, H_all=.62, split_front=.005, grille=TALL(.050, .050, .0, .10, 9), nose_h=.62, cowl_h=.65,
-    hood_crown=.10, lamps=("stand", .022, 10, 19), open_wheels=True, **dict(BLIND, wheel=.108, tyre=.058))
-row(17, "van", (30.5, 35, 4), 33, 27, (20, 30), cab_end=72, load=fire, H=.56, H_all=.60, split_front=.006, grille=MOUTH(.09, .24, .38, 5), lamps=("round", .019, .40, .70), **dict(BLIND, wheel=.108, tyre=.056))
-row(21, "van", (40.5, 45, 3), 24, 19, (16, 24), cab_end=77, load=garbage, H=.52, H_all=.62, split_front=.005, grille=("twin", .075, .32, .52, 5), lamps=("round", .019, .42, .80), nose_h=.60,
+row(4, "van", (22, 28, 6), 36, 32, (22, 30), cab_end=62.5, load=bank, H=.48, H_all=.61, split_front=.008, grille=MOUTH(.118, .215, .45, 6), **FACE, lamps=("round", .019, .36, .74), **BLIND)
+row(52, "van", (28, 36, 5), 36, 32, (23, 31), cab_end=71.5, load=swat, H=.48, H_all=.60, split_front=.016, grille=MOUTH(.112, .215, .44, 6), **FACE, lamps=("round", .018, .34, .76), extras=("roof_pods",), **BLIND)
+row(7, "van", (46.5, 51.5, 3), 27, 23, (9.5, 24), hood_rows=((20, 11), (30, 16.5), (38, 21.5)), cab_end=83, load=boxtruck, H=.50, H_all=.62, split_front=.005, grille=("shell", .068, .080, .69, 8, .20), nose_h=.62, cowl_h=.67,
+    hood_crown=.10, nose_rake=.10, nose_in=.050, nose_d=.060, nose_exp=.80, valley_f=.36, valley_c=.50, fend_nose=.27, fend_f=.43, fend_m=.52, fend_round=.040, bumper=("car_chrome", .15, .050, .026), bumper_gap=.016, strips=((0, 19, 36, .007, .006),), plain_hood=True, lamps=("stand", .025, 15, 18.5), open_wheels=True, **dict(BLIND, wheel=.108, tyre=.058))
+row(17, "van", (30.5, 35, 4), 33, 27, (20, 30), cab_end=72, load=fire, H=.56, H_all=.60, split_front=.006, grille=MOUTH(.115, .205, .44, 7), **FACE, lamps=("round", .021, .40, .74), **dict(BLIND, wheel=.108, tyre=.056))
+row(21, "van", (40.5, 45, 3), 24, 19, (16, 24), cab_end=77, load=garbage, H=.52, H_all=.62, split_front=.005, grille=("shell", .078, .088, .68, 5, .19), nose_rake=.22, valley_f=.44, fend_nose=.40, fend_f=.49, fend_round=.035, bumper=("car_chrome", .15, .048, .024), bumper_gap=.010, lamps=("round", .026, .36, .78), nose_h=.60,
     cowl_h=.65, **dict(BLIND, wheel=.104, tyre=.056))
-row(58, "van", (25, 28.5, 2), 32, 27, (20, 28), cab_end=66, load=tow, H=.48, H_all=.53, split_front=.005, grille=MOUTH(.10, .24, .40, 5), lamps=("round", .020, .42, .72), nose_h=.58, cowl_h=.64, **CAB)
-row(63, "van", (31.5, 36, 3), 31, 27, (18, 29), cab_end=72, load=tractor, H=.54, H_all=.70, split_front=.006, grille=TALL(.085, .085, .0, .10, 9), lamps=("round", .024, .36, .82), nose_h=.60,
+row(58, "van", (25, 28.5, 2), 32, 27, (20, 28), cab_end=66, load=tow, H=.48, H_all=.53, split_front=.005, grille=MOUTH(.120, .21, .47, 7), **FACE, lamps=("round", .020, .42, .74), nose_h=.58, cowl_h=.64, **CAB)
+row(63, "van", (31.5, 36, 3), 31, 27, (18, 29), cab_end=72, load=tractor, H=.54, H_all=.70, split_front=.006, grille=("shell", .090, .100, .68, 9, .20), nose_rake=.24, valley_f=.44, fend_nose=.40, fend_f=.49, fend_round=.035, bumper=("car_chrome", .15, .052, .026), bumper_gap=.010, lamps=("round", .028, .36, .82), nose_h=.60,
     extras=("roof_domes",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
-row(64, "van", (27, 36, 3), 32, 28, (22, 30), cab_end=73.5, load=tractor, H=.56, H_all=.70, split_front=.014, grille=MOUTH(.09, .20, .42, 7), lamps=("round", .024, .34, .78), nose_h=.60,
+row(64, "van", (27, 36, 3), 32, 28, (22, 30), cab_end=73.5, load=tractor, H=.56, H_all=.70, split_front=.014, grille=MOUTH(.120, .20, .47, 9), **FACE, lamps=("round", .026, .34, .80), nose_h=.60,
     extras=("roof_tanks",), kit=("hinges", "visor", "cowl", "bonnet_louvres", "rivets", "hooks", "grab", "west", "markers"), **dict(CAB, wheel=.092, tyre=.056))
 for _n in (23, 24, 25, 26, 27, 85):
     row(_n, "van", (25.5, 30, 3), 38, 34, (21, 30), cab_end=63.5, load=(lambda f: lambda c: food_body(c, f))({27: icecream}.get(_n, hotdog)), H=.44, H_all=.58,
-        split_front=.0125, grille=MOUTH(.10, .24, .38, 5), lamps=("round", .019, .40, .74), **dict(BLIND, wheel=.080))
+        split_front=.0125, grille=MOUTH(.122, .215, .45, 6), **FACE, lamps=("round", .019, .40, .74), **dict(BLIND, wheel=.080))
 row(73, "van", (31, 36, 7), 31, 26, (17, 29), cab_end=72, load=tractor, H=.46, H_all=.50, wreck=True, wheel_rows=(26, 100), **dict(CAB, wheel=.092, tyre=.056))
 row(79, "van", (46, 52, 4), 29, 25, (15, 25), cab_end=82, load=boxtruck, H=.46, H_all=.56, wreck=True, wheel_rows=(30, 160), open_wheels=True, **dict(CAB, wheel=.108, tyre=.058))
 
@@ -866,23 +868,47 @@ def tank(spec, wreck=False):
     pbox(c, z(50), z(128), 27 * cx, .235, .30, .022)
     for k in range(5):
         rounded_box(m, "car_trim", (0, .252, z(134 + k * 4)), (22 * cx, .014, .014), .003)
-    # turret: a flat wedge, wide in front, with the dark dome on it
+    # turret: a wedge, wide in front, a flat hatch on it and a window of armoured glass beside the gun (turn 1222; a dark dome
+    # stood there). Seen from its driver's eyes only the gun and its mantlet are drawn (turret.py): the rest ends in `_lid`.
     zt = z(88)
     out = np.array([(27, 54), (29, 74), (27, 92), (12, 118), (0, 121), (-12, 118), (-27, 92), (-29, 74), (-27, 54), (0, 51)], float)
     base = np.array([(a * cx, 0, z(b)) for a, b in out])
     ctr = np.array([0, 0, zt])
-    lv = [(1.0, .300), (1.03, .335), (.95, .385), (.78, .410), (.0, .414)]
+    lv = [(1.0, .300), (1.03, .338), (.985, .452), (.80, .470), (.0, .474)]
     g = np.stack([ctr + (base - ctr) * [k, 0, k] + [0, y, 0] for k, y in lv], 1)
     f = np.cross(g[1, 1] - g[0, 0], g[0, 1] - g[1, 0]) @ ((g[0, 0] - ctr) * [1, 0, 1]) < 0
-    painted(c, lambda M, k: M.grid(k, g, close_u=True, flip=f, crease=(1, 2, 3)), "car_paint_turret")
-    cylinder(c, (0, .408, zt - .01), UP, [(.135, 0), (.128, .022), (.095, .045), (.050, .056), (.0004, .058)], 22, "car_glass" if not wreck else "car_trim")
-    v = c.m.parts.pop("car_glass", None)
-    if v:
-        c.m.parts["car_glass_turret"] = v
-    rounded_box(m, "car_trim_turret", (0, .350, z(50)), (.11, .065, .07), .014)
-    lathe(m, "car_trim_turret", (0, .352, z(46)), FWD, [(.030, -.02), (.030, .05), (.021, .055), (.019, z(46) - z(10)), (.029, z(46) - z(9.5)), (.029, z(46) - z(3)), (.016, z(46) - z(3)), (.014, z(46) - z(6)), (.0003, z(46) - z(6))], 14, crease=(1, 2, 3, 4, 5, 6))
+    painted(c, lambda M, k: M.grid(k, g, close_u=True, flip=f, crease=(1, 2, 3)), "car_paint_turret_lid")
+    cylinder(c, (0, .466, zt), UP, [(.132, 0), (.128, .010), (.0004, .0105)], 28, "car_trim_turret_lid", crease=(1,))
+    for s in (1, -1):           # the two leaves of the hatch, their hinges and grips
+        half = np.linspace(-np.pi / 2, np.pi / 2, 15)
+        leaf = np.stack([s * (.0025 + .078 * np.cos(half)), 0 * half, zt + .080 * np.sin(half)], 1)
+        m.grid("car_trim_turret_lid", np.stack([leaf + [0, .474, 0], leaf + [0, .484, 0]], 1), flip=s < 0)
+        m.poly("car_trim_turret_lid", leaf + [0, .484, 0], UP)
+        sweep(m, "car_rim_turret_lid", [(s * .020, .483, zt - .012), (s * .020, .492, zt - .012), (s * .020, .492, zt + .012), (s * .020, .483, zt + .012)], (1, 0, 0), circle(.0026, 6))
+        for q in (-.030, .030):
+            rounded_box(m, "car_rim_turret_lid", (s * .084, .480, zt + q), (.016, .010, .014), .002)
+
+    def front(x, y, off=0.0):
+        """A point of the turret's front at x, y, `off` ahead of the steel."""
+        k = float(np.interp(y, [.338, .452], [1.03, .985]))
+        u = abs(x) / k / (27 * cx)
+        n = unit(np.array([np.sign(x) * 3 * (z(1) - z(0)) / (27 * cx) * -1, .33, -1.0]))
+        return np.array([x, y, zt + (z(51) + (z(54) - z(51)) * u - zt) * k]) + n * off, n
+    x0, x1, y0, y1 = .050, .168, .380, .442
+    loop = [(x0 + .012, y0), (x1 - .012, y0), (x1, y0 + .012), (x1, y1 - .012), (x1 - .012, y1), (x0 + .012, y1), (x0, y1 - .012), (x0, y0 + .012)]
+    n = front(.1, .41)[1]          # (+x is the car's left: the driver sits on that side of the gun)
+    m.poly("car_glass_turret" if not wreck else "car_trim_turret_lid", [front(x, y, .0015)[0] for x, y in loop], n)
+    sweep(m, "car_trim_turret_lid", [front(x, y, .002)[0] for x, y in loop], n, circle(.0075, 7), closed=True)
+    for x in (x0 + .006, (x0 + x1) / 2, x1 - .006):
+        for y in (y0 - .0005, y1 + .0005):
+            p = front(x, y, .008)[0]
+            lathe(m, "car_rim_turret_lid", p, n, [(.0042, -.002), (.0042, .0012), (.0026, .0024), (.0002, .0024)], 6)
+    eaves = np.array([front(x0 - .010, y1 + .010, .0)[0], front(x1 + .010, y1 + .010, .0)[0]])      # a rain edge over it
+    sweep(m, "car_paint_turret_lid", [eaves[0] + n * .008, eaves[1] + n * .008], UP, circle(.0065, 6), round_ends=2)
+    rounded_box(m, "car_trim_turret", (0, .338, z(50)), (.096, .060, .070), .014)
+    lathe(m, "car_trim_turret", (0, .340, z(46)), FWD, [(.030, -.02), (.030, .05), (.021, .055), (.019, z(46) - z(10)), (.029, z(46) - z(9.5)), (.029, z(46) - z(3)), (.016, z(46) - z(3)), (.014, z(46) - z(6)), (.0003, z(46) - z(6))], 14, crease=(1, 2, 3, 4, 5, 6))
     for s in (1, -1):
-        cylinder(c, (s * 15 * cx, .404, z(62)), UP, [(.045, -.01), (.045, .008), (.036, .012), (.0004, .013)], 18, "car_paint_turret", crease=(1,))
+        cylinder(c, (s * 15 * cx, .462, z(62)), UP, [(.045, -.01), (.045, .008), (.036, .012), (.0004, .013)], 18, "car_trim_turret_lid", crease=(1,))
     return c.done()
 
 

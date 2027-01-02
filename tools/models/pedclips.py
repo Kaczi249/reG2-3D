@@ -37,10 +37,11 @@ SPINE_SHARE = {"Spine": 0.20, "Spine2": 0.20, "Spine3": 0.25, "Chest": 0.35}
 NECK_SHARE = {"Neck": 0.30, "Neck2": 0.20, "Head": 0.50}
 
 
-def K(head, pelvis, hr, hl, fr, fl, ground=0, firm=0, **prior):
+def K(head, pelvis, hr, hl, fr, fl, ground=0, firm=0, eR=None, eL=None, **prior):
     """One key: (x, y, height) of the head's centre, the hips, the hands and the ankles, right then left. `firm`: the trunk
-    keeps to its priors (0 where none is given) before it keeps to the points."""
-    return {"head": head, "pelvis": pelvis, "hr": hr, "hl": hl, "fr": fr, "fl": fl, "ground": ground, "prior": prior, "firm": firm}
+    keeps to its priors (0 where none is given) before it keeps to the points. `eR`, `eL`: where the elbows are."""
+    return {"head": head, "pelvis": pelvis, "hr": hr, "hl": hl, "fr": fr, "fl": fl, "ground": ground, "prior": prior, "firm": firm,
+            "elbowR": eR, "elbowL": eL}
 
 
 TRUNK = ("yaw", "roll", "lean", "syaw", "sroll", "slean", "nyaw", "nroll", "nlean")
@@ -138,15 +139,26 @@ CLIPS = {
         K((2, -13, .215), (0, -4, .120), (-9, -7, .21), (9, -11, .20), (-3, 8, .09), (3, 9, .06), slean=.1),
     ],
     # Punching_4, 115..122: the civilians' right hand. The gangs, the player and the police throw the left (mirrored).
+    # A cross from a boxer's stance: wound up (7), on the way (0), the fist out at the sprite's reach with the hips and the
+    # shoulders turned into it and the back heel up (1), back (2), and the guard the sprites hold (3..6). The other fist
+    # stays at the chin. It is played as a loop through smooth curves (models3d_draw.cpp ClipKeys).
     "Punch": [
-        K((1, 0, .378), (0, 0, .200), (-4, 6, .29), (6, 3, .25), (-3, -4, .035), (3, 3, .035)),
-        K((2, 3, .370), (0, 0, .196), (0, 11, .32), (8, -2, .25), (-3, -5, .035), (3, 3, .035), syaw=.5, slean=-.15),
-        K((1, 1, .376), (0, 0, .199), (-4, 6, .29), (7, 1, .26), (-3, -5, .035), (3, 3, .035)),
-        K((0, 0, .380), (0, 0, .202), (-5, 3, .27), (6, 4, .28), (-3, -4, .035), (3, 3, .035)),
-        K((0, 0, .380), (0, 0, .202), (-6, 2, .26), (4, 5, .29), (-3, -4, .035), (3, 3, .035)),
-        K((0, 0, .380), (0, 0, .202), (-6, 1, .26), (3, 5, .30), (-3, -4, .035), (3, 3, .035)),
-        K((0, 0, .380), (0, 0, .202), (-6, 1, .26), (4, 5, .29), (-3, -4, .035), (3, 3, .035)),
-        K((0, 0, .380), (0, 0, .201), (-5, 4, .28), (6, 4, .27), (-3, -4, .035), (3, 3, .035)),
+        K((.5, 1.6, .368), (0, .4, .192), (-2.2, 7.6, .338), (3.0, 5.2, .334), (-3.2, -4.6, .040), (3, 4.2, .030), firm=1,
+          eR=(-4.6, 2.6, .292), eL=(4.6, 2.0, .268), yaw=.10, syaw=-.02, slean=-.13, nyaw=-.08, nlean=.02),
+        K((.8, 3.0, .362), (.2, 1.2, .190), (.3, 12.4, .345), (3.4, 4.6, .334), (-3.0, -4.2, .050), (3, 4.2, .030), firm=1,
+          eR=(-1.4, 8.4, .330), eL=(5.0, 1.0, .270), yaw=-.34, syaw=-.46, slean=-.20, nyaw=.70, nlean=.06),
+        K((.6, 2.2, .366), (.1, .8, .191), (-1.7, 8.2, .338), (3.2, 5.0, .334), (-3.2, -4.6, .042), (3, 4.2, .030), firm=1,
+          eR=(-4.0, 3.4, .296), eL=(4.8, 1.6, .268), yaw=-.02, syaw=-.14, slean=-.15, nyaw=.14, nlean=.03),
+        K((.2, 1.1, .370), (0, .1, .193), (-2.9, 4.4, .332), (2.7, 6.2, .332), (-3.5, -4.8, .034), (3, 4.2, .030), firm=1,
+          eR=(-5.0, .2, .262), eL=(4.6, 2.6, .268), yaw=.30, syaw=.12, slean=-.11, nyaw=-.40, nlean=.02),
+        K((.1, .9, .372), (0, 0, .195), (-3.1, 4.0, .330), (2.5, 6.5, .334), (-3.5, -4.8, .034), (3, 4.2, .030), firm=1,
+          eR=(-5.1, -.2, .260), eL=(4.5, 2.8, .268), yaw=.34, syaw=.14, slean=-.10, nyaw=-.46, nlean=.02),
+        K((.0, .9, .371), (-.2, 0, .194), (-3.1, 4.0, .329), (2.5, 6.4, .332), (-3.5, -4.8, .034), (3, 4.2, .030), firm=1,
+          eR=(-5.1, -.2, .258), eL=(4.5, 2.7, .266), yaw=.35, syaw=.14, slean=-.11, nyaw=-.47, nlean=.02),
+        K((.0, .8, .370), (-.2, -.2, .193), (-3.3, 3.6, .329), (2.5, 6.4, .333), (-3.5, -4.8, .034), (3, 4.2, .030), firm=1,
+          eR=(-5.3, -.7, .260), eL=(4.5, 2.7, .267), yaw=.39, syaw=.18, slean=-.11, nyaw=-.55, nlean=.02),
+        K((.0, .5, .367), (-.3, -.3, .190), (-3.9, 2.8, .326), (2.5, 6.6, .335), (-3.5, -4.8, .034), (3, 4.2, .030), firm=1,
+          eR=(-5.9, -1.9, .268), eL=(4.4, 2.9, .270), yaw=.48, syaw=.26, slean=-.12, nyaw=-.70, nlean=.02),
     ],
     # Knocked_Down_Hit_Front_15, 65..72: the hips drop back, the legs come up in front, onto the back.
     "FallFront": [
@@ -302,6 +314,10 @@ def residual(v, key, last, parent, offset):
         x, y, z = key[n]
         d = p[n] - np.array([x * PX, z, -y * PX])
         r.extend(d * np.array(w) / 0.010)
+    for n in ("elbowR", "elbowL"):
+        if key.get(n):
+            x, y, z = key[n]
+            r.extend((p[n] - np.array([x * PX, z, -y * PX])) * 0.5 / 0.010)
     for n, c in CLEAR.items():
         r.append(max(0.0, c - p[n][1]) / 0.004)
     for i, n in enumerate(FIELDS):
@@ -392,10 +408,12 @@ def solve_all(only=None):
         return dict(zip(names, pool.map(solve_clip, names)))
 
 
-def joint_anim(v):
+def joint_anim(v, fist=False):
     """The pose for pedpose's own renderer: the clip where it says something, the relaxed hands where it does not."""
     def anim(name):
         m = clip_joint(name, v)
+        if m is None and fist:
+            return pp.joint_pose(name, 0.0, 0.0, punch=0.0)
         return pp.joint_pose(name, 0.0, 0.0) if m is None else m
     return anim
 
@@ -439,22 +457,25 @@ def write_header(solved):
     print(os.path.relpath(HEADER, ROOT), total, "keys")
 
 
-def sheet(solved, out, size=150):
+VIEWS = ((180.0, -89.0), (90.0, -12.0), (25.0, -8.0))  # from above, from the side, from ahead
+
+
+def sheet(solved, out, size=220):
     from PIL import Image, ImageDraw
     import modelsheet as ms
     ped = pp.read_ped(MODEL, hair=9, beard=4, face=1, outfit=0x760)
     n = max(len(p) for p in solved.values())
-    img = Image.new("RGB", (n * size, len(solved) * size * 2), (60, 60, 65))
+    img = Image.new("RGB", (n * size, len(solved) * size * len(VIEWS)), (60, 60, 65))
     d = ImageDraw.Draw(img)
     for row, (clip, poses) in enumerate(solved.items()):
         for i, v in enumerate(poses):
-            tris, colours, normals = pp.pose_triangles(ped, joint_anim(v))
+            tris, colours, normals = pp.pose_triangles(ped, joint_anim(v, clip == "Punch"))
             gt, gc, gn = pp.ground_quad(0.27)
-            for k, (yaw, pitch) in enumerate(((180.0, -89.0), (90.0, -12.0))):
+            for k, (yaw, pitch) in enumerate(VIEWS):
                 im, _s, _e = ms.render_view(np.concatenate([tris, gt]), list(colours) + gc, yaw, pitch, size,
                                             vertex_normals=np.concatenate([normals, gn]))
-                img.paste(Image.fromarray(np.clip(im * 255, 0, 255).astype(np.uint8)), (i * size, (row * 2 + k) * size))
-            d.text((i * size + 3, row * 2 * size + 2), "%s %d" % (clip, i), fill="white")
+                img.paste(Image.fromarray(np.clip(im * 255, 0, 255).astype(np.uint8)), (i * size, (row * len(VIEWS) + k) * size))
+            d.text((i * size + 3, row * len(VIEWS) * size + 2), "%s %d" % (clip, i), fill="white")
     img.save(out)
     print(out)
 

@@ -247,7 +247,7 @@ class Mesh(object):
         node = {"name": "Car", "mesh": 0}
         if self.anchors:
             tidy = lambda p: [round(float(x), 4) for x in p]
-            node["extras"] = {"cockpit": {**{k: tidy(p[0]) if k in ("eye", "wheel", "trigger") else [tidy(q) for q in p] for k, p in self.anchors.items()}, **self.about}}
+            node["extras"] = {"cockpit": {**{k: tidy(p[0]) if k in ("eye", "wheel", "gun", "turret") else [tidy(q) for q in p] for k, p in self.anchors.items()}, **self.about}}
         if getattr(self, "plan", None):     # the drawn car's width and length in cells (drawn.py)
             node.setdefault("extras", {})["plan"] = self.plan
         js = {"asset": {"version": "2.0", "generator": "reG2-3D carsmith"}, "scene": 0,
@@ -624,7 +624,7 @@ def _square(line):
     return Outline(p, line.n, np.where(bad[:, None], line.o, o), line.closed)
 
 
-def _thin(line, gap=0.0045, far=0.060, bend=0.9962):
+def _thin(line, gap=0.0030, far=0.060, bend=0.9962):
     """Drop points closer than `gap`, and those a straight run does not need: what is swept along costs per point."""
     keep = [0]
     last = len(line.p) - 1

@@ -1,5 +1,6 @@
 #include "day_night.hpp"
 #include "explored.hpp"
+#include "saveany.hpp"
 #include "saves.hpp"
 #include "Camera.hpp"
 #include "Draw.hpp"
@@ -9,7 +10,9 @@
 #include "rng.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
+#include "weather.hpp"
 #include "winmain.hpp"
+#include <string.h>
 
 #if defined(GTA2_PORT_SDL)
 void port_SetAmbient(f32 r, f32 g, f32 b, f32 lights);
@@ -125,17 +128,24 @@ f32 DaylightAt(f32 hour)
 void Start(const char_type* pSaveName)
 {
     ForgetSavedHour();
-    struct
+    PortSaveAny::Start(pSaveName); // turn 1214
+    const u32 kHourAt = PortExplored::kBytes;
+    const u32 kWeatherAt = kHourAt + sizeof(u16);
+    u8 extra[kWeatherAt + PortWeather::kKeptBytes];
+    const u32 size =
+        pSaveName && *pSaveName && PortSaves::IsValid(pSaveName) ? PortSaves::ReadExtra(pSaveName, extra, sizeof(extra)) : 0;
+    u16 minute = 0;
+    if (size >= kWeatherAt)
     {
-        u8 mExplored[PortExplored::kBytes];
-        u16 mMinute;
-    } extra;
-    if (pSaveName && *pSaveName && PortSaves::IsValid(pSaveName) &&
-        PortSaves::ReadExtra(pSaveName, &extra, PortExplored::kBytes + sizeof(extra.mMinute)) ==
-            PortExplored::kBytes + sizeof(extra.mMinute) &&
-        extra.mMinute < 1440)
+        memcpy(&minute, extra + kHourAt, sizeof(minute));
+        if (minute < 1440)
+        {
+            sSavedMinute = minute;
+        }
+    }
+    if (size == sizeof(extra)) // turn 1219
     {
-        sSavedMinute = extra.mMinute;
+        PortWeather::Restore(extra + kWeatherAt);
     }
 }
 

@@ -2,6 +2,7 @@
 // library, a .glb is the one shape we need, and forty lines of scanner is cheaper to keep working than a
 // new third party source that has to be rebuilt on six targets.
 #include "models3d.hpp"
+#include "mesh_order.hpp"
 #include "asset_pack.hpp"
 
 #include <SDL3/SDL.h>
@@ -927,6 +928,18 @@ bool Load(const char* path, Model* pModel)
         pModel->mError = "no drawable primitives";
         return false;
     }
+    static const bool sOrder = [] { const char* p = getenv("REG2_3D_MESHORDER"); return !(p && *p == '0'); }();
+    for (Mesh& mesh : pModel->mMeshes)
+    {
+        // (glass is blended: its panes keep the order the file draws them in)
+        const bool glass = mesh.mMaterial >= 0 && static_cast<size_t>(mesh.mMaterial) < pModel->mMaterials.size() &&
+                           strstr(pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mName, "glass");
+        if (sOrder && !glass)
+        {
+            PortMeshOrder::ForVertexCache(mesh.mIdx, mesh.mPos.size() / 3);
+            PortMeshOrder::ForVertexCache(mesh.mFarIdx, mesh.mPos.size() / 3);
+        }
+    }
     ReadSkin(&gltf, pModel);
     ReadCockpit(&gltf, pModel);
     // Turn 864: the lamp lenses the 3D view anchors a car's light and its light shaft at. The material names are the
@@ -1107,7 +1120,7 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel)
 {
     pModel->mSeats.clear();
     pModel->mHasEye = false;
-    pModel->mHasTrigger = false;
+    pModel->mGunRoom = false;
     pModel->mBrakeTurn = 0.0f;
     pModel->mDialTurn = 0.0f;
     const JVal* pNodes = pGltf->pRoot->Get("nodes");
@@ -1148,7 +1161,17 @@ static void ReadCockpit(const Gltf* pGltf, Model* pModel)
         const JVal* pRadius = pCockpit->Get("wheel_r");
         pModel->mSteeringRadius = pRadius ? static_cast<float>(pRadius->mNum) : 0.044f;
         pModel->mHasEye = point(pCockpit->Get("eye"), pModel->mEye);
-        pModel->mHasTrigger = point(pCockpit->Get("trigger"), pModel->mTrigger);
+        const JVal *pFire = pCockpit->Get("fire"), *pFireTurn = pCockpit->Get("fire_turn"), *pShells = pCockpit->Get("shells");
+        float pivot[3];
+        if (pFire && pFireTurn && pShells && pFire->mArr.size() >= 2 && pShells->mArr.size() >= 2 && point(&pFire->mArr[0], pModel->mFirePin) &&
+            point(&pFire->mArr[1], pModel->mFireGrip) && point(&pShells->mArr[0], pModel->mShells[0]) && point(&pShells->mArr[1], pModel->mShells[1]) &&
+            point(pCockpit->Get("gun"), pModel->mBreech) && point(pCockpit->Get("turret"), pivot))
+        {
+            pModel->mGunRoom = true;
+            pModel->mFireTurn = static_cast<float>(pFireTurn->mNum);
+            pModel->mRoomPivot[0] = pivot[0];
+            pModel->mRoomPivot[1] = pivot[2];
+        }
         const JVal* pBrake = pCockpit->Get("brake");
         const JVal* pBrakeTurn = pCockpit->Get("brake_turn");
         if (pBrake && pBrakeTurn && pBrake->mArr.size() >= 2 && point(&pBrake->mArr[0], pModel->mBrakePin) &&

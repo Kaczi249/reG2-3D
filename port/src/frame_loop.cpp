@@ -158,6 +158,7 @@ u32 sStepCount;
 // Logic steps the world moved in (not paused), and whether the last one did.
 u32 sWorldSteps;
 bool sWorldMoved;
+f32 sDrawnWorld; // DrawnWorldSeconds
 u32 sStatsSteps;
 u32 sStatsDraws;
 unsigned long long sStatsStart;
@@ -822,6 +823,7 @@ void BeginDraw()
         sProfDrawStart = port_NowNs();
     }
     sInDraw = true;
+    sDrawnWorld = static_cast<f32>(WorldSeconds());
     sDrawSteps = sStepsSinceDraw;
     if (!Original())
     {
@@ -916,5 +918,10 @@ f32 StepNotElapsed()
 f64 WorldSeconds()
 {
     return (sWorldSteps + static_cast<f64>(sWorldMoved ? DrawAlpha() : 1.0f)) * 0.033;
+}
+
+f32 DrawnWorldSeconds()
+{
+    return sDrawnWorld;
 }
 } // namespace PortFrameLoop

@@ -24,7 +24,7 @@ TONES = {"amber": (1.0, .50, .08), "green": (.20, 1.0, .34), "cyan": (.12, .85, 
          "ice": (.62, .80, 1.0), "lime": (.62, 1.0, .10), "gold": (1.0, .72, .14), "rose": (1.0, .26, .46), "mint": (.22, 1.0, .72)}
 # Half sizes on top of the dashboard. `scope` and `radar` are round there.
 SIZE = {"speed": (.0225, .0165), "big": (.0240, .0145), "arc": (.0240, .0135), "radar": (.0150, .0150), "scope": (.0135, .0135), "car": (.0125, .0125),
-        "radio": (.0205, .0125), "compass": (.0240, .0090), "fare": (.0200, .0122), "bars": (.0115, .0170), "map": (.0215, .0165)}
+        "radio": (.0205, .0125), "compass": (.0240, .0090), "fare": (.0200, .0122), "bars": (.0115, .0170), "map": (.0215, .0165), "aim": (.0195, .0195)}
 ROUND = ("radar", "scope")
 # case: the shell, the bezel round the glass, whether it stands on a plinth with knobs
 CASES = {"bakelite": ("_dash", "_metal", True), "steel": ("_panel", "_rubber", True), "cream": ("_seat2", "_metal", True), "brass": ("_mark", "_metal_brass", True),

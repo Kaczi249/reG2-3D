@@ -103,7 +103,8 @@ cannot update it.
   Quitting the game ends its process (`GameActivity`), so the next start loads the game afresh.
 - **Input**: touch controls (`src/touch_controls.cpp`) drive a virtual SDL gamepad, as the web page's do; a gamepad,
   keyboard or mouse works as on a computer, and using one hides the touch controls while they are on AUTO. Back is
-  Escape. DISPLAY's TOUCH SCREEN group sets the controls (AUTO, ON, OFF), their SIZE and OPACITY.
+  Escape. The TOUCH SCREEN group of CONTROLS > GENERAL sets the controls (AUTO, ON, OFF), CAR STEERING (SLIDER or BUTTONS),
+  their SIZE and OPACITY.
 - **Display**: full screen in landscape, at the display's resolution, at the refresh rate that suits FRAME LIMIT (reG2-3D: 60 Hz for 30 and 60, the fastest for SCREEN), under the camera
   cutout; the HUD keeps to a 16:9 area on wider screens. No 3D sound (no OpenAL Soft in the APK).
 <!-- reG2-3D: FRAME LIMIT, RENDER SCALE and QUALITY are the fork's -->

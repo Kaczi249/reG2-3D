@@ -2,7 +2,8 @@
 grid, with 3D under it in the game's own large message font (assets/fonts/bil_f6.ttf), so it is sharp at every size.
 
 Run by hand after a change (needs rsvg-convert, Pillow and fontTools); the outputs are committed:
-    python3 port/resources/make_icon.py      reg2.ico (the exe), docs/images/icon_3d*.svg
+    python3 port/resources/make_icon.py      reg2.ico (the exe), reg2_*.png (the window, the Linux, macOS and
+                                             web packages), docs/images/icon_3d*.svg
     python3 port/android/icons.py            the Android app's icons, from those SVGs
 """
 import io
@@ -119,6 +120,8 @@ def main():
     sizes = [16, 24, 32, 48, 64, 128, 256]
     pictures = [tiny() if size == 16 else render(svg(small=size < 32), size) for size in sizes]
     pictures[-1].save(os.path.join(HERE, "reg2.ico"), sizes=[(s, s) for s in sizes], append_images=pictures[:-1])
+    for size in (256, 512, 1024):
+        render(svg(), size).save(os.path.join(HERE, "reg2_%d.png" % size), optimize=True)
 
 
 if __name__ == "__main__":

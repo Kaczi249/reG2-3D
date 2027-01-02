@@ -150,6 +150,11 @@ if(NOT (WIN32 AND GTA2_PORT_DIRECTX))
     target_compile_options(test_face_fill PRIVATE ${arch_flags})
     target_link_options(test_face_fill PRIVATE ${arch_flags})
     add_test(NAME test_face_fill COMMAND test_face_fill)
+    # reG2-3D: the map's tiles in ASTC blocks
+    add_executable(test_texture_astc tests/test_texture_astc.cpp 3D/texture_astc.cpp)
+    target_compile_options(test_texture_astc PRIVATE ${arch_flags})
+    target_link_options(test_texture_astc PRIVATE ${arch_flags})
+    add_test(NAME test_texture_astc COMMAND test_texture_astc)
 endif()
 if(NOT GTA2_GAME)
     return()
@@ -162,7 +167,13 @@ add_compile_options(
     -fno-strict-aliasing -fwrapv -ftrivial-auto-var-init=zero -fno-delete-null-pointer-checks -fno-autolink ${warning_flags}
     -Wno-address-of-temporary -Wno-c++11-narrowing)
 add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NON_CONFORMING_SWPRINTFS GTA2_PORT)
+# Nobody reads errno after a maths call. Without it a sine and a cosine of one angle are one call and sqrtf is one instruction,
+# as they are on Android and macOS already (turn 1213).
+add_compile_options(-fno-math-errno)
 if(ANDROID)
+    # Gradle's release is RelWithDebInfo, -O2 in CMake: the desktop releases' -O3 on the phones too (turn 1215).
+    string(REPLACE "-O2" "-O3" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+    string(REPLACE "-O2" "-O3" CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO}")
     # The NDK's _FORTIFY_SOURCE=2 ends the game where it copies past a field into the next one, as the original did.
     add_compile_options(-U_FORTIFY_SOURCE)
 endif()

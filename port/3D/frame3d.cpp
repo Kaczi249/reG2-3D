@@ -1,4 +1,5 @@
 #include "frame3d.hpp"
+#include "env_switch.hpp"
 #include "xr_session.hpp"
 #include "vr_play.hpp"
 #include "frame_loop.hpp"
@@ -263,8 +264,14 @@ const float kFootFollowTau = 0.85f;
 const float kFootFollowIdle = 0.35f;
 // The tank's camera: its hull and turret fill the frame at the on-foot aim, hiding the crosshair. The eye is raised
 // by the tank lift and looks a little further down over the vehicle.
-const float kTankFocusLift = 0.85f;
-const float kTankPitch = -0.20f;
+// Turn 1228: low behind the turret (0.54 cells high), the crosshair just over it. It was at 0.85, as high as a house.
+const float kTankFocusLift = 0.38f;
+const float kTankFocusLiftMax = 1.25f; // the steepest look down needs all of it
+const float kTankPitch = -0.14f;
+const float kTankBoom = 2.5f;
+// The end of the gun, ahead of the turret's axis and above the road, with a margin: aimed steeply down, the camera rises so
+// that the line through the crosshair still passes over it.
+const float kTankGunReach = 0.66f, kTankGunTop = 0.44f;
 // Turn 1017: the camera behind a vehicle, as San Andreas frames one: it stands the vehicle's own length and a fixed gap
 // behind its centre, so a scooter-sized car is not lost in the street and a bus does not fill the picture, and it looks a
 // little down over the roof. The gap is that game's (2.3 m behind a 4.8 m car) in cells; the last factor is the
@@ -829,8 +836,9 @@ static PortPass3D::LampEye LampEyeAt(float x, float y, float z)
     return eye;
 }
 
-// Turn 1151: remembered for half a second, a quarter of a cell at a time: the map hardly ever changes, and a night street asked
-// for some hundred lamps every frame.
+// Turn 1151: remembered for a while, a quarter of a cell at a time: the map hardly ever changes, and a night street asked
+// for some hundred lamps every frame. Turn 1215: for two seconds, and four places to look in: two lamps that shared one place
+// threw each other out and were both worked out again every frame.
 static LampCover CoverOver(float x, float y, float z)
 {
     struct Kept
@@ -846,13 +854,23 @@ static LampCover CoverOver(float x, float y, float z)
     const unsigned int cell = (cx | (cy << 11) | (cz << 22)) + 1u;
     const unsigned int hash = cell * 2654435761u;
     // Each cell at a time of its own, so that no frame asks for them all.
-    const unsigned int age = static_cast<unsigned int>((SDL_GetTicks() + (hash & 511u)) >> 9) + 1u;
-    Kept& kept = sKept[hash >> 20];
-    if (kept.mCell != cell || kept.mAge != age)
+    const unsigned int age = static_cast<unsigned int>((SDL_GetTicks() + (hash & 2047u)) >> 11) + 1u;
+    Kept* pKept = nullptr;
+    for (unsigned int k = 0; k < 4; k++)
     {
-        kept = {cell, age, {PortWorld3D::RoofOver(x, y, z), DeckOver(x, y, z), LampEyeAt(x, y, z)}};
+        Kept& place = sKept[((hash >> 20) + k) & 4095u];
+        if (place.mCell == cell)
+        {
+            pKept = &place;
+            break;
+        }
+        pKept = !pKept || place.mAge < pKept->mAge ? &place : pKept;
     }
-    return kept.mCover;
+    if (pKept->mCell != cell || pKept->mAge != age)
+    {
+        *pKept = {cell, age, {PortWorld3D::RoofOver(x, y, z), DeckOver(x, y, z), LampEyeAt(x, y, z)}};
+    }
+    return pKept->mCover;
 }
 
 // For the lamps' shadow maps (pass3d.cpp).
@@ -3565,6 +3583,16 @@ void ReadFpTuning()
 // offset from the car's centre in the car's frame (its lean applied, its turn not), and how many frames ago.
 float sSeatEye[3];
 int sSeatEyeAge = 1000;
+// Turn 1223: the tank's room turns with its turret (TurnRoom). How far it is turned against the hull, to the left, and the frame
+// the player last sat in it. Without a headset the turret goes with the look; in one the right stick turns it, as walls that go
+// with the head would leave nothing in there to reach for.
+float sRoomTurn;
+int sRoomFrame = -100;
+float sSeatTurn; // the same for the seat drawn last, 0 in every other car
+bool InGunRoom()
+{
+    return sInVehicle && sFrameCounter - sRoomFrame <= 2;
+}
 float sFocusAngle; // the followed sprite's own turn this frame (PresentTpp)
 // REG2_3D_TESTCABIN: the eye point of the test car's cabin in the level, and how many frames ago it was noted.
 float sCabinTestEye[3];
@@ -3742,8 +3770,8 @@ PortPass3D::Vec3 EyePlace(const PortPass3D::Vec3& focus, float viewYaw)
         // Looking down at his knees he leans towards the wheel, so the eye is over the chest and not in the collar.
         // In the headset he leans himself.
         const float lean = PortVR::Running() ? 0.0f : 0.035f * (1.0f - Clamp01((EyePitch() + 1.0f) / 0.5f));
-        at.mX += s * lean;
-        at.mY += c * lean;
+        at.mX += sinf(sFocusAngle + sSeatTurn) * lean;
+        at.mY += cosf(sFocusAngle + sSeatTurn) * lean;
     }
     else if (PortVR::Running())
     {
@@ -3848,7 +3876,7 @@ void LeanWithCar()
 void LeanCamera(PortPass3D::Camera* pCamera)
 {
     const float pc = cosf(sSeatLean[0]), ps = sinf(sSeatLean[0]), rc = cosf(sSeatLean[1]), rs = sinf(sSeatLean[1]);
-    const float s = sinf(sFocusAngle), c = cosf(sFocusAngle);
+    const float s = sinf(sFocusAngle + sSeatTurn), c = cosf(sFocusAngle + sSeatTurn);
     const float ahead[3] = {s * pc, c * pc, ps}, up0[3] = {-s * ps, -c * ps, pc}, right0[3] = {-c, s, 0.0f};
     float up[3], right[3];
     for (int i = 0; i < 3; i++)
@@ -6173,7 +6201,7 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
         // floats: the icon hovers off the pavement, each one a little out of step with its neighbour.
         const ObjectDefinition* pDef = pObject->mDefinition;
         const Object_8* pO8 = pObject->mpAny.o8;
-        const float hoverClock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f +
+        const float hoverClock = fmodf(PortFrameLoop::DrawnWorldSeconds(), 600.0f) +
                                  static_cast<float>(reinterpret_cast<uintptr_t>(pObject) % 628) * 0.01f;
         float spin = 0.0f;
         if (pO8 && pDef->mNumFrames > 1)
@@ -6195,7 +6223,7 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
     else if (kind == kPropThrown)
     {
         // The model is authored about its own middle, so the tumble turns it in place.
-        const float clock = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
+        const float clock = fmodf(PortFrameLoop::DrawnWorldSeconds(), 600.0f);
         // PLAN-VR: it is made five times its size, to be seen from above. Out of the player's own hand it flies hardly
         // larger than it was there, and one that has come to rest lies still.
         const bool headset = PortVR::Running();
@@ -6507,7 +6535,7 @@ int SamplePedColours(const STexture* pTexture, int blockBase, float out[11][3], 
 // The hero's skin is the light end of the sprite's own run: the average of it is mostly the shaded side of his arms, and
 // lit once more by the scene it came out as a dark tan. Everything he wears keeps the sprite's colours, but for the hair, lifted in the same way, and the shirt:
 // white under the jacket, as in the official render, and under the vest the vest's own grey (his sprite has no blue shirt; the
-// blue the sampling finds there showed in the armholes). With the jacket he has the dark auburn hair of the man of GTA III.
+// blue the sampling finds there showed in the armholes). With the jacket he is the man of GTA2's film (turn 1224): dark brown hair, a black jacket.
 // The special agent and the Z-Men (turn 1039) are the two pictures of the concept art the sprite has no colours for: the
 // first is drawn in the policeman's blue, the other all in black.
 void DressHero(int blockBase, int remap, unsigned int outfit, float out[11][3])
@@ -6523,9 +6551,12 @@ void DressHero(int blockBase, int remap, unsigned int outfit, float out[11][3])
             out[0][0] = 0.80f;
             out[0][1] = 0.78f;
             out[0][2] = 0.73f;
-            out[3][0] = 0.160f;
-            out[3][1] = 0.080f;
-            out[3][2] = 0.050f;
+            out[3][0] = 0.170f;
+            out[3][1] = 0.120f;
+            out[3][2] = 0.080f;
+            out[6][0] = out[6][1] = 0.080f;
+            out[6][2] = 0.090f;
+            memcpy(out[5], out[6], sizeof(out[5]));
         }
         else
         {
@@ -6798,6 +6829,10 @@ void ReadPedLook(int spriteType, int spriteIdx, int palette, int remap, const Sp
         pLookTexture = pBase;
     }
     int found = SamplePedColours(pLookTexture, blockBase, pLook->mColours, &pLook->mOutfit);
+    if (blockBase == 158 && static_cast<int>(remap) == 25 && jacket)
+    {
+        pLook->mOutfit = look.mOutfit; // the sprite's arms are bare, the film's jacket has long sleeves (turn 1224)
+    }
     DressHero(blockBase, static_cast<int>(remap), pLook->mOutfit, pLook->mColours);
     pLook->mValid = found > 0;
     if (pLook->mValid)
@@ -8780,6 +8815,10 @@ bool CarGunAims()
 
 float TppAimYaw()
 {
+    if (!spStep && PortVR::Running() && InGunRoom())
+    {
+        return sFocusAngle + sRoomTurn; // the gun goes with the room, not with the head
+    }
     const bool left = AimsLeft();
     if (sAimLocked && sFocusValid && !left)
     {
@@ -9345,7 +9384,7 @@ void PedHeadLook(const void* p, const PedLook& look, bool isPlayer, bool woman, 
     // down a street and constant for one pedestrian, and it costs no game state (the game has no
     // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..10> picks the player's, since his own address
     // would give him whichever style the allocator happened to produce. The player is the hero:
-    // in the vest the crop and the face of GTA2's cover (9, 8), in the jacket those of the man of GTA III
+    // in the vest the crop and the face of GTA2's cover (9, 8), in the jacket those of the man of GTA2's film
     // (10, 9), without a beard, as in his sprite; the stubble of the first is in his skin.
     const unsigned long long hash = PersonHash(p);
     hair = static_cast<int>(hash >> 17) % 10;
@@ -9640,6 +9679,14 @@ bool PedClipUpdate(Sprite* p, Char* pChar, float swing, float dt, PortModels3DDr
             play.mClip = clip;
             play.mMirror = mirror;
             play.mAt = place;
+        }
+        else if (clip == PedClips::kPunch)
+        {
+            // Blow after blow: from the last frame the clip goes on into the first one (ClipKeys reads it as a ring).
+            const float count = static_cast<float>(PedClips::kRange[clip][1]);
+            const float to = place < play.mAt - 0.5f * count ? place + count : place;
+            play.mAt += (to - play.mAt) * Clamp01(dt * 30.0f);
+            play.mAt -= play.mAt >= count ? count : 0.0f;
         }
         else if (place < play.mAt - 1.0f)
         {
@@ -10997,7 +11044,7 @@ static void AddGroundMark(const GroundMark& mark, const float (*corners)[4], flo
 #if defined(REG2_VR)
 // PLAN-VR (turn 1127): what the player's hands touch in the car he sits in: its model's triangles, made when he first sits in
 // one. Not what a hand takes hold of (the steering wheel is a disc of its own, the lever), nor the marks and needles on the
-// dials, nor what turns with a turret. The tank's room is shut in by its own walls, and the hull goes through it.
+// dials, nor the turret, nor what is worked in the tank's room (its lever, its shells). The tank's room is shut in by its own walls, and the hull goes through it.
 PortVR::Cage* CageOf(const PortModels3D::Model& model)
 {
     static std::unordered_map<const PortModels3D::Model*, std::unique_ptr<PortVR::Cage>> sCages;
@@ -11020,7 +11067,7 @@ PortVR::Cage* CageOf(const PortModels3D::Model& model)
     {
         const bool wheel = named(mesh, "cabin_wheel") && !named(mesh, "_door_");
         if (wheel || named(mesh, "cabin_brake") || named(mesh, "cabin_needle") || named(mesh, "cabin_dial") || named(mesh, "cabin_mark") ||
-            named(mesh, "tyre") || named(mesh, "turret") || named(mesh, "_lid") || (room && !named(mesh, "_inside")))
+            named(mesh, "tyre") || named(mesh, "cabin_firelever") || named(mesh, "cabin_shells") || named(mesh, "cabin_loaded") || named(mesh, "_lid") || (room && !named(mesh, "_inside")))
         {
             continue;
         }
@@ -11036,16 +11083,11 @@ PortVR::Cage* CageOf(const PortModels3D::Model& model)
         {
             continue;
         }
-        // The tank's cupola: the armoured glass in its windows is not drawn, only the blocks between them (turret.py).
-        const float x = (mesh.mMin[0] + mesh.mMax[0]) * 0.5f, z = (mesh.mMin[2] + mesh.mMax[2]) * 0.5f, r = (mesh.mMax[0] - mesh.mMin[0]) * 0.5f;
-        for (int i = 0; i < 24; i++)
-        {
-            const float a = static_cast<float>(i) * 0.2617994f, b = a + 0.2617994f;
-            const PortVR::Vec p = {x + r * cosf(a), mesh.mMin[1], z + r * sinf(a)}, q = {x + r * cosf(b), mesh.mMin[1], z + r * sinf(b)};
-            const PortVR::Vec over = {p.x, mesh.mMax[1], p.z}, next = {q.x, mesh.mMax[1], q.z};
-            cage->Add(p, q, next);
-            cage->Add(p, next, over);
-        }
+        // The tank's window: the armoured glass in it is not drawn, only its edge (turret.py).
+        const float z = (mesh.mMin[2] + mesh.mMax[2]) * 0.5f;
+        const PortVR::Vec low = {mesh.mMin[0], mesh.mMin[1], z}, high = {mesh.mMax[0], mesh.mMax[1], z};
+        cage->Add(low, {high.x, low.y, z}, high);
+        cage->Add(low, high, {low.x, high.y, z});
     }
     cage->Finish();
     const float *w = model.mSteeringWheel, *n = model.mSteeringAxis;
@@ -11145,7 +11187,7 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         note.mCar = pCar;
         note.mSeat = static_cast<int>(seat);
     }
-    const float idle = static_cast<float>(SDL_GetTicks() % 600000) * 0.001f;
+    const float idle = fmodf(PortFrameLoop::DrawnWorldSeconds(), 600.0f);
     // The helmets go through the roof, and the Loonies' eyes on springs.
     // PLAN-VR: in the headset he sits a little further back than his eyes: looking down, one saw into the collar.
     const float back = isPlayer && PortVR::Running() && EyeViewNow() ? 0.045f + DriverBack(*car.mModel, seat) * car.mScale : 0.0f;
@@ -11198,30 +11240,32 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
             cabin.mFree[1] = m.mEye[1] + at[1] - m.mSeats[0][1] - 0.053f;
             cabin.mFree[2] = m.mEye[2] + at[2] - m.mSeats[0][2] - 0.020f;
         }
-        if (m.mHasTrigger)
-        {
-            cabin.mHasTrigger = true;
-            way(m.mTrigger[0] * car.mScale, m.mTrigger[1] * car.mScale, m.mTrigger[2] * car.mScale, cabin.mTrigger);
-            cabin.mTrigger[0] += car.mX;
-            cabin.mTrigger[1] += car.mY;
-            cabin.mTrigger[2] += car.mZ;
-        }
+        const auto put = [&](const float p[3], float out[3]) {
+            way(p[0] * car.mScale, p[1] * car.mScale, p[2] * car.mScale, out);
+            out[0] += car.mX;
+            out[1] += car.mY;
+            out[2] += car.mZ;
+        };
+        const auto lever = [&](const float pin[3], const float grip[3], float turn, PortVRPlay::Lever* pOut) {
+            // Its pin, its grip let go, and its grip pulled all the way (LeverMatrix of models3d_draw.cpp).
+            const float dy = grip[1] - pin[1], dz = grip[2] - pin[2], bc = cosf(turn), bs = sinf(turn);
+            const float pulled[3] = {grip[0], pin[1] + dy * bc - dz * bs, pin[2] + dy * bs + dz * bc};
+            pOut->mTurn = turn;
+            put(pin, pOut->mPin);
+            put(grip, pOut->mGrip);
+            put(pulled, pOut->mPulled);
+        };
         if (m.mBrakeTurn > 0.0f)
         {
-            // The lever's pin, its grip let go, and its grip pulled all the way (BrakeMatrix of models3d_draw.cpp).
-            const float dy = m.mBrakeGrip[1] - m.mBrakePin[1], dz = m.mBrakeGrip[2] - m.mBrakePin[2];
-            const float bc = cosf(m.mBrakeTurn), bs = sinf(m.mBrakeTurn);
-            const float pulled[3] = {m.mBrakeGrip[0], m.mBrakePin[1] + dy * bc - dz * bs, m.mBrakePin[2] + dy * bs + dz * bc};
-            const auto put = [&](const float p[3], float out[3]) {
-                way(p[0] * car.mScale, p[1] * car.mScale, p[2] * car.mScale, out);
-                out[0] += car.mX;
-                out[1] += car.mY;
-                out[2] += car.mZ;
-            };
-            cabin.mBrakeTurn = m.mBrakeTurn;
-            put(m.mBrakePin, cabin.mBrakePin);
-            put(m.mBrakeGrip, cabin.mBrakeGrip);
-            put(pulled, cabin.mBrakePulled);
+            lever(m.mBrakePin, m.mBrakeGrip, m.mBrakeTurn, &cabin.mBrake);
+        }
+        if (m.mGunRoom)
+        {
+            cabin.mGunRoom = true;
+            lever(m.mFirePin, m.mFireGrip, m.mFireTurn, &cabin.mFire);
+            put(m.mBreech, cabin.mBreech);
+            put(m.mShells[0], cabin.mShells[0]);
+            put(m.mShells[1], cabin.mShells[1]);
         }
         PortVRPlay::SetCabin(cabin);
     }
@@ -11236,6 +11280,13 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         const float uy = ey * ct - ez * st, uz = ey * st + ez * ct;
         sSeatEye[0] = ex * cr + uz * sr;
         sSeatEye[1] = uy;
+        sSeatTurn = car.mTurn;
+        if (car.mTurn != 0.0f)
+        {
+            const float rc = cosf(car.mTurn), rs = sinf(car.mTurn), x = sSeatEye[0], y = sSeatEye[1];
+            sSeatEye[0] = x * rc + y * rs + car.mShift[0];
+            sSeatEye[1] = y * rc - x * rs + car.mShift[1];
+        }
         sSeatEyeZ = car.mZ + (-ex * sr + uz * cr);
         sSeatTilt[0] = car.mTilt[0];
         sSeatTilt[1] = car.mTilt[1];
@@ -11258,6 +11309,25 @@ void AddRider(const RiderCar& car, size_t seat, int body, int remap, const void*
         }
         PortModels3DDraw::SetEyeInside(car.mHost);
     }
+}
+
+// The room of a tank turns with its turret, and so does whoever sits in it: the same car, turned about the turret's axis. Its
+// lean is the hull's, told along the turned axes.
+RiderCar TurnRoom(const RiderCar& car, float turn)
+{
+    RiderCar room = car;
+    const float px = car.mModel->mRoomPivot[0] * car.mScale, py = -car.mModel->mRoomPivot[1] * car.mScale;
+    const float c = cosf(turn), s = sinf(turn), ca = cosf(car.mAngle), sa = sinf(car.mAngle);
+    room.mTurn = turn;
+    room.mShift[0] = px - (px * c + py * s);
+    room.mShift[1] = py - (py * c - px * s);
+    room.mX += room.mShift[0] * ca + room.mShift[1] * sa;
+    room.mY += room.mShift[1] * ca - room.mShift[0] * sa;
+    room.mAngle += turn;
+    room.mTilt[0] = car.mTilt[0] * c - car.mTilt[1] * s;
+    room.mTilt[1] = car.mTilt[1] * c + car.mTilt[0] * s;
+    room.mZ += (py * car.mTilt[0] - px * car.mTilt[1]) - (py * room.mTilt[0] - px * room.mTilt[1]);
+    return room;
 }
 
 void AddRiders(const Car* pCar, const RiderCar& car)
@@ -11834,6 +11904,28 @@ bool HideSprite(void* pSprite)
                     }
                 }
             }
+            const PortModels3D::Model* pRoom = PortModels3D::Get(model);
+            const bool ownRoom = pRoom && pRoom->mGunRoom && gGame_0x40 && gGame_0x40->mDrawPlayer && pCar->mDriver &&
+                                 gGame_0x40->mDrawPlayer->GetCameraModePed() == pCar->mDriver && EyeViewNow() && !OwnBoardingNow();
+            if (ownRoom)
+            {
+                if (!InGunRoom())
+                {
+                    sRoomTurn = turret;
+                }
+                if (!PortVR::Running())
+                {
+                    // As the camera was turned last, not as the last game step left the gun: the walls stand still before his eyes.
+                    sRoomTurn = YawDelta(sViewYaw, PortInterp::DrawnTurn(p) * kAng16ToRadians);
+                }
+                static const bool sRoomDbg = getenv("REG2_3D_ROOMDBG") != nullptr;
+                if (sRoomDbg && sFrameCounter % 60 == 0)
+                {
+                    LogLine("[room] turned %.3f, the game's gun %.3f, view yaw %.3f, hull %.3f\n", sRoomTurn, turret, sViewYaw, PortInterp::DrawnTurn(p) * kAng16ToRadians);
+                }
+                turret = sRoomTurn;
+                sRoomFrame = sFrameCounter;
+            }
             // The car's own lit lamps, from the same delta bits the game draws its sprite with: headlights
             // (FrontRightHeadlight_6 / FrontLeftHeadlight_23) and brake lights (BackRightBrakeLight_5 /
             // BackLeftBrakeLight_22). Damage clears the bit the lamp is on, so a smashed lamp stays dark.
@@ -11882,6 +11974,13 @@ bool HideSprite(void* pSprite)
             const float steering = CarSteering(pCar);
             PortModels3DDraw::SetLastSteering(steering);
             PortModels3DDraw::SetLastBrake(CarBrakeLever(pCar));
+            if (ownRoom)
+            {
+                // The lever goes with the shot, and a while later the next round is in (1.7 s between two, Weapon::tank_main_gun).
+                const Weapon* pGun = gWeapon_8 ? gWeapon_8->find(pCar, weapon_type::tank_main_gun) : nullptr;
+                const int wait = pGun ? pGun->mReloadTimer : 0;
+                PortModels3DDraw::SetLastGun(Clamp01((static_cast<float>(wait) - 40.0f) / 10.0f), wait < 20);
+            }
             {
                 const float speed = CarSpeed(pCar);
                 const float tubes = CarTubes(pCar);
@@ -11929,7 +12028,7 @@ bool HideSprite(void* pSprite)
                 {
                     PortModels3DDraw::SetEyeInside(seats.mHost); // no glass in front of the man who opens its door
                 }
-                AddRiders(pCar, seats);
+                AddRiders(pCar, pRoom && pRoom->mGunRoom ? TurnRoom(seats, turret) : seats);
             }
             if (modelBlend < 0.999f)
             {
@@ -12067,7 +12166,7 @@ bool HideSprite(void* pSprite)
                     PortModels3DDraw::AddPed(
                         model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p) - sink, look.mScale, bodyAngle,
                         pChar->mAnimationState == Char_Anim_state::Charred_Corpse_21 ? charred : look.mColours,
-                        shocked ? static_cast<float>(SDL_GetTicks() % 600000) * 0.001f : 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                        shocked ? fmodf(PortFrameLoop::DrawnWorldSeconds(), 600.0f) : 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                         0.0f, hair, beard, face, -1.0f, 0.0f, look.mOutfit);
                     PortModels3DDraw::SetLastPedClip(clip, true, shocked ? 1.0f : 0.0f);
                     PortModels3DDraw::SetLastPhysique(figure.mPhysique);
@@ -12389,6 +12488,8 @@ bool HideSprite(void* pSprite)
                     {
                         punch = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
                         punch = punch > 1.0f ? 1.0f : punch;
+                        // Thrown: the arm is not held back again as the throw's follow-through fades.
+                        attack = punch > 0.4f ? 0.0f : attack;
                     }
                     // The pose eases into the aim and into the fight instead of taking the game's steps as they
                     // come: the aim flag is on or off, the guard goes up as the first punch frame starts and settles
@@ -12400,6 +12501,10 @@ bool HideSprite(void* pSprite)
                     const float guardRate = fighting ? 13.0f : 7.0f;
                     pAnim->mAttack += (attack - pAnim->mAttack) * Clamp01(animDt * aimRate);
                     pAnim->mGuard += ((fighting ? 1.0f : 0.0f) - pAnim->mGuard) * Clamp01(animDt * guardRate);
+                    if (fighting && pAnim->mPunch > punch + 0.5f)
+                    {
+                        pAnim->mPunch = punch; // a new throw starts at its beginning, not back from the end of the last one
+                    }
                     pAnim->mPunch += ((fighting ? punch : 1.0f) - pAnim->mPunch) * Clamp01(animDt * 16.0f);
                     const float aimEase = pAnim->mAttack;
                     const float guardEase = pAnim->mGuard;
@@ -13795,6 +13900,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
         unsetenv(pName);
     }
 #endif
+    PortEnv::gChanges.fetch_add(1u, std::memory_order_relaxed);
 }
 
 // REG2_3D_API: the commands a test script drives the running game with (see testapi.hpp). One line in, one line
@@ -15201,6 +15307,7 @@ static void HeadsetScene(Ped* pPed, PortVRPlay::Scene* pScene)
     Char* pChar = pPed ? pPed->mGameObject : nullptr;
     pScene->mDt = sWalkDt;
     pScene->mInCar = pPed && pPed->get_car() && !pChar;
+    pScene->mGunRoom = pScene->mInCar && InGunRoom();
     pScene->mBlocked = sHeadInWall && !OwnBoardingNow(); // the car he climbs into is no wall
     pScene->mOnCar = HandOnCar;
     pScene->mSolid = StreetSolid;
@@ -15417,9 +15524,8 @@ void PresentTpp()
         const f64 world = PortFrameLoop::WorldSeconds();
         sWorldDt = world > sLastWorld && world - sLastWorld < 0.25 ? static_cast<float>(world - sLastWorld) : 0.0f;
         sLastWorld = world;
-        const Uint64 now = SDL_GetTicks();
         sFrameCounter++;
-        PortModels3DDraw::SetClock(static_cast<float>(now) / 1000.0f);
+        PortModels3DDraw::SetClock(PortFrameLoop::DrawnWorldSeconds());
     }
     PortDebug3D::BeginFrame();
     if (sRetryLow)
@@ -15545,14 +15651,14 @@ void PresentTpp()
         return;
     }
     // Turn 786: while the pause menu is open its opaque backdrop covers the whole frame (pause_menu_gta2.cpp:
-    // kBackdropShade 0xFF303030, DrawBackdrop fills the screen), so nothing of this frame's 3D picture can be seen.
+    // kBackdropShade 0xFF303030, DrawBackdrop fills the screen; MENU STYLE CLASSIC's panel does not), so nothing of this frame's 3D picture can be seen.
     // Skip the whole 3D frame — shadow passes, reflection, world, models, post and the composite — until the pause
     // closes; the sprites the game drew this frame are dropped like in the 2D view's frame so the instance list
     // starts clean on resume. REG2_3D_NOPAUSESKIP=1 keeps rendering under the pause (A/B switch).
     {
         static const bool sNoPauseSkip = getenv("REG2_3D_NOPAUSESKIP") != nullptr;
         // PLAN-VR: in the headset the street stays around the menu.
-        if (!sNoPauseSkip && PortPauseMenu::IsOpen() && !PortPhoto::Active() && !PortVR::Running())
+        if (!sNoPauseSkip && PortPauseMenu::CoversGame() && !PortVR::Running())
         {
             PortModels3DDraw::Clear();
             PortModels3DDraw::ResetModelFades();
@@ -15831,7 +15937,7 @@ void PresentTpp()
     sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
     sInVehicle = pPed && pPed->get_car() != nullptr;
     // Turn 1017: the boom goes by the vehicle's length (kCarBoomGap); a trailer behind a cab counts with it.
-    sDistanceScale = sInTank ? 2.7f : 1.0f;
+    sDistanceScale = sInTank ? kTankBoom : 1.0f;
     if (sInVehicle && !sInTank)
     {
         const auto lengthOf = [](Car* pCar) {
@@ -16071,7 +16177,9 @@ void PresentTpp()
     const gmp_block_info* pBlock = BlockOrNull(static_cast<int>(floorf(focus.mX)), static_cast<int>(floorf(focus.mY)),
                                                static_cast<int>(floorf(focus.mZ)));
     const bool deck = IsSolidBlock(pBlock) && !IS_GRADIENT_SLOPE(pBlock->mSlopeType);
-    sFocusLift = sInTank && !deck ? kTankFocusLift : deck ? fminf(overCar, 0.0f) : overCar;
+    const float tankDown = fminf(fmaxf(-(sViewPitch + kTankPitch), 0.0f), 1.2f);
+    const float tankLift = fminf(fmaxf(kTankGunTop + kTankGunReach * tanf(tankDown) - kFocusHeight, kTankFocusLift), kTankFocusLiftMax);
+    sFocusLift = sInTank && !deck ? tankLift : deck ? fminf(overCar, 0.0f) : overCar;
     focus.mZ += sFocusLift;
     // REG2_3D_CAMAT=x,y,z: the camera looks at a cell instead of the player, so a cell the telemetry named (a wall
     // with no geometry, a model) can be looked at without walking there.
@@ -16161,6 +16269,11 @@ void PresentTpp()
         else if (vrScene.mInCar && !sVrView)
         {
             sYaw = sFocusAngle; // the seat turns with the car, not after it
+            if (vrScene.mGunRoom)
+            {
+                sYaw += sRoomTurn; // as it has just been drawn; the stick's turn is the next frame's
+                sRoomTurn += turned;
+            }
             sOrbit = 0.0f;
         }
         else if (!sVrView && PortSettings::VrComfort() < 2)
@@ -17780,6 +17893,7 @@ void PresentTpp()
         toFocus.mX * camera.mFwd.mX + toFocus.mY * camera.mFwd.mY + toFocus.mZ * camera.mFwd.mZ;
     // The Vulkan post shot (vkpost) reads the same focus distance this frame's GL post pass gets.
     PortPass3D::SetPostFocus(focusDistance);
+    const bool shotFirst = lateWait && !headset && PortPass3D::ShotGoesFirst();
     if (headset)
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
@@ -17789,7 +17903,7 @@ void PresentTpp()
             PortPass3D::AdvancePostCamera(); // no motion blur in a headset, as below
         }
     }
-    else if (lateWait)
+    else if (lateWait && !shotFirst)
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
         PortPass3D::CompositeVulkanFrame(pRenderer);
@@ -17800,6 +17914,11 @@ void PresentTpp()
         // draw into the game's target).
         const ProfScope prof(sProfTiming && vkOnly ? kProfCompose : -1);
         PortPass3D::PumpModelShots();
+    }
+    if (shotFirst)
+    {
+        const ProfScope prof(sProfTiming ? kProfPost : -1);
+        PortPass3D::CompositeVulkanFrame(pRenderer);
     }
     pixelProbe("models");
     sProbeFrames++;

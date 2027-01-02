@@ -426,7 +426,10 @@ const wchar_t* HintText(PortVRPlay::Hint hint)
             return PortSettings::Translate(L"GRIP A MAGAZINE AT YOUR BELT");
         case PortVRPlay::kHintBoth:
             return PortSettings::Translate(L"LOWER BOTH GUNS TO YOUR BELT");
+        case PortVRPlay::kHintShell:
+            return PortSettings::Translate(L"EMPTY: GRIP A SHELL FROM THE RACK");
         case PortVRPlay::kHintInsert:
+        case PortVRPlay::kHintBreech:
             return PortSettings::Translate(L"BRING IT TO THE GUN");
         case PortVRPlay::kHintEject:
             return PortSettings::Translate(L"EMPTY: PRESS B");
@@ -467,7 +470,7 @@ void DrawGunDial(const Canvas& c, Player* pPlayer, bool shown, f32 dt)
     const s32 weapon = pCar ? pPlayer->mCurrWeaponIdx : gun.mWeapon;
     const bool have = weapon >= 0 && weapon < 28 && pPlayer->mWeapons[weapon];
     const bool more = PortVRPlay::WristLook(1) > 0.5f;
-    const wchar_t* pHint = pCar ? NULL : HintText(gun.mHint);
+    const wchar_t* pHint = pCar && gun.mHint < PortVRPlay::kHintShell ? NULL : HintText(gun.mHint); // in a vehicle only the tank's gun has any
     // A gun in the holster shows itself for a moment after it was changed or put away.
     const f32 out = sGun.Step(weapon * 2 + (gun.mDrawn ? 1 : 0), have && (pCar || gun.mDrawn || more), dt);
     const f32 name = sName.Step(pCar ? pCar->mCarId : -1, false, dt);
@@ -497,7 +500,7 @@ void DrawGunDial(const Canvas& c, Player* pPlayer, bool shown, f32 dt)
             DrawSprite(c, static_cast<s16>(weapon + 85), kDialX - 34, 366, 76, palette_types_enum::sprites_2, 0);
             PanelAmmo(c, pPlayer, weapon, kDialX + 14, 346, 40, false);
         }
-        if (name > 0.0f && gangs < 0.5f)
+        if (name > 0.0f && gangs < 0.5f && !pHint)
         {
             Shade(c, kDialX, 442, 210 * name, 44 * name, 0.6f);
             PanelText(c, pCar->GetCarStr(), kDialX, 442 - 24 * name, 48 * name, 0, 420);
@@ -623,7 +626,7 @@ void DrawWristHint()
     }
     const PortVRPlay::GunState gun = PortVRPlay::Gun();
     const PortVRPlay::Hint hint = gun.mHint;
-    if ((hint == PortVRPlay::kHintBelt || hint == PortVRPlay::kHintBoth || hint == PortVRPlay::kHintInsert || (hint == PortVRPlay::kHintThrow && !gun.mLearnt)) && !PortPauseMenu::IsOpen() && !gHud_2B00->mBrief.mCurrBriefs)
+    if ((hint == PortVRPlay::kHintBelt || hint == PortVRPlay::kHintBoth || hint == PortVRPlay::kHintInsert || hint >= PortVRPlay::kHintShell || (hint == PortVRPlay::kHintThrow && !gun.mLearnt)) && !PortPauseMenu::IsOpen() && !gHud_2B00->mBrief.mCurrBriefs)
     {
         PanelText(MakeCanvas(), HintText(hint), 320, 372, 15, 0, 400);
     }

@@ -1,4 +1,5 @@
 #include "log3d.hpp"
+#include "frame_loop.hpp"
 #include "models3d_draw.hpp"
 #include "../src/photo_mode.hpp"
 #include "pass3d.hpp"
@@ -551,6 +552,17 @@ bool sVkSharedBlocked;
 bool sVkFrameLastOk;
 // Turn 914: when the picture the composite will draw was submitted (SDL_GetTicksNS).
 Uint64 sVkFrameNs;
+// Turn 1217: the picture the composite draws. With sVkAhead the frame's shot goes to the card first and this is the one
+// before it (PortVk3D::BeginFrame): the card has the next frame by the time the processor waits for the last.
+struct VkPicture
+{
+    bool mValid, mShared;
+    int mW, mH, mLane;
+    Uint64 mNs;
+};
+VkPicture sVkShown;
+bool sVkAhead;
+int sVkLane; // of the frame's own shot
 unsigned int sVkFrameTex;
 unsigned int sPostDumpFbo, sPostDumpTex; // the measuring dump of the post pass
 int sVkFrameTexW, sVkFrameTexH;
@@ -2088,6 +2100,11 @@ float WeatherFlash()
 float WeatherWet()
 {
     return sWet;
+}
+
+void SetWeatherWet(float wet)
+{
+    sWet = wet;
 }
 
 bool TakeThunder(float* pVolume, int* pVariant)
@@ -5179,8 +5196,8 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[19][3] = HdrOn() && !sReflectionClipOn ? 1.0f : 0.0f;
     pRows[20][0] = static_cast<float>(sWidth);
     pRows[20][1] = static_cast<float>(sHeight);
-    // The water's clock: the GL world draw sets uTime to SDL_GetTicks()/1000 at its own draw.
-    pRows[20][2] = static_cast<float>(SDL_GetTicks()) / 1000.0f;
+    // The water's clock, as the GL world draw sets uTime at its own draw.
+    pRows[20][2] = PortFrameLoop::DrawnWorldSeconds();
     // Row 20 w: how wet the streets are (uWet, the weather's rain with its slow drying tail).
     pRows[20][3] = sWet;
     // The fallback floor's flat colour (world3d.cpp Draw: the sun's sky times 0.55).
@@ -5851,6 +5868,11 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         vk.mFrame[14][3] = 0.0f;
     }
     vk.mDeferWait = (vk.mSharedFrame || eyeShot) && sPipeline;
+    vk.mInFrame = !(pPngPath && *pPngPath);
+    if (vk.mInFrame)
+    {
+        sVkLane = PortVk3D::BeginFrame(sVkAhead && vk.mDeferWait && !eyeShot);
+    }
     if (vk.mWithReflection && !secondEye)
     {
         PortVk3D::WorldParams refl;
@@ -5860,6 +5882,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         // recorded, and the colour shot's own wait covers both (one GPU round trip a frame instead of two).
         const bool reflBuilt = BuildReflectionParams(&refl);
         refl.mDeferWait = true;
+        refl.mInFrame = vk.mInFrame;
         if (!(reflBuilt && PortVk3D::WorldShot(refl, rw, rh, nullptr)))
         {
             vk.mWithReflection = false;
@@ -6054,6 +6077,10 @@ void PumpModelShots()
     }
     // V4's per-frame picture (REG2_3D_VULKANFRAME=1): the shot `vkpost` renders, kept for CompositeVulkanFrame to
     // draw into the game's target in place of the GL 3D one.
+    if (sVkAhead)
+    {
+        sVkShown = {sVkFrameValid, sVkFrameShared, sVkOutW, sVkOutH, sVkLane, sVkFrameNs};
+    }
     sVkFrameValid = false;
 #if defined(REG2_VK3D)
     if (VulkanFramePath())
@@ -6112,11 +6139,17 @@ void PumpModelShots()
 // glTextureStorageMem2DEXT, so the finished picture is sampled where Vulkan wrote it — no readback, no 14.7 MB
 // upload. 0 when GL lacks the extension, the import fails, or the backend has no shared frame for this size; the
 // composite then falls back to the readback upload.
-GLuint sVkSharedTex;
-GLuint sVkSharedMem;
-int sVkSharedFd = -1;
-void* sVkSharedHandle = nullptr;
-int sVkSharedW, sVkSharedH;
+struct SharedTexture // one for each of the two pictures (turn 1217)
+{
+    GLuint mTex, mMem;
+    int mFd = -1;
+    void* mHandle;
+    int mW, mH;
+    void* mEglImage;
+};
+SharedTexture sVkShared[2];
+// The next shared pictures are new ones, though their descriptors may have the same numbers.
+void ForgetSharedFrames() { sVkShared[0].mW = sVkShared[1].mW = 0; }
 #if defined(__linux__)
 // Turn 538: the shared frame through an EGLImage. On this machine's EGL/GLES context GL_EXT_memory_object_fd imported
 // the dma-buf without a GL error but the texture sampled empty (turns 318/321); the EGL route hands the dma-buf to
@@ -6130,10 +6163,9 @@ typedef void (*EglImageTargetTexture2DOesFn)(unsigned int, void*);
 typedef const char* (*EglQueryStringFn)(void*, int);
 typedef int (*EglGetErrorFn)(void);
 
-void* sVkSharedEglImage;
 EglDestroyImageKhronosFn sVkEglDestroyImage;
 
-unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pFrame)
+unsigned int SharedFrameTextureEgl(SharedTexture& tex, int w, int h, const PortVk3D::SharedFrame* pFrame)
 {
     static EglCreateImageKhronosFn sCreateImageKhr;
     static EglGetCurrentDisplayFn sGetCurrentDisplay;
@@ -6174,15 +6206,15 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
         return 0;
     }
     const GLFuncs& gl = Funcs();
-    if (sVkSharedTex)
+    if (tex.mTex)
     {
-        gl.glDeleteTextures(1, &sVkSharedTex);
-        sVkSharedTex = 0;
+        gl.glDeleteTextures(1, &tex.mTex);
+        tex.mTex = 0;
     }
-    if (sVkSharedEglImage)
+    if (tex.mEglImage)
     {
-        sVkEglDestroyImage(sGetCurrentDisplay(), sVkSharedEglImage);
-        sVkSharedEglImage = nullptr;
+        sVkEglDestroyImage(sGetCurrentDisplay(), tex.mEglImage);
+        tex.mEglImage = nullptr;
     }
     const int fd = pFrame->mFd; // EGL never takes it over, the backend closes it
     // EGL_LINUX_DMA_BUF_EXT 0x3270, EGL_LINUX_DRM_FOURCC_EXT 0x3271, EGL_DMA_BUF_PLANE0_FD/OFFSET/PITCH 0x3272..0x3274,
@@ -6219,16 +6251,16 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
     while (gl.glGetError() != GL_NO_ERROR)
     {
     }
-    gl.glGenTextures(1, &sVkSharedTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sVkSharedTex);
+    gl.glGenTextures(1, &tex.mTex);
+    gl.glBindTexture(GL_TEXTURE_2D, tex.mTex);
     sEglImageTargetTexture2D(GL_TEXTURE_2D, pImage);
     const GLenum err = gl.glGetError();
     if (err != GL_NO_ERROR)
     {
         fprintf(stderr, "[render3d] shared frame: glEGLImageTargetTexture2DOES failed (0x%x), the readback stays\n",
                 (unsigned int)err);
-        gl.glDeleteTextures(1, &sVkSharedTex);
-        sVkSharedTex = 0;
+        gl.glDeleteTextures(1, &tex.mTex);
+        tex.mTex = 0;
         sVkEglDestroyImage(sGetCurrentDisplay(), pImage);
         sVkSharedBlocked = true;
         return 0;
@@ -6237,17 +6269,17 @@ unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pF
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    sVkSharedEglImage = pImage;
-    sVkSharedW = w;
-    sVkSharedH = h;
+    tex.mEglImage = pImage;
+    tex.mW = w;
+    tex.mH = h;
     fprintf(stderr,
             "[render3d] shared frame: %dx%d sampled straight from Vulkan through an EGL image (pitch %llu, offset %llu, "
             "fd %d)\n",
             w, h, pFrame->mPitch, pFrame->mOffset, pFrame->mFd);
-    return sVkSharedTex;
+    return tex.mTex;
 }
 #endif
-unsigned int SharedFrameTexture(int w, int h)
+unsigned int SharedFrameTexture(int lane, int w, int h)
 {
 #if defined(__linux__) || defined(_WIN32)
     // The EXT_external_objects entry points and the handle types are not in glcorearb.h, so they are declared and
@@ -6328,30 +6360,31 @@ unsigned int SharedFrameTexture(int w, int h)
     {
         return 0;
     }
-    const PortVk3D::SharedFrame* pFrame = PortVk3D::SharedFrameFor(w, h);
+    const PortVk3D::SharedFrame* pFrame = PortVk3D::SharedFrameFor(lane, w, h);
+    SharedTexture& tex = sVkShared[lane & 1];
 #if defined(_WIN32)
     if (!pFrame || !pFrame->mHandle)
     {
         return 0;
     }
-    if (sVkSharedTex && sVkSharedHandle == pFrame->mHandle && sVkSharedW == w && sVkSharedH == h)
+    if (tex.mTex && tex.mHandle == pFrame->mHandle && tex.mW == w && tex.mH == h)
     {
-        return sVkSharedTex;
+        return tex.mTex;
     }
 #else
     if (!pFrame)
     {
         return 0;
     }
-    if (sVkSharedTex && sVkSharedFd == pFrame->mFd && sVkSharedW == w && sVkSharedH == h)
+    if (tex.mTex && tex.mFd == pFrame->mFd && tex.mW == w && tex.mH == h)
     {
-        return sVkSharedTex;
+        return tex.mTex;
     }
     // Turn 538: the EGL route first (the memory-object import below came out empty on this GLES context).
-    if (const unsigned int eglTex = SharedFrameTextureEgl(w, h, pFrame))
+    if (const unsigned int eglTex = SharedFrameTextureEgl(tex, w, h, pFrame))
     {
-        sVkSharedFd = pFrame->mFd;
-        sVkSharedHandle = nullptr;
+        tex.mFd = pFrame->mFd;
+        tex.mHandle = nullptr;
         return eglTex;
     }
     if (sVkSharedBlocked)
@@ -6360,15 +6393,15 @@ unsigned int SharedFrameTexture(int w, int h)
     }
 #endif
     const GLFuncs& gl = Funcs();
-    if (sVkSharedTex)
+    if (tex.mTex)
     {
-        gl.glDeleteTextures(1, &sVkSharedTex);
-        sVkSharedTex = 0;
+        gl.glDeleteTextures(1, &tex.mTex);
+        tex.mTex = 0;
     }
-    if (sVkSharedMem)
+    if (tex.mMem)
     {
-        sDeleteMemoryObjects(1, &sVkSharedMem);
-        sVkSharedMem = 0;
+        sDeleteMemoryObjects(1, &tex.mMem);
+        tex.mMem = 0;
     }
     // GL takes ownership of the handle it is given (closing it on delete), so it imports a duplicate and the backend
     // keeps its own.
@@ -6390,17 +6423,17 @@ unsigned int SharedFrameTexture(int w, int h)
     while (gl.glGetError() != GL_NO_ERROR)
     {
     }
-    sCreateMemoryObjects(1, &sVkSharedMem);
+    sCreateMemoryObjects(1, &tex.mMem);
     // Turn 334: the allocation is dedicated (VkMemoryDedicatedAllocateInfo) — the flag is a property of the memory
     // object, set before the import (glMemoryObjectParameterivEXT; a texture parameter of that enum is not accepted).
     {
         const GLint dedicated = 1;
-        sMemoryObjectParameteriv(sVkSharedMem, kDedicatedMemoryObjectExt, &dedicated);
+        sMemoryObjectParameteriv(tex.mMem, kDedicatedMemoryObjectExt, &dedicated);
     }
 #if defined(_WIN32)
-    sImportMemoryWin32Handle(sVkSharedMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueWin32, dupHandle);
+    sImportMemoryWin32Handle(tex.mMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueWin32, dupHandle);
 #else
-    sImportMemoryFd(sVkSharedMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueFd, fd);
+    sImportMemoryFd(tex.mMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueFd, fd);
 #endif
     if (gl.glGetError() != GL_NO_ERROR)
     {
@@ -6410,13 +6443,13 @@ unsigned int SharedFrameTexture(int w, int h)
         close(fd); // GL takes it over only when the import succeeds
         fprintf(stderr, "[render3d] shared frame: glImportMemoryFdEXT failed, using the readback\n");
 #endif
-        sDeleteMemoryObjects(1, &sVkSharedMem);
-        sVkSharedMem = 0;
+        sDeleteMemoryObjects(1, &tex.mMem);
+        tex.mMem = 0;
         sVkSharedBlocked = true;
         return 0;
     }
-    gl.glGenTextures(1, &sVkSharedTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sVkSharedTex);
+    gl.glGenTextures(1, &tex.mTex);
+    gl.glBindTexture(GL_TEXTURE_2D, tex.mTex);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -6424,7 +6457,7 @@ unsigned int SharedFrameTexture(int w, int h)
     gl.glTexParameteri(GL_TEXTURE_2D, kTextureTilingExt, kLinearTilingExt);
     const GLenum errTiling = gl.glGetError();
     const GLenum errDedicated = GL_NO_ERROR;
-    sTextureStorageMem2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h, sVkSharedMem, 0);
+    sTextureStorageMem2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h, tex.mMem, 0);
     const GLenum errStorage = gl.glGetError();
     if (errStorage != GL_NO_ERROR)
     {
@@ -6455,17 +6488,17 @@ unsigned int SharedFrameTexture(int w, int h)
                 "[render3d] shared frame: glTextureStorageMem2DEXT failed (tiling 0x%x, dedicated 0x%x, storage "
                 "0x%x), using the readback\n",
                 errTiling, errDedicated, errStorage);
-        gl.glDeleteTextures(1, &sVkSharedTex);
-        sVkSharedTex = 0;
-        sDeleteMemoryObjects(1, &sVkSharedMem);
-        sVkSharedMem = 0;
+        gl.glDeleteTextures(1, &tex.mTex);
+        tex.mTex = 0;
+        sDeleteMemoryObjects(1, &tex.mMem);
+        tex.mMem = 0;
         sVkSharedBlocked = true;
         return 0;
     }
-    sVkSharedFd = pFrame->mFd;
-    sVkSharedHandle = pFrame->mHandle;
-    sVkSharedW = w;
-    sVkSharedH = h;
+    tex.mFd = pFrame->mFd;
+    tex.mHandle = pFrame->mHandle;
+    tex.mW = w;
+    tex.mH = h;
 #if defined(_WIN32)
     fprintf(stderr, "[render3d] shared frame: %dx%d sampled straight from Vulkan (%llu bytes, handle %p)\n", w, h,
             pFrame->mSize, pFrame->mHandle);
@@ -6473,7 +6506,7 @@ unsigned int SharedFrameTexture(int w, int h)
     fprintf(stderr, "[render3d] shared frame: %dx%d sampled straight from Vulkan (%llu bytes, fd %d)\n", w, h,
             pFrame->mSize, pFrame->mFd);
 #endif
-    return sVkSharedTex;
+    return tex.mTex;
 #else
     (void)w;
     (void)h;
@@ -6482,21 +6515,43 @@ unsigned int SharedFrameTexture(int w, int h)
 }
 #endif
 
+bool ShotGoesFirst()
+{
+#if defined(REG2_VK3D)
+    const char* pAhead = getenv("REG2_3D_VKAHEAD"); // 0: the order up to turn 1216
+    const char* pPipeline = getenv("REG2_3D_VKPIPELINE");
+    sVkAhead = sVkFrameValid && sVkFrameShared && !sVkSharedBlocked && !(pAhead && pAhead[0] == '0') &&
+               !(pPipeline && pPipeline[0] == '0') && !getenv("REG2_3D_VKNODEFER") && !PortOptions3D::PathTracing();
+#endif
+    return sVkAhead;
+}
+
 void CompositeVulkanFrame(GLRenderer* pRenderer)
 {
 #if defined(REG2_VK3D)
+    if (!sVkAhead)
+    {
+        sVkShown = {sVkFrameValid, sVkFrameShared, sVkOutW, sVkOutH, sVkLane, sVkFrameNs};
+    }
     // Turn 914: the picture is the one the previous frame's shot submitted, and its GPU work may still be running —
     // wait for it here, before the shared image is sampled (and before the next shot re-records the command buffer).
-    PortVk3D::WaitDeferredShot();
-    if (!sReady || !pRenderer || !sVkFrameValid)
+    if (sVkAhead)
+    {
+        PortVk3D::WaitFrame(sVkShown.mLane);
+        sVkAhead = false;
+    }
+    else
+    {
+        PortVk3D::WaitDeferredShot();
+    }
+    if (!sReady || !pRenderer || !sVkShown.mValid)
     {
         return;
     }
     // Turn 914: a picture that waited longer than a few frames (a view switch, a loading screen) is stale: drawing
     // it would flash the old view for a frame. The next shot submits a fresh one.
-    if (sVkFrameNs && SDL_GetTicksNS() - sVkFrameNs > 200000000ull)
+    if (sVkShown.mNs && SDL_GetTicksNS() - sVkShown.mNs > 200000000ull)
     {
-        sVkFrameValid = false;
         return;
     }
     // Turn 334: REG2_3D_GLEXT=1 prints the GL's renderer and the cross-API extensions the Vulkan shared frame could
@@ -6522,13 +6577,13 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
         }
     }
     const GLFuncs& gl = Funcs();
-    const int w = sVkOutW;
-    const int h = sVkOutH;
+    const int w = sVkShown.mW;
+    const int h = sVkShown.mH;
     // Turn 321: the shared frame first — GL samples the texture the Vulkan picture was copied into.
-    const unsigned int sharedTex = sVkFrameShared ? SharedFrameTexture(w, h) : 0u;
+    const unsigned int sharedTex = sVkShown.mShared ? SharedFrameTexture(sVkShown.mLane, w, h) : 0u;
     if (!sharedTex)
     {
-        sVkSharedW = 0; // the next shared picture is a new one, though its descriptor may have the same number
+        ForgetSharedFrames();
         if (sVkFramePixels.size() != static_cast<size_t>(w) * static_cast<size_t>(h) * 4)
         {
             // Turn 538: the shot put the picture into the shared frame and GL could not import it (SharedFrameTexture
@@ -6619,7 +6674,7 @@ void StopVulkan()
 #if defined(REG2_VK3D)
     PortVk3D::Shutdown();
     sVkFrameValid = sVkFrameLastOk = false;
-    sVkSharedW = 0; // the next shared picture is a new one, though its handle may have the same number
+    ForgetSharedFrames();
 #endif
 }
 
@@ -6698,7 +6753,7 @@ void ContextLost()
     sVkFrameTex = 0;
     sVkFrameTexW = sVkFrameTexH = 0;
 #if defined(REG2_VK3D)
-    sVkSharedTex = sVkSharedMem = 0;
+    for (SharedTexture& tex : sVkShared) { tex.mTex = tex.mMem = 0; }
 #endif
     sFailed = false;
     sHdrRefused = false;

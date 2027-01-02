@@ -426,8 +426,8 @@ struct TraceScene
                 else
                 {
                     geometry.push_back(Triangles(vertexAddress + static_cast<VkDeviceAddress>(first[i]) *
-                                                                     sizeof(PortWorld3D::VulkanVertex),
-                                                 sizeof(PortWorld3D::VulkanVertex), 0, 0, false));
+                                                                     sizeof(WorldVertex),
+                                                 sizeof(WorldVertex), 0, 0, false));
                     ranges.push_back({count, 0, 0, 0});
                     table.push_back(first[i] / 3);
                 }
@@ -521,19 +521,13 @@ struct TraceScene
         stage.stage = VK_SHADER_STAGE_VERTEX_BIT;
         stage.module = vert;
         stage.pName = "main";
-        const uint32_t f = sizeof(float); // the model pass's vertex (BuildModelPipeline)
-        VkVertexInputBindingDescription binding = {0, 16 * f, VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription attributes[5] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
-                                                           {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 3 * f},
-                                                           {2, 0, VK_FORMAT_R32G32_SFLOAT, 6 * f},
-                                                           {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 8 * f},
-                                                           {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 12 * f}};
+        VkVertexInputBindingDescription binding = {0, sizeof(ModelVertex), VK_VERTEX_INPUT_RATE_VERTEX};
         VkPipelineVertexInputStateCreateInfo input = {};
         input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
         input.vertexBindingDescriptionCount = 1;
         input.pVertexBindingDescriptions = &binding;
         input.vertexAttributeDescriptionCount = 5;
-        input.pVertexAttributeDescriptions = attributes;
+        input.pVertexAttributeDescriptions = kModelAttributes;
         VkPipelineInputAssemblyStateCreateInfo assembly = {};
         assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
         assembly.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
@@ -683,7 +677,7 @@ struct TraceScene
             }
             thing.mVertices = sRayScene.AddressOf(pMesh->mVertex);
             thing.mIndices = sRayScene.AddressOf(pMesh->mIndex);
-            thing.mStride = 16;
+            thing.mStride = sizeof(ModelVertex) / 4;
             VkAccelerationStructureInstanceKHR instance = {};
             if (RigidPlace(*pDraw, &instance.transform))
             {
@@ -693,7 +687,7 @@ struct TraceScene
                 if (!mesh.mHandle)
                 {
                     std::vector<VkAccelerationStructureGeometryKHR> geometry(
-                        1, Triangles(thing.mVertices, 16 * sizeof(float), pMesh->mVertexCount - 1, thing.mIndices, true));
+                        1, Triangles(thing.mVertices, sizeof(ModelVertex), pMesh->mVertexCount - 1, thing.mIndices, true));
                     std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges(1);
                     ranges[0].primitiveCount = pMesh->mIndexCount / 3;
                     VkAccelerationStructureBuildGeometryInfoKHR build;

@@ -38,68 +38,40 @@ Summary by area:
 Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with capture enabled, drawing nothing), and
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
-The gameplay pause menu replaces the old panel with a full-screen layout and six tabs in a 3×2 grid packed to
-their labels (`MeasureTabs`, the block centred on the 640-wide canvas, bottom rows y 392/414): `LOAD`, `BRIEF`, `MAP`,
-`STATS`, `OPTIONS`, and `GAME`. The pages use the main menu's own fonts (`gFrontendNormalFont`, selected
-`gFrontendSelectedFont` — its red art, no palette remap) drawn at `kMenuFontScale` 16/21 so the rows, line steps and
-column widths stay where they were; the header and tabs have no surrounding frames or decorative rules. The small GTA2 logo sits in the header's top-right corner (canvas x 546..630,
-y 19..41, right edge on the hints' 630): its art is the game's own, cut from the frontend background
-`data/frontend/LevelComplete.tga` (the same region `menu.cpp` keys the frontend logo pad on), its black keyed out; drawn
-through `port_DrawPicture` slot 7, loaded once and skipped when the file is missing. The full-screen pages draw the
-embedded backdrop art (`port/resources/pause_backdrop.png`, 851×400) filling the screen, centred and aspect-preserving
-(`DrawBackdrop`, `port_DrawPicture` slot 8, the overflow cropped), at 19 % brightness (`kBackdropShade` 0x30) so the
-art is barely visible and the text stays clear; the picture scales with the resolution. The pause has two focus levels: the **tab bar** takes all four arrows over
-the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page) and Escape resumes
-the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
-saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All
-pages are centred on the 640-wide canvas: a list centres each row, an options/saves/controls page centres its columns
-as one block with the group titles' rules ending at the block's right edge, and every page is centred vertically
-between the header (y 66) and the tab grid (y 376). A bottom-right legend follows the focus and the last input device,
-showing keyboard keys, controller glyphs, or touch controls: the tab bar has the four arrows in one row before a
-single `TABS` label (then Enter/Open, Escape/Resume), the map its own
-controls (`WASD` move, `Q`/`E` zoom, Enter waypoint, Space centre, `L` legend, Escape tabs; pad sticks/A/X/Y/B), and a
-page its item/change/select/back keys; the up/down and left/right directions use key or d-pad arrow pictures (the
-prompt atlas has cells for all four arms, the up/down ones turned from the left one; `Hint::mMoreGlyphs` carries the
-second pair). The footer legend is drawn at
-0.55 of the canvas scale (`DrawPauseHints`: pictures, text and gaps) in horizontal rows in the bottom strip under the
-tabs — one row when the hints fit (the tab bar's, the page hints' and the map's six), wrapping upwards otherwise —
-right-aligned at canvas x 630 with the bottom line at y 452, below the tab grid (row 2 ink ends at y 436). `BRIEF`,
-`MAP`, `STATS` and the
-`LOAD` warning show their content directly when their tab is selected — the `LOAD` tab opens the "PROGRESS SINCE YOUR
-LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
-page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom
-in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
-the map's picture is built at **8 texels a block** (2048×2048, `kTexelsPerBlock` in `minimap_internal.hpp`; 4 on
-Android, 2 on the 3DS) — turn 783 halved it from 16 (4096×4096): the two 4096² pictures (the map and its tinted
-copy) took 134 MB of RAM, the 2048² ones 34 MB, and the world-map build 517 → 167 ms (it is 16 MB a picture: the MAP
-is softest at the closest zoom, 20 blocks across); the picture comes from the **world the 3D view bakes**
-(`PortMinimap::BuildWorldMap` in
-`minimap_data.cpp`, after `BakeWorld`), i.e. the captured triangles seen straight from above: lids, slopes, diagonal
-and partial blocks and the bake's fills (so a quarter-block crane mast is a quarter-block, a cut-out tile's
-see-through texels show the face under it), lowest face first; before that bake (or with classic lighting and no
-3D view) the picture is the lid map built at level load (`BuildMap`: each column's top lid tile, composited with the
-lid under it and shaded by height with a soft diagonal cast shadow) — the HUD minimap's drawn map stays at 4 texels a
-block (`kScreenTexelsPerBlock`), and the gang territory edge is a quarter block (`kTurfEdge`); the legend opens while
-that button is on as a translucent panel centred over the map (`DrawShadeAlpha`,
-0.02/0.03/0.06 at alpha 0.74): two columns of icon and name in the menu font under a `LEGEND` heading, every column
-and the text scale measured in that font (`MeasureLegend`) so the longest name and the row count still fit inside the
-map area (nothing leaves the frame); the map stays full width behind the panel and a click, drag or wheel over the
-panel leaves the map and the waypoint alone (`PortMinimap::SetCityMapPanel`); a light grey
-2-unit frame (`kMapFrameColour` 0xC0C0C0, opaque ARGB) surrounds the whole map area (`DrawMapBase`); the map's
-navigation hints are the pause menu's bottom-right legend instead of a text column on the map page, and the held
-keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). Mouse and touch (touch taps are synthetic mouse events, the same paths): pointing over the
-tab bar opens nothing (MENU STYLE NEW puts a faint bar behind the tab, turn 1127), a click on a tab opens that tab's page with the input in it
-and a tab with nothing to show keeps the input on the bar; on a page a row takes the click on its letters (the row
-nearest the pointer), a slider takes a click and a drag, the wheel changes a setting, the right button goes back a
-level; on the map the pointer drags and the wheel zooms, the zoom/centre and `LEGEND` buttons are clickable and a
-click on the map sets the waypoint. The cursor works in the 3D view too: while the pause is open `PollMouse` leaves
-SDL's relative mouse mode, so the window's cursor shows and moves over the menu as in the frontend (the mouse look
-takes the window back on RESUME, with the switch's own warp discarded). After quitting, `port_MouseEndFrame`
-(`port/compat/src/mouse.cpp`) leaves relative mode whenever a menu owns the mouse or the game is not running, so the
-results screen and the main menu keep a working cursor even though the 3D frame hook (`PresentTpp`/`PollMouse`) no
-longer runs there (turn 420); so does `V` back to the top-down view. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
-pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
-games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
+The pause menu has two looks, by MENU STYLE (below). **CLASSIC** is the original port's panel: a black box over the
+game with one list (RESUME, SAVE GAME, PHOTO MODE, MAP, STATISTICS, MISSION TRANSCRIPT, LOAD GAME once there is a save,
+the options pages, QUIT GAME), the game drawn around it, and the map over the whole screen with its key and controls in a
+column (`DrawMapPage`, `pause_menu.cpp`). **NEW** fills the screen and has five tabs in its header: `MAP`, `BRIEF`,
+`STATS`, `OPTIONS` and `GAME`. `PortMenu::PauseTabsActive()` says which one is open, `PortPauseMenu::CoversGame()` if the
+3D frame under it can be skipped. A headset always gets NEW, its own page leads to the tabs (`PortMenuShell::Active`).
+The style can be changed in the open menu: `FollowStyle` in `menu.cpp` keeps the page and the row. Turn 1220 removed a
+third look, CLASSIC's 3x2 grid of tabs at the bottom of the screen (turn 303).
+
+NEW's pages use the frontend's own fonts (`gFrontendNormalFont`, selected `gFrontendSelectedFont`) at `kMenuFontScale`
+16/21. The logo in the header is cut from `data/frontend/LevelComplete.tga` with its black keyed out
+(`port_DrawPicture` slot 7, skipped when the file is missing); the backdrop is `port/resources/pause_backdrop.png`
+(slot 8, `kBackdropShade` 0x30, cropped to fill). There are two levels of focus: the tab row takes left and right, Enter
+or down goes into the page, Escape resumes the game; in a page Escape goes back one level, last to the tab row. The
+footer names the controls for the last device used (`DrawPauseHints`, 0.66 of the canvas scale, wrapping upwards).
+`BRIEF`, `MAP` and `STATS` show their content as soon as their tab is picked; `LOAD GAME` is a row of `GAME`.
+
+NEW's `MAP` page (`pause_menu_gta2.cpp`, placed by `SetMapLayout`) has its zoom and centre buttons and a `LEGEND` button
+under the map (click it, press `L`, or pad `Y`). The legend is a translucent panel over the map in two columns, scaled so
+that the longest name fits (`MeasureLegend`); a click, drag or wheel over it leaves the map alone
+(`PortMinimap::SetCityMapPanel`). The held keys and sticks move the map only while the page has the input
+(`PortMinimap::SetCityMapKeys`).
+
+In both styles the map's picture is built at **8 texels a block** (2048x2048, `kTexelsPerBlock` in `minimap_internal.hpp`;
+4 on Android, 2 on the 3DS), 16 MB a picture. It comes from the **world the 3D view bakes** (`PortMinimap::BuildWorldMap`
+in `minimap_data.cpp`, after `BakeWorld`): the captured triangles seen from above, lowest face first. Before that bake the
+picture is the lid map built at level load (`BuildMap`). The HUD minimap's map stays at 4 texels a block
+(`kScreenTexelsPerBlock`), and the gang territory edge is a quarter block (`kTurfEdge`).
+
+Mouse and touch (taps are synthetic mouse events): a click on a tab opens its page with the input in it, a row takes the
+click, a slider a click and a drag, the wheel changes a setting, the right button goes back a level; on the map the
+pointer drags, the wheel zooms and a click sets the waypoint. While the pause is open `PollMouse` leaves SDL's relative
+mouse mode, so the cursor shows in the 3D view too. `port_MouseEndFrame` (`port/compat/src/mouse.cpp`) leaves it whenever
+a menu owns the mouse or the game is not running (turn 420).
 
 The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) P2.1): the numeric settings' sliders are a 32-segment level meter (`DrawSlider` in `menu.cpp`, `kSliderSegments`) filled from green through yellow to red up to the value — unselected rows at 55 % brightness, a setting whose requirement is off at 40 %, the empty segments dark grey; a binding waiting for a key gets a moving rainbow scan behind its row and a bright strip along its foot (`DrawCaptureScan`); and the selected row's accent and top rule on the frontend options page breathe between 62 % and 100 % brightness (`PulseColour` in `DrawSelectedRow`, `pause_menu_gta2.cpp`). No icons or bitmaps were taken from the plugin (it has no licence).
 
@@ -120,11 +92,11 @@ page by its own travel, and it runs on (`PortMenu::HoldPage/DragPage/DropPage`).
 (`PortMenuShell::Close/CloseAt`) closes the menu from any page and answers a question with no; in the headset an arrow at
 the left goes back to its own page (`kToHeadset`). The on-screen controls' settings are under CONTROLS on Android.
 `REG2_TOUCH_DENSITY=2.75` gives a test window a phone's pixels to a dp.
-CLASSIC is everything described in the sections around this one — the 3x2 tab grid, the options' list of pages with
-subpages and BACK rows, the red title bar, the art stretched over a wide screen — and its code is unchanged:
-`menu.cpp`'s `Draw`, `HandleInput`, `HandleMouse`, `Back` and `Items` branch to the `Modern*` functions only when
-`Modern()` is true, `pause_menu.cpp` and `frontend_page.cpp` likewise. To drop the new layout, set the default in
-`settings.cpp`'s `kModeValues` (`kMenuStyle`) to 0; to add a page to it, give `ModernLayout`/`ModernDraw` its rows.
+CLASSIC is the menus as they were before: the pause menu's one list, the options' list of pages with subpages and BACK
+rows, the red title bar, the art stretched over a wide screen. `menu.cpp`'s `Draw`, `HandleInput`, `HandleMouse`, `Back`
+and `Items` branch to the `Modern*` functions only when `Modern()` is true, `pause_menu.cpp` and `frontend_page.cpp`
+likewise. The default is in `settings.cpp`'s `kModeValues` (`kMenuStyle`); to add a page to NEW, give
+`ModernLayout`/`ModernDraw` its rows.
 
 ### Widescreen main menu and loading screen (turn 516, logo and text at their own shape turn 533)
 
@@ -2021,7 +1993,8 @@ render (two pictures, turn 728; no longer in the repository): `kPedJacket |
 kPedRolledSleeves | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch | kPedAuthoredColours` (black leather
 jacket zipped to the chest and open in a V over the white T-shirt, sleeves rolled below the elbow, dark cargo
 trousers, duty belt with pouches and drop-leg holster, black boots, watch on the left wrist; palette
-`kPlayerColours`), blue police (block 316, look 0 — the one the game sets for every officer) = duty belt, boots,
+`kPlayerColours`; since turn 1224 the jacket is that of GTA2's film, long sleeves and a stand-up collar: see
+`models-kb/06-peds.md`), blue police (block 316, look 0 — the one the game sets for every officer) = duty belt, boots,
 vest, helmet, gloves, `kPedPads` with the palette `kPoliceColours` (turns 957-964, recoloured blue in turn 971: navy
 uniform and helmet, **steel-blue** vest #3E6486 with two pale reflective bands and blue shoulder pads, smoked blue
 goggles and a pale badge on the helmet, black boots, brown leather belt/pouches/holster/gloves — the officer's own
@@ -3287,8 +3260,12 @@ moved by the wind, 76 to a side of a cell. Blades stand only where the tile is g
 paths and sand in the same picture stay bare. They have no gloss. With the world's depth drawn first, the grass goes ahead of the lit world,
 and the ground it covers is not lit.
 Left out: the top-down picture, shadow maps and the mirror, classic lighting, the low shaders, a desktop under HIGH, a phone under ULTRA, and any
-machine whose frames run slow (`PortDeviceTier::Relief`). Cost with a lawn over most of a 1706x960 picture: about 11 ms a frame on a
+machine whose frames run slow (`PortDeviceTier::Relief`). Cost with a lawn over most of a 1706x960 picture: about 8 ms a frame (turn 1213; 12 before) on a
 Radeon 610M (two compute units). It was not measured on a graphics card.
+
+Turn 1211: the tile sets leave some lawns out of `grass_dirt_floor`. `AddGrassLikeTiles` (`world3d_bake.cpp`) adds the tiles of the kind
+`grass_dirt_wall` that show the colours of the map's own lawn, and the lawn tiles without a kind by number (`kUnlistedGrass`). A bare square in
+a lawn: read the tile's number with the coordinates HUD and add it there; `REG2_3D_GRASSDBG=1` lists the added tiles.
 
 ### Lighting comes from the game (turn 114, rewritten in 115)
 
@@ -3844,7 +3821,7 @@ and the slanted quad).
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_NOBONNET=1`, `REG2_3D_BONNET=1` | turn 625: the vehicle's bonnet view under a low deck / a squeezed boom — off for an A/B / forced on (also through the test API `env`) |
-| `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.2 in a car, 2.7 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
+| `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.2 in a car, 2.5 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
 | `REG2_3D_NOYAWFIT=1`, `REG2_3D_FITYAW=1` | turns the boom's wall slide off everywhere / lets the script camera (`yaw`/`pitch`/`dist`) use it — A/B of the camera |
 | `REG2_3D_SPRITEUPSCALE=<1..4>` | fixed sprite upscale factor (Lanczos-3 + light unsharp) — disables on-the-fly selection for cars; default 4, `1` = native upload with `GL_NEAREST` (A/B) |
 | `REG2_3D_CARTEXSCALE=<1..8>` | fixed car texture scale (Lanczos-3 + unsharp) — overrides the on-the-fly `CarTextureTier` selection (one scale per sprite per frame); `1` = native artwork pixels, for A/B |
@@ -3908,7 +3885,10 @@ and the slanted quad).
 | `REG2_3D_DUPDBG=1` | turn 615: duplicate/despawn diagnostics — the first time a sprite is handed to `HideSprite` twice in one frame, and in `UpdateModelFades` each model key going missing (`gone at …`, a ghost copy starts here) and coming back after a gap |
 | `REG2_3D_PHONEDBG=1` | prints once per unique combination (object, sprite, palette, remap) the booth colours sampled from the sprite (`frame`, `handset`) and the `ringing`/`glow` state |
 | `REG2_3D_MAPOBJS=1` | list of map objects (`mpMapObjects`) and map object definitions (`mapobjinfo`: sprite, frames, size in cells) |
-| `REG2_3D_GRASSDBG=1` | first cells with grass (the grass shader can be viewed on real ground) |
+| `REG2_3D_GRASSDBG=1` | first cells with grass (the grass shader can be viewed on real ground); turn 1211: and the tiles that grow grass though the tile set does not list them |
+| `REG2_3D_MESHORDER=0` | turn 1213: the models keep the triangle order of their files (`mesh_order.hpp`); read once at the start |
+| `REG2_3D_VKAHEAD=0` | turn 1217: Vulkan waits for the card in every frame again and shows that frame, not the one before it |
+| `REG2_3D_TEXPACK=0/1` | turn 1218: the map's tiles in ASTC blocks; on by itself on a phone, `1` also on a desktop's OpenGL ES; read when a level loads |
 | `REG2_3D_NOGRASS=1` | turn 1208: no blades of grass (bare tile) — for comparison; read every frame |
 | `REG2_3D_GRASSLAYERS=<n>` | turn 1208: so many slabs of grass whatever the tier and the frame rate (4 is the full picture, 0 none); read every frame |
 | `REG2_3D_BUMP=<0\|1>` | turn 546: global tile relief (normal maps from the tile's luminance, seam-matched between neighbours); on by default, MODERN lighting only; `0` at launch skips the relief but keeps the padded albedo |
@@ -5846,7 +5826,7 @@ is the state before that.
 (0.84) = **0.62 cells**, and the on-foot view pitch is `sPitch` + `kFootPitchRaise` (0.13), so the eye sits 0.417
 cells over the ground (0.475 before turn 869, 0.507 before turn 869's raise) while the head stays just under the
 crosshair (`[camdbg] pitch 0.0700 view -0.0600 distance 0.622 wanted 0.62 eye … 2.417 focus … 2.460`). The vehicle
-boom (`sDistanceScale` 2.2, the tank 2.7) is untouched — the foot factors apply only in `FootView()`: walking in
+boom (`sDistanceScale` 2.2, the tank 2.5) is untouched — the foot factors apply only in `FootView()`: walking in
 the 3D view, not in a vehicle or a tank, not the top-down views and not a script's own camera. With the character
 ~27 % bigger on screen his feet leave the bottom of the frame (head at 0.55, feet at 1.17 of the screen height):
 the crosshair owns the centre, so a closer camera can only grow the body downward. CAMERA DISTANCE in the menu still
@@ -6514,7 +6494,8 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   procedural grime in the shader (`uGrime`: grain, vertical streaks, darkening at the bottom and under the roof).
   `REG2_3D_TESTMODEL=83` shows `obj_0.glb`; `REG2_3D_PHONEDBG` logs the phone position.
 - **Controls**: the right stick rotates the camera in TPP (`PollMouse` + `port_ActivePad`, RIGHTX/RIGHTY axes); the tank
-  camera raised and tilted (`sInTank`, `kTankFocusLift`, `kTankPitch`); turret rotation negated in the shader
+  camera raised and tilted (`sInTank`, `kTankFocusLift`, `kTankPitch`; turn 1228: the point it looks over is 0.84 cells
+  above the road, and higher only for a steep look down, so the line through the crosshair clears the gun's end, `kTankGunReach`); turret rotation negated in the shader
   (model and projectiles in the same direction).
 - **Android**: reading models/atlases via `SDL_IOFromFile`, `models/index.txt` (generated in `cmake3d.cmake` and in
   gradle `copy3dAssets`/`writeModelIndex`), `LoadAtStartup(".")` on `__ANDROID__`: SDL hands a relative path to
@@ -6533,6 +6514,12 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   right group may reach above 228 units: the PAUSE / CAMERA row starts there on a short screen. The HUD's speed, zone
   and car names stand left of the buttons (`PortTouch::GameButtonsLeft`). A desktop build with the controls:
   `-DREG2_TOUCH_DESKTOP=ON` (define `GTA2_TOUCH_CONTROLS`).
+- **CAR STEERING (turn 1227)**, in CONTROLS > GENERAL's TOUCH SCREEN group: SLIDER (default) or BUTTONS
+  (`PortSettings::TouchSteerButtons`, registry `port_touch_steer`). BUTTONS puts two 92-unit arrows in the slider's place
+  (`Button::mSteer`, -1 or 1; `mRight` then counts from the left edge). They steer all the way, as the arrow keys do.
+  The whole left half belongs to them: a finger that misses takes the nearer arrow, and one that slides changes over
+  without lifting (`SteerButtonAt`, `HoldSteerButton`). With both held the later press steers; once it lifts, the other one
+  steers again. A thumb held on the walking stick while getting into a car does not carry over.
 - **Frame limit and RENDER SCALE (GitHub #63).** Before, the RE-G2 style set FRAME LIMIT to UNLIMITED on a phone too,
   and with VSYNC on that is a frame for every refresh: 90 or 120 a second on such a screen. Now a phone's FRAME LIMIT
   (OPTIONS -> DISPLAY) is 30 / 60 / SCREEN with 60 as the default; a profile that carries UNLIMITED goes to 60 once
@@ -7412,10 +7399,11 @@ right) and CLASSIC unchanged, with MINIMAP STYLE SCANNER and RADAR both respecte
 
 ### SAVE ANYWHERE and the SAVE GAME row (turn 422, `PLAN-GTA2-RECOMPILED.md` P1.1)
 
-New module `port/src/saveany.{hpp,cpp}`; settings **SAVE ANYWHERE** (GAME page, group `port_save_anywhere`, default
-on). Ten manual saves per profile, `player\anyslot<profile>_<slot>.svg`, written through the normal save writer
+New module `port/src/saveany.{hpp,cpp}`. It runs with **SAVING** at AUTOSAVE (beside the autosaves, turn 1225) or SAVE ANYWHERE (without them) (GAME page, `port_saving`: CHURCH ONLY, AUTOSAVE or
+SAVE ANYWHERE; `PortSettings::SaveAnywhere()` and `Autosave()` are derived from it, an older profile is
+migrated). A game keeps to one slot of its own (`PointAtOwnSlot`), which SAVE AND QUIT writes too at SAVE ANYWHERE (at AUTOSAVE it writes the autosave). Ten manual saves per profile, `player\anyslot<profile>_<slot>.svg`, written through the normal save writer
 (exact spot, power-ups, car kept) and listed next to the church/autosave entries in the frontend LOAD GAME and the
-pause LOAD tab. The pause **GAME** tab has a **SAVE GAME** row (only outside network games and replays): value
+pause menu's LOAD GAME (GAME tab, under SAVE GAME; a tab of its own until turn 1214). The pause **GAME** tab has a **SAVE GAME** row (only outside network games and replays): value
 `SLOT n  EMPTY` / `SLOT n  <CITY> <day> hh:mm` (the city from the map file name, the time from the file's mtime),
 left/right, the wheel or a click on an arrow picks the slot, Select or a click on the rest saves (`SAVED`). The help line
 says why saving is refused right now (`NOT NOW`, `NOT HERE`, `NOT IN A CAR`, `NOT WHILE WANTED`, `NOT DURING A JOB
@@ -7772,7 +7760,7 @@ view on and off in network games and replays:
 - **CAMERA DISTANCE** (`port_cam_distance`, slider 60–200 %, default 100): the length of the 3D view's boom in
   percent of its own (on foot and in a car) — `BuildCamera` multiplies `wanted` by `PortCameraExtras::BoomScale`;
   the wall/ramp/clearance handling runs on the lengthened boom. In a vehicle the on-foot boom is multiplied by
-  `sDistanceScale`: **2.7** in a tank, in any other vehicle by its length since turn 1017 (`kCarBoomGap`: a one-cell car 1.41
+  `sDistanceScale`: **2.5** in a tank (`kTankBoom`), in any other vehicle by its length since turn 1017 (`kCarBoomGap`: a one-cell car 1.41
   cells, a two-cell bus about 2.6). Before that **2.2** in every car (turn 664; was 2.5 / 3.0 — the car sat a little too far
   away in normal driving: the resting boom is 1.63 cells since turn 869 (0.74 × 2.2; 1.72 before), at top speed
   1.84 vs 2.15 with DISTANCE AT SPEED on). Which scale applies comes from `sInVehicle` (`pPed->get_car() != nullptr`,
@@ -7880,7 +7868,7 @@ long-tail options on subpages opened by a row at the bottom of their parent (Bac
 tab's root):
 
 - **GAME** (`kGameSettings`): subpages **PLAYER** and **WORLD** at the top (turn 993; below BACK until then),
-  then LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; **SAVES** AUTOSAVE, SAVE ANYWHERE; **DIFFICULTY**
+  then LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; **SAVES** SAVING (turn 1214: one row for AUTOSAVE and SAVE ANYWHERE); **DIFFICULTY**
   RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES; **SEUKO MOD** MOD MENU, CHEATS (turn 993), set apart from BACK.
 - **PLAYER** (`kPlayerSettings`, opened from GAME): **PLAY** SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION;
   **BLOOD AND GORE** BLOOD, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS. `BLOOD` is one option now: OFF /
@@ -8951,6 +8939,8 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - **The intro movie fills the window.** `GLRenderer::PresentImage` draws the frame into the whole drawable (viewport
   0..drawable), no 4:3 letterbox on wide screens; the nearest sampler is used only when the movie's size divides the
   drawable exactly.
+- **The movies play as they are in the file**, 15 frames a second (turn 1226: SMOOTH MOVIES of turn 1221, made frames and a cleaned picture, is gone by the owner's wish).
+  `intro.bik` opens with a logo scene smaller than its frame, 627 x 467 of 640 x 480 with black to the right and below; `BinkBufferBlit` shows that part alone (`kLogoFrames`).
 - **HUD 10 % larger.** `PortHudUiScale` (`port/src/game_hooks.cpp`) multiplies the HUD scale by
   `kHudExtraScale = 1.10f` (still capped by the screen width): at 2400×1080 the HUD scale is 2.25 → 2.475.
 - **Control mode CONTROLS gains HYBRID.** `port_controls` 0 CLASSIC, 1 TWIN STICK, 2 HYBRID. In HYBRID the port
@@ -9403,6 +9393,20 @@ through the solved carry into the aim as `attack` comes on (`twoHand(arm, k) = c
 `tools/models/pedpose.py` mirrors all of it (`TWO_HAND_REST`, `WEAPON_MOTION`, `weapon_type=`), and its two-hand
 tables are synced with the renderer's (they were the pre-turn-753 solve).
 
+**The gait, the fists and what is thrown (turn 1226).**
+- `tools/models/gait.py` solves the legs from the feet and writes `kGait`/`kGaitAir` (`models3d_draw.cpp`) and `GAIT`/`GAIT_AIR`
+  (`pedpose.py`) between the marks `gait.py > ..` and `gait.py < ..`. Edit `GAITS` there, never the tables: `duty`, `speed`, `ball`, `hips`,
+  `pitch` and the keys of the swing. A planted foot moves back at one speed (walk .41, run .72 cells a cycle); `PelvisHeight`
+  adds `kGaitAir` to the reach of the lower foot, which is a run's flight.
+- `FreeArm`: a walking arm swings as far behind the body as ahead of it; a running one keeps its elbow near a right angle, the hand shut.
+- The punch is a cross from a guard (`pedclips.py` `Punch`; `eR`/`eL` are where a key wants the elbows). `ClipKeys::Read` plays its eight
+  keys as a ring through a Catmull-Rom curve; the frames and their times stay the game's.
+- A grenade or a bottle in the hand of a body seen from outside is held as a gun is: `FitGunHands` sets `GunHands::mThrown`, the fingers
+  close round it (`FitOf`, `kFitFist`) and `FitAttach` places it. At rest the arm hangs clear of the thigh (`thrownOut`).
+- `ThrowArm` has the three places of the throwing arm (back, over the shoulder, down); `JointPoseValues::cock` holds it back
+  while the throw is wound up. In first person the old poses stay (`fp`).
+- `pose write` also writes the hero with empty hands.
+
 **The hand and the gun at rest (turn 1194).** In the rest hold the arm keeps its pose and the gun goes along with the hand;
 with the gun up the hand goes to the gun (`HandToGun`, `hangs`). Thrown weapons have a rest hold of their own, left while he aims.
 
@@ -9527,8 +9531,8 @@ the front, shorter tip; wpn_8 top rail over the shroud, split receiver, wider `F
   EFFECTS, GUN EFFECTS, BLOOD (ORIGINAL/FULL/FULL), MOTION BLUR, LIGHTING (DUSK/CYCLE/CYCLE), CLOCK, WEATHER (0/0/1),
   3D VIEW, CHASE CAMERA, DISTANCE AT SPEED, LOOK AHEAD, HUD STYLE, FONTS, MINIMAP (0/0/1), SPEEDOMETER, DAMAGE FLASH,
   CROSSHAIR, RETICLE, AIM CAMERA, STRAFE ANIMATION, AIM ASSIST, AIM ASSIST RANGE (0/1/2), AIM LEAD (0/0/1), AIM VIEW, 3D SHOTS,
-  CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), VEHICLE HANDLING (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVE ANYWHERE,
-  AUTOSAVE, RETRY, FRENZY RESPAWN, KEEP BODIES (0/0/1), BIG POOLS (0/0/100), LONGER BLOOD (0/0/1), FOOTPRINTS (0/3/3),
+  CONTROLS (CLASSIC/HYBRID/HYBRID), SPRINT, JUMP ASSIST (0/0/1), PUNCH (0/0/1), VEHICLE HANDLING (0/0/1), WEAPON WHEEL, WHEEL SLOW, SAVING
+  (CHURCH ONLY/AUTOSAVE/AUTOSAVE), RETRY, FRENZY RESPAWN, KEEP BODIES (0/0/1), BIG POOLS (0/0/100), LONGER BLOOD (0/0/1), FOOTPRINTS (0/3/3),
   SCORCH MARKS, DEBRIS (0/1/2), BLAST CLOUD (0/2/4 RANDOM), RADIO DIAL. **RE-G2 is the port's own set** — what a fresh
   profile and the welcome page get (on Android without MODERN LIGHTING: `kReG2Lighting`, turn 1092; an older RE-G2 profile loses it once,
   `port_phone_light`, turn 1093) — and **MODERN everything at its most** (BLOOM `kMaxBloom` 5, AA 8, SHARP BILINEAR,
@@ -10370,7 +10374,7 @@ still take their model. New switch `REG2_3D_TESTGANG=<1..7>` (see the switch tab
   PortCameraExtras::BoomScale(sChaseSpeed) * (1 - kAimBoomDolly * aimK)`, the helper `FootView()` = `sTppOn` and
   not in a vehicle or a tank, not the top-down views, not a script's own camera. So the walking boom is
   0.74 × 0.84 = **0.62 cells** and the eye 0.417 cells over the ground (the focus stays at 0.46 above the feet, so the
-  head keeps its place just under the crosshair). The vehicle boom (0.74 × 2.2, the tank × 2.7), the aim dolly,
+  head keeps its place just under the crosshair). The vehicle boom (0.74 × 2.2, the tank × 2.5), the aim dolly,
   the top-down views and the API's `yaw/pitch/dist` are unchanged; `[camdbg]`'s `wanted` prints the foot boom too.
   CAMERA DISTANCE still scales it: ~120 % brings back the previous framing.
 - **Measured** (hidden run, bil, 2560×1440, OPENGL, `REG2_3D_CAMDBG=1`): at (50, 95) `[camdbg] pitch 0.0700 view
@@ -10843,13 +10847,18 @@ of the springs is left out.
   (either hand, within 12 cm) and pulled: it follows the hand, ticks at each of its six notches, brakes from 40 % of its way and falls back when let go
   (`BrakeLever` in `vr_logic.cpp`, `PullLever` in `vr_play.cpp`; turn 1112). The other hand keeps the wheel meanwhile. The B button moves the lever too. The handle beside the seat (`InCabin`: the hand 0.27 m or more to the door's side, below the head, off the rim) gets out as soon as it is gripped; a tick tells that the hand is there (turn 1124).
 - *Vehicle weapons* (turn 1105). A fires, the right stick up / down changes the weapon (machine guns, oil, mines, bomb); the hands buzz with
-  each shot (`FeelCarGun`). The tank's turret, the fire truck's water and the jeep's gun follow the look all the way round (`WalkYaw`); a car's
+  each shot (`FeelCarGun`). The tank's turret goes by the right stick sideways (below); the fire truck's water and the jeep's gun follow the look all the way round (`WalkYaw`); a car's
   machine guns are fixed to its nose and give 30 degrees to each side (`kFixedGunSwing`, `twin_stick.cpp`). The red dot shows where they hit.
-- *The tank's room* (turn 1106, `tools/models/carsmith/turret.py`). The first-person view, with and without a headset, sits on the turret's axis in
-  a cupola with six windows all round, the front one 78 degrees wide. The room stands still in the hull; the turret and the gun turn round it with the look,
-  and a red mark on the ring under the windows shows where the gun points. Materials that end in `_inside` are drawn only while the eye is in there,
-  `car_paint_turret_lid` only while it is not (`Look::mInside`, `mLid`): from outside the tank looks as before. The gunner's handle is
-  `cockpit.trigger` in the model (`Model::mTrigger`); held by the right grip, the right trigger fires in place of the gas (`sAtGun`, `vr_play.cpp`).
+- *The tank's room* (turns 1106, 1222, 1223, `tools/models/carsmith/turret.py`). The gun runs down the turret's middle; the driver sits on its left and looks out of a
+  window in the turret's front beside it. The whole room turns with the turret, the seat, the wheel and the board too, and with it the driver's body, eyes and hands (`TurnRoom`,
+  `RiderCar::mTurn`, `sSeatTurn`, `frame3d.cpp`). Without a headset the turret goes with the look. In one the right stick turns it, always evenly (`GunRoom` of the scene,
+  `sRoomTurn`): walls that went with the head would leave nothing to reach for. The screen over the breech (`crt_aim`) shows the hull from above and where the gun points on it.
+  Materials that end in `_inside` are drawn only while the eye is in there, those that end in `_lid` only while it is not (`Look::mInside`, `mLid`); a name with `turret` turns.
+- *The tank's gun by hand* (turn 1223, `WorkGun`, `vr_play.cpp`). With RELOAD: BY HAND a shot leaves the gun empty and throws the case out (`GunWentOff`). A grip at the rack on the
+  gun's other side takes a shell (`cockpit.shells`, model `wpn_28`; the case is `wpn_29`); near the breech (`cockpit.gun`) it comes into line, and goes in when its nose is inside.
+  The red lever on the breech fires when it is pulled (`cockpit.fire`, `fire_turn`, `Lever`), as do A and the right trigger with the hand on the lever. An empty gun does not fire, and
+  the right wrist says so (`kHintShell`). With the other two settings the gun loads itself. A flat screen shows the lever go and the breech empty for a moment after each shot (`SetLastGun`).
+  The radio is not on the right stick in there. `REG2_3D_ROOMDBG=1` logs the room's turn beside the game's gun.
   Without a headset the crosshair shows in a vehicle whose gun follows the view (`CarGunAims`).
 - *Own car's glass* writes no depth, and is left out on Vulkan, so that water, tracers, flames and rain are seen through the windscreen.
 - *Blows* only knock a pedestrian down; they take no health (`OnlyKnocksDown`, called in the patched `Ped.cpp`). This is the headset's rule
@@ -11156,7 +11165,7 @@ follow; the swing of `gun_swing.hpp` comes on top. `kPistolWay` (`GunArm`) has t
   as he sits down: a line, which opens into the picture (1.3 s); it goes out in 0.35 s.
 * **What the shader is told:** `uMatKind` is 10 + the picture + a tenth of the glass's width by its height (`TubeAspect`); `uPaint` is the
   speed (for the taximeter the km since the player got in), the heading's whole degrees + 0.98 of the car's state, and the clock.
-* **The pictures:** speed, radar, radio, arc, car, scope, compass, fare, bars, big, map. 0 on the compass is the map's north. The radar and the
+* **The pictures:** speed, radar, radio, arc, car, scope, compass, fare, bars, big, map, aim. 0 on the compass is the map's north. The radar and the
   oscilloscope are decoration, and so are the radio's columns (its name and the map: turn 1171, below); the wave follows the speed.
 * **The picture:** `Crt` (`models.frag.glsl`), on both renderers and in the low profile. Below about half its state a car's tube
   snows, slips sideways in bands and blinks. Its lines fade out where they are finer than the pixels, so there is no moire from afar.
@@ -11226,6 +11235,9 @@ than a single pistol and hangs further from the body (`kWeaponMotion`, row 10). 
 **The radio's tube** shows the station that plays: `uPaint.x` is the station's number times 10000 plus the frequency times ten (`SetTubeRadio`). The names are
 packed in `CrtStation`; they must stay the same as `kStations` in `pause_menu.cpp`. MIXTAPE is 12, RADIO OFF 13, none is NO SIGNAL (also with
 `GTA2_NO_SOUND=1`, where the game's radio does not run).
+
+**The tank's own tube** (`crt_aim`, page 11 of `Crt`, turn 1222). `uPaint.x` is the turret's turn against the hull in degrees, to the right above nought;
+`Instance::mTurretAngle` goes the other way, as the game's angles do. It is in a mesh that turns with the turret, so it lends the cabin no light.
 
 ## How far a joint goes (turn 1172)
 

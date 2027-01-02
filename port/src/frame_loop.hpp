@@ -35,6 +35,9 @@ f32 StepNotElapsed();
 // The world's time as drawn, in seconds of logic steps: it stands still while the game is paused (its PAUSE, or the
 // port's pause menu), at the last step's moment as the game's sprites do, and goes on from there.
 f64 WorldSeconds();
+// The same as of the frame being drawn, also after its draw: the clock of what moves by itself (water, grass, leaves). It
+// stands in the pause (turn 1219).
+f32 DrawnWorldSeconds();
 
 // Two values a draw changes, put back at the end of the scope unless a logic step ran before this draw.
 template <typename T>

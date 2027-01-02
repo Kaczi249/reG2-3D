@@ -146,6 +146,7 @@ struct WorldParams
     // the colour pass that samples the mirror: one GPU round trip a frame instead of two. A shot with no picture to
     // read back; the wait also frees the staging buffers of the uploads the deferred shot recorded.
     bool mDeferWait;
+    bool mInFrame; // turn 1217: one of the frame's own shots, after BeginFrame
     // PLAN-VR: a headset's eye. The finished picture is copied into the top left corner of these images (VkImage, 0 for
     // none; RGBA8, at least the picture's size): the headset's own, left as a colour attachment, and the one OpenGL
     // shows on the window, left in the general layout. Each eye has targets and a history of its own (mEye 1 and 2).
@@ -176,13 +177,20 @@ struct SharedFrame
     unsigned long long mPitch;
     unsigned long long mOffset;
 };
-const SharedFrame* SharedFrameFor(int width, int height);
+// Turn 1217: one for each lane (BeginFrame).
+const SharedFrame* SharedFrameFor(int lane, int width, int height);
 // True when the last shot wrote its picture into the shared frame (WorldParams::mSharedFrame and no PNG asked for).
 bool SharedFrameWritten();
 // Turn 914: waits for a deferred submission (WorldParams::mDeferWait) and frees its upload staging; true when one
 // was pending. The frame path defers its picture shot so the next frame's composite waits here instead of the frame
 // stalling on the GPU.
 bool WaitDeferredShot();
+// Turn 1217: ahead of a frame's shots (WorldParams::mInFrame). Everything the processor writes for a shot is there twice and
+// the frames take turns with the two lanes: with `ahead` this frame is built and submitted while the card may still draw
+// the last one, whose picture is waited for (WaitFrame) and shown after that. Without it the card is idle on return.
+// Returns the frame's lane, the name of its picture (SharedFrameFor).
+int BeginFrame(bool ahead);
+void WaitFrame(int lane);
 // Once a headset's frame, after its second eye (turn 1165): what the last finished frame cost the card, in milliseconds (0:
 // not known yet), and how long the processor stood waiting for the card since the last call.
 float EyeFrameMs(float* pWaitedMs);

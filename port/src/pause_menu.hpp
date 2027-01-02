@@ -8,6 +8,9 @@
 namespace PortPauseMenu
 {
 bool IsOpen();
+// Turn 1220: the open menu hides the whole game: MENU STYLE NEW's pages and the MAP. CLASSIC's panel has the street
+// around it.
+bool CoversGame();
 // reG2-3D (PLAN-VR, turn 1165): closes the menu from whatever page it is on, at its next picture.
 void Dismiss();
 

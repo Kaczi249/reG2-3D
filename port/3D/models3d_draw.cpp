@@ -1,6 +1,8 @@
 #include <array>
 #include <SDL3/SDL.h>
 #include "models3d_draw.hpp"
+#include "env_switch.hpp"
+#include "mesh_order.hpp"
 #include "ped_clips.hpp"
 #include "joint_limits.hpp"
 #include "ped_physics.hpp"
@@ -69,7 +71,9 @@ using PortModels3DDraw::Instance;
 
 struct GpuMesh
 {
-    mutable GLuint mVao; // the mesh's vertices, indices and their layout: one bind before its draw; 0 until then (MeshVao)
+    mutable GLuint mVao; // the vertices, indices and their layout, shared by the model's meshes; 0 until drawn (MeshVao)
+    mutable int mFirstIndex = 0; // the mesh's own in those indices
+    mutable int mFirstFar = 0;   // and its far list
     int mIndexCount;
     // The far list (PortModels3D::Mesh::mFarIdx): it follows the fine one in the same index buffer. 0 = none.
     int mFarCount;
@@ -100,7 +104,7 @@ struct GpuMesh
     // assembly so the barrel swings about the dome instead of its own middle.
     int mTurret;
     int mSteering; // the steering wheel: turned by Instance::mSteering
-    int mBrake;    // the handbrake's lever: pulled by Instance::mBrake
+    int mBrake;    // 1 the handbrake's lever: pulled by Instance::mBrake; 2 the lever of the tank's gun, by Instance::mFire
     float mAspect; // a picture tube's glass: its width by its height
     int mDial;     // a live needle: 1 the speed, 2 the car's state (Instance::mSpeed, mHealth)
     float mTurretPivot[2];
@@ -137,6 +141,7 @@ struct GpuMesh
         unsigned char mTube;        // the glass of a picture tube: which picture (kTubePictures), 0 none
         bool mSet;                  // part of the tubes on a dashboard (tubes.py): there only in the player's own car
         bool mInside;               // the tank's room (carsmith/turret.py): there only while the eye is in it
+        bool mRound;                // the foot of the round in the tank's gun: there while it is loaded
         bool mLid;                  // what lies over that room, there only while the eye is not
         bool mEmblem;               // the gang icon's patch on a car's roof (Instance::mEmblemKey)
         bool mRoofsign;             // the taxi's roof sign: the car slot and the glow
@@ -618,11 +623,74 @@ void KeepForVulkan()
 // measured: the shacks and cars came out with the wrong texture when the binds were skipped too.
 bool sModelSkipGl;
 
+// Turn 1215: the draws of a shadow map's bodies, held back until something has to change before the next one. Meshes that
+// differ only in what the map does not read then go in one call: a night frame had some 2400 of them.
+struct MeshDraws
+{
+    GLuint mBound = 0; // the vertex array the meshes' loop has bound; 0 = not known
+    bool mSingle = false;     // REG2_3D_NOMERGE=1, as for the map (world3d.cpp): every mesh by itself, for a comparison
+    bool mUnit0Known = false; // sModelTexBinding[0] is what the driver has
+    std::vector<GLsizei> mCount;
+    std::vector<const void*> mFirst;
+};
+MeshDraws sMeshDraws;
+
+void FlushMeshDraws(const GLFuncs& gl)
+{
+    MeshDraws& held = sMeshDraws;
+    const size_t ranges = held.mCount.size();
+    if (ranges == 0)
+    {
+        return;
+    }
+    if (ranges > 1 && gl.glMultiDrawElements)
+    {
+        gl.glMultiDrawElements(GL_TRIANGLES, held.mCount.data(), GL_UNSIGNED_INT, held.mFirst.data(), static_cast<GLsizei>(ranges));
+    }
+    else
+    {
+        for (size_t i = 0; i < ranges; i++)
+        {
+            gl.glDrawElements(GL_TRIANGLES, held.mCount[i], GL_UNSIGNED_INT, held.mFirst[i]);
+        }
+    }
+    held.mCount.clear();
+    held.mFirst.clear();
+}
+
+// Binds the array and draws, or holds the draw back in a shadow pass.
+void DrawMesh(const GLFuncs& gl, GLuint vao, int firstIndex, int count)
+{
+    MeshDraws& held = sMeshDraws;
+    if (held.mBound != vao)
+    {
+        FlushMeshDraws(gl);
+        gl.glBindVertexArray(vao);
+        held.mBound = vao;
+    }
+    const size_t first = static_cast<size_t>(firstIndex) * sizeof(uint32_t);
+    if (!held.mCount.empty() &&
+        reinterpret_cast<size_t>(held.mFirst.back()) + static_cast<size_t>(held.mCount.back()) * sizeof(uint32_t) == first)
+    {
+        held.mCount.back() += count;
+    }
+    else
+    {
+        held.mCount.push_back(count);
+        held.mFirst.push_back(reinterpret_cast<const void*>(first));
+    }
+    if (!sDepthState || held.mSingle)
+    {
+        FlushMeshDraws(gl);
+    }
+}
+
 void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
 {
     if (KeepUniform<1>(loc, &a) && !sModelSkipGl)
     {
         sStatUniforms++;
+        FlushMeshDraws(gl);
         gl.glUniform1f(loc, a);
     }
 }
@@ -633,6 +701,7 @@ void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
     if (KeepUniform<2>(loc, values) && !sModelSkipGl)
     {
         sStatUniforms++;
+        FlushMeshDraws(gl);
         gl.glUniform2f(loc, a, b);
     }
 }
@@ -643,6 +712,7 @@ void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
     if (KeepUniform<3>(loc, values) && !sModelSkipGl)
     {
         sStatUniforms++;
+        FlushMeshDraws(gl);
         gl.glUniform3f(loc, a, b, c);
     }
 }
@@ -653,6 +723,7 @@ void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, flo
     if (KeepUniform<4>(loc, values) && !sModelSkipGl)
     {
         sStatUniforms++;
+        FlushMeshDraws(gl);
         gl.glUniform4f(loc, a, b, c, d);
     }
 }
@@ -668,6 +739,7 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
     }
     if (changed && !sModelSkipGl)
     {
+        FlushMeshDraws(gl);
         if (loc == uBones)
         {
             float rows[PortVkModels::kMaxBones * 12];
@@ -747,7 +819,13 @@ void ModelBindTexture(const GLFuncs& gl, GLuint texture)
     const GLint unit = sModelActiveUnit;
     if (!sModelSkipGl && unit == 0)
     {
-        gl.glBindTexture(GL_TEXTURE_2D, texture);
+        if (!sDepthState || !sMeshDraws.mUnit0Known || sModelTexBinding[0] != texture)
+        {
+            FlushMeshDraws(gl);
+            SwitchGlUnit(gl, 0);
+            gl.glBindTexture(GL_TEXTURE_2D, texture);
+        }
+        sMeshDraws.mUnit0Known = sDepthState;
     }
     else if (!sModelSkipGl && !sDepthState && (unit >= 16 || sGlBound[unit] != texture))
     {
@@ -777,6 +855,7 @@ void ModelBindTexture(const GLFuncs& gl, GLuint texture)
 void UploadBindTexture(const GLFuncs& gl, GLuint texture)
 {
     // An upload may reuse the number of a texture that was deleted while it was bound somewhere.
+    FlushMeshDraws(gl);
     ForgetGlTextures();
     SwitchGlUnit(gl, sModelActiveUnit);
     gl.glBindTexture(GL_TEXTURE_2D, texture);
@@ -969,6 +1048,10 @@ void BuildModel(const GLFuncs& gl, int model)
             // The steering wheel and its spokes (interior.py WHEEL).
             range.mSteering = pName && !pModel->mSeats.empty() && strncmp(pName, "car_trim_cabin_wheel", 20) == 0 ? 1 : 0;
             range.mBrake = pName && pModel->mBrakeTurn > 0.0f && strncmp(pName, "car_trim_cabin_brake", 20) == 0 ? 1 : 0;
+            if (pName && pModel->mGunRoom && strncmp(pName, "car_trim_cabin_firelever", 24) == 0)
+            {
+                range.mBrake = 2;
+            }
             if (pName && pModel->mDialTurn > 0.0f && strncmp(pName, "car_trim_cabin_needle_", 22) == 0)
             {
                 range.mDial = strcmp(pName + 22, "speed") == 0 ? 1 : 2;
@@ -1036,7 +1119,7 @@ void BuildModel(const GLFuncs& gl, int model)
         {
             range.mAspect = TubeAspect(mesh);
         }
-        if (range.mLook.mTube != 0 && gpu.mTubeLight[0] + gpu.mTubeLight[1] + gpu.mTubeLight[2] <= 0.0f)
+        if (range.mLook.mTube != 0 && !range.mTurret && gpu.mTubeLight[0] + gpu.mTubeLight[1] + gpu.mTubeLight[2] <= 0.0f)
         {
             const float* pTone = pModel->mMaterials[static_cast<size_t>(mesh.mMaterial)].mBaseColor;
             for (int c = 0; c < 3; c++)
@@ -1570,9 +1653,10 @@ namespace
 {
 // The pictures of the tubes in a car (tubes.py SIZE), in the order of the shader's Crt; uMatKind is 10 and the index.
 static const char* const kTubePictures[] = {"crt_speed", "crt_radar",   "crt_radio", "crt_arc",  "crt_car",
-                                            "crt_scope", "crt_compass", "crt_fare",  "crt_bars", "crt_big",  "crt_map"};
+                                            "crt_scope", "crt_compass", "crt_fare",  "crt_bars", "crt_big",  "crt_map",
+                                            "crt_aim"};
 
-const unsigned char kTubeRadio = 3, kTubeFare = 8, kTubeMap = 11;
+const unsigned char kTubeRadio = 3, kTubeFare = 8, kTubeMap = 11, kTubeGun = 12;
 
 // Turn 740: the per-mesh material look (GpuMesh::Look), derived once per mesh from the same checks the draw loop
 // used to run inline: the specular from the material's name and its alpha, the car detail kind, the metal, the lamp
@@ -1596,6 +1680,7 @@ static GpuMesh::Look ComputeGpuLook(int kind, const PortModels3D::Material* pMat
         look.mEnclosed = pMaterial && pMaterial->mEnclosed;
         look.mCabin = has("cabin");
         look.mInside = has("_inside");
+        look.mRound = look.mCabin && has("_loaded");
         look.mSet = look.mCabin && has("_set");
         for (size_t t = 0; look.mCabin && t < sizeof(kTubePictures) / sizeof(kTubePictures[0]); t++)
         {
@@ -3015,6 +3100,11 @@ void SetLastBrake(float pulled)
     }
 }
 
+void SetLastGun(float pulled, bool loaded)
+{
+    SetGun(static_cast<int>(sInstances.size()) - 1, pulled, loaded);
+}
+
 void SetLastGauges(float speed, float health, float trip, float tubes)
 {
     if (!sInstances.empty())
@@ -3167,11 +3257,12 @@ static void DialMatrix(const PortModels3D::Model& model, const Instance& instanc
     TurnMatrix(model.mDialAxis, model.mDials[dial - 1], model.mDialTurn * DialShare(instance, dial), out);
 }
 
-// The handbrake's lever, pulled: its end comes up and back about the pin across the car.
-static void BrakeMatrix(const PortModels3D::Model& model, float pulled, float out[16])
+// A lever, pulled: its end comes up and back about the pin across the car. The handbrake's (1) or the one that fires the tank's gun (2).
+static void LeverMatrix(const PortModels3D::Model& model, const Instance& instance, int lever, float out[16])
 {
-    const float a = model.mBrakeTurn * pulled, cs = cosf(a), sn = sinf(a);
-    const float y = model.mBrakePin[1], z = model.mBrakePin[2];
+    const float a = lever == 2 ? model.mFireTurn * instance.mFire : model.mBrakeTurn * instance.mBrake, cs = cosf(a), sn = sinf(a);
+    const float* pPin = lever == 2 ? model.mFirePin : model.mBrakePin;
+    const float y = pPin[1], z = pPin[2];
     const float m[16] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, cs, sn, 0.0f, 0.0f, -sn, cs, 0.0f,
                          0.0f, y - (cs * y - sn * z), z - (sn * y + cs * z), 1.0f};
     memcpy(out, m, sizeof(m));
@@ -3655,6 +3746,15 @@ void SetBrake(int instance, float pulled)
     if (instance >= 0 && static_cast<size_t>(instance) < sInstances.size())
     {
         sInstances[static_cast<size_t>(instance)].mBrake = pulled;
+    }
+}
+
+void SetGun(int instance, float pulled, bool loaded)
+{
+    if (instance >= 0 && static_cast<size_t>(instance) < sInstances.size())
+    {
+        sInstances[static_cast<size_t>(instance)].mFire = pulled;
+        sInstances[static_cast<size_t>(instance)].mLoaded = loaded;
     }
 }
 
@@ -4205,7 +4305,7 @@ static unsigned int PoseKey(const Instance& instance)
                           instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun, instance.mJump, instance.mVault,
                           instance.mWeapon, instance.mWeaponPrev, instance.mWeaponBlend, instance.mAttack,
                           instance.mPunch, instance.mRecoil, instance.mSmoke, instance.mGuard, instance.mRest,
-                          instance.mLook, instance.mAimPitch, instance.mSights, instance.mTurretAngle, instance.mSteering, instance.mBrake, instance.mTilt[0],
+                          instance.mLook, instance.mAimPitch, instance.mSights, instance.mTurretAngle, instance.mSteering, instance.mBrake, instance.mFire, instance.mLoaded ? 1.0f : 0.0f, instance.mTilt[0],
                           instance.mTilt[1], instance.mWreck, instance.mDoors[0], instance.mDoors[1],
                           instance.mDoors[2], instance.mDoors[3]})
     {
@@ -10070,20 +10170,17 @@ static void MatIdentity(float m[16])
     m[0] = m[5] = m[10] = m[15] = 1.0f;
 }
 
+// Turn 1213: four lanes at a time, the same sums in the same order. The compiler's own vectors: SSE on x86, NEON on ARM.
+typedef float Lanes __attribute__((vector_size(16)));
+
 static void MatMultiply(const float a[16], const float b[16], float out[16])
 {
-    float r[16];
+    Lanes column[4], r[4];
+    memcpy(column, a, sizeof(column));
     for (int col = 0; col < 4; col++)
     {
-        for (int row = 0; row < 4; row++)
-        {
-            float sum = 0.0f;
-            for (int k = 0; k < 4; k++)
-            {
-                sum += a[k * 4 + row] * b[col * 4 + k];
-            }
-            r[col * 4 + row] = sum;
-        }
+        const float* p = b + col * 4;
+        r[col] = column[0] * p[0] + column[1] * p[1] + column[2] * p[2] + column[3] * p[3];
     }
     memcpy(out, r, sizeof(r));
 }
@@ -10116,7 +10213,7 @@ using namespace PortModels3D::JointPart;
 // open hand; `open` runs from -1 over 0 to 1. The mesh is modelled open, its fingers straight down, so a finger curls
 // about z — the row of the knuckles — and an opened one spreads about x. The thumb's joints take whole rotation vectors.
 // The numbers are the left hand's; the right hand mirrors them.
-static void FingerPose(unsigned int part, float open, bool left, float out[16])
+static void FingerTurn(unsigned int part, float open, bool left, float out[16])
 {
     static const float kFist[4][3] = {{1.32f, 1.62f, 0.92f}, {1.36f, 1.66f, 0.95f}, {1.38f, 1.66f, 0.95f}, {1.40f, 1.70f, 1.00f}};
     static const float kGrip[4][3] = {{0.72f, 1.32f, 0.62f}, {0.80f, 1.38f, 0.66f}, {0.86f, 1.36f, 0.66f}, {0.92f, 1.26f, 0.62f}};
@@ -10166,6 +10263,25 @@ static void FingerPose(unsigned int part, float open, bool left, float out[16])
     out[8] = x * z * t + y * s;
     out[9] = y * z * t - x * s;
     out[10] = c + z * z * t;
+}
+
+// Turn 1215: thirty joints a body, and a hand keeps its shape for seconds on end: each joint's last turn is kept.
+static void FingerPose(unsigned int part, float open, bool left, float out[16])
+{
+    struct Last
+    {
+        float mOpen = -9.0f;
+        float mTurn[16];
+    };
+    static thread_local Last sLast[2][5][3];
+    const int finger = (part & kJointThumb) ? 4 : ((part & kJointIndex) ? 0 : ((part & kJointMiddle) ? 1 : ((part & kJointRing) ? 2 : 3)));
+    Last& last = sLast[left ? 1 : 0][finger][(part & kJointFirst) ? 0 : ((part & kJointSecond) ? 1 : 2)];
+    if (last.mOpen != open)
+    {
+        FingerTurn(part, open, left, last.mTurn);
+        last.mOpen = open;
+    }
+    memcpy(out, last.mTurn, sizeof(last.mTurn));
 }
 
 // Yaw about the model's own up axis: the hips and the shoulders turn against each other in a walk, and that twist is
@@ -10424,6 +10540,8 @@ struct JointPoseValues
     float freeSwing, freeOut, freeTwist, freeElbow, freeWrist; // FreeArm
     float hipYaw, hipRoll, hipShift;
     float waveYaw[8], waveNod[8], waveRoll[8]; // TorsoWave
+    float stepSin, stepUp, stepLift, phaseCos; // turn 1213: what every joint asked sinf for again: the step, its lift a little later
+    float cock; // how far the arm is back for a throw that is being wound up
     float fp; // 1 for the player's body seen from its own eyes
     float aimPitch; // how far the aim points up, radians: both shoulders turn by it, arms and gun in one piece
 };
@@ -10472,26 +10590,28 @@ static void TorsoWave(float phase, float amp, float run, float loose, JointPoseV
     }
 }
 
-// An arm with nothing to hold, over the stride (pedpose.py free_arm). A walking arm is a pendulum: the forearm follows
-// the upper arm and the hand follows the forearm, each a little later than the joint above it. A running arm is carried
-// bent and driven back rather than forward, the fist crossing in front of the chest. The two arms never swing quite the
-// same twice (`idle` is the clock).
+// An arm with nothing to hold, over the stride (pedpose.py free_arm). A walking arm is a pendulum hung from the shoulder: it
+// goes as far behind the body as ahead of it, nearly straight behind and folding as it comes forward, the forearm and the
+// hand each a little later than the joint above. A running arm is carried bent at a right angle and driven back from the
+// shoulder; the fist comes up before the chest and passes the hip. The two arms never swing quite the same twice (`idle` is
+// the clock).
 static void FreeArm(float legPhase, float amp, float run, float idle, bool left, JointPoseValues* v)
 {
     const float arm = legPhase + 3.14159265f - 0.16f;
     const float s = v->armStride;
     const float size = amp * (1.0f + 0.10f * sinf(idle * 0.73f + (left ? 0.0f : 2.1f)));
     const float forward = 0.5f + 0.5f * sinf(arm - 0.45f);
-    v->freeSwing = size * ((0.05f + 0.40f * s) * (1.0f - run) + (-0.12f + 0.85f * s) * run);
-    v->freeOut = 0.047f + amp * (0.040f + 0.045f * run) - size * (0.030f + 0.050f * run) * sinf(arm - 0.30f);
-    v->freeTwist = amp * ((0.10f + 0.22f * forward) * (1.0f - run) + (0.16f + 0.20f * forward) * run);
-    v->freeElbow = 0.16f + size * ((0.06f + 0.44f * forward) * (1.0f - run) + (0.95f + 0.60f * forward) * run);
-    v->freeWrist = size * (0.05f - (0.16f - 0.04f * run) * cosf(arm - 0.55f));
+    v->freeSwing = size * ((-0.02f + 0.42f * s) * (1.0f - run) + (-0.16f + 0.86f * s) * run);
+    v->freeOut = 0.047f + amp * (0.030f + 0.055f * run) - size * (0.022f + 0.050f * run) * sinf(arm - 0.30f);
+    v->freeTwist = amp * ((0.10f + 0.16f * forward) * (1.0f - run) + (0.16f + 0.24f * forward) * run);
+    v->freeElbow = 0.16f + size * ((0.02f + 0.36f * forward * forward) * (1.0f - run) + (1.22f + 0.46f * forward) * run);
+    v->freeWrist = size * (0.04f - (0.13f - 0.05f * run) * cosf(arm - 0.55f));
 }
 
-// The legs' gait, from motion capture: 20 samples over a cycle that starts at the foot's heel strike, in degrees, a walk
-// and a run. The hips are the measured curve stretched: the game's walk covers the ground of a jog. The same numbers
-// as tools/models/pedpose.py GAIT, which draws the strips to judge a change on.
+// The legs' gait over a cycle that starts at the foot's heel strike, in degrees, a walk and a run, and how far the hips
+// are over where the lower foot would hold them (kGaitAir, over half a cycle: a run's flight). Solved from the feet by
+// tools/models/gait.py, which writes both tables here and in tools/models/pedpose.py: a planted foot goes back under the body
+// at one speed, and the hips rise and fall smoothly.
 enum GaitTrack
 {
     kGaitHip,
@@ -10499,16 +10619,23 @@ enum GaitTrack
     kGaitPitch,
     kGaitToe
 };
-static const float kGait[4][2][20] = {
-    {{35, 33, 29, 23, 15, 8, -1, -8, -16, -22, -25, -23, -16, -2, 13, 25, 33, 38, 39, 37},
-     {40, 38, 34, 28, 20, 11, 2, -7, -12, -10, -2, 10, 24, 37, 48, 54, 55, 52, 47, 43}},  // hip: the thigh forward
-    {{5, 11, 16, 18, 16, 13, 10, 7, 6, 6, 10, 20, 36, 50, 58, 58, 49, 33, 16, 6},
-     {20, 30, 38, 38, 32, 25, 20, 20, 32, 52, 72, 88, 95, 92, 80, 62, 42, 26, 18, 17}},  // knee: the fold
-    {{22, 10, 1, 0, 0, 0, 0, -1, -4, -11, -22, -38, -54, -58, -50, -36, -20, -4, 10, 20},
-     {4, 0, 0, 0, -4, -14, -30, -48, -66, -74, -76, -72, -62, -50, -36, -22, -10, 0, 6, 7}},  // pitch: the sole against the road, toe up
-    {{0, 0, 0, 0, 0, 0, 0, 1, 4, 11, 22, 32, 28, 10, 0, 0, 0, 0, 0, 0},
-     {0, 0, 0, 0, 4, 14, 26, 32, 18, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},  // toe: bent up as the heel leaves the ground
+// gait.py > kGait
+static const int kGaitSamples = 32;
+static const float kGait[4][2][kGaitSamples] = {
+    {{37.9f, 36.9f, 34.1f, 30.6f, 26.8f, 21.6f, 15.4f, 9.0f, 2.1f, -5.4f, -9.2f, -10.5f, -12.1f, -13.1f, -14.4f, -17.4f, -20.9f, -20.6f, -16.6f, -10.0f, -2.1f, 6.2f, 14.4f, 21.7f, 27.8f, 32.3f, 35.5f, 37.2f, 37.9f, 38.0f, 38.1f, 38.1f},
+     {30.0f, 31.5f, 27.9f, 21.0f, 14.4f, 7.8f, 0.5f, -7.8f, -21.7f, -27.6f, -23.7f, -17.4f, -12.1f, -6.9f, -0.2f, 8.5f, 18.3f, 28.3f, 37.5f, 45.2f, 51.5f, 56.3f, 59.8f, 61.9f, 62.7f, 62.3f, 60.8f, 57.8f, 53.2f, 46.5f, 38.4f, 31.8f}}, // hip
+    {{22.6f, 26.1f, 27.0f, 28.0f, 29.5f, 27.8f, 24.0f, 19.7f, 14.1f, 7.3f, 7.8f, 13.4f, 18.1f, 23.3f, 27.3f, 26.5f, 23.6f, 28.2f, 38.8f, 50.8f, 59.6f, 63.3f, 63.2f, 60.2f, 55.3f, 48.8f, 40.3f, 30.1f, 20.0f, 13.2f, 12.4f, 16.9f},
+     {21.7f, 38.8f, 47.3f, 49.6f, 51.0f, 50.3f, 46.4f, 38.1f, 16.3f, 13.5f, 32.6f, 55.4f, 72.4f, 84.7f, 94.1f, 101.5f, 106.8f, 109.6f, 109.7f, 107.0f, 102.0f, 95.3f, 87.5f, 79.0f, 70.4f, 62.2f, 54.8f, 47.6f, 39.7f, 29.8f, 19.3f, 14.3f}}, // knee
+    {{20.0f, 10.6f, 2.4f, -0.4f, 0.0f, 0.1f, 0.0f, 0.0f, 0.0f, 0.1f, -1.4f, -4.1f, -8.0f, -14.3f, -22.1f, -31.6f, -42.0f, -50.2f, -55.3f, -57.3f, -55.9f, -51.6f, -44.8f, -36.4f, -27.0f, -17.3f, -8.1f, 0.1f, 7.1f, 13.4f, 19.1f, 22.5f},
+     {3.0f, 0.0f, 0.0f, -0.2f, -6.2f, -16.1f, -28.5f, -42.7f, -58.0f, -70.7f, -80.0f, -86.6f, -90.9f, -92.6f, -91.5f, -87.6f, -81.4f, -73.4f, -64.2f, -54.3f, -44.1f, -34.2f, -24.9f, -16.7f, -9.5f, -3.5f, 1.3f, 4.8f, 7.1f, 8.1f, 7.9f, 6.3f}}, // pitch
+    {{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.4f, 4.1f, 8.0f, 14.3f, 22.2f, 31.3f, 38.0f, 36.1f, 27.7f, 17.0f, 8.3f, 3.2f, 0.8f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+     {0.0f, 0.0f, 0.0f, 0.2f, 6.2f, 16.1f, 28.5f, 38.5f, 38.0f, 31.1f, 18.6f, 8.0f, 2.4f, 0.4f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}, // toe
 };
+static const float kGaitAir[2][kGaitSamples] = {
+    {0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0001f, 0.0001f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0001f, 0.0002f, 0.0000f, 0.0000f, 0.0000f},
+    {0.0000f, 0.0000f, 0.0001f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0003f, 0.0003f, 0.0000f, 0.0000f, 0.0047f, 0.0112f, 0.0199f, 0.0305f, 0.0370f, 0.0352f, 0.0328f, 0.0299f, 0.0262f, 0.0222f, 0.0179f, 0.0136f, 0.0094f, 0.0056f, 0.0024f},
+};
+// gait.py < kGait
 // The leg in the model's own units (tools/models/peds.py): thigh, shin, the ankle over the sole, the heel behind it and
 // the ball of the foot in front.
 static const float kHeelZ = 0.018f, kBallZ = 0.030f;
@@ -10552,14 +10679,15 @@ static LegLengths LegsOf(const PortModels3D::Model* pModel)
 static float Gait(GaitTrack track, float leg, float run)
 {
     float c = (leg - 1.57079633f) / 6.28318531f;
-    c = (c - floorf(c)) * 20.0f;
-    const int i = static_cast<int>(c) % 20;
+    c = (c - floorf(c)) * static_cast<float>(kGaitSamples);
+    const int i = static_cast<int>(c) % kGaitSamples;
     const float t = c - floorf(c);
     float out[2];
     for (int k = 0; k < 2; k++)
     {
         const float* pRow = kGait[track][k];
-        const float a = pRow[(i + 19) % 20], b = pRow[i], d = pRow[(i + 1) % 20], e = pRow[(i + 2) % 20];
+        const float a = pRow[(i + kGaitSamples - 1) % kGaitSamples], b = pRow[i], d = pRow[(i + 1) % kGaitSamples],
+                    e = pRow[(i + 2) % kGaitSamples];
         out[k] = b + 0.5f * t * (d - a + t * (2.0f * a - 5.0f * b + 4.0f * d - e + t * (3.0f * (b - d) + e - a)));
     }
     return (out[0] + (out[1] - out[0]) * run) * 0.0174532925f;
@@ -10595,13 +10723,18 @@ static float PelvisHeight(float phase, float amp, float run, float stance)
     }
     float c = (phase - 1.57079633f) / 3.14159265f;
     c -= floorf(c);
-    const float air = c > 0.76f ? 0.012f * run * amp * sinf(3.14159265f * (c - 0.76f) / 0.24f) : 0.0f;
+    c *= static_cast<float>(kGaitSamples);
+    const int i = static_cast<int>(c) % kGaitSamples, next = (i + 1) % kGaitSamples;
+    const float t = c - floorf(c);
+    const float walking = kGaitAir[0][i] + (kGaitAir[0][next] - kGaitAir[0][i]) * t;
+    const float running = kGaitAir[1][i] + (kGaitAir[1][next] - kGaitAir[1][i]) * t;
+    const float air = (walking + (running - walking) * run) * amp;
     return reach - (tLeg.mThigh + tLeg.mShin + tLeg.mAnkle) + air;
 }
 
 static void PrepareJointPose(bool left, float phase, float amp, float run, float weapon, float attack, float punch,
                              float recoil, float smoke, float idle, float rest, float look, int weaponType,
-                             JointPoseValues* v)
+                             JointPoseValues* v, const JointPoseValues* pOther = nullptr)
 {
     v->left = left;
     v->fp = tPoseFirstPerson;
@@ -10612,6 +10745,10 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->legPhase = left ? phase : phase + 3.14159265f;
     const float legPhase = v->legPhase;
     v->stride = SkewStride(legPhase);
+    v->stepSin = sinf(legPhase + 3.14159265f);
+    v->stepUp = fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f));
+    v->stepLift = fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f));
+    v->phaseCos = pOther ? pOther->phaseCos : cosf(phase);
     // `amp` is the size of the stride (0 standing, 1 a full step) and `run` how far the walk has turned into a run
     // (0 walking, 1 running); the caller takes both from the body's own speed, so a body speeding up lengthens its
     // stride and then bends into the run over the in-between strides instead of snapping from a walk to a run.
@@ -10628,7 +10765,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     // little with the steps.
     v->armed = weapon > 0.0f ? 1.0f : 0.0f;
     v->armSwing = 0.40f * amp * (1.0f + 0.55f * run) * v->armStride * (1.0f - 0.80f * v->armed);
-    v->elbow = 0.42f * amp * (0.30f + 0.70f * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f)));
+    v->elbow = 0.42f * amp * (0.30f + 0.70f * v->stepUp);
     // Weapon classes: 1 one-handed gun, 2 two-handed long gun, 3 thrown weapon (molotov, grenade) — which the game's
     // own Punching_4 frames animate as a throw — and 4 a pistol in each hand (weapon_type 10, the paired pistols),
     // where both arms take the one-handed gun's pose, the left one mirrored about the body's own centre line.
@@ -10645,14 +10782,23 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     // `attack` and lets it down to `rest`).
     v->rest = rest < 0.0f ? 0.0f : (rest > 1.0f ? 1.0f : rest);
     // The trunk moves freely, less with a gun carried and not at all with one on a target.
-    TorsoWave(phase, amp, run, (1.0f - v->gunAim) * (1.0f - 0.5f * v->armed), v);
+    if (pOther) // the trunk and the hips are the same from either side
+    {
+        memcpy(v->waveYaw, pOther->waveYaw, sizeof(v->waveYaw));
+        memcpy(v->waveNod, pOther->waveNod, sizeof(v->waveNod));
+        memcpy(v->waveRoll, pOther->waveRoll, sizeof(v->waveRoll));
+    }
+    else
+    {
+        TorsoWave(phase, amp, run, (1.0f - v->gunAim) * (1.0f - 0.5f * v->armed), v);
+    }
     FreeArm(legPhase, amp, run, idle, left, v);
     // The hips over the stride: they turn with the leading leg, drop on the side of the leg that is off the ground (the
     // left one is mid-swing at phase 0), and the body drifts over the foot that carries it. The leg takes all three
     // back out (Hip), so a foot on the road stays where it was put.
-    v->hipYaw = 0.10f * amp * SkewStride(phase + 3.14159265f) + v->waveYaw[kTorsoPelvis];
-    v->hipRoll = -0.055f * amp * cosf(phase) + v->waveRoll[kTorsoPelvis];
-    v->hipShift = -0.0042f * amp * cosf(phase);
+    v->hipYaw = pOther ? pOther->hipYaw : 0.10f * amp * SkewStride(phase + 3.14159265f) + v->waveYaw[kTorsoPelvis];
+    v->hipRoll = -0.055f * amp * v->phaseCos + v->waveRoll[kTorsoPelvis];
+    v->hipShift = -0.0042f * amp * v->phaseCos;
     // The aim stance: with a gun up on a target and the legs under him, he stands as a shot is taken — the left
     // foot forward, the right back (a stride's own swing split, so a walking body keeps walking into the stance),
     // the knees softened. It fades out with the stride: a running body has no time to plant its feet.
@@ -10663,11 +10809,12 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->knee = legs.knee;
     v->footPitch = legs.pitch;
     v->toe = legs.toe;
-    v->pelvisLift = PelvisHeight(phase, amp, run, stance);
+    v->pelvisLift = pOther ? pOther->pelvisLift : PelvisHeight(phase, amp, run, stance);
     v->recoilClamped = recoil < -0.30f ? -0.30f : // the gun comes back a little past its place
                         (recoil > 1.4f ? 1.4f : recoil);
     v->pExt = 0.0f;
     v->pWind = 0.0f;
+    v->cock = punch < 0.0f ? v->throwable * attack * (1.0f - v->fp) : 0.0f;
     if (punch >= 0.0f)
     {
         const float t = punch > 1.0f ? 1.0f : punch;
@@ -10701,7 +10848,7 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     else
     {
         // The hand closes loosely in a run.
-        fingerOpen = 0.55f - 0.33f * run * amp + 0.08f * amp * sinf(legPhase + 3.14159265f - 0.9f);
+        fingerOpen = 0.55f - 1.00f * run * amp + 0.08f * amp * sinf(legPhase + 3.14159265f - 0.9f);
     }
     fingerOpen = fingerOpen < -1.0f ? -1.0f : (fingerOpen > 1.0f ? 1.0f : fingerOpen);
     v->fingerOpen = fingerOpen;
@@ -10710,9 +10857,9 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     float still = 1.0f - 2.2f * amp - run;
     still = still < 0.0f ? 0.0f : (still > 1.0f ? 1.0f : still);
     v->still = still;
-    v->breathe = sinf(idle * 1.35f);
-    v->sway = idle != 0.0f ? IdleShift(idle) : 0.0f; // the shapes of PoseKey
-    v->look = sinf(idle * 0.31f + 0.7f);
+    v->breathe = pOther ? pOther->breathe : sinf(idle * 1.35f);
+    v->sway = pOther ? pOther->sway : idle != 0.0f ? IdleShift(idle) : 0.0f; // the shapes of PoseKey
+    v->look = pOther ? pOther->look : sinf(idle * 0.31f + 0.7f);
     {
         // Turn 803: the weapon's own walk and run character (kWeaponMotion): how much the carried gun swings with
         // the step, how far a run tucks it up, and the little vertical give of the aimed gun.
@@ -10739,6 +10886,30 @@ static void PrepareJointPose(bool left, float phase, float amp, float run, float
     v->recoil = recoil;
     v->smoke = smoke;
     v->idle = idle;
+}
+
+// The throwing arm, {twist, roll, lean, elbow, wrist}: back beside the head with the elbow out, over the shoulder as what is
+// thrown leaves the hand, and down across the body after it. Solved with tools/models/pedclips.py for where the hand and the
+// elbow are. `t` is the throw's progress; 0 is the arm held back.
+static void ThrowArm(unsigned int part, float t, float out[16])
+{
+    static const float kArm[3][5] = {{1.423f, -1.692f, -0.049f, 1.255f, -0.30f}, {1.361f, -2.434f, 0.464f, 0.637f, -0.10f},
+                                     {-0.644f, -0.435f, 0.906f, 0.777f, 0.30f}};
+    const float over = SmoothStep01(0.06f, 0.36f, t), down = SmoothStep01(0.34f, 0.72f, t);
+    float pose[3][16], through[16];
+    for (int i = 0; i < 3; i++)
+    {
+        if (part & kJointUpperArm)
+        {
+            MatArm(kArm[i][0], kArm[i][1], kArm[i][2], pose[i]);
+        }
+        else
+        {
+            MatRotationX(kArm[i][(part & kJointForeArm) ? 3 : 4], pose[i]);
+        }
+    }
+    MatBlend(pose[0], pose[1], over, through);
+    MatBlend(through, pose[2], down, out);
 }
 
 static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16])
@@ -10786,7 +10957,10 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
     // Turn 1194: what is thrown is not held out before him while he only stands or walks: a grenade hangs in the hand like a
     // gun, a lit bottle stays upright with the elbow at the ribs.
     const float thrownRest = restHold * (1.0f - pv.fp);
-    const float thrownArm = (pv.bottle ? -0.24f : -0.17f) * thrownRest, thrownElbow = (pv.bottle ? 0.14f : -0.77f) * thrownRest;
+    const float thrownArm = (pv.bottle ? -0.24f : -0.14f) * thrownRest;
+    // A runner's elbow is bent, with a grenade in the hand as well; and it hangs clear of the thigh.
+    const float thrownElbow = (pv.bottle ? 0.14f : -0.72f + 0.62f * run * amp) * thrownRest;
+    const float thrownOut = (pv.bottle ? -0.02f : -0.13f) * thrownRest;
     const float thrownWrist = (pv.bottle ? 0.0f : -0.35f) * thrownRest;
     const bool eyes = pv.fp > 0.5f;
     const auto& carryHold = pv.pistol ? kPistolCarry : (pv.tube && !eyes ? kTubeAim : kTwoHandCarry);
@@ -10803,7 +10977,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
     // Turn 979: the carried gun's arm swings with the stride in a run as well as in a walk — the run used to cut its
     // swing in half, so the gun arm hung frozen on the chest while the legs and the free arm ran.
     const float restStep = restHold * restSwing * stepSwing * (1.0f - 0.10f * run);
-    const float aimGive = gunAim * aimSway * amp * sinf(legPhase + 3.14159265f);
+    const float aimGive = gunAim * aimSway * amp * pv.stepSin;
     // Turn 803: the elbow lifts the lowered gun to the hip as the walk turns into a run and as the arm comes forward
     // in a step (restTuck) and the wrist tips it back the same amount, so the carried gun keeps pointing at the road
     // instead of coming up to the horizon — a running body otherwise looked like it was aiming the pistol.
@@ -10812,11 +10986,11 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
     // his own feet), with the elbow giving a little with each step (restBob: the hand rides the stride's bounce).
     const float restLift = restHold * runLiftValue * run;
     const float restBob =
-        restHold * 0.10f * amp * (1.0f + 0.5f * run) * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f));
+        restHold * 0.10f * amp * (1.0f + 0.5f * run) * pv.stepUp;
     // Turn 985: the pitch the carried gun's barrel takes from the step's swing of the whole arm (restStep) and from
     // the shoulder's bob. The wrist takes it back, so the gun bobs with the hand at his side without waving at the
     // road: the pistol's barrel swept 30 degrees in a walk and 43 in a run, now 10 and 18.
-    const float restLine = restStep + restHold * 0.05f * amp * sinf(legPhase + 3.14159265f);
+    const float restLine = restStep + restHold * 0.05f * amp * pv.stepSin;
     if (part & kJointHip)
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -10857,7 +11031,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
     if (part & kJointUpperArm)
     {
         const float away = 0.085f * (0.55f + 0.45f * amp) + 0.03f * run;
-        const float bob = 0.05f * amp * sinf(legPhase + 3.14159265f);
+        const float bob = 0.05f * amp * pv.stepSin;
         // Smoking (Char_B4_state::Smoking_35, the game's own frames 53+4..7): the right hand comes up to the mouth
         // and stays there for the drag, the other arm hangs as it does at rest. The unarmed idle only: with a gun
         // in his hand he is not lighting up.
@@ -10942,8 +11116,12 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 }
                 return;
             }
-            const float bob = 0.04f * amp * sinf(legPhase + 3.14159265f);
-            if (punch >= 0.0f)
+            const float bob = 0.04f * amp * pv.stepSin;
+            if (punch >= 0.0f && pv.fp < 0.5f)
+            {
+                ThrowArm(part, punch, out);
+            }
+            else if (punch >= 0.0f)
             {
                 // An overhand throw: the arm comes up behind the shoulder and swings forward over it.
                 // First person: wider of the shoulder, so the hand passes beside the crosshair.
@@ -10954,10 +11132,17 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 // Turn 803: a bottle or a grenade carried at rest swings with the step by the weapon's own share.
                 // First person: held up ahead of the shoulder, where the eye sees what is in the hand.
                 const float held = pv.fp;
-                MatTwistAndRoll(0.0f, -0.06f + (PortModels3DDraw::FpTune(1) + 0.06f) * held,
+                MatTwistAndRoll(0.0f, -0.06f + thrownOut + (PortModels3DDraw::FpTune(1) + 0.06f) * held,
                                 (0.22f + 0.10f * attack + restStep + thrownArm) * (1.0f - held) + PortModels3DDraw::FpTune(0) * held +
                                     bob * (1.0f - 0.5f * held),
                                 out);
+                if (pv.cock > 0.0f)
+                {
+                    float back[16], carried[16];
+                    ThrowArm(part, 0.0f, back);
+                    memcpy(carried, out, sizeof(carried));
+                    MatBlend(carried, back, pv.cock, out);
+                }
             }
             return;
         }
@@ -10995,7 +11180,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             // stay on the gun) — the carried gun gave nothing with the steps and read as frozen on a running body.
             MatTwistAndRoll(0.0f, 0.0f,
                             0.09f * amp + 0.31f * run + 0.11f * attack - 0.40f * pv.port + pv.aimPitch * gunAim +
-                                (0.03f * amp + 0.055f * run * amp + 0.05f * pv.port) * sinf(legPhase + 3.14159265f) *
+                                (0.03f * amp + 0.055f * run * amp + 0.05f * pv.port) * pv.stepSin *
                                     (1.0f - 0.6f * gunAim),
                             out);
             return;
@@ -11062,6 +11247,11 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 MatRotationX(pv.freeElbow, out);
                 return;
             }
+            if (punch >= 0.0f && pv.fp < 0.5f)
+            {
+                ThrowArm(part, punch, out);
+                return;
+            }
             if (punch >= 0.0f)
             {
                 MatRotationX(0.15f + 1.45f * pWind, out);
@@ -11071,6 +11261,13 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             MatRotationX((0.95f + 0.15f * attack + rest * (1.0f - attack) * runFold * run + thrownElbow) * (1.0f - pv.fp) +
                              PortModels3DDraw::FpTune(2) * pv.fp,
                          out);
+            if (pv.cock > 0.0f)
+            {
+                float back[16], carried[16];
+                ThrowArm(part, 0.0f, back);
+                memcpy(carried, out, sizeof(carried));
+                MatBlend(carried, back, pv.cock, out);
+            }
             return;
         }
         if (punch >= 0.0f)
@@ -11102,7 +11299,7 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         if (smoke > 0.01f && !left && weapon <= 0.0f && punch < 0.0f)
         {
             MatTwistAndRoll(0.0f, kSmoke[5] * smoke,
-                            0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - smoke) +
+                            0.10f * amp * pv.stepLift * (1.0f - smoke) +
                                 kSmoke[4] * smoke,
                             out);
             return;
@@ -11112,6 +11309,10 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             if (left)
             {
                 MatRotationX(0.10f - 0.10f * pExt, out);
+            }
+            else if (throwable > 0.5f && pv.fp < 0.5f)
+            {
+                ThrowArm(part, punch, out);
             }
             else if (throwable > 0.5f)
             {
@@ -11149,11 +11350,11 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         // the wrist is what steadies the gun, so the lag goes out as the aim comes up. Turn 803: at rest the wrist
         // also takes back the elbow's tuck (restTuck); turn 979 adds the run's muzzle lift and the step's bob;
         // turn 985 the step's swing of the arm (restLine), which kept the pistol's muzzle sweeping.
-        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim) - restTuck -
+        MatRotationX(0.10f * amp * pv.stepLift * (1.0f - gunAim) - restTuck -
                          0.5f * restBob + restLift - restLine +
                          // Turn 1041: the wrist cocks to keep a carried bottle upright; in first person, where the
                          // forearm points up, it tips forward instead.
-                         (throwable > 0.5f ? 0.35f * (1.0f - pv.fp) - 0.40f * pv.fp + thrownWrist : 0.0f),
+                         (throwable > 0.5f ? (0.35f * (1.0f - pv.fp) + thrownWrist) * (1.0f - pv.cock) - 0.40f * pv.fp - 0.30f * pv.cock : 0.0f),
                      out);
         return;
     }
@@ -11188,7 +11389,8 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (0.06f * pWind - 0.05f * (1.0f - pWind)) : -0.05f * pExt;
         }
-        MatTwistAndRoll(yaw, 0.04f * amp * cosf(phase) + pv.waveRoll[kTorsoSpine3] - 0.013f * still * sway * (1.0f - 0.75f * gunAim),
+        yaw += 0.06f * pv.cock;
+        MatTwistAndRoll(yaw, 0.04f * amp * pv.phaseCos + pv.waveRoll[kTorsoSpine3] - 0.013f * still * sway * (1.0f - 0.75f * gunAim),
                         -(0.02f * amp + 0.04f * run) + pv.waveNod[kTorsoSpine3] + 0.004f * still * breathe, out);
         return;
     }
@@ -11199,7 +11401,8 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (0.05f * pWind - 0.04f * (1.0f - pWind)) : -0.05f * pExt;
         }
-        MatTwistAndRoll(yaw, 0.04f * amp * cosf(phase) + pv.waveRoll[kTorsoSpine2] - 0.013f * still * sway * (1.0f - 0.75f * gunAim),
+        yaw += 0.05f * pv.cock;
+        MatTwistAndRoll(yaw, 0.04f * amp * pv.phaseCos + pv.waveRoll[kTorsoSpine2] - 0.013f * still * sway * (1.0f - 0.75f * gunAim),
                         -(0.02f * amp + 0.03f * run) + pv.waveNod[kTorsoSpine2] + 0.02f * recoilClamped + 0.005f * still * breathe, out);
         return;
     }
@@ -11217,10 +11420,11 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
                 yaw -= 0.10f * pExt;
             }
         }
+        yaw += 0.12f * pv.cock;
         // The waist takes the pelvis' twist back out, so the chest turns less than the hips do, and it adds to the
         // forward lean of a run (pelvis 0.04 + spine 0.03 + Spine2 0.03 + Spine3 0.04 + chest 0.11 is about 14
         // degrees over the legs, which is what running looks like from the side).
-        MatTwistAndRoll(yaw, 0.07f * amp * cosf(phase) + pv.waveRoll[kTorsoSpine] - 0.012f * still * sway * (1.0f - 0.75f * gunAim),
+        MatTwistAndRoll(yaw, 0.07f * amp * pv.phaseCos + pv.waveRoll[kTorsoSpine] - 0.012f * still * sway * (1.0f - 0.75f * gunAim),
                         -0.03f * run + pv.waveNod[kTorsoSpine] + 0.02f * recoilClamped + 0.006f * still * breathe, out);
         return;
     }
@@ -11249,12 +11453,13 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
             }
             lean -= 0.12f * pExt;
         }
+        yaw += 0.32f * pv.cock;
         // Aiming squares the shoulders on the target: the chest takes back the yaw and the roll the hips and the
         // three spine joints have put on it at this stride (hips +0.10, spines -0.13, chest -0.10*(1-0.6) = -0.04),
         // so the gun riding on it keeps its line instead of sweeping +-5 degrees with every step — the barrel was
         // 10 degrees off the crosshair at some phases of the walk and 1 at others.
         yaw += gunAim * 0.07f * amp * stride;
-        float roll = -0.12f * amp * cosf(phase) + pv.waveRoll[kTorsoChest] - 0.014f * still * sway * (1.0f - 0.75f * gunAim) + gunAim * 0.025f * amp * cosf(phase);
+        float roll = -0.12f * amp * pv.phaseCos + pv.waveRoll[kTorsoChest] - 0.014f * still * sway * (1.0f - 0.75f * gunAim) + gunAim * 0.025f * amp * pv.phaseCos;
         // The roll of the shoulders against the hips, a small lean into the step, and the shoulders leading the
         // opposite arm: the yaw is what a real walk shows from above, and it was missing here. Running bends the
         // body forward over the legs; attacking squares the shoulders up on the target.
@@ -11268,8 +11473,9 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (-0.05f * pWind + 0.05f * pExt) : 0.05f * pExt;
         }
+        yaw -= 0.11f * pv.cock; // the eyes stay on where it is to go
         // Turn 800: the head's look is shared out over the two neck joints and the head itself (0.20 / 0.30 / 0.50).
-        MatTwistAndRoll(yaw + 0.030f * still * look + 0.20f * lookYaw, 0.015f * amp * cosf(phase) + pv.waveRoll[kTorsoNeck2],
+        MatTwistAndRoll(yaw + 0.030f * still * look + 0.20f * lookYaw, 0.015f * amp * pv.phaseCos + pv.waveRoll[kTorsoNeck2],
                         0.015f * amp + 0.004f * still * breathe + 0.05f * run + 0.02f * attack + pv.waveNod[kTorsoNeck2], out);
         return;
     }
@@ -11280,8 +11486,9 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (-0.12f * pWind + 0.12f * pExt) : 0.12f * pExt;
         }
+        yaw -= 0.18f * pv.cock;
         // The neck takes a part of the chest's motion back, which keeps the head steady while the body moves under it.
-        MatTwistAndRoll(yaw + 0.045f * still * look + 0.30f * lookYaw, 0.03f * amp * cosf(phase) + pv.waveRoll[kTorsoNeck],
+        MatTwistAndRoll(yaw + 0.045f * still * look + 0.30f * lookYaw, 0.03f * amp * pv.phaseCos + pv.waveRoll[kTorsoNeck],
                         0.03f * amp - 0.006f * still * breathe + 0.10f * run + 0.03f * attack + pv.waveNod[kTorsoNeck], out);
         return;
     }
@@ -11292,8 +11499,9 @@ static void JointPose(unsigned int part, const JointPoseValues& pv, float out[16
         {
             yaw += throwable > 0.5f ? (-0.10f * pWind + 0.10f * pExt) : 0.10f * pExt;
         }
+        yaw -= 0.20f * pv.cock;
         // A smoker dips his head a little towards the cigarette.
-        MatTwistAndRoll(yaw + 0.050f * still * look + 0.50f * lookYaw, 0.05f * amp * cosf(phase) + pv.waveRoll[kTorsoHead] + 0.018f * still * sway,
+        MatTwistAndRoll(yaw + 0.050f * still * look + 0.50f * lookYaw, 0.05f * amp * pv.phaseCos + pv.waveRoll[kTorsoHead] + 0.018f * still * sway,
                         0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke - 0.012f * still * breathe +
                             0.07f * run + 0.01f * attack + pv.waveNod[kTorsoHead],
                         out);
@@ -11568,6 +11776,26 @@ struct ClipKeys
     {
         const float clamped = at < 0.0f ? 0.0f : at;
         const int key = static_cast<int>(clamped);
+        if (clip == PedClips::kPunch)
+        {
+            // The blows follow one another: the keys are a ring, and a smooth curve goes through them, so a fist speeds up
+            // and slows down instead of changing its pace at every frame of the sprites.
+            const int count = PedClips::kRange[clip][1];
+            float before[PedClips::kFields], after[PedClips::kFields];
+            ClipKey(clip, (key + count - 1) % count, mirror, before);
+            ClipKey(clip, key % count, mirror, mA);
+            ClipKey(clip, (key + 1) % count, mirror, mB);
+            ClipKey(clip, (key + 2) % count, mirror, after);
+            const float t = clamped - static_cast<float>(key);
+            for (int i = 0; i < PedClips::kFields; i++)
+            {
+                const float a = before[i], b = mA[i], d = mB[i], e = after[i];
+                mA[i] = b + 0.5f * t * (d - a + t * (2.0f * a - 5.0f * b + 4.0f * d - e + t * (3.0f * (b - d) + e - a)));
+            }
+            memcpy(mB, mA, sizeof(mB));
+            mT = 0.0f;
+            return;
+        }
         ClipKey(clip, key, mirror, mA);
         ClipKey(clip, key + 1, mirror, mB);
         mT = clamped - static_cast<float>(key);
@@ -13167,16 +13395,20 @@ static void CarryJoint(const PortModels3D::Model* pModel, int limit, float globa
     float back[16], move[16], moved[16];
     RigidInverse(global[joint], back);
     MatMultiply(to, back, move);
+    bool carried[PortVkModels::kMaxBones] = {};
     for (int j = 0; j < limit; j++)
     {
-        for (int up = j; up >= 0 && up < limit; up = pModel->mJoints[static_cast<size_t>(up)].mParent)
+        // (turn 1215: a parent stands before its joints, so its own answer does; the whole chain was walked up for every joint)
+        int up = j == joint ? -1 : pModel->mJoints[static_cast<size_t>(j)].mParent;
+        while (up > j && up < limit && up != joint)
         {
-            if (up == joint)
-            {
-                MatMultiply(move, global[j], moved);
-                memcpy(global[j], moved, sizeof(moved));
-                break;
-            }
+            up = pModel->mJoints[static_cast<size_t>(up)].mParent;
+        }
+        carried[j] = j == joint || (up >= 0 && up < limit && (up == joint || carried[up]));
+        if (carried[j])
+        {
+            MatMultiply(move, global[j], moved);
+            memcpy(global[j], moved, sizeof(moved));
         }
     }
 }
@@ -13807,6 +14039,7 @@ static void RiseFrom(const PortModels3D::Model* pModel, int limit, const float s
                 continue;
             }
             done[j] = true;
+            left--;
             left--;
             const unsigned int part = pModel->mJoints[static_cast<size_t>(j)].mPart;
             if (root || j == hips)
@@ -14473,6 +14706,7 @@ struct GunHands
     HeldHand mHand[2];                   // 0 the left one
     float mGun[2][16];                   // the gun in the space of the hand that has it, the left one's for the paired pistols
     bool mOn = false, mPaired = false;
+    const Fitted* mThrown = nullptr;     // a grenade or a bottle: the hand is closed round it, the arm stays the pose's
     float mHangs = 0.0f;                 // how far the gun is down at his side: 1, and the arm just hangs
 };
 
@@ -14483,7 +14717,8 @@ static void FitGunHands(const PortModels3D::Model* pModel, float weapon, int wea
     static const bool sOff = getenv("REG2_3D_NOGUNFIT") != nullptr;
     const bool gun = weaponType == 0 || weaponType == 1 || weaponType == 2 || weaponType == 3 || weaponType == 6 || weaponType == 8 ||
                      weaponType == 9 || weaponType == 10;
-    if (sOff || !tPosed || tOwnHands || tPosed->mProne || weapon < 0.5f || !gun || share < 0.01f)
+    const bool thrown = weapon > 2.5f && weapon < 3.5f && (weaponType == 4 || weaponType == 5);
+    if (sOff || !tPosed || tOwnHands || tPosed->mProne || weapon < 0.5f || !(gun || thrown) || share < 0.01f)
     {
         return;
     }
@@ -14498,6 +14733,13 @@ static void FitGunHands(const PortModels3D::Model* pModel, float weapon, int wea
     HeldHand& right = pOut->mHand[1];
     bool pending = false;
     right.mFit = FitOf(pModel, kFitFist, weaponType, scale, &pending);
+    if (thrown)
+    {
+        pOut->mThrown = pending ? nullptr : right.mFit;
+        right.mFit = pOut->mThrown;
+        right.mFitShare = share;
+        return;
+    }
     const FitKind other = weaponType == 0 || weaponType == 3 ? kFitOver : SupportFit(weaponType);
     const Fitted* pFore = weaponType != 10 && !pending ? FitOf(pModel, other, weaponType, scale, &pending) : nullptr;
     if (!right.mFit || pending)
@@ -15186,16 +15428,16 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     for (int side = 0; side < 2; side++)
     {
         PrepareJointPose(side == 1, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, rest, look,
-                         weaponType, &resting[side]);
+                         weaponType, &resting[side], side ? &resting[0] : nullptr);
         if (guard > 0.004f)
         {
             PrepareJointPose(side == 1, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f,
-                             smoke, idle, rest, look, weaponType, &fighting[side]);
+                             smoke, idle, rest, look, weaponType, &fighting[side], side ? &fighting[0] : nullptr);
         }
         if (blending)
         {
             PrepareJointPose(side == 1, phase, amp, run, weaponPrev, attack, -1.0f, recoil, smoke, idle, rest,
-                             look, weaponType, &previous[side]);
+                             look, weaponType, &previous[side], side ? &previous[0] : nullptr);
         }
     }
     // Turn 1161: before the player's own eyes the stride is the legs' alone. A run leant the trunk 14 degrees, which put the
@@ -15208,11 +15450,11 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
         for (int side = 0; side < 2; side++)
         {
             PrepareJointPose(side == 1, phase, 0.0f, 0.0f, weapon, attack, -1.0f, recoil, smoke, idle, rest, look, weaponType,
-                             &carried[side]);
+                             &carried[side], side ? &carried[0] : nullptr);
             if (blending)
             {
                 PrepareJointPose(side == 1, phase, 0.0f, 0.0f, weaponPrev, attack, -1.0f, recoil, smoke, idle, rest, look,
-                                 weaponType, &previous[side]);
+                                 weaponType, &previous[side], side ? &previous[0] : nullptr);
             }
         }
         // The waist takes the hips' turn and lean back out.
@@ -15232,7 +15474,9 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     float leftHold = 0.0f;
     if (!clip.mHold)
     {
-        FitGunHands(pModel, weapon, weaponType, attack, recoil, (1.0f - gunFree) * (blending ? blend : 1.0f) * (1.0f - guard), &gunHands);
+        // What is thrown leaves the hand at the end of the swing, not as it starts.
+        const float off = guard > 0.004f ? guard * (resting[0].throwable > 0.5f ? SmoothStep01(0.30f, 0.44f, punch) : 1.0f) : 0.0f;
+        FitGunHands(pModel, weapon, weaponType, attack, recoil, (1.0f - gunFree) * (blending ? blend : 1.0f) * (1.0f - off), &gunHands);
     }
     if (tPosed && !tPosed->mProne && !tOwnHands && resting[0].twoHanded > 0.5f && !clip.mHold)
     {
@@ -15248,7 +15492,8 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
         done[j] = false;
         MatIdentity(global[j]);
     }
-    for (int step = 0; step < limit; step++)
+    // (turn 1215: the joints stand parents first in our files, so one walk does them all; it went on to the 57th)
+    for (int step = 0, left = limit; step < limit && left > 0; step++)
     {
         for (int j = 0; j < limit; j++)
         {
@@ -15317,6 +15562,10 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                 FingerPose(part, -1.0f, jointLeft, pose);
                 MatBlend(anim, pose, clipWeight, mixed);
                 memcpy(anim, mixed, sizeof(anim));
+            }
+            if (gunHands.mThrown && !jointLeft && (part & kJointFinger))
+            {
+                FitFinger(part, gunHands.mHand[1], false, anim);
             }
             if (gunHands.mOn && (part & kJointFinger))
             {
@@ -15466,6 +15715,10 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
         else if (hand >= 0 && gunHands.mOn)
         {
             GunMatrix(gunHands, global[hand], false, pHandMatrix);
+        }
+        else if (hand >= 0 && gunHands.mThrown)
+        {
+            FitAttach(*gunHands.mThrown, global[hand], false, pHandMatrix);
         }
         else if (hand >= 0)
         {
@@ -15976,7 +16229,8 @@ static void MakePose(const Instance& instance, const PortModels3D::Model* pModel
     {
         NoteGrips(pModel, instance, pose);
     }
-    if (sNotePose.load(std::memory_order_relaxed) && instance.mRest > 0.5f && !instance.mFirstPerson && !instance.mOwnHands)
+    if (sNotePose.load(std::memory_order_relaxed) &&
+        (instance.mRest > 0.5f || (instance.mWeapon < 0.5f && (instance.mOutfit & kPedGilet))) && !instance.mFirstPerson && !instance.mOwnHands)
     {
         NotePose(pModel, instance, pose);
     }
@@ -16422,8 +16676,18 @@ void Draw(const GLFuncs& gl)
                 gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
                 if (!depthPass && sSpriteVerts.size() > kUnitQuadFloats)
                 {
-                    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(float) * sSpriteVerts.size()),
-                                    &sSpriteVerts[0], GL_STREAM_DRAW);
+                    // Turn 1215: new storage first and the vertices into it. In one call with its data Mesa's driver thread had to
+                    // run dry first: a fifth of the frame's CPU time, waiting. And once a frame: the mirror draws the same cards.
+                    static std::vector<float> sSent;
+                    static GLuint sSentTo;
+                    if (sSentTo != sSpriteVbo || sSent != sSpriteVerts)
+                    {
+                        const GLsizeiptr bytes = static_cast<GLsizeiptr>(sizeof(float) * sSpriteVerts.size());
+                        gl.glBufferData(GL_ARRAY_BUFFER, bytes, nullptr, GL_STREAM_DRAW);
+                        gl.glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, &sSpriteVerts[0]);
+                        sSent = sSpriteVerts;
+                        sSentTo = sSpriteVbo;
+                    }
                 }
                 gl.glEnableVertexAttribArray(0);
                 gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
@@ -16677,6 +16941,10 @@ void Draw(const GLFuncs& gl)
     }
     // From here to the end of the bodies.
     sDepthState = (shadowPass || lampPass) && !sModelSkipGl;
+    sMeshDraws.mBound = 0;
+    sMeshDraws.mUnit0Known = false;
+    sMeshDraws.mSingle = getenv("REG2_3D_NOMERGE") != nullptr && atoi(getenv("REG2_3D_NOMERGE")) != 0;
+    GLenum depthFunc = 0; // what the bodies' loop has set
     if (dbg)
     {
         fprintf(stderr, "[modeldbg] after use/upload: err %d\n", (int)gl.glGetError());
@@ -17274,7 +17542,13 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uFade, depthOnly ? 0.0f : fade);
         if (!sModelSkipGl)
         {
-            gl.glDepthFunc(depthDone ? GL_LEQUAL : GL_LESS);
+            const GLenum wanted = depthDone ? GL_LEQUAL : GL_LESS;
+            if (wanted != depthFunc)
+            {
+                FlushMeshDraws(gl);
+                gl.glDepthFunc(wanted);
+                depthFunc = wanted;
+            }
         }
         // Damage scratches and soot are tied to the body's own space (models.frag.glsl); this per-instance seed,
         // taken from the car's game sprite key, keeps two cars of the same model from wearing the same pattern.
@@ -17359,6 +17633,10 @@ void Draw(const GLFuncs& gl)
             const bool emblem = range.mLook.mEmblem;
             // PLAN-VR: from its driver's eyes the tank has a room with windows (carsmith/turret.py) in place of its dome.
             if (instance.mEyeInside ? range.mLook.mLid || (range.mTurret && range.mLook.mCarGlass) : range.mLook.mInside)
+            {
+                continue;
+            }
+            if (range.mLook.mRound && !instance.mLoaded)
             {
                 continue;
             }
@@ -17925,7 +18203,7 @@ void Draw(const GLFuncs& gl)
             }
             // The steering wheel and the handbrake's lever turn as they stand.
             const bool steered = range.mSteering && instance.mSteering != 0.0f;
-            const bool braked = range.mBrake && instance.mBrake != 0.0f;
+            const bool braked = range.mBrake && (range.mBrake == 2 ? instance.mFire : instance.mBrake) != 0.0f;
             const bool dialled = range.mDial != 0;
             if (steered || braked || dialled)
             {
@@ -17940,7 +18218,7 @@ void Draw(const GLFuncs& gl)
                 }
                 else
                 {
-                    BrakeMatrix(*pModel, instance.mBrake, turn);
+                    LeverMatrix(*pModel, instance, range.mBrake, turn);
                 }
                 ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE, turn);
                 ModelUniform1f(gl, uAttach, 2.0f);
@@ -17974,9 +18252,11 @@ void Draw(const GLFuncs& gl)
                     ModelBindTexture(gl, TubeMapTexture(gl));
                     ModelUniform1f(gl, uSeed, sTubeMap.mTo);
                 }
+                // The gun over the hull: the turret's turn against it in degrees, to the right above nought (the game's angles go left).
+                const float aim = remainderf(-instance.mTurretAngle * 57.29578f, 360.0f);
                 const int heading = static_cast<int>(turned < 0.0f ? turned + 360.0f : turned) % 360;
                 // The heading's whole degrees and the car's state share a number, the picture and the glass's shape another.
-                ModelUniform3f(gl, uPaint, look.mTube == kTubeFare ? instance.mTrip : (look.mTube == kTubeRadio ? sTubeRadio : (onMap ? sTubeMap.mAt : instance.mSpeed)),
+                ModelUniform3f(gl, uPaint, look.mTube == kTubeFare ? instance.mTrip : (look.mTube == kTubeRadio ? sTubeRadio : (onMap ? sTubeMap.mAt : (look.mTube == kTubeGun ? aim : instance.mSpeed))),
                                static_cast<float>(heading) + 0.98f * std::min(1.0f, std::max(0.0f, instance.mHealth)),
                                fmodf(static_cast<float>(sClock), 512.0f));
                 ModelUniform1f(gl, uMatKind, look.mMatKind + 0.1f * range.mAspect);
@@ -17997,10 +18277,6 @@ void Draw(const GLFuncs& gl)
                 ModelUniform1f(gl, uLampBroken, -1.0f);
             }
             const int code = lodLevel < 0 ? static_cast<int>(m) : LodCode(lodLevel, m);
-            if (!sModelSkipGl)
-            {
-                gl.glBindVertexArray(MeshVao(gl, range, instance.mModel, code));
-            }
             const bool farList = farLists && range.mFarCount > 0;
             const int drawCount = farList ? range.mFarCount : range.mIndexCount;
             const int drawFirst = farList ? range.mIndexCount : 0;
@@ -18029,8 +18305,8 @@ void Draw(const GLFuncs& gl)
                 {
                     gl.glDepthMask(GL_FALSE);
                 }
-                gl.glDrawElements(GL_TRIANGLES, drawCount, GL_UNSIGNED_INT,
-                                  reinterpret_cast<const void*>(static_cast<size_t>(drawFirst) * sizeof(uint32_t)));
+                const GLuint vao = MeshVao(gl, meshes, m, instance.mModel, lodLevel);
+                DrawMesh(gl, vao, farList ? range.mFirstFar : range.mFirstIndex, drawCount);
                 if (ownPane)
                 {
                     gl.glDepthMask(GL_TRUE);
@@ -18217,10 +18493,6 @@ void Draw(const GLFuncs& gl)
                             ModelUniform3f(gl, uGlowColour, weaponGlowColour[0], weaponGlowColour[1],
                                            weaponGlowColour[2]);
                             const int code = weaponLevel < 0 ? static_cast<int>(m) : LodCode(weaponLevel, m);
-                            if (!sModelSkipGl)
-                            {
-                                gl.glBindVertexArray(MeshVao(gl, range, weaponModel, code));
-                            }
     #if defined(REG2_VK3D)
                             if (PortVkModels::Capturing())
                             {
@@ -18230,7 +18502,8 @@ void Draw(const GLFuncs& gl)
                             if (!PortPass3D::VulkanOnly())
                             {
                                 sStatDraws++;
-                                gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
+                                const GLuint vao = MeshVao(gl, weaponMeshes, m, weaponModel, weaponLevel);
+                                DrawMesh(gl, vao, range.mFirstIndex, range.mIndexCount);
                             }
                         }
                     }
@@ -18241,6 +18514,7 @@ void Draw(const GLFuncs& gl)
             }
         }
     }
+    FlushMeshDraws(gl);
     SetDepthSliver(false);
     sDepthState = false;
 #if defined(REG2_VK3D)
@@ -18749,7 +19023,8 @@ static void DrawParticles(const GLFuncs& gl)
     gl.glBindVertexArray(sParticleVao);
     gl.glBindBuffer(GL_ARRAY_BUFFER, sParticleVbo);
     const GLsizei stride = sizeof(PortParticles3D::Vertex);
-    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(stride) * count, &sParticleVerts[first], GL_STREAM_DRAW);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(stride) * count, nullptr, GL_STREAM_DRAW); // turn 1215: see the cards
+    gl.glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(stride) * count, &sParticleVerts[first]);
     const auto field = [&](GLuint index, GLint size, GLenum type, GLboolean unit, size_t at) {
         gl.glEnableVertexAttribArray(index);
         gl.glVertexAttribPointer(index, size, type, unit, stride, reinterpret_cast<const void*>(at));

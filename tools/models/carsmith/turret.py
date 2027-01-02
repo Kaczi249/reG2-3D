@@ -1,14 +1,18 @@
 """The inside of the tank: what its driver sees in the first-person view and in a VR headset.
 
-He sits on the turret's own axis, his head in a cupola with six windows all round; the front one is 78 degrees wide and
-looks out over the gun. The room stands still in the hull and the turret turns round it, as a car's cabin does round
-nobody: a room that swung after every look would make one sick in a headset, and there would be nothing to look round in.
+The gun runs down the middle. He sits on its left and looks out of a window in the turret's front, beside it (turn 1223). All of
+the room turns with the turret: the seat, the wheel, the board, the window (materials with `_turret`, and the renderer turns him,
+his eyes and his hands by the same angle: `TurnRoom` in frame3d.cpp). Over the gun's breech the screen `crt_aim` shows the
+hull from above and where the gun points on it: that is what tells him which way he will drive.
 
-The cupola is higher than the dome the sprite draws, or its windows would be slits. So everything here is a material that
-ends in `_inside`, which the renderer draws only while the eye is in there (models3d_draw.cpp `Look::mInside`), and what
-stands in the room's way is cut out of the hull and the turret; the piece of the turret's roof under the dome stays as
-`car_paint_turret_lid`, drawn only while the eye is not. The room is built on the finished body, in the .glb's own cells
-(1 cell = 4.15 m).
+In a headset the gun is worked by hand (`WorkGun`, vr_play.cpp): shells stand in a rack on the gun's other side (`cockpit.shells`), one
+goes into the breech (`cockpit.gun`, the middle of its mouth; the brass base in it is `_loaded`), and the lever on the
+breech fires (`_firelever` about `cockpit.fire`). The shell in the hand is wpn_28, the empty case wpn_29 (propsmith/weapons.py).
+
+The room is higher than the turret, or its window would be a slit. So everything here is a material that ends in `_inside`,
+which the renderer draws only while the eye is in there (models3d_draw.cpp `Look::mInside`), and the turret's steel ends in
+`_lid`, drawn only while it is not; so does what of the hull stands in the room's way. The room is drawn DROP too high
+and lowered as it is put in. It is built on the finished body, in the .glb's own cells (1 cell = 4.15 m).
 """
 import numpy as np
 
@@ -17,180 +21,205 @@ import tubes
 from core import Mesh, circle, lathe, rounded_box, sweep, unit
 from interior import AXIS, BRAKE, BRAKE_TURN, CARPET, DASH, DIAL, LINING, MARK, METAL, NEEDLE, ROOFING, RUBBER, SEAT, SEAT2, WHEEL, X, Y
 
-BRASS, RED, BLOCK, RING = interior.C + "_brass", interior.C + "_red", interior.C + "_block", interior.C + "_metal_turret"
+BRASS, RED, BLOCK, GUN = interior.C + "_brass", interior.C + "_red", interior.C + "_block", interior.C + "_metal_gun"
+FIRE, LOADED, SHELLS = interior.C + "_firelever", interior.C + "_loaded", interior.C + "_shells"
 PALE = (.50, .55, .47)          # tanks are painted light inside
 TINTS = {LINING: PALE, ROOFING: (.62, .66, .58), CARPET: (.085, .090, .080), DASH: (.075, .080, .070), SEAT: (.20, .135, .075),
-         SEAT2: (.12, .125, .09), METAL: (.42, .43, .42), RING: (.30, .31, .30), RUBBER: (.030, .030, .031), DIAL: (.80, .77, .66),
+         SEAT2: (.12, .125, .09), METAL: (.42, .43, .42), RUBBER: (.030, .030, .031), DIAL: (.80, .77, .66),
          MARK: (.030, .030, .032), NEEDLE: (.75, .06, .035), WHEEL: (.050, .046, .044), WHEEL + "_metal": (.42, .43, .42),
-         BRAKE: (.034, .032, .032), BRAKE + "_metal": (.42, .43, .42),
-         BRASS: (.52, .36, .12), RED: (.55, .045, .035), BLOCK: (.10, .22, .19)}
-SET = {"%s_%s_green%s" % (tubes.CRT, k, tubes.END): tubes.TONES["green"] for k in ("speed", "radar")}
+         BRAKE: (.034, .032, .032), BRAKE + "_metal": (.42, .43, .42), GUN: (.30, .32, .30),
+         BRASS: (.62, .44, .16), RED: (.55, .045, .035), BLOCK: (.10, .22, .19),
+         FIRE: (.55, .045, .035), FIRE + "_metal": (.42, .43, .42), LOADED: (.62, .44, .16), SHELLS: (.62, .44, .16), SHELLS + "_tip": (.34, .36, .30)}
+SET = {"%s_%s_green%s" % (tubes.CRT, k, tubes.END): tubes.TONES["green"] for k in ("speed", "radar", "aim")}
 SET[DASH + tubes.END] = TINTS[DASH]
 
-EYE_Y = .500
-SEAT_Y = .330
-FLOOR = .200
-NECK, WALL = .115, .150         # the cupola's radius inside, the basket's
-OUT = .133                      # the cupola's outer side: its windows are as deep as that
-CEILING, SILL, HEAD, TOP = .445, .457, .550, .560
-KNEE, REACH = .325, 1.25        # below this height the room reaches further ahead, for the legs
-PANES = [(-39, 39), (45, 96), (102, 150), (-150, -102), (-96, -45), (156, 204)]
+DROP = .070
+DRIVER = -.088                  # he sits that far to the left of the gun
+EYE_Y, SEAT_Y, FLOOR = .500, .330, .200
+SHELF, SILL, HEAD, TOP = .447, .458, .556, .566
+FRONT, DEEP = -.118, -.195      # the wall with the window; below the shelf there is room for the legs and the gun
+WINDOW = (-.166, -.036)
+PLAN = [(-.186, None), (-.172, 0), (.110, 0), (.150, .040)]      # the front edge of the walls' plan: x, how far behind the front
+BACK = [(.150, .080), (.110, .130), (-.130, .130), (-.186, .070)]
+BORE, MOUTH = .0126, (0, .405, -.052)   # the middle of the breech's opening
+SHELL_R, SHELL = .0118, .100            # 41 cm long
+RACK_X, RACK_Z, RACK_Y = .070, (-.034, .062), .335
+FIRE_TURN = .75
 
 
-class Around(object):
-    """Places round the turret's axis: `a` degrees to the right of ahead (-z), `r` out, `y` up."""
-
-    def __init__(self, z):
-        self.z = z
-
-    def at(self, a, r, y, ahead=1.0):
-        a = np.radians(np.asarray(a, float))
-        c = np.cos(a)
-        return np.stack(np.broadcast_arrays(np.sin(a) * r, y, self.z - c * r * np.where(c > 0, ahead, 1.0)), -1)
-
-    def out(self, a):
-        a = np.radians(np.asarray(a, float))
-        return np.stack([np.sin(a), 0 * a, -np.cos(a)], -1)
+def outline(front):
+    return [(x, front + (.016 if d is None else d)) for x, d in PLAN] + BACK
 
 
-def steps(a, b, by=6.0):
-    return np.linspace(a, b, max(2, int(round((b - a) / by)) + 1))
+def box_room(m, z):
+    """The walls, the shelf over the legs, floor and roof, all seen from inside."""
+    mid = np.array([0, 0, z])
+    at = lambda x, y, dz: np.array([x, y, z + dz])
+
+    def wall(mat, a, b, y0, y1):
+        n = np.cross(at(b[0], 0, b[1]) - at(a[0], 0, a[1]), Y)
+        p = (at(a[0], 0, a[1]) + at(b[0], 0, b[1])) / 2
+        n = unit(n) * np.sign(n @ (mid - p))
+        k = max(2, int(np.hypot(b[0] - a[0], b[1] - a[1]) / .03) + 1)
+        line = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for t in np.linspace(0, 1, k)]
+        g = np.array([[at(x, y, d) for y in np.linspace(y0, y1, max(2, int((y1 - y0) / .05) + 1))] for x, d in line])
+        m.grid(mat, g, np.broadcast_to(n, g.shape))
+    low, high = outline(DEEP), outline(FRONT)
+    for o, y0, y1 in ((low, FLOOR, SHELF), (high, SHELF, TOP)):
+        for i, a in enumerate(o):
+            b = o[(i + 1) % len(o)]
+            if o is high and i == 1:        # the front: round the window
+                wall(LINING, a, (WINDOW[0], FRONT), y0, y1)
+                wall(LINING, (WINDOW[1], FRONT), b, y0, y1)
+                wall(LINING, (WINDOW[0], FRONT), (WINDOW[1], FRONT), y0, SILL)
+                wall(LINING, (WINDOW[0], FRONT), (WINDOW[1], FRONT), HEAD, y1)
+            else:
+                wall(LINING, a, b, y0, y1)
+    for part in (((-.186, DEEP), (.110, DEEP), (.110, FRONT), (-.186, FRONT)), ((.110, DEEP), (.150, DEEP), (.150, FRONT + .040), (.110, FRONT))):        # (one piece would have a hollow corner)
+        m.poly(DASH, [at(x, SHELF, d) for x, d in part], -Y)
+    m.poly(CARPET, [at(x, FLOOR, d) for x, d in low], Y)
+    m.poly(ROOFING, [at(x, TOP, d) for x, d in high], -Y)
+    for k in range(-7, 7):                  # ribs on the floor plate, and frames up the walls
+        rounded_box(m, METAL, at(k * .024, FLOOR + .0008, -.030), (.004, .0020, .30), .0007)
+    for x, d, n in ((-.186, -.040, X), (-.186, .030, X), (.150, -.030, -X), (.150, .060, -X), (-.060, .130, -np.cross(X, Y)), (.050, .130, -np.cross(X, Y))):
+        sweep(m, LINING, [at(x, FLOOR + .01, d) + n * .0006, at(x, TOP - .002, d) + n * .0006], n, circle(.0034, 5))
+    for s in (1, -1):                       # beams under the roof
+        sweep(m, ROOFING, [at(-.18, TOP - .0005, s * .075 + .01), at(.145, TOP - .0005, s * .075 + .01)], Y, circle(.0036, 6))
 
 
-def band(m, mat, w, a0, a1, line, ahead=1.0, away=False):
-    """A strip round the axis between two angles; `line` = [(r, y)] from bottom to top or inwards. It faces the axis, or
-    away from it."""
-    a = steps(a0, a1)
-    g = np.stack([w.at(a, r, y, ahead) for r, y in line], 1)
-    n = np.zeros_like(g)
-    line = np.asarray(line, float)
-    d = np.gradient(line, axis=0) if len(line) > 2 else np.repeat(line[1:] - line[:-1], 2, 0)
-    for k, (dr, dy) in enumerate(d):
-        q = w.out(a) * -dy + Y * dr
-        mid = np.array([0, .42, w.z]) - g[:, k]
-        flip = np.sign((q * mid).sum(1)).mean()
-        n[:, k] = q * (flip or 1) * (-1 if away else 1)
-    m.grid(mat, g, unit(n))
+def window(m, z):
+    """The opening beside the gun: a deep reveal, the edge of the armoured glass in it, a frame screwed on inside, a pad for the forehead."""
+    (x0, x1), deep = WINDOW, FRONT - .018
+    at = lambda x, y, dz: np.array([x, y, z + dz])
+    c = at((x0 + x1) / 2, (SILL + HEAD) / 2, FRONT)
+    for a, b in (((x0, SILL), (x1, SILL)), ((x1, SILL), (x1, HEAD)), ((x1, HEAD), (x0, HEAD)), ((x0, HEAD), (x0, SILL))):
+        q = [at(*a, FRONT), at(*b, FRONT), at(*b, deep), at(*a, deep)]
+        n = c - (q[0] + q[1]) / 2
+        m.poly(DASH, q, unit(n * (1, 1, 0)))
+
+    def loop(grow, dz, r=.008):
+        out = []
+        for sx, sy, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+            cx, cy = (x1 if sx > 0 else x0) + sx * (grow - r), (HEAD if sy > 0 else SILL) + sy * (grow - r)
+            out += [at(cx + r * np.cos(q), cy + r * np.sin(q), dz) for q in np.radians(np.linspace(a0, a0 + 90, 5))]
+        return np.array(out)
+    Z = np.array([0, 0, 1.0])
+    sweep(m, BLOCK, loop(.0004, FRONT - .010, .003), Z, circle(.0024, 5), closed=True)
+    sweep(m, METAL, loop(.0036, FRONT + .0008), Z, circle(.0034, 7), closed=True)
+    for x in np.linspace(x0 - .0036, x1 + .0036, 6):
+        for y in (SILL - .0036, HEAD + .0036):
+            lathe(m, METAL, at(x, y, FRONT + .0036), Z, [(.0019, -.001), (.0019, .0008), (.0011, .0014), (.0002, .0014)], 6)
+    sweep(m, SEAT2, [at(x0 + .010, HEAD + .0068, FRONT + .0045), at(x1 - .010, HEAD + .0068, FRONT + .0045)], Y, circle(.0044, 8), round_ends=2)
+    # something to hold on to, left of it
+    sweep(m, RUBBER, [at(-.186, y, d) + X * r for r, y, d in ((0, .480, -.078), (.012, .484, -.078), (.012, .530, -.078), (0, .534, -.078))], np.array([0, 0, 1.0]), circle(.0026, 7))
 
 
-def cupola(m, w):
-    band(m, LINING, w, -180, 180, [(NECK, CEILING), (NECK, SILL)])
-    band(m, LINING, w, -180, 180, [(NECK, HEAD), (NECK, TOP)])
-    for k, (a, b) in enumerate(PANES):
-        after = min((q[0] + 360 * (q[0] < b) for q in PANES if q[0] != a), key=lambda q: q)
-        band(m, LINING, w, b, after, [(NECK, SILL), (NECK, HEAD)])
-        band(m, DASH, w, a, b, [(NECK, SILL), (OUT, SILL - .004)])
-        band(m, DASH, w, a, b, [(NECK, HEAD), (OUT, HEAD + .004)])
-        for e, s in ((a, 1), (b, -1)):
-            q = np.array([w.at(e, NECK, SILL), w.at(e, OUT, SILL - .004), w.at(e, OUT, HEAD + .004), w.at(e, NECK, HEAD)])
-            m.poly(DASH, q, np.cross(w.out(e), Y) * -s if np.cross(w.out(e), Y) @ (w.out(e + s) - w.out(e)) * -s > 0 else np.cross(w.out(e), Y) * s)
-        # The edge of the armoured glass in its reveal, and the steel frame screwed on inside.
-        aa = steps(a + .8, b - .8)
-        for r, mat, thick in ((NECK + .009, BLOCK, .0022), (NECK - .0006, METAL, .0021)):
-            grow = 0 if mat == BLOCK else 1.3
-            aa = steps(a - grow, b + grow)
-            low, high = SILL - .002 * (mat != BLOCK), HEAD + .002 * (mat != BLOCK)
-            loop = np.concatenate([w.at(aa, r, low), w.at(aa[::-1], r, high)])
-            sweep(m, mat, loop, w.out((a + b) / 2), circle(thick, 5), closed=True)
-        for q in steps(a, b, 19):
-            for y in (SILL - .0065, HEAD + .0060):
-                lathe(m, METAL, w.at(q, NECK, y), -w.out(q), [(.0021, -.001), (.0021, .0010), (.0012, .0017), (.0002, .0017)], 6)
-    # The roof: a shallow dome with the hatch in it, and a pad where the forehead would go.
-    band(m, ROOFING, w, -180, 180, [(NECK, TOP), (.108, .569), (.078, .574)])
-    band(m, LINING, w, -180, 180, [(.074, .571), (.040, .573), (.0005, .574)])
-    ring = np.linspace(-180, 180, 40, endpoint=False)
-    sweep(m, RUBBER, w.at(ring, .076, .572), Y, circle(.0026, 6), closed=True)
-    sweep(m, SEAT2, w.at(steps(-46, 46), NECK - .003, TOP - .0015), Y, circle(.0044, 8), round_ends=2)
-    sweep(m, METAL, [w.at(90, .046, .573), w.at(90, .046, .561), w.at(-90, .010, .561), w.at(-90, .010, .573)], w.out(0), circle(.0022, 6))
-    m.poly(ROOFING, w.at(np.linspace(-180, 180, 24, endpoint=False), .100, .5755), -Y)      # no daylight through the seams of the hatch
+def hatch(m, z):
+    at = lambda x, y, dz: np.array([x, y, z + dz])
+    c = at(-.030, TOP, .035)
+    lathe(m, LINING, c, -Y, [(.0700, 0), (.0700, .0030), (.0660, .0045), (.0002, .0045)], 28, crease=(1, 2))
+    a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+    sweep(m, RUBBER, c + np.stack([.0725 * np.cos(a), 0 * a - .0012, .0725 * np.sin(a)], 1), Y, circle(.0026, 6), closed=True)
+    sweep(m, METAL, [c + np.array(q) for q in ((-.022, -.004, .020), (-.022, -.016, .020), (.022, -.016, .020), (.022, -.004, .020))], np.array([0, 0, 1.0]), circle(.0022, 6))
     for s in (1, -1):
-        rounded_box(m, METAL, w.at(180 + 22 * s, .078, .570), (.016, .006, .012), .002)
-    lathe(m, METAL, w.at(-128, .092, .5705), -Y, [(.0115, 0), (.0115, .004), (.0090, .006), (.0088, .003)], 14, crease=(1,))
-    lathe(m, DIAL, w.at(-128, .092, .5705), -Y, [(.0088, .0035), (.005, .0060), (.0002, .0066)], 14)
-    for s in (1, -1):           # something to hold on to beside the front window
-        sweep(m, RUBBER, [w.at(42 * s, r, y) for r, y in ((NECK, .478), (NECK - .013, .482), (NECK - .013, .526), (NECK, .530))], w.out(132), circle(.0026, 7))
+        rounded_box(m, METAL, c + np.array([s * .030, -.003, .070]), (.016, .006, .012), .002)
+    lamp = at(.090, TOP, .030)
+    lathe(m, METAL, lamp, -Y, [(.0135, 0), (.0135, .004), (.0105, .006), (.0102, .003)], 14, crease=(1,))
+    lathe(m, DIAL, lamp, -Y, [(.0102, .0035), (.006, .0066), (.0002, .0074)], 14)
 
 
-def basket(m, w):
-    band(m, ROOFING, w, -180, 180, [(NECK, CEILING), (WALL, CEILING)])
-    sweep(m, RUBBER, w.at(np.linspace(-180, 180, 48, endpoint=False), NECK + .0035, CEILING - .0010), Y, circle(.0034, 6), closed=True)
-    band(m, LINING, w, -180, 180, [(WALL, KNEE), (WALL, CEILING)])
-    band(m, LINING, w, -90, 90, [(WALL, FLOOR), (WALL, KNEE)], REACH)
-    band(m, LINING, w, 90, 270, [(WALL, FLOOR), (WALL, KNEE)])
-    a = steps(-90, 90)
-    m.grid(ROOFING, np.stack([w.at(a, WALL, KNEE), w.at(a, WALL, KNEE, REACH)], 1), np.broadcast_to(-Y, (len(a), 2, 3)))
-    a = steps(-180, 180)
-    m.grid(CARPET, np.stack([w.at(a, .0005, FLOOR), w.at(a, WALL, FLOOR, REACH)], 1), np.broadcast_to(Y, (len(a), 2, 3)))
-    for k in range(-5, 6):      # ribs on the floor plate
-        half = np.sqrt(max((WALL - .012) ** 2 - (k * .024) ** 2, 0))
-        rounded_box(m, METAL, (k * .024, FLOOR + .0008, w.z - .014), (.004, .0020, half * 2), .0007)
-    for q in range(-165, 180, 30):      # the wall's frames
-        if abs(q) > 60:
-            sweep(m, LINING, [w.at(q, WALL - .001, KNEE - .11), w.at(q, WALL - .001, .418)], w.out(q), circle(.0034, 5))
-    # The turret's own ring turns round the room under the windows: marks every 15 degrees, and a red one where the gun points.
-    sweep(m, RING, w.at(np.linspace(-180, 180, 60, endpoint=False), NECK - .0004, CEILING + .0016), Y, circle(.0016, 6), closed=True)
-    for q in range(-180, 180, 15):
-        rounded_box(m, RING, w.at(q, NECK - .0012, CEILING + .0040), (.0016, .0030 if q % 45 else .0046, .0014), .0004, turned(q))
-    rounded_box(m, RED + "_turret", w.at(0, NECK - .0020, CEILING + .0036), (.0050, .0068, .0030), .0010, turned(0))
+def screen(m, picture, to, n, size, corner):
+    """A tube in its shell; behind it a plain plate, as the set is there only while somebody sits in here."""
+    F = tubes.glass(m, picture, "green", to, n, *size)
+    tubes.shell(m, DASH + tubes.END, to, F, *size, corner, [(.0020, -.0125), (.0046, -.0060), (.0046, .0024), (.0032, .0040), (.0008, .0036), (-.0012, -.0004)], back=False)
+    w, h = size
+    m.poly(METAL, [to - n * .0120 + F @ np.array([x * (w + .002), y * (h + .002), 0]) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))], n)
 
 
-def turned(a):
-    a = np.radians(a)
-    return np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]])
+def shell(m, base, axis, mat=SHELLS, tip=SHELLS + "_tip"):
+    """One round, `base` = the middle of its foot."""
+    lathe(m, mat, base, axis, [(.0002, 0), (SHELL_R, 0), (SHELL_R, .0022), (SHELL_R - .0010, .0030), (SHELL_R - .0010, .060), (.0092, .066)], 14, crease=(1, 2, 3))
+    lathe(m, tip, base, axis, [(.0092, .066), (.0090, .074), (.0066, .088), (.0026, .098), (.0002, SHELL)], 14)
 
 
-def fittings(m, w):
-    seat = np.array([0, SEAT_Y, w.z - .012])
-    interior.chair(m, *seat, .100, "jeep", SEAT_Y + .100)
-    lathe(m, METAL, (0, FLOOR, seat[2]), Y, [(.030, 0), (.030, .006), (.014, .012), (.012, SEAT_Y - FLOOR - .045), (.0002, SEAT_Y - FLOOR - .044)], 14, crease=(1, 2))
-    wheel = np.array([0, .400, seat[2] - .090])
-    interior.steering(m, wheel, "van", .88)
+def gun(m, z):
+    """The breech beside him, the gun running out under the shelf, the screen over it, and the lever that fires."""
+    at = lambda x, y, dz: np.array([x, y, z + dz])
+    ahead, back = np.array([0, 0, -1.0]), np.array([0, 0, 1.0])
+    x, y, d = MOUTH
+    # The block: four bars round the bore, so that one looks into it.
+    w, h, long_ = .050, .058, .058
+    for c, s in (((x, y + .0215, d - long_ / 2), (w, .015, long_)), ((x, y - .0215, d - long_ / 2), (w, .015, long_)),
+                 ((x + .0195, y, d - long_ / 2), (.011, .030, long_)), ((x - .0195, y, d - long_ / 2), (.011, .030, long_))):
+        rounded_box(m, GUN, at(*c), s, .0022)
+    lathe(m, METAL, at(*MOUTH), back, [(.0155, -.004), (.0155, .0010), (.0136, .0016), (BORE, -.0010), (BORE, -.050)], 20, crease=(1, 2, 3))
+    lathe(m, RUBBER, at(x, y, d - .050), back, [(BORE, 0), (.0002, .0001)], 16)
+    lathe(m, GUN, at(x, y, d - long_ + .002), ahead, [(.0250, 0), (.0250, .010), (.0215, .016), (.0215, -DEEP - .110)], 20, crease=(1,))
+    lathe(m, METAL, at(x, y + .0335, d), ahead, [(.0002, -.002), (.0070, -.002), (.0070, .100), (.0046, .102), (.0046, .145)], 12, crease=(1, 2, 3))      # the recuperator
+    rounded_box(m, METAL, at(x, y - .047, d - .022), (.030, .030, .014), .0020)       # the block that closes it, let down
+    sweep(m, METAL, [at(x + .027, y - .014, d - .020), at(x + .031, y - .016, d + .012), at(x + .031, y - .016, d + .064)], Y, circle(.0026, 6), round_ends=1)        # the guard on the loader's side
+    # (the base of the round that is in it)
+    lathe(m, LOADED, at(x, y, d - .0015), back, [(.0122, -.004), (.0122, 0), (.0046, 0), (.0046, -.0006), (.0002, -.0006)], 18, crease=(1, 2, 3))
+    # The lever: the handbrake's own shape, standing on the block's side to him.
+    part = Mesh()
+    pin, grip = interior.handbrake(part, x - .0190, y + .0330, z + d - .014, .004, .050, upright=True)
+    for name, chunks in part.parts.items():
+        m.parts.setdefault({BRAKE: FIRE, BRAKE + "_metal": FIRE + "_metal"}.get(name, name), []).extend(chunks)
+    eye = at(DRIVER, EYE_Y, 0)
+    to = at(.006, .512, FRONT + .020)
+    screen(m, "aim", to, unit(eye - to), (.0230, .0230), .004)
+    to = at(.078, .512, FRONT + .024)
+    screen(m, "radar", to, unit(eye - to), (.0160, .0160), .0160)
+    # The rack on the gun's other side.
+    zs = np.linspace(*RACK_Z, 4)
+    for q in zs:
+        shell(m, at(RACK_X, RACK_Y, q), Y)
+    rounded_box(m, DASH, at(RACK_X, (FLOOR + RACK_Y) / 2, (RACK_Z[0] + RACK_Z[1]) / 2), (.034, RACK_Y - FLOOR, RACK_Z[1] - RACK_Z[0] + .034), .003)
+    for s in (1, -1):
+        rounded_box(m, DASH, at(RACK_X + s * .0155, RACK_Y + .012, (RACK_Z[0] + RACK_Z[1]) / 2), (.003, .024, RACK_Z[1] - RACK_Z[0] + .034), .001)
+    return np.array([pin, grip]), np.array([at(RACK_X, RACK_Y + SHELL / 2, q) for q in RACK_Z])
+
+
+def fittings(m, z):
+    at = lambda x, y, dz: np.array([x, y, z + dz])
+    seat = at(DRIVER, SEAT_Y, -.006)
+    interior.chair(m, *seat, .094, "jeep", SEAT_Y + .100)
+    lathe(m, METAL, (DRIVER, FLOOR, seat[2]), Y, [(.030, 0), (.030, .006), (.014, .012), (.012, SEAT_Y - FLOOR - .045), (.0002, SEAT_Y - FLOOR - .044)], 14, crease=(1, 2))
+    wheel = at(DRIVER, .398, -.094)
+    interior.steering(m, wheel, "van", .84)
     interior.column(m, wheel, wheel[2] - .050, "van", False)
-    interior.pedals(m, 0, FLOOR, w.z - WALL * REACH + .034)
-    # The instrument board under the front window, bent with the wall and leaning back.
-    lean = [(WALL - .004, .336), (WALL - .018, .342), (WALL - .010, .412), (WALL - .001, .418)]
-    band(m, DASH, w, -66, 66, lean)
-    for s in (1, -1):
-        m.poly(DASH, [w.at(66 * s, r, y) for r, y in lean], w.out(66 * s + 90 * s))
-    for k, (q, r, at) in enumerate(((-21, .0135, .25), (-37, .0115, .62), (-52, .0115, .45), (21, .0135, .7), (37, .0115, .3), (52, .0115, .55))):
-        n = unit(-w.out(q) + Y * .12)
-        interior.dial(m, w.at(q, WALL - .0133, .390) + n * .0006, n, r, at)
-        if q in (-37, 37):      # a tube stands before the dial while the player is in here (tubes.py)
-            size = (.0170, .0115) if q < 0 else (.0140, .0140)
-            to = w.at(q, WALL - .0240, .392)
-            F = tubes.glass(m, "speed" if q < 0 else "radar", "green", to, n, *size)
-            tubes.shell(m, DASH + tubes.END, to, F, *size, min(size) if q > 0 else .005, [(.0020, -.0110), (.0042, -.0060), (.0042, .0024), (.0030, .0040), (.0008, .0036), (-.0012, -.0004)], back=False)
-        for d in (-3.2, 0, 3.2):
-            p = w.at(q + d, WALL - .0165, .361)
-            sweep(m, METAL if d else RED, [p, p + n * .005 + Y * (.004 if k % 2 else -.004)], X, circle(.0012, 5))
-    # The gunner's handle on the right: in a headset a hand takes it and the trigger fires.
-    stem, grip = w.at(52, WALL - .020, .346), np.array([.074, .388, w.z - .072])
-    sweep(m, METAL, [stem, (stem + grip) / 2 - Y * .006, grip - Y * .014], X, circle(.0030, 7))
-    lathe(m, RUBBER, grip, unit(np.array([0, 1.0, -.18])), [(.0002, -.016), (.0060, -.015), (.0072, -.010), (.0060, -.004), (.0066, .002), (.0056, .012), (.0075, .015), (.0060, .020), (.0002, .021)], 12)
-    lathe(m, RED, grip + unit(np.array([0, 1.0, -.18])) * .0195, unit(np.array([0, .6, .8])), [(.0032, 0), (.0032, .0022), (.0002, .0028)], 10)
+    interior.pedals(m, DRIVER, FLOOR, z + DEEP + .034)
+    # The instrument board under the window, leaning back.
+    x0, x1 = -.184, -.032
+    lean = [(.361, -.148), (.366, -.156), (.440, -.138), (.4465, -.130)]
+    g = np.array([[at(x, y, d) for y, d in lean] for x in np.linspace(x0, x1, 7)])
+    face = unit(np.array([0, .018, .074]) * (1, 1, 1))
+    m.grid(DASH, g, np.broadcast_to(face, g.shape))
+    for x, s in ((x0, -1), (x1, 1)):
+        m.poly(DASH, [at(x, y, d) for y, d in lean] + [at(x, SHELF, DEEP), at(x, .361, DEEP)], X * s)
+    on = lambda x, y, off=.0006: at(x, y, np.interp(y, [.366, .440], [-.156, -.138])) + face * off
+    for x, y, r, t in ((DRIVER - .016, .420, .0115, .25), (DRIVER + .016, .420, .0115, .62), (-.046, .418, .0100, .45), (-.046, .388, .0100, .7)):
+        interior.dial(m, on(x, y), face, r, t)
+    for k in range(5):
+        p = on(-.174 + .0115 * k, .380)
+        lathe(m, METAL, p, face, [(.0026, 0), (.0022, .0012), (.0002, .0014)], 8)
+        sweep(m, RED if k == 4 else METAL, [p, p + face * .006 + Y * (.004 if k % 2 else -.004)], X, circle(.0012, 5))
+    screen(m, "speed", on(-.152, .416, .010), unit(np.array([.20, .30, 1.0])), (.0200, .0135), .005)
     # The handbrake stands on the floor at his left knee.
-    brake = interior.handbrake(m, -.066, FLOOR + .004, seat[2] - .058, .012, SEAT_Y - FLOOR + .014, upright=True)
-    # Shells in their rack on the left, the wireless on the right, an extinguisher behind it.
-    for k, q in enumerate(range(-150, -84, 13)):
-        lathe(m, BRASS, w.at(q, WALL - .017, FLOOR + .060), Y, [(.0002, 0), (.0118, 0), (.0118, .003), (.0104, .004), (.0104, .088), (.0092, .096)], 12, crease=(1, 2, 3))
-        lathe(m, RED if k == 2 else METAL, w.at(q, WALL - .017, FLOOR + .060), Y, [(.0092, .096), (.0086, .108), (.0056, .126), (.0002, .137)], 12)
-    for y in (FLOOR + .084, FLOOR + .140):
-        sweep(m, DASH, w.at(steps(-157, -91), WALL - .0040, y), Y, circle(.0024, 5))
-        sweep(m, SEAT, w.at(steps(-157, -91), WALL - .0290, y), Y, circle(.0018, 5))
-    R = turned(98)
-    box = w.at(98, WALL - .020, .378)
-    rounded_box(m, DASH, box, (.080, .060, .036), .004, R)
-    face = -w.out(98)
-    side = np.cross(Y, face)
-    interior.dial(m, box + face * .0184 + side * .020 + Y * .010, face, .0125, .5)
+    brake = interior.handbrake(m, DRIVER - .062, FLOOR + .004, seat[2] - .058, .012, SEAT_Y - FLOOR + .014, upright=True)
+    # The wireless on the far wall, an extinguisher behind it, a box behind him.
+    c, n = at(.150 - .020, .470, .020), -X
+    rounded_box(m, DASH, c, (.036, .060, .084), .004)
+    side = np.array([0, 0, 1.0])
+    interior.dial(m, c + n * .0184 - side * .020 + Y * .010, n, .0125, .5)
     for k in range(3):
-        lathe(m, RUBBER, box + face * .018 - side * (.004 + .013 * k) + Y * .010, face, [(.0048, 0), (.0044, .006), (.0002, .0065)], 10)
-        lathe(m, METAL, box + face * .018 + side * (.022 - .013 * k) - Y * .016, face, [(.0026, 0), (.0022, .004), (.0002, .0045)], 8)
-    cable = [box - Y * .028 + side * .02, box - Y * .060 + side * .03 + face * .006, w.at(125, WALL - .008, .300), w.at(142, WALL - .006, .345), w.at(150, WALL - .006, .410)]
-    sweep(m, RUBBER, cable, X, circle(.0022, 6))
-    lathe(m, RED, w.at(66, WALL - .010, FLOOR + .010), Y, [(.0002, 0), (.0125, 0), (.0135, .004), (.0135, .070), (.0060, .082), (.0050, .090)], 14, crease=(1,))
-    lathe(m, METAL, w.at(66, WALL - .010, FLOOR + .100), Y, [(.0065, -.010), (.0065, 0), (.0002, .002)], 10)
-    return seat, wheel, grip, np.array(brake)
+        lathe(m, RUBBER, c + n * .018 + side * (.004 + .013 * k) + Y * .010, n, [(.0048, 0), (.0044, .006), (.0002, .0065)], 10)
+        lathe(m, METAL, c + n * .018 - side * (.022 - .013 * k) - Y * .016, n, [(.0026, 0), (.0022, .004), (.0002, .0045)], 8)
+    sweep(m, RUBBER, [c - Y * .028, c - Y * .060 + n * .006, at(.146, .350, .060), at(.146, .300, .085)], X, circle(.0022, 6))
+    lathe(m, RED, at(.118, FLOOR + .010, .076), Y, [(.0002, 0), (.0125, 0), (.0135, .004), (.0135, .070), (.0060, .082), (.0050, .090)], 14, crease=(1,))
+    lathe(m, METAL, at(.118, FLOOR + .100, .076), Y, [(.0065, -.010), (.0065, 0), (.0002, .002)], 10)
+    rounded_box(m, DASH, at(-.050, .500, .118), (.110, .044, .024), .003)
+    return seat, wheel, np.array(brake)
 
 
 # ---------------------------------------------------------------- the room's hole in the body
@@ -247,26 +276,34 @@ def carve(mesh, names, outline, y0, y1):
 
 def furnish(mesh):
     """Builds the room into the finished tank."""
-    lo = np.min([c[0].min(0) for c in mesh.parts["car_paint_turret"]], 0)
-    hi = np.max([c[0].max(0) for c in mesh.parts["car_paint_turret"]], 0)
-    w = Around((lo[2] + hi[2]) / 2)         # the renderer turns the turret about the same middle
-    a = np.linspace(-180, 180, 32, endpoint=False)
-    body = [k for k in mesh.parts if "glass" not in k]
-    lid = carve(mesh, body, w.at(a, OUT - .003, 0)[:, (0, 2)], .40, .60)
-    carve(mesh, body, w.at(a, WALL + .001, 0)[:, (0, 2)], KNEE - .002, CEILING + .001)
-    carve(mesh, body, w.at(a, WALL + .001, 0, REACH)[:, (0, 2)], FLOOR - .001, KNEE)
-    mesh.parts["car_paint_turret_lid"] = lid["car_paint_turret"]
+    shell_ = mesh.parts["car_paint_turret_lid"]
+    lo, hi = np.min([c[0].min(0) for c in shell_], 0), np.max([c[0].max(0) for c in shell_], 0)
+    z = (lo[2] + hi[2]) / 2                 # the renderer turns the turret about the same middle
+    a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+    reach = max(np.hypot(x, d) for x, d in outline(DEEP)) + .004
+    body = [k for k in mesh.parts if "turret" not in k]
+    taken = carve(mesh, body, np.stack([reach * np.sin(a), z + reach * np.cos(a)], 1), FLOOR - DROP - .002, TOP - DROP + .002)
+    for name, chunks in taken.items():      # seen from outside as before
+        mesh.parts[name + "_lid"] = chunks
+        if name in mesh.extras:
+            mesh.extras[name + "_lid"] = dict(mesh.extras[name])
+        if name in mesh.tints:
+            mesh.tints[name + "_lid"] = mesh.tints[name]
     room = Mesh()
-    cupola(room, w)
-    basket(room, w)
-    seat, wheel, grip, brake = fittings(room, w)
-    flip = np.array([-1.0, 1, 1])           # drawn with the right hand at +x; the level is left-handed (interior.py `places`)
+    box_room(room, z)
+    window(room, z)
+    hatch(room, z)
+    fire, rack = gun(room, z)
+    seat, wheel, brake = fittings(room, z)
+    flip, down = np.array([-1.0, 1, 1]), np.array([0, DROP, 0])           # drawn with the right hand at +x; the level is left-handed (interior.py `places`)
     for name, chunks in room.parts.items():
-        own = name + "_inside"
-        mesh.parts[own] = [((p * flip).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3), (n * flip).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3),
+        own = name + "_turret_inside"
+        mesh.parts[own] = [(((p - down) * flip).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3), (n * flip).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3),
                             u.reshape(-1, 3, 2)[:, ::-1].reshape(-1, 2)) for p, n, u in chunks]
-        mesh.tints[own] = SET[name] if name in SET else TINTS[name.replace("_turret", "") if name != RING else RING]
+        mesh.tints[own] = SET[name] if name in SET else TINTS[name]
         mesh.extras[own] = {"enclosed": 1}
-    mesh.anchors = {"seats": np.array([seat * flip]), "eye": np.array([[0, EYE_Y, w.z]]), "wheel": np.array([wheel * flip]), "trigger": np.array([grip * flip]),
-                    "brake": brake * flip}
-    mesh.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(interior.rim_radius("van") * .88, 5), "brake_turn": round(BRAKE_TURN * .6, 3)}      # (a long lever)
+    place = lambda p: (np.asarray(p) - down) * flip
+    mesh.anchors = {"seats": np.array([place(seat)]), "eye": np.array([place([DRIVER, EYE_Y, z])]), "wheel": np.array([place(wheel)]), "brake": place(brake),
+                    "fire": place(fire), "shells": place(rack), "gun": np.array([place(np.array(MOUTH) + [0, 0, z])]), "turret": np.array([[0, 0, z]])}
+    mesh.about = {"wheel_axis": [round(float(q), 4) for q in AXIS], "wheel_r": round(interior.rim_radius("van") * .84, 5), "brake_turn": round(BRAKE_TURN * .6, 3),      # (a long lever)
+                  "fire_turn": FIRE_TURN}

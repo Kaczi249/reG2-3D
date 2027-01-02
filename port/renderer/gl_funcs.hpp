@@ -122,4 +122,9 @@ struct GLFuncs
     // reG2-3D: reading back through a buffer (GLRenderer::AoVolumeRead); null where there is no mapping (WebGL).
     PFNGLMAPBUFFERRANGEPROC glMapBufferRange;
     PFNGLUNMAPBUFFERPROC glUnmapBuffer;
+    // reG2-3D (turn 1215): many ranges in one call. Core in desktop GL, GL_EXT_multi_draw_arrays on a phone; null without it.
+    PFNGLMULTIDRAWARRAYSPROC glMultiDrawArrays;
+    PFNGLMULTIDRAWELEMENTSPROC glMultiDrawElements;
+    // reG2-3D (turn 1218): the map's tiles in compressed blocks; called only where the driver names the format.
+    PFNGLCOMPRESSEDTEXIMAGE2DPROC glCompressedTexImage2D;
 };

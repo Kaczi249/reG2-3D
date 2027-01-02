@@ -60,9 +60,9 @@ everything else is keyed on the name:
   and lashes, the hair's colour darkened) and the beards `ped_beard_1..4_f*`.
 - **Faces 8 and 9 are the hero's** (turn 1072), one for each CHARACTER MODEL; `PedHeadLook` gives them to the player only
   (the street's hash is `% 8`), without a beard. **8, CLASSIC**: the man of GTA2's cover: a slab of a jaw (`JAWS[3]`), brows
-  drawn down over narrow eyes, deep folds, the corners of the mouth down; with hair 9. **9, NEW**: the hero of GTA III: a
-  longer calm face (`JAWS[4]`), thick straight brows, a thin mouth; with hair 10. `DressHero` (`frame3d.cpp`) gives both a
-  skin of 0.86, 0.655, 0.535, CLASSIC the sprite's dark brown hair and NEW auburn hair. Two traits are theirs alone (turn 1134, `skin_shade`): `stubble` darkens the jaw with a
+  drawn down over narrow eyes, deep folds, the corners of the mouth down; with hair 9. **9, NEW**: the man of GTA2's film
+  (turn 1224): a long face with a square jaw (`JAWS[4]`), heavy straight brows low over narrowed eyes, hollow cheeks, a thin mouth; with hair 10. `DressHero` (`frame3d.cpp`) gives both a
+  skin of 0.86, 0.655, 0.535, CLASSIC the sprite's dark brown hair and NEW a darker, greyer brown and a black jacket. Two traits are theirs alone (turn 1134, `skin_shade`): `stubble` darkens the jaw with a
   soft edge and `worn` draws bags and lines by the eyes.
 - **The relief round the eyes** (turn 1139, `facemesh.shape`; 0 on every street face): `root` raises and narrows the root of the
   nose and notches it under the forehead, `orbit` sinks the skin beside the root and under the brow, so the crease of the upper lid
@@ -71,8 +71,8 @@ everything else is keyed on the name:
   a raised outer corner together undo it.
 - **Hair 0..10** (`ped_hair_0..10`): 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap
   (beanie), 8 mop, 9 the CLASSIC hero's very short crop with receding temples, a low rounded
-  tuft over the forehead and sideburns to the ears (`HAIR_RECEDE`; turns 1200, 1203), 10 the NEW hero's full hair swept over
-  from a side parting, with sideburns (`HAIR_SWEPT`). The number of cuts and faces is `kPedHairCuts` / `kPedFaces`
+  tuft over the forehead and sideburns to the ears (`HAIR_RECEDE`; turns 1200, 1203), 10 the NEW hero's short
+  tousled hair, highest over the forehead, the sides clipped close (`HAIR_SWEPT`; turn 1224, `relief` of `hair_mass` scales the locks by place). The number of cuts and faces is `kPedHairCuts` / `kPedFaces`
   (`models3d_draw.hpp`); the shaven head is the number after the last cut.
 - **Beards 0..4**: 0 shaved, 1 moustache, 2 goatee, 3 full beard, 4 stubble (the skin's colour under a shade baked
   into `COLOR_0` that fades out at the edge, so it has no outline; its shell never dips under the skin, turn 1058: where
@@ -102,7 +102,9 @@ everything else is keyed on the name:
   buttons and rivets (zipped up to the collar since turn 1072: the sprite shows no shirt), `ped_gilet_strap` the brown strap over the right shoulder. The sprite's frames of the body on its
   back (`tools/atlas/player-atlas/player_labelled.png`, +70..+72) show all of it.
 - **CHARACTER MODEL** (GAME > PLAYER, registry `port_outfit`, 0 CLASSIC, 1 NEW; until turn 1072 OUTFIT, VEST or JACKET):
-  NEW has its own head (above) and the leather jacket on the same trousers: `kPedJacket | kPedRolledSleeves` for the gilet's two bits, and `DressHero` makes the T-shirt white.
+  NEW has its own head (above) and the black jacket of GTA2's film on the same trousers (turn 1224): `kPedJacket` with its long sleeves for the gilet's two bits, no watch, a
+  stand-up collar open at the throat (`standing_collar`; the yellow scientist's coverall has it too); `DressHero` makes the T-shirt white and the jacket black. The sprite's arms are bare,
+  so `SamplePedColours` would roll the sleeves up: the player's outfit is put back after it.
 - The helmet hides the hair cuts (their shells would come through the dome); the brows stay.
 - **The undressed body** (`ped_mannequin`, turn 1103; a shop dummy until then): the NEKKID cheat's look (remap 26, `kPedMannequin`), also
   what a mission puts on the street. A man in short trunks, without anatomical detail.

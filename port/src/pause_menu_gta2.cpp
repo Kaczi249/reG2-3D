@@ -1,5 +1,4 @@
 #include "pause_menu_gta2.hpp"
-#include "title_bar.hpp"
 #include "Draw.hpp"
 #include "gbh_graphics.hpp"
 #include "menu.hpp"
@@ -17,23 +16,14 @@
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 #endif
 
+#if defined(GTA2_PORT_SDL)
+void port_SnapRect(f32* pLeft, f32* pTop, f32* pRight, f32* pBottom, f32 scale, bool atEnd);
+#endif
+
 namespace PortPauseMenuGta2
 {
 namespace
 {
-const wchar_t* const kPauseTabNames[] = {L"LOAD", L"BRIEF", L"MAP", L"STATS", L"OPTIONS", L"GAME"};
-const f32 kPauseTabsMargin = 10;
-const s32 kPauseTabColumns = 3;
-const s32 kPauseTabRows = 2;
-const f32 kPauseTabRowY = 392;
-const f32 kPauseTabRowStep = 22;
-// reG2-3D (docs-3d/UPSTREAM-3D.md): the grid packs the tabs close: each column as wide as its widest label plus a pad,
-// a small gap between the columns, the block centred on the screen. A hit box starts a little above the letters.
-const f32 kPauseTabPad = 4;
-const f32 kPauseTabGap = 12;
-const f32 kPauseTabHitSlack = 3;
-static_assert(GTA2_COUNTOF_S(kPauseTabNames) == kPauseTabColumns * kPauseTabRows, "the pause tabs fill their grid");
-
 #if defined(GTA2_PORT_SDL)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the GTA2 logo in the pause screen's top right corner: the frontend's own art,
 // cut out of its LevelComplete.tga background where menu.cpp keys the logo pad on (kGta2Logo* there). Slots 0..6 of
@@ -43,9 +33,6 @@ const s32 kLogoSourceLeft = 147;
 const s32 kLogoSourceTop = 53;
 const s32 kLogoSourceRight = 494;
 const s32 kLogoSourceBottom = 144;
-const f32 kLogoWidth = 84;    // canvas units; the right edge on the hints' right edge (630)
-const f32 kLogoRight = 630;
-const f32 kLogoMiddleY = 30.5f; // the header line's ink middle, canvas units from the top of the screen
 std::vector<u32> sLogoPixels;
 s32 sLogoW;
 s32 sLogoH;
@@ -110,24 +97,6 @@ bool LoadLogo()
     return sLogoW > 0 && !sLogoPixels.empty();
 }
 
-// menuTop is the pause canvas' top (10 units down from the screen's); the logo sits in the header's line.
-void DrawLogo(f32 scale, f32 left, f32 menuTop)
-{
-    if (!PortMenu::PauseTabsActive() || !LoadLogo())
-    {
-        return;
-    }
-    const f32 height = kLogoWidth * static_cast<f32>(sLogoH) / static_cast<f32>(sLogoW);
-    const f32 x0 = left + (kLogoRight - kLogoWidth) * scale;
-    const f32 y0 = menuTop - 10.0f * scale + (kLogoMiddleY - height * 0.5f) * scale;
-    const f32 x1 = x0 + kLogoWidth * scale;
-    const f32 y1 = y0 + height * scale;
-    const f32 xyuv[24] = {x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1};
-    const u32 white = 0xFFFFFFFFu;
-    const u32 colours[6] = {white, white, white, white, white, white};
-    port_DrawPicture(kLogoSlot, sLogoW, sLogoH, sLogoPixels.data(), xyuv, colours, 6, false);
-}
-
 // The pause screen's backdrop art, filling the screen (aspect preserved, the overflow cropped) and darkened to a
 // fifth so it reads only as a faint backdrop under the menu.
 const s32 kBackdropSlot = 8;
@@ -178,17 +147,16 @@ void DrawBackdrop(f32 width, f32 height)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page's layout in the 640x480 pause canvas: the map area above the controls
 // row, the LEGEND button beside the map's own buttons, and the legend drawn while its button is on as a translucent
 // panel over the map (two columns of icon and name, as GTA San Andreas' map legend).
-// reG2-3D (turn 1011): variables since MENU STYLE NEW places the map under its tab row (SetMapLayout); these are the
-// pause menu's own values, which CLASSIC keeps.
-f32 kMapPageLeft = 20;
-f32 kMapPageRight = 620;
-f32 kMapPageTop = 34;
-f32 kMapPageBottom = 360;
-f32 kMapButtonsTop = 366;
-f32 kMapButtonsBottom = 392;
+// SetMapLayout places it in the shell.
+f32 kMapPageLeft;
+f32 kMapPageRight;
+f32 kMapPageTop;
+f32 kMapPageBottom;
+f32 kMapButtonsTop;
+f32 kMapButtonsBottom;
 const f32 kMapButtonWidth = 30;
-f32 kMapLegendButtonLeft = 120;
-f32 kMapLegendButtonRight = 210;
+f32 kMapLegendButtonLeft;
+f32 kMapLegendButtonRight;
 const f32 kMapFrameThickness = 2;
 const s32 kMapFrameColour = 0xFFC0C0C0; // light grey frame round the whole map area (opaque ARGB)
 // The legend panel: kept inside the map area, two columns fitted to the longest name and the row count.
@@ -289,64 +257,15 @@ LegendLayout MeasureLegend()
     return layout;
 }
 
-struct TabCell
+// scale: the canvas's, and atEnd for a line on the bottom or right edge of something (port_SnapRect).
+void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour, f32 scale = 1.0f, bool atEnd = false)
 {
-    f32 mLeft;
-    f32 mRight;
-    f32 mY;
-};
-
-// The packed tab grid: each column's box relative to the block's left, and where the block starts in the canvas.
-struct TabGrid
-{
-    f32 mColumnLeft[kPauseTabColumns];
-    f32 mColumnRight[kPauseTabColumns];
-    f32 mLeft;
-    f32 mWidth;
-};
-
-TabGrid sTabGrid;
-bool sTabGridMeasured; // only with the frontend's style, whose fonts the labels are measured in
-
-// The labels' widths in canvas units, each column the widest of its two rows as the menu draws them (the selected
-// font is wider). Needs the frontend's style, so it is kept from the last frame the tabs were drawn.
-TabGrid MeasureTabs()
-{
-    f32 widest[kPauseTabColumns] = {};
-    for (s32 i = 0; i < GTA2_COUNTOF_S(kPauseTabNames); i++)
-    {
-        const wchar_t* label = PortSettings::Translate(kPauseTabNames[i]);
-        const f32 regular = PortMenu::ScreenText(label, 0, 0, 1.0f, false, false);
-        const f32 selected = PortMenu::ScreenText(label, 0, 0, 1.0f, false, false, true);
-        const s32 column = i % kPauseTabColumns;
-        widest[column] = fmaxf(widest[column], fmaxf(regular, selected));
-    }
-    TabGrid grid = {};
-    f32 width = 0.0f;
-    for (s32 c = 0; c < kPauseTabColumns; c++)
-    {
-        grid.mColumnLeft[c] = width;
-        grid.mColumnRight[c] = width + widest[c] + 2 * kPauseTabPad;
-        width = grid.mColumnRight[c] + (c + 1 < kPauseTabColumns ? kPauseTabGap : 0.0f);
-    }
-    grid.mWidth = width;
-    grid.mLeft = (640.0f - width) * 0.5f;
-    if (grid.mLeft < kPauseTabsMargin)
-    {
-        grid.mLeft = kPauseTabsMargin;
-    }
-    return grid;
-}
-
-TabCell TabCellAt(const TabGrid& grid, s32 index)
-{
-    const s32 column = index % kPauseTabColumns;
-    return {grid.mLeft + grid.mColumnLeft[column], grid.mLeft + grid.mColumnRight[column],
-            kPauseTabRowY + (index / kPauseTabColumns) * kPauseTabRowStep};
-}
-
-void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
-{
+#if defined(GTA2_PORT_SDL)
+    port_SnapRect(&left, &top, &right, &bottom, scale, atEnd);
+#else
+    (void)scale;
+    (void)atEnd;
+#endif
     Vert verts[4] = {};
     verts[0].x = verts[3].x = left;
     verts[1].x = verts[2].x = right;
@@ -356,18 +275,17 @@ void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
 }
 } // namespace
 
-// reG2-3D (turn 1011): the map page's place in the canvas: the pause menu's own (modern false) or under MENU STYLE
-// NEW's header and tab row, down to its footer.
-void SetMapLayout(bool modern)
+// reG2-3D (turn 1011): the map page's place in the canvas: under the shell's header and tab row, down to its footer.
+void SetMapLayout()
 {
-    kMapPageLeft = modern ? PortMenuShell::Left() : 20.0f;
-    kMapLegendButtonLeft = modern ? kMapPageLeft + 96.0f : 120.0f;
+    kMapPageLeft = PortMenuShell::Left();
+    kMapLegendButtonLeft = kMapPageLeft + 96.0f;
     kMapLegendButtonRight = kMapLegendButtonLeft + 90.0f;
-    kMapPageRight = modern ? PortMenuShell::Right() : 620.0f;
-    kMapPageTop = modern ? PortMenuShell::kContentTopTabs : 34.0f;
-    kMapPageBottom = modern ? 398.0f : 360.0f;
-    kMapButtonsTop = modern ? 404.0f : 366.0f;
-    kMapButtonsBottom = modern ? 430.0f : 392.0f;
+    kMapPageRight = PortMenuShell::Right();
+    kMapPageTop = PortMenuShell::kContentTopTabs;
+    kMapPageBottom = 398.0f;
+    kMapButtonsTop = 404.0f;
+    kMapButtonsBottom = 430.0f;
 }
 
 // reG2-3D (turn 1011): the logo's and the backdrop's pixels for the menu shell (menu_shell.cpp), which draws them in
@@ -417,72 +335,6 @@ void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top)
 #endif
 }
 
-void DrawPageHeader(f32 scale, f32 left, f32 top, const wchar_t* title)
-{
-    if (!PortPauseMenu::IsOpen() || !title)
-    {
-        return;
-    }
-
-    // reG2-3D (turn 770): the pause pages carry no title bar — the red bar is the frontend's header only (the pause menu
-    // keeps the backdrop, the page's title and the GTA2 logo). The title sits where the bar's text was, the pause canvas'
-    // top being 10 design rows under the screen's 480-tall box (pause_menu.cpp's menuTop) — taken off here.
-    const f32 boxTop = top - 10.0f * scale;
-    PortMenu::DrawPageTitle(title, left + PortTitleBar::kTitleX * scale, boxTop + PortTitleBar::kTitleY * scale, scale);
-#if defined(GTA2_PORT_SDL)
-    DrawLogo(scale, left, top);
-#endif
-}
-
-void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
-{
-    if (!PortPauseMenu::IsOpen())
-    {
-        return;
-    }
-
-    sTabGrid = MeasureTabs();
-    sTabGridMeasured = true;
-    for (s32 i = 0; i < GTA2_COUNTOF_S(kPauseTabNames); i++)
-    {
-        const wchar_t* label = PortSettings::Translate(kPauseTabNames[i]);
-        const f32 textScale = scale;
-        const f32 regularWidth = PortMenu::ScreenText(label, 0, 0, textScale, false, false);
-        const f32 selectedWidth = PortMenu::ScreenText(label, 0, 0, textScale, false, false, true);
-        const f32 textWidth = regularWidth > selectedWidth ? regularWidth : selectedWidth;
-        const TabCell cell = TabCellAt(sTabGrid, i);
-        const f32 x = left + (cell.mLeft + cell.mRight) * 0.5f * scale - textWidth / 2;
-        const f32 y = top + cell.mY * scale;
-        PortMenu::ScreenText(label, x, y, textScale, false, true, i == selected);
-    }
-    PortMenu::DrawPauseHints(scale, left, top);
-}
-
-s32 PauseTabAt(f32 x, f32 y)
-{
-    // Measured while drawing the frontend's fonts; before the first frame, as the menu's own would be.
-    const TabGrid grid = sTabGridMeasured ? sTabGrid : MeasureTabs();
-    for (s32 row = 0; row < kPauseTabRows; row++)
-    {
-        const f32 top = kPauseTabRowY + row * kPauseTabRowStep - kPauseTabHitSlack;
-        if (y < top || y >= top + kPauseTabRowStep)
-        {
-            continue;
-        }
-        for (s32 column = 0; column < kPauseTabColumns; column++)
-        {
-            // The hit box reaches half the gap to its neighbour: no dead strip between two labels.
-            const f32 left = grid.mLeft + grid.mColumnLeft[column] - (column ? kPauseTabGap / 2 : 0.0f);
-            const f32 right = grid.mLeft + grid.mColumnRight[column] + (column + 1 < kPauseTabColumns ? kPauseTabGap / 2 : 0.0f);
-            if (x >= left && x < right)
-            {
-                return row * kPauseTabColumns + column;
-            }
-        }
-    }
-    return -1;
-}
-
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the plugin's slow colour pulse on the selection — the row's accent
 // and top rule breathe between 62 % and 100 % brightness instead of holding one shade.
 s32 PulseColour(s32 colour, f32 seconds)
@@ -507,8 +359,8 @@ void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 
     const f32 screenBottom = screenTop + height * scale;
     const f32 seconds = static_cast<f32>(timeGetTime() % 100000) / 1000.0f;
     Rect(screenLeft, screenTop, screenRight, screenBottom, 0x241011);
-    Rect(screenLeft, screenTop, screenLeft + 3 * scale, screenBottom, PulseColour(0xB72323, seconds));
-    Rect(screenLeft + 3 * scale, screenTop, screenRight, screenTop + scale, PulseColour(0x70552C, seconds));
+    Rect(screenLeft, screenTop, screenLeft + 3 * scale, screenBottom, PulseColour(0xB72323, seconds), scale);
+    Rect(screenLeft + 3 * scale, screenTop, screenRight, screenTop + scale, PulseColour(0x70552C, seconds), scale);
 }
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page's state: the legend opens under its own button and closes with it.
@@ -560,10 +412,10 @@ bool DrawMapBase(f32 scale, f32 left, f32 top)
     const bool back = PortMinimap::DrawCityBase(mapLeft, mapTop, mapRight, mapBottom, scale * 1.5f, buttons);
     PortMinimap::DrawCityMarkers();
     const f32 frame = kMapFrameThickness * scale;
-    Rect(mapLeft, mapTop, mapRight, mapTop + frame, kMapFrameColour);
-    Rect(mapLeft, mapBottom - frame, mapRight, mapBottom, kMapFrameColour);
-    Rect(mapLeft, mapTop + frame, mapLeft + frame, mapBottom - frame, kMapFrameColour);
-    Rect(mapRight - frame, mapTop + frame, mapRight, mapBottom - frame, kMapFrameColour);
+    Rect(mapLeft, mapTop, mapRight, mapTop + frame, kMapFrameColour, scale);
+    Rect(mapLeft, mapBottom - frame, mapRight, mapBottom, kMapFrameColour, scale, true);
+    Rect(mapLeft, mapTop + frame, mapLeft + frame, mapBottom - frame, kMapFrameColour, scale);
+    Rect(mapRight - frame, mapTop + frame, mapRight, mapBottom - frame, kMapFrameColour, scale, true);
     return back;
 }
 

@@ -5164,3 +5164,230 @@ slope is an arch now. Its roof is a little wider at the doors, where it had a wa
 **Problem.** The owner: the cursor still blocks the menu though nobody moves the mouse. Since turn 1148 a motion of 6 units woke it. The window system sends motions of its own, most likely as the 3D view lets go of the locked pointer when
 the pause opens; two of them far apart were enough to show the cursor and take the row under it away from the keys or the pad.
 **Fix.** A menu opens with the mouse at rest, whatever it did in the game, and no motion counts for the first 300 ms. Then it takes four motions or more and 24 units of travel, with jumps left out of the count. A click, the wheel and a finger count at once.
+
+## Turn 1211 — Grass: no more bare squares in the lawns
+
+- **Date:** 2027-01-01
+- **Area:** rendering
+- **Files:** `port/3D/world3d_bake.cpp`, `docs-3d/REFERENCE-3D.md`
+- **Verified:** hidden games in all three districts, before and after, with Vulkan; the Industrial District with OpenGL; 13 of 13 tests
+
+**Problem.** The owner: some tiles have trouble with the grass, and not in the top-down view (which draws no blades). Blades grew only on tiles of the kind
+`grass_dirt_floor`. The tile sets file some lawns elsewhere: tile 210, a plain lawn, is `grass_dirt_wall`, and the lawns beside the brick and pink paths have no kind.
+**Fix.** `AddGrassLikeTiles` adds the `grass_dirt_wall` tiles that show the colours of the map's own lawn, and sixteen others by number. Colours alone could not
+find those: the yellow stripes on a road have them too. Three of the numbers are a metal floor in the Industrial District and are left out there.
+
+## Turn 1212 — Limousines: noses after the sprites; the GTA2 3D icon on Linux
+
+- **Date:** 2027-01-01
+- **Area:** cars | packaging
+- **Files:** `tools/models/carsmith/{car,extras,hull,parts,styles}.py`, `assets/models/cars/car_{028,032,033}.glb`, `port/resources/make_icon.py`, `port/resources/reg2_{256,512,1024}.png`, `docs-3d/models-kb/14-carsmith.md`
+- **Verified:** sprite and model side by side from above, renders, a hidden game with OpenGL; carcheck and cabincheck 0 flagged; the new picture is in the Linux binary. **Not looked at:** the icon on a real desktop
+
+**Problem.** The owner: the limousines were not put right in turn 1208; look at the sprites for the bonnets and where the grilles end. The grilles folded over the
+edge of the nose and lay on the bonnet in a zigzag, and a headlamp of the Sports Limousine stood in its grille's side.
+**Limousines.** Each has a radiator of its own in a chrome shell. Dementia (28): upright, it ends at the edge of the nose; a wide smooth bonnet with the bright
+piece under the windscreen. Stretch (32): broad and round-headed, lying back to art row 16; a long bonnet with nearly parallel sides and a bright strip
+from the windscreen to the radiator. Sports (33): narrow, to row 13, on a prow that flares behind the headlamps, which stand on the wings' noses now.
+**Roofs.** The owner asked for the pressings the sprites draw: a ridge along the middle (28), three square fields in a row (32), a field between two ribs and a
+long one behind it (33). They show with the brightness along the car taken out of the picture; rows and columns were read there.
+**Icon.** The exe and the Android app had the GTA2 3D badge since turn 1180, Linux still the old reG2 logo. `make_icon.py` writes `reg2_256/512/1024.png` too, which
+the window, the AppImage, the tarball, the macOS bundle and the web page take.
+
+## Turn 1213 — The trucks' faces; cheaper grass, poses and model vertices
+
+- **Date:** 2027-01-01
+- **Area:** cars | renderer
+- **Files:** `tools/models/carsmith/{trucks,styles,car}.py`, 21 `assets/models/cars/*.glb`, `port/3D/shader/world_frag_main.glsl`, `port/3D/world3d.cpp`, `port/3D/models3d_draw.cpp`, `port/3D/models3d_lod.inl`, `port/3D/models3d.cpp`, `port/3D/{mesh_order,env_switch}.hpp`, `port/CMakeLists.txt`
+- **Verified:** carcheck 83 cars, 0 flagged; cabincheck 0 flagged; check_shaders all sound; ctest 13 of 13; Box Truck, the player and the lawn looked at in the game
+
+**Problem.** The Box Truck's front was flat: a low bonnet, a small grille, no bumper to speak of. The grass took 12 ms on an integrated Radeon, and nobody had looked at what else the
+frame wasted.
+**Fix.** A raised bonnet, a larger grille and a chrome bumper for the trucks and vans (`FACE`), radiators of their own for 1, 7, 21, 34 and 63, larger grilles for 67 and 68. The
+grass marches fewer steps, in two slabs on HIGH. The poses ask for a third of the sines, the models' triangles are ordered for the vertex cache, OpenGL's model vertices are packed.
+**Measured.** RENDER-PERF.md, turn 1213: grass 11.7 to 7.9 ms (610M), shadows at night on Vulkan 2.78 to 2.23 ms, near shadow on the processor 0.57 to 0.42 ms. No phone was measured.
+
+## Turn 1214 — One way to save, LOAD GAME under GAME, the autosave question in the new menu; car noses, a boot
+
+- **Date:** 2027-01-01
+- **Area:** frontend | cars
+- **Files:** `port/src/{menu,settings,saveany,pause_menu,pause_menu_gta2,day_night}.cpp`, `port/src/menu_{front,modern}.inl`, `port/vr/vr_menu.cpp`, `tools/models/carsmith/{hull,styles}.py`, 67 `assets/models/cars/*.glb`
+- **Verified:** the question answered with the mouse, a save, a load and SAVE AND QUIT in hidden games, both menu styles looked at; carcheck 83 cars and cabincheck 0 flagged; 5, 31, 33 and 36 looked at in the game
+
+**Problem.** The owner: the page YOUR ... AUTOSAVE WILL BE REPLACED did not take the mouse; AUTOSAVE and SAVE ANYWHERE ran side by side; LOAD belongs beside SAVE; some
+cars still had flat noses (Schmidt), and the Sports Limousine's boot hung below its wings.
+**Menus.** The question came up in the original's frontend when it was reached from AREA COMPLETE: `FrontPage` answers for that state now. LOAD GAME is a row of the GAME tab,
+greyed without a save; five tabs are left.
+**Saving.** One row, SAVING: CHURCH ONLY, AUTOSAVE or SAVE ANYWHERE. Older profiles are migrated (RE-G2 with both on: AUTOSAVE). With SAVE ANYWHERE a game keeps to its own slot, and SAVE
+AND QUIT writes that; a new game takes the first empty one.
+**Cars.** `nose_cleft` and wider use of `nose_rake`: the radiator on a prow, the wings' noses ahead of the metal between. The Sports Limousine has a boot lid above its wings.
+
+## Turn 1215 — Fewer calls into the OpenGL driver, for phones
+
+- **Date:** 2027-01-01
+- **Area:** renderer
+- **Files:** `port/3D/{world3d,models3d_draw,frame3d}.cpp`, `port/3D/models3d_lod.inl`, `port/renderer/{gl_funcs,gl_renderer}.cpp`, `port/src/radio_dial.cpp`, `port/CMakeLists.txt`
+- **Verified:** joined and single draws in PHOTO MODE differ no more than two pictures of one setting (leaves and clouds move); ctest 13 of 13; check_shaders all sound. **Not measured:** any ARM device
+
+**Problem.** The owner: what else makes it faster on Android, is anything worked out too often?
+**Fix.** Ranges under one state go in one call, a model's meshes share a vertex array, lamps' covers, finger poses and radio options are kept. The list is in RENDER-PERF.md.
+**Found on the way.** The floor's very first draw failed (GL_INVALID_OPERATION): the cube map's sampler was still on the tile's unit. It left an `OpenGL error 0x0502` line in the log and the floor out of the first frame.
+**Measured.** OpenGL calls a frame 13,288 to 9,692 by day and 14,764 to 8,895 at night; CPU time a frame 2.60 to 2.28 ms and 4.87 to 4.06 ms.
+
+## Turn 1216 — Smaller vertices on Vulkan
+
+- **Date:** 2027-01-02
+- **Area:** renderer
+- **Files:** `port/3D/packed_vertex.hpp`, `port/3D/vk3d.cpp`, `port/3D/vk3d_{rays,trace}.inl`, `port/3D/world3d.cpp`, `port/3D/shader/models.vert.glsl`, `port/3D/vulkan3d/trace_rt.comp.glsl`
+- **Verified:** pictures by day and at night and with PATH TRACING beside turn 1215's; check_shaders all sound
+
+**Problem.** The map's vertices took 36 bytes and a body's 64 on Vulkan; OpenGL's had been packed in turn 1213.
+**Fix.** Normals in four bytes or half floats, joints and weights in bytes: 28 and 44 bytes. The ray tracing's skinning reads them packed.
+**Measured.** The integrated card's time a frame: 7.80 to 7.26 ms, with every post effect 17.22 to 16.75 ms.
+
+## Turn 1217 — Vulkan: the processor no longer waits for its own frame
+
+- **Date:** 2027-01-02
+- **Area:** renderer
+- **Files:** `port/3D/vk3d.{cpp,hpp}`, `port/3D/vk3d_{taa,gather,clouds}.inl`, `port/3D/pass3d.{cpp,hpp}`, `port/3D/frame3d.cpp`
+- **Verified:** old and new order differ no more than two pictures of one setting; 46 random steps in a moving car (places, hours, views, PATH TRACING, post effects) and 62 changes of renderer and render scale without an error. **Not measured:** a fast card
+
+**Problem.** The processor built a frame, sent it and stood still until the card was done, about 0.6 ms in the street.
+**Fix.** What a frame writes exists twice and the frames take turns, each with its own fence and shared picture. The picture shown is the one of the frame before. PATH TRACING, a headset, test
+pictures and a frame after uploads keep the old order, and `REG2_3D_VKAHEAD=0` keeps it everywhere.
+**Measured.** The wait is 0.5 to 0.8 ms shorter. The frame rate of the integrated card is the same: it was busy all the time before, too.
+
+## Turn 1218 — The map's tiles in ASTC on phones
+
+- **Date:** 2027-01-02
+- **Area:** renderer
+- **Files:** `port/3D/texture_astc.{hpp,cpp}`, `port/3D/world3d.cpp`, `port/renderer/gl_funcs.{hpp,cpp}`, `port/tests/test_texture_astc.cpp`, `port/CMakeLists.txt`, `port/cmake3d.cmake`
+- **Verified:** the blocks read back by a second decoder (test_texture_astc) and by Mesa's OpenGL ES in the game, pictures side by side; ctest 14 of 14. **Not measured:** any phone
+
+**Problem.** Every tile of the map lay in memory as raw RGBA8, and a phone's card shares that memory with the processor.
+**Fix.** An encoder of our own packs the art and the relief of the tiles while the level loads. A map that loses too much stays raw, and so do the specular maps. Phones only; `REG2_3D_TEXPACK` switches it.
+**Measured.** 1311 of 1665 maps packed, 33 MB less for a district, 71 ms on eight desktop cores.
+
+## Turn 1219 — Even red lines and centred tabs, a pause that stops the world, the weather in the save
+
+- **Date:** 2027-01-02
+- **Area:** menus, saves, renderer
+- **Files:** `port/src/{menu_shell,menu,pause_menu_gta2,frame_loop,weather,day_night,saves}.cpp`, `port/src/{menu_front,menu_modern}.inl`, `port/renderer/{gl_renderer,gbh_api}.cpp`, `port/3D/{frame3d,pass3d,world3d}.cpp`
+- **Verified:** the red lines measured on the pause menu's pages at 720, 845 and 960 lines; two pictures of a pause; a save put in a coming storm, one without weather and a damaged one loaded; ctest 14 of 14; check_shaders all sound. **Not looked at:** the main menu, which draws its lines with the same code
+
+**Problem.** The owner: some red lines are thicker than others, the pause menu's tabs are off centre, the pause has to stop time and weather, and a save should keep the weather as it keeps the hour.
+**Fix.** A menu's rectangle is laid on whole pixels and a line gets its thickness from its size, not from two rounded edges: 1, 3 and 9 pixels became 3 everywhere at 960 lines. The tabs are centred on the page.
+**The pause.** The clock, the clouds and the rain already stood still. Water, grass, leaves and people's idle movements ran on by the system's clock; they now take the game's (`PortFrameLoop::DrawnWorldSeconds`).
+**The save.** The port's part of a save is version 3: 256 bytes of weather after the hour (`PortWeather::Keep` and `Restore`). It is used when DYNAMIC WEATHER is on in the save and in the game. Older saves load as before, and a damaged weather is left out.
+
+## Turn 1220 — The pause menu with the tabs at the bottom is gone
+
+- **Date:** 2027-01-02
+- **Area:** menus
+- **Files:** `port/src/{menu,pause_menu,pause_menu_gta2,menu_shell}.{cpp,hpp}`, `port/src/menu_modern.inl`, `port/src/title_bar.hpp`, `port/3D/frame3d.cpp`
+- **Verified:** every page of CLASSIC's pause menu, the map by its row and by M, MENU STYLE changed both ways in the open menu, NEW's pages; ctest 14 of 14. **Not tested:** a headset, a network game
+
+**Problem.** The owner: the old pause menu with the tabs at the bottom can go from the code; the original one and the new one stay.
+**Fix.** The 3x2 grid of tabs (turn 303), its centred pages, header and hints are deleted. MENU STYLE CLASSIC has the original port's list in a panel again, which until now only lay unused in the code.
+**Around it.** The 3D picture is drawn under CLASSIC's panel (`PortPauseMenu::CoversGame`; a pause used to skip it always). The selected row's bar stands on its own line. A headset always gets NEW, as its page leads to the tabs.
+
+## Turn 1221 — One red line in the main menu, flatter roofs, movies with more frames and a larger picture
+
+- **Date:** 2027-01-02
+- **Area:** menus, cars, movies, renderer
+- **Files:** `port/src/{menu_front,menu_modern}.inl`, `port/src/{menu_shell,loading,settings}.cpp`, `tools/models/carsmith/styles.py`, `assets/models/cars/*.glb`, `port/compat/src/{movie_flow,movie_play,bink,video_port}.cpp`, `port/renderer/{gl_renderer,vid_system}.cpp`, `port/3D/shader/movie_{between,clean,scale}.glsl`, `tools/audit/movie_check.cpp`
+- **Verified:** the main menu, the pause menu's tabs and the DISPLAY page by pictures; carcheck and cabincheck of all 83 cars, 0 flagged, pixelcheck 0.5 % missing and 0.6 % extra, and a side view before and after; the intro in a hidden window with the option on and off, skipped by a key, and with the pretended headset; ctest 14 of 14; check_shaders all sound, the movie shaders with both headers by the reference compiler. **Not tested:** a phone, a real headset, the sound beside the picture by ear
+
+**The line.** The owner: the main menu has a thicker red stretch in one place. It was a second, brighter rule of 120 units on top of the dark one. It is gone there, in the pages' header and on the loading screen, and so is the bright underline of the pause menu's open tab: its red name and a pale bar behind it show it.
+**The roofs.** The owner: a little flatter. A passenger car's roof keeps 70 % of its arch (`ROOF_ARCH`); beetles and vans stay as they were. The cars' height and plan are the same.
+**The movies.** The owner: can a decoder play the intro scaled up and with more frames, without converting the file? Yes: SMOOTH MOVIES, on by default. The game already holds the next frame while it shows one, so the pictures between are made with no delay, one for every refresh of the screen, and each is cleaned and enlarged on the card.
+**Measured.** 15 frames a second became about 210 in a hidden window; the motion takes 5 ms of a second thread per frame. With every second frame left out, the made ones are 26.8 dB from the real ones, a plain mean 25.7, the held frame 22.9. Drawn titles gain most; the filmed scenes are blurred and blocky in the file, and no filter brings back what is not there.
+**No outro.** The game's data has `intro.bik` only (and the code knows `preintro.bik`); what follows QUIT is the credits page, which the menu draws. Any movie that goes through the decoder gets the same.
+**Also.** The texts r2_814 and r2_815 (CHURCH ONLY, turn 1214) were missing in the seven port languages; added.
+
+## Turn 1222 — Level bonnets, the tank's window beside its gun, and a screen that shows where the gun points
+
+- **Date:** 2027-01-02
+- **Area:** cars, first-person view
+- **Files:** `tools/models/carsmith/{styles,trucks,turret,tubes}.py`, `assets/models/cars/*.glb`, `port/3D/models3d_draw.cpp`, `port/3D/shader/models.frag.glsl`
+- **Verified:** all 83 cars by a side picture, twelve of them from the front too; carcheck and cabincheck of all 83 cars, 0 flagged, pixelcheck 0.5 % missing and 0.6 % extra; the tank in the game from inside at six directions (OpenGL) and two (Vulkan), and from behind: the screen's direction agrees with the board's place in the view and with the minimap; ctest 14 of 14; check_shaders all sound. **Not tested:** a real headset, a phone
+
+**The bonnets.** The owner: they stick up at the front. Many noses stood as high as the foot of the windscreen or higher. Now each falls at least .045 towards the grille (`level_bonnet`); the shells, mouths and scoops came down with it.
+**The tank.** The owner: no glazed cupola, a window in the turret beside the gun. The dome is gone: a flat plate with a hatch, and a window of armoured glass in the turret's front. Inside there is one window, and the walls round it turn with the turret, so it is always before the driver's eyes.
+**The screen.** With no window to the sides nothing told which way the hull points. A green tube left of the window shows the hull from above with its front marked, the gun over it, and the angle in degrees.
+**Found.** The first version showed the gun on the wrong side: the game's angles run to the left. The gun's breech also ran through the wheel's rim; it is higher now.
+
+## Turn 1223 — The tank's driver beside the gun; in a headset its shells are loaded by hand and a lever fires
+
+- **Date:** 2027-01-02
+- **Area:** cars, first-person view, VR
+- **Files:** `tools/models/carsmith/{turret,trucks,core,cabincheck}.py`, `tools/models/propsmith/{weapons,build}.py`, `assets/models/cars/car_{054,081}.glb`, `assets/models/weapons/wpn_{28,29}.glb`, `port/3D/{frame3d.cpp,boarding.inl,models3d.*,models3d_draw.*}`, `port/vr/{vr_play.*,vr_wrist.inl}`, `port/src/settings.cpp`, `port/resources/translations/*_ui.txt`
+- **Verified:** the tank in the game from inside at five directions and through a shot (OpenGL and Vulkan), from behind (Vulkan); with the pretended headset (OpenGL): a shot empties the gun, the empty gun does not fire, a shell taken from the rack goes into the breech, a shell let go falls, the lever fires, the stick turns the room, and the game's gun agrees with it to .003 rad; carcheck and cabincheck of 83 cars, 0 flagged, pixelcheck of 54 and 81; ctest 14 of 14; check_shaders all sound. **Not tested:** a real headset, a phone
+
+**The room.** The owner: the window beside the gun, not over it, the seat and the wheel moved aside. The gun is in the middle now, the driver with his window, wheel and board on its left. Before, the seat stood still in the hull while the window turned; with the seat off the axis that no longer works, so all of the room turns and he with it.
+**The headset.** The owner: shells to load and a lever to fire, if possible. There is a rack on the gun's right, a breech that takes the shell, a red lever, and a case that comes out. The turret goes by the right stick and not by the head, or the walls would run from his hands. With RELOAD at BY BUTTON or AUTO the gun loads itself.
+**Found.** The plate under the window was one polygon with a hollow corner: a dark sliver of it hung in front of the wall. Two pieces now.
+
+## Turn 1224 — The NEW hero after the man of GTA2's film
+
+- **Date:** 2027-01-02
+- **Area:** pedestrians
+- **Files:** `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`, `assets/models/peds/*.glb`, `port/3D/{ped_looks.hpp,frame3d.cpp}`
+- **Verified:** Blender pictures of the head from four sides, the bust and the whole body; the yellow scientist, who wears the same jacket; in the game (OpenGL, a hidden run) from four sides in daylight and in a dark alley, with a weapon in hand.
+
+**The reference.** The owner gave four frames of the film: a long face with a square jaw, straight brows low over narrowed eyes, hollow cheeks, a thin mouth, short tousled dark brown hair with clipped sides, a black jacket with a stand-up collar over a white T-shirt. Until now he was after the man of GTA III, and the jacket after a render with rolled sleeves.
+**The head.** `JAWS[4]`, the last entry of `FACE_TRAITS` and hair cut 10 are new. `hair_mass` has `relief`: how high the locks stand, by place.
+**The jacket.** `standing_collar` takes the place of the turned collar that read as a hood; zipped higher, long sleeves, no watch.
+**Found.** `pedpose.py` drew the bare arm under long sleeves, where the game does not: an elbow came through in the pictures only. The patches of light on faces in a dark alley were there before; they are the lighting's, and are left as they were.
+
+## Turn 1225 — AUTOSAVE and SAVE GAME together again
+
+- **Date:** 2027-01-02
+- **Area:** menus, saves
+- **Files:** `port/src/{settings,menu,pause_menu}.cpp`, `port/src/{settings,saveany}.hpp`, `port/resources/translations/*_ui.txt`
+- **Verified:** four hidden games (OpenGL): a profile with both old switches on, one turn 1214 had put at SAVE ANYWHERE, one at SAVE ANYWHERE by choice, one at CHURCH ONLY; SAVE GAME wrote its slot and SAVE AND QUIT the autosave (the slot at SAVE ANYWHERE). **Not looked at:** LOAD GAME, grey in a game started past the main menu, which fills the list of cities
+
+**Problem.** The owner: only SAVE AND QUIT was left, SAVE GAME had gone; the two systems were to be joined, not one of them removed. Turn 1214 had made them values of one switch, and a profile with both on lost one.
+**Now.** SAVING at AUTOSAVE has both: autosaves, and SAVE GAME into ten slots. SAVE ANYWHERE is SAVE GAME without autosaves, CHURCH ONLY neither. MODERN starts at AUTOSAVE; a MODERN profile that had both gets them back once (`port_saving_1225`).
+
+## Turn 1226 — gait solved from the feet, a boxer's punch, grenades held, smooth bonnets, the intro as it was
+
+- **Date:** 2027-01-02
+- **Area:** peds
+- **Files:** `tools/models/gait.py`, `tools/models/pedpose.py`, `tools/models/pedclips.py`, `port/3D/ped_clips.hpp`, `port/3D/models3d_draw.cpp`, `port/3D/frame3d.cpp`, `tools/models/carsmith/{hull,car,core,styles}.py`, `assets/models/cars/*`, `port/compat/src/bink.cpp`
+- **Verified:** ctest 14/14; check_shaders all sound; carcheck 83 cars 0 flagged; cabincheck 0 flagged; pixelcheck 0.53 % missing, 0.62 % extra; poses of walk, run, punch, grenade and bottle written from the game; intro at 15 frames a second
+
+**Problem.** Feet slid in a run, arms swung only ahead in a walk and stretched behind in a run; the punch was a crooked reach with open hands; fingers did not close round a grenade, which stood in the thigh; bonnets were uneven and their black lines broke off; SMOOTH MOVIES (turn 1221) made the intro worse, and its logo has black to the right and below.
+**Fix.** `gait.py` solves hip, knee and hips' height from a foot that goes back at one speed; new `FreeArm`; `Punch` keys with guard, hips and shoulders in the blow, played as a ring through a smooth curve; grenade and bottle fitted to the hand, `ThrowArm` with a real wind-up, a throw starts at its beginning. Cars: `hood_fair`, `_join`, front line always drawn. SMOOTH MOVIES removed; `bink.cpp` shows only the logo's own 627 x 467 over the window for the first 122 frames of intro.bik (the black is in the file).
+**Measured.** Speed of a planted foot: walk .32–.48 -> .40–.43 cells a cycle, run .31–.55 -> .70–.72 (the ground goes by at 1.0).
+
+## Turn 1227 — Arrow buttons to steer a car on a touch screen
+
+- **Date:** 2027-01-02
+- **Area:** touch controls, menus
+- **Files:** `port/src/touch_controls.cpp`, `port/src/settings.{hpp,cpp}`, `port/resources/translations/*_ui.txt`
+- **Verified:** a desktop build with the touch controls, hidden, 2340 x 1080, scripted fingers: left, right, a slide from one arrow to the other, two fingers, a press above the arrow; the slider as before; both settings in the Polish menu; ctest 14/14; check_shaders all sound. Not run on a phone
+
+**Asked.** A player wanted left and right buttons for driving.
+**Now.** CONTROLS > GENERAL > TOUCH SCREEN has CAR STEERING: SLIDER (default) or BUTTONS. The group is also shown in a desktop test build with the touch controls.
+
+## Turn 1228 — A lower camera behind the tank
+
+- **Date:** 2027-01-02
+- **Area:** camera
+- **Files:** `port/3D/frame3d.cpp`
+- **Verified:** the tank in the 3D view (OpenGL, hidden) at six pitches from the highest look up to the steepest down, and from three other sides: the crosshair is clear of it in all; ctest 14/14; check_shaders all sound. Not tested: a phone, shooting on the move
+
+**The owner.** The tank's camera is too high; lower it, but the tank must not hide the crosshair.
+**Now.** The camera looks over a point 0.84 cells above the road (1.31 before; the turret is 0.54 high), tilts 0.14 down (0.20) and stands a little nearer (2.5 for 2.7). Aimed steeply down it rises, as the gun's end would come under the crosshair; before, it did so at the steepest.
+
+## Turn 1229 — Release 0.4.0
+
+- **Date:** 2027-01-02
+- **Area:** packaging, docs
+- **Files:** `port/version.txt`, `port/src/menu_shell.cpp`, `README.md`, `docs-3d/screenshots/grass.png`
+- **Verified:** see the notes of the release
+
+**Now.** Turns 1192 to 1228 go out as 0.4.0: Linux (AppImage and tar.gz), Windows, Android. Android's versionCode is 400.
+**The picture.** Taken with `REG2_3D_GRASSLAYERS=3`, which is what ULTRA draws: on the integrated card the slow frames turn the blades off by themselves (`PortDeviceTier::Relief`).
+**Found.** The Windows build had been broken since 0.3.0: `menu_shell.cpp` took `xr_session.hpp` before `Draw.hpp`, and with it the short `<windows.h>`, which has no `timeGetTime`. The order is changed. Build Windows too now and then.

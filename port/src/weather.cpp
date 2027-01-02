@@ -455,6 +455,7 @@ void TickWeather(f32 dt, bool on, s32 fixed)
     }
 }
 
+f32 sStreets = -1.0f; // the streets' wetness of the save just loaded, until the first frame takes it
 f32 sFog; // the fog's density now
 f32 sFogLuck = 0.7f; // how much of a fog this day's dawn has: some mornings are nearly clear
 bool sFogNoon; // it has been drawn for the dawn to come
@@ -1421,6 +1422,7 @@ void AdvanceRainFromTopDown(const Camera* pCam)
 void Start()
 {
     sStarted = false;
+    sStreets = -1.0f;
     sSimOn = false;
     sBlending = false;
     sBlendT = 0.0f;
@@ -1446,6 +1448,102 @@ void Start()
     sRng = (static_cast<u32>(reinterpret_cast<uintptr_t>(&sSeedAnchor)) * 2654435761u) ^
                (static_cast<u32>(PortFrameLoop::StepCount()) * 40503u) |
            1u;
+}
+
+namespace
+{
+struct Kept
+{
+    u32 mDynamic; // DYNAMIC WEATHER was on
+    s32 mStage, mToStage;
+    u32 mBlending;
+    f32 mBlendT, mBlendDur, mHold, mClock, mWetClock, mFog, mFogLuck, mStreets;
+    u32 mFogNoon;
+    WeatherVec mNow, mFrom, mTo;
+};
+static_assert(sizeof(Kept) <= kKeptBytes, "the save's part for the weather holds it");
+
+bool Within(f32 v, f32 lo, f32 hi)
+{
+    return v >= lo && v <= hi; // false for a number that is none
+}
+
+bool Sound(const WeatherVec& v)
+{
+    bool sound = Within(v.mSun, 0.0f, 2.0f) && Within(v.mAmbient, 0.0f, 2.0f) && Within(v.mFog3D, 0.0f, 1.0f) &&
+        Within(v.mCloud, 0.0f, 1.0f) && Within(v.mRain, 0.0f, 1.0f) && Within(v.mStorm, 0.0f, 1.0f) &&
+        Within(v.mMist, 0.0f, kMaxDensity) && Within(v.mDawn, 0.0f, kMaxDensity) && Within(v.mFog, 0.0f, kMaxDensity);
+    for (s32 i = 0; i < 3; i++)
+    {
+        sound = sound && Within(v.mTop[i], 0.0f, 2.0f) && Within(v.mHorizon[i], 0.0f, 2.0f);
+    }
+    return sound;
+}
+} // namespace
+
+void Keep(u8* pOut)
+{
+    memset(pOut, 0, kKeptBytes);
+    Kept kept = {};
+    kept.mDynamic = sStarted && sSimOn ? 1 : 0;
+    kept.mStage = sStage;
+    kept.mToStage = sToStage;
+    kept.mBlending = sBlending ? 1 : 0;
+    kept.mBlendT = sBlendT;
+    kept.mBlendDur = sBlendDur;
+    kept.mHold = sHold;
+    kept.mClock = sClock;
+    kept.mWetClock = sWetClock;
+    kept.mFog = sFog;
+    kept.mFogLuck = sFogLuck;
+    kept.mFogNoon = sFogNoon ? 1 : 0;
+#if defined(GTA2_PORT_SDL)
+    kept.mStreets = PortPass3D::WeatherWet();
+#endif
+    kept.mNow = sNow;
+    kept.mFrom = sFrom;
+    kept.mTo = sTo;
+    memcpy(pOut, &kept, sizeof(kept));
+}
+
+void Restore(const u8* pIn)
+{
+    Kept kept;
+    memcpy(&kept, pIn, sizeof(kept));
+    const f32 kDay = 86400.0f;
+    if (kept.mDynamic != 1 || !PortSettings::Weather() || kept.mStage < 0 || kept.mStage >= kStageCount || kept.mToStage < 0 ||
+        kept.mToStage >= kStageCount || kept.mBlending > 1 || kept.mFogNoon > 1 || !Within(kept.mBlendT, 0.0f, kDay) ||
+        !Within(kept.mBlendDur, kept.mBlending ? 0.1f : 0.0f, kDay) || !Within(kept.mHold, -kDay, kDay) ||
+        !Within(kept.mClock, 0.0f, 1.0e7f) || !Within(kept.mWetClock, 0.0f, 1.0e7f) || !Within(kept.mFog, 0.0f, kMaxDensity) ||
+        !Within(kept.mFogLuck, 0.0f, 1.0f) || !Within(kept.mStreets, 0.0f, 1.0f) || !Sound(kept.mNow) || !Sound(kept.mFrom) ||
+        !Sound(kept.mTo))
+    {
+        return;
+    }
+    sStarted = true;
+    sSimOn = true;
+    sStage = kept.mStage;
+    sToStage = kept.mToStage;
+    sBlending = kept.mBlending != 0;
+    sBlendT = kept.mBlendT;
+    sBlendDur = kept.mBlendDur;
+    sHold = kept.mHold;
+    sClock = kept.mClock;
+    sWetClock = kept.mWetClock;
+    sFog = kept.mFog;
+    sFogLuck = kept.mFogLuck;
+    sFogNoon = kept.mFogNoon != 0;
+    sStreets = kept.mStreets;
+    sNow = kept.mNow;
+    sFrom = kept.mFrom;
+    sTo = kept.mTo;
+    sLastRun = PortFrameLoop::WorldSeconds();
+    if (Debug())
+    {
+        fprintf(stderr, "[weather] from the save: %s%s%s, rain %.2f, cloud %.2f, fog %.2f, streets %.2f\n", kStageNames[sStage],
+                sBlending ? " -> " : "", sBlending ? kStageNames[sToStage] : "", static_cast<double>(sNow.mRain),
+                static_cast<double>(sNow.mCloud), static_cast<double>(sFog), static_cast<double>(sStreets));
+    }
 }
 
 void HoldSounds()
@@ -1495,6 +1593,13 @@ f32 Density()
     const s32 fixed = PortSettings::WeatherKind();
     const f32 fog = static_cast<f32>(PortSettings::WeatherFog()) / 100.0f;
     const f64 now = PortFrameLoop::WorldSeconds();
+#if defined(GTA2_PORT_SDL)
+    if (sStreets >= 0.0f)
+    {
+        PortPass3D::SetWeatherWet(sStreets);
+        sStreets = -1.0f;
+    }
+#endif
     if (!sStarted)
     {
         sLastRun = now;

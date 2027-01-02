@@ -227,7 +227,7 @@ shadows, the day and night cycle, twin stick controls, AUTOSAVE, RETRY JOBS and 
 keys, the mouse or a pad (Left and Right, or LB and RB, as the hint under it shows); every setting can
 be changed later. `GTA2_WELCOME=1` shows the screen again.
 
-OPTIONS has five pages: GAME (language, text speed, AUTOSAVE, RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES, blood and BLOOD EFFECTS, lighting and the
+OPTIONS has five pages: GAME (language, text speed, SAVING, RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES, blood and BLOOD EFFECTS, lighting and the
 day and night cycle), GRAPHICS, DISPLAY (full screen, frame rate, zoom, HUD), SOUND and CONTROLS.
 On GAME, BLOOD EFFECTS (`port_blood_effects`, on in ENHANCED, under BLOOD) adds blood the original design document asked for and the game
 never had. A car that kills a ped at speed keeps a little of its blood where it hit; new blood covers the oldest a drop
@@ -247,7 +247,7 @@ do, or what their value does (PRESET, LIGHTING, FRAME LIMIT, CONTROLS, AIM CAMER
 In a game, Escape opens the same menu as a pause menu, with RESUME, RADIO (in a car with a radio: its station by
 name, Left and Right or Enter to change it, as PREVIOUS STATION and NEXT STATION do), MAP (the city, also M in game; see
 [docs/minimap](docs/minimap/README.md#in-the-game)), STATISTICS (the original pause screen's lines),
-MISSION TRANSCRIPT (the last mission messages, newest first), LOAD GAME and QUIT GAME. The hints under the pages show the keys, or once a pad is used its
+MISSION TRANSCRIPT (the last mission messages, newest first), and GAME with SAVE GAME, LOAD GAME and QUIT GAME. The hints under the pages show the keys, or once a pad is used its
 buttons: PlayStation's symbols on a PlayStation pad, otherwise Xbox's pictures with the letters
 printed on the pad (a Nintendo pad's bottom button is B), from SDL's pad type and button labels.
 The bottom right corner shows the player's position in the map's blocks (X, Y and Z, his car's in one).
@@ -256,7 +256,9 @@ Saves are kept per city, in `player/`:
 
 - A church save goes to `plyslotN.svg`, as in the original, and to a copy for its city. It keeps the power-ups (armour,
   the jail card, the timed ones), which the original read back from a save but never wrote.
-- AUTOSAVE (`port_autosave`) saves the city after each job or kill frenzy, once the player is safe, and
+- SAVING (`port_saving`) says what saves beside the churches: nothing (CHURCH ONLY), AUTOSAVE with the
+  pause menu's SAVE GAME (ten slots) beside it, or SAVE ANYWHERE: SAVE GAME without autosaves.
+- AUTOSAVE saves the city after each job or kill frenzy, once the player is safe, and
   as he leaves it through the exit arrow (a few steps back from it). SAVING shows at the top of the
   screen, SAVE FAILED in red if the file could not be written; the game goes on. With it on, the pause
   menu's QUIT GAME offers SAVE AND QUIT, QUIT and CANCEL. SAVE AND QUIT writes the autosave, then quits

@@ -120,7 +120,7 @@ def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     if "ped_tattoo" in name:                    # the Yakuza's: the suit without the Zaibatsu's Z
         return (outfit & (SUIT | ZAIBATSU)) == SUIT
     if "ped_skin_arm" in name:
-        return (outfit & GILET) == 0
+        return (outfit & GILET) == 0 and (outfit & (SHORT_SLEEVES | BARE_ARMS | ROLLED_SLEEVES)) != 0
     if "ped_brow" in name and outfit & LAB:
         return False
     if "ped_sleeve_long" in name:
@@ -332,20 +332,24 @@ def skew_stride(leg):
     return math.sin(leg + 0.22 * math.sin(leg))
 
 
-# The legs' gait, from motion capture: 20 samples over a cycle that starts at the foot's heel strike, in degrees.
-# HIP is the thigh forward, KNEE the fold, PITCH the sole against the road (toe up is positive; 0 is a planted foot),
-# TOE the toes bent up as the heel leaves the ground. First row a walk, second a run. The hips are the measured curve
-# stretched: the game's walk covers the ground of a jog. models3d_draw.cpp kGait holds the same numbers.
+# The legs' gait, solved from the feet by gait.py (which writes these tables and models3d_draw.cpp's): samples over a cycle
+# that starts at the foot's heel strike, in degrees, first row a walk, second a run. hip is the thigh forward, knee the fold,
+# pitch the sole against the road (toe up is positive; 0 is a planted foot), toe the toes bent up as the heel leaves the
+# ground; GAIT_AIR, over half a cycle, how far the hips are over where the lower foot would hold them.
+# gait.py > GAIT
 GAIT = {
-    "hip": ((35, 33, 29, 23, 15, 8, -1, -8, -16, -22, -25, -23, -16, -2, 13, 25, 33, 38, 39, 37),
-            (40, 38, 34, 28, 20, 11, 2, -7, -12, -10, -2, 10, 24, 37, 48, 54, 55, 52, 47, 43)),
-    "knee": ((5, 11, 16, 18, 16, 13, 10, 7, 6, 6, 10, 20, 36, 50, 58, 58, 49, 33, 16, 6),
-             (20, 30, 38, 38, 32, 25, 20, 20, 32, 52, 72, 88, 95, 92, 80, 62, 42, 26, 18, 17)),
-    "pitch": ((22, 10, 1, 0, 0, 0, 0, -1, -4, -11, -22, -38, -54, -58, -50, -36, -20, -4, 10, 20),
-              (4, 0, 0, 0, -4, -14, -30, -48, -66, -74, -76, -72, -62, -50, -36, -22, -10, 0, 6, 7)),
-    "toe": ((0, 0, 0, 0, 0, 0, 0, 1, 4, 11, 22, 32, 28, 10, 0, 0, 0, 0, 0, 0),
-            (0, 0, 0, 0, 4, 14, 26, 32, 18, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
+    "hip": ((37.9, 36.9, 34.1, 30.6, 26.8, 21.6, 15.4, 9.0, 2.1, -5.4, -9.2, -10.5, -12.1, -13.1, -14.4, -17.4, -20.9, -20.6, -16.6, -10.0, -2.1, 6.2, 14.4, 21.7, 27.8, 32.3, 35.5, 37.2, 37.9, 38.0, 38.1, 38.1),
+        (30.0, 31.5, 27.9, 21.0, 14.4, 7.8, 0.5, -7.8, -21.7, -27.6, -23.7, -17.4, -12.1, -6.9, -0.2, 8.5, 18.3, 28.3, 37.5, 45.2, 51.5, 56.3, 59.8, 61.9, 62.7, 62.3, 60.8, 57.8, 53.2, 46.5, 38.4, 31.8)),
+    "knee": ((22.6, 26.1, 27.0, 28.0, 29.5, 27.8, 24.0, 19.7, 14.1, 7.3, 7.8, 13.4, 18.1, 23.3, 27.3, 26.5, 23.6, 28.2, 38.8, 50.8, 59.6, 63.3, 63.2, 60.2, 55.3, 48.8, 40.3, 30.1, 20.0, 13.2, 12.4, 16.9),
+        (21.7, 38.8, 47.3, 49.6, 51.0, 50.3, 46.4, 38.1, 16.3, 13.5, 32.6, 55.4, 72.4, 84.7, 94.1, 101.5, 106.8, 109.6, 109.7, 107.0, 102.0, 95.3, 87.5, 79.0, 70.4, 62.2, 54.8, 47.6, 39.7, 29.8, 19.3, 14.3)),
+    "pitch": ((20.0, 10.6, 2.4, -0.4, 0.0, 0.1, 0.0, 0.0, 0.0, 0.1, -1.4, -4.1, -8.0, -14.3, -22.1, -31.6, -42.0, -50.2, -55.3, -57.3, -55.9, -51.6, -44.8, -36.4, -27.0, -17.3, -8.1, 0.1, 7.1, 13.4, 19.1, 22.5),
+        (3.0, 0.0, 0.0, -0.2, -6.2, -16.1, -28.5, -42.7, -58.0, -70.7, -80.0, -86.6, -90.9, -92.6, -91.5, -87.6, -81.4, -73.4, -64.2, -54.3, -44.1, -34.2, -24.9, -16.7, -9.5, -3.5, 1.3, 4.8, 7.1, 8.1, 7.9, 6.3)),
+    "toe": ((0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.4, 4.1, 8.0, 14.3, 22.2, 31.3, 38.0, 36.1, 27.7, 17.0, 8.3, 3.2, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.2, 6.2, 16.1, 28.5, 38.5, 38.0, 31.1, 18.6, 8.0, 2.4, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
 }
+GAIT_AIR = ((0.0, 0.0, 0.0, 0.0, 0.0001, 0.0001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0001, 0.0002, 0.0, 0.0, 0.0),
+            (0.0, 0.0, 0.0001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0003, 0.0003, 0.0, 0.0, 0.0047, 0.0112, 0.0199, 0.0305, 0.037, 0.0352, 0.0328, 0.0299, 0.0262, 0.0222, 0.0179, 0.0136, 0.0094, 0.0056, 0.0024))
+# gait.py < GAIT
 # The leg in the model's own units (peds.py rest pose): thigh, shin, the ankle over the sole, the heel behind it and
 # the ball of the foot in front.
 THIGH_LEN, SHIN_LEN, ANKLE_H, HEEL_Z, BALL_Z = 0.0921, 0.0881, 0.0266, 0.018, 0.030
@@ -353,12 +357,12 @@ THIGH_LEN, SHIN_LEN, ANKLE_H, HEEL_Z, BALL_Z = 0.0921, 0.0881, 0.0266, 0.018, 0.
 
 def gait(track, leg, run):
     """One leg's curve in radians at `leg` (pi/2 is the heel strike), eased between its samples and from walk to run."""
-    c = ((leg - math.pi / 2.0) / (2.0 * math.pi)) % 1.0 * 20.0
-    i = int(c) % 20
+    c = ((leg - math.pi / 2.0) / (2.0 * math.pi)) % 1.0 * len(GAIT["hip"][0])
+    i = int(c) % len(GAIT["hip"][0])
     t = c - math.floor(c)
     out = []
     for row in GAIT[track]:
-        a, b, d, e = row[i - 1], row[i], row[(i + 1) % 20], row[(i + 2) % 20]
+        a, b, d, e = row[i - 1], row[i], row[(i + 1) % len(row)], row[(i + 2) % len(row)]
         out.append(b + 0.5 * t * (d - a + t * (2.0 * a - 5.0 * b + 4.0 * d - e + t * (3.0 * (b - d) + e - a))))
     return math.radians(out[0] + (out[1] - out[0]) * run)
 
@@ -381,25 +385,35 @@ def pelvis_height(phase, amp, run, stance):
     reach = max(leg_reach(*leg_pose(phase + (0.0 if left else math.pi), amp, run, stance, left)[:3])
                 for left in (True, False))
     c = ((phase - math.pi / 2.0) / math.pi) % 1.0
-    air = 0.012 * run * amp * math.sin(math.pi * (c - 0.76) / 0.24) if c > 0.76 else 0.0
+    n = len(GAIT_AIR[0])
+    i, t = int(c * n) % n, c * n % 1.0
+    walk, fast = (row[i] + (row[(i + 1) % n] - row[i]) * t for row in GAIT_AIR)
+    air = (walk + (fast - walk) * run) * amp
     return reach - (THIGH_LEN + SHIN_LEN + ANKLE_H) + air
 
 
 def free_arm(leg, amp, run, idle, left):
-    """(swing, out, twist, elbow, wrist) of an arm with nothing to hold, over the stride. A walking arm is a pendulum:
-    the forearm follows the upper arm and the hand follows the forearm, each a little later than the joint above it. A
-    running arm is carried bent and driven back rather than forward, the fist crossing in front of the chest. The two
-    arms never swing quite the same twice (`idle` is the clock)."""
+    """(swing, out, twist, elbow, wrist) of an arm with nothing to hold, over the stride. A walking arm is a pendulum hung
+    from the shoulder: as far behind the body as ahead of it, nearly straight behind and folding as it comes forward, the
+    forearm and the hand each a little later than the joint above. A running arm is carried bent at a right angle and
+    driven back from the shoulder. The two arms never swing quite the same twice (`idle` is the clock)."""
     arm = leg + math.pi - 0.16
     s = -skew_stride(leg - 0.16)
     size = amp * (1.0 + 0.10 * math.sin(idle * 0.73 + (0.0 if left else 2.1)))
     forward = 0.5 + 0.5 * math.sin(arm - 0.45)
-    swing = size * ((0.05 + 0.40 * s) * (1.0 - run) + (-0.12 + 0.85 * s) * run)
-    out = 0.047 + amp * (0.040 + 0.045 * run) - size * (0.030 + 0.050 * run) * math.sin(arm - 0.30)
-    twist = amp * (0.10 + 0.22 * forward) * (1.0 - run) + (0.16 + 0.20 * forward) * run * amp
-    elbow = 0.16 + size * ((0.06 + 0.44 * forward) * (1.0 - run) + (0.95 + 0.60 * forward) * run)
-    wrist = size * (0.05 - (0.16 - 0.04 * run) * math.cos(arm - 0.55))
+    swing = size * ((-0.02 + 0.42 * s) * (1.0 - run) + (-0.16 + 0.86 * s) * run)
+    out = 0.047 + amp * (0.030 + 0.055 * run) - size * (0.022 + 0.050 * run) * math.sin(arm - 0.30)
+    twist = amp * ((0.10 + 0.16 * forward) * (1.0 - run) + (0.16 + 0.24 * forward) * run)
+    elbow = 0.16 + size * ((0.02 + 0.36 * forward * forward) * (1.0 - run) + (1.22 + 0.46 * forward) * run)
+    wrist = size * (0.04 - (0.13 - 0.05 * run) * math.cos(arm - 0.55))
     return swing, out, twist, elbow, wrist
+
+
+def throw_arm(joint, t):
+    """The throwing arm at `t` of the throw: 0 the upper arm, 1 the elbow, 2 the wrist (models3d_draw.cpp ThrowArm)."""
+    keys = ((1.423, -1.692, -0.049, 1.255, -0.30), (1.361, -2.434, 0.464, 0.637, -0.10), (-0.644, -0.435, 0.906, 0.777, 0.30))
+    back, over, down = (arm_pose(*k[:3]) if joint == 0 else rot_x(k[2 + joint]) for k in keys)
+    return blend_pose(blend_pose(back, over, smoothstep01(0.06, 0.36, t)), down, smoothstep01(0.34, 0.72, t))
 
 
 def torso_wave(phase, amp, run, loose):
@@ -528,7 +542,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         finger_open = 0.55 * (1.0 - smoke) + 0.16 * smoke
     else:
         # The hand closes loosely in a run.
-        finger_open = 0.55 - 0.33 * run * amp + 0.08 * amp * math.sin(leg + math.pi - 0.9)
+        finger_open = 0.55 - 1.00 * run * amp + 0.08 * amp * math.sin(leg + math.pi - 0.9)
     finger_open = -1.0 if finger_open < -1.0 else (1.0 if finger_open > 1.0 else finger_open)
     # A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     # is how much of that shows (nothing while the legs are carrying him somewhere), and `idle` is the clock.
@@ -591,7 +605,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                 return arm_pose(free_twist, free_out, free_swing)
             bob = 0.04 * amp * math.sin(leg + math.pi)
             if punch >= 0.0:
-                return twist_roll_lean(0.0, 0.18, 0.25 + 1.20 * p_ext + 0.45 * p_wind)
+                return throw_arm(0, punch)
             return twist_roll_lean(0.0, -0.06, 0.22 + 0.10 * attack + bob + rest_step)
         if punch >= 0.0:
             if left:
@@ -636,7 +650,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                     return rot_x(0.70 + 0.15 * p_ext)
                 return rot_x(free_elbow)
             if punch >= 0.0:
-                return rot_x(0.15 + 1.45 * p_wind)
+                return throw_arm(1, punch)
             return rot_x(0.95 + 0.15 * attack + rest * (1.0 - attack) * run_fold * run)
         if punch >= 0.0:
             if left:
@@ -656,7 +670,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
             if left:
                 return rot_x(0.10 - 0.10 * p_ext)
             if throwable > 0.5:
-                return rot_x(0.25 - 0.35 * p_ext + 0.35 * p_wind)
+                return throw_arm(2, punch)
             return rot_x(0.10 + 0.20 * p_ext)
         if weapon > 0.0 and throwable < 0.5 and two_handed > 0.5:
             arm = 1 if left else 0

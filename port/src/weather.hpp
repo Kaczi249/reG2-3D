@@ -24,6 +24,11 @@ namespace PortWeather
 {
 // A level starts: the weather begins afresh.
 void Start();
+// The weather of a save (turn 1219): the sky and where it is going, the fog and how wet the streets are. Restore follows
+// Start; what it does not know leaves the weather afresh. With DYNAMIC WEATHER off the menu's choice stays.
+const u32 kKeptBytes = 256;
+void Keep(u8* pOut);
+void Restore(const u8* pIn);
 // The fog's wisps density at this moment (0 none, 1 .. 3 thick); advances the whole weather simulation to the
 // world's time now (the call both views make once a frame). REG2_3D_FOG=<0..3> fixes it for a measurement.
 f32 Density();

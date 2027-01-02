@@ -55,7 +55,7 @@ static LodStop sLodStop;
 // Where the second level of a car or a prop starts, 0 = never. Read per pass, so the test API's `env` can flip it.
 static float LodReach()
 {
-    const char* pReach = getenv("REG2_3D_LOD");
+    const char* pReach = PORT_ENV("REG2_3D_LOD");
     if (pReach && *pReach && strcmp(pReach, "auto") != 0)
     {
         return static_cast<float>(atof(pReach));
@@ -73,7 +73,7 @@ static float LodReach()
 // How far off a car's windows can still be looked through (REG2_3D_CLEARGLASS, 0 = never).
 static float GlassReach()
 {
-    const char* pReach = getenv("REG2_3D_CLEARGLASS");
+    const char* pReach = PORT_ENV("REG2_3D_CLEARGLASS");
     const float reach = pReach && *pReach ? static_cast<float>(atof(pReach)) : 15.0f;
     return PortDeviceTier::Relief() ? fminf(reach, 2.0f) : reach;
 }
@@ -99,7 +99,7 @@ static int LodLevel(const GpuModel& gpu, const Instance& instance, float reach, 
 // REG2_3D_SHADOWLOD=0: the picture's copy in every map.
 static int ShadowLodLevel(const GpuModel& gpu, int level, bool lamp)
 {
-    const char* pSwitch = getenv("REG2_3D_SHADOWLOD");
+    const char* pSwitch = PORT_ENV("REG2_3D_SHADOWLOD");
     if (gpu.mLods.empty() || !gpu.mLodBody || (pSwitch && *pSwitch == '0'))
     {
         return level;
@@ -141,6 +141,81 @@ static Vertex VertexOf(const PortModels3D::Mesh& mesh, size_t v)
     return vertex;
 }
 
+// Turn 1213: what goes to the card. The floats of Vertex are 64 bytes, and a card that shares its memory with the processor (a
+// laptop's, a phone's) reads every one of them for every shadow map again: 40 bytes carry a body, the same to the eye. The
+// shader sees the same numbers, the card turns them back into floats. A car's paint keeps its dents and tones in the joints
+// and the weights (models.vert.glsl), so a field that does not fit the small form stays as it is.
+struct PackedLayout
+{
+    bool mJoints = true;  // four signed bytes
+    bool mWeights = true; // four 16-bit shares of 1
+    size_t Stride() const
+    {
+        return 28u + (mJoints ? 4u : 16u) + (mWeights ? 8u : 16u);
+    }
+};
+
+static PackedLayout LayoutOf(const std::vector<Vertex>& vertices)
+{
+    PackedLayout layout;
+    for (const Vertex& v : vertices)
+    {
+        for (int k = 0; k < 4; k++)
+        {
+            layout.mJoints = layout.mJoints && v.mJoints[k] >= -1.0f && v.mJoints[k] <= 127.0f && v.mJoints[k] == floorf(v.mJoints[k]);
+            layout.mWeights = layout.mWeights && v.mWeights[k] >= 0.0f && v.mWeights[k] <= 1.0f;
+        }
+    }
+    return layout;
+}
+
+static std::vector<unsigned char> PackVertices(const std::vector<Vertex>& vertices, const PackedLayout& layout)
+{
+    std::vector<unsigned char> bytes(vertices.size() * layout.Stride());
+    unsigned char* p = bytes.data();
+    const auto put = [&p](const void* pData, size_t size) {
+        memcpy(p, pData, size);
+        p += size;
+    };
+    for (const Vertex& v : vertices)
+    {
+        put(v.mPos, sizeof(v.mPos));
+        const float length = sqrtf(v.mNrm[0] * v.mNrm[0] + v.mNrm[1] * v.mNrm[1] + v.mNrm[2] * v.mNrm[2]);
+        const float scale = 32767.0f / fmaxf(length, 1.0f); // (the length is a shade of 0 to 1: models.vert.glsl)
+        const int16_t normal[4] = {static_cast<int16_t>(lroundf(v.mNrm[0] * scale)), static_cast<int16_t>(lroundf(v.mNrm[1] * scale)),
+                                   static_cast<int16_t>(lroundf(v.mNrm[2] * scale)), 0};
+        put(normal, sizeof(normal));
+        put(v.mUv, sizeof(v.mUv));
+        if (layout.mJoints)
+        {
+            int8_t joints[4];
+            for (int k = 0; k < 4; k++)
+            {
+                joints[k] = static_cast<int8_t>(v.mJoints[k]);
+            }
+            put(joints, sizeof(joints));
+        }
+        else
+        {
+            put(v.mJoints, sizeof(v.mJoints));
+        }
+        if (layout.mWeights)
+        {
+            uint16_t weights[4];
+            for (int k = 0; k < 4; k++)
+            {
+                weights[k] = static_cast<uint16_t>(lroundf(v.mWeights[k] * 65535.0f));
+            }
+            put(weights, sizeof(weights));
+        }
+        else
+        {
+            put(v.mWeights, sizeof(v.mWeights));
+        }
+    }
+    return bytes;
+}
+
 static GLuint UploadMesh(const GLFuncs& gl, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices)
 {
     GLuint vao = 0;
@@ -149,16 +224,20 @@ static GLuint UploadMesh(const GLFuncs& gl, const std::vector<Vertex>& vertices,
     GLuint buffers[2] = {0, 0};
     gl.glGenBuffers(2, buffers);
     gl.glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
-    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), &vertices[0],
-                    GL_STATIC_DRAW);
-    static const int kFloats[5] = {3, 3, 2, 4, 4}; // the members of Vertex, in its order
+    const PackedLayout layout = LayoutOf(vertices);
+    const std::vector<unsigned char> bytes = PackVertices(vertices, layout);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytes.size()), bytes.data(), GL_STATIC_DRAW);
     size_t offset = 0;
-    for (GLuint a = 0; a < 5; a++)
-    {
-        gl.glEnableVertexAttribArray(a);
-        gl.glVertexAttribPointer(a, kFloats[a], GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(offset));
-        offset += sizeof(float) * static_cast<size_t>(kFloats[a]);
-    }
+    const auto field = [&](GLuint index, GLint count, GLenum type, GLboolean unit, size_t size) {
+        gl.glEnableVertexAttribArray(index);
+        gl.glVertexAttribPointer(index, count, type, unit, static_cast<GLsizei>(layout.Stride()), reinterpret_cast<const void*>(offset));
+        offset += size;
+    };
+    field(0, 3, GL_FLOAT, GL_FALSE, 12);
+    field(1, 3, GL_SHORT, GL_TRUE, 8);
+    field(2, 2, GL_FLOAT, GL_FALSE, 8);
+    field(3, 4, layout.mJoints ? GL_BYTE : GL_FLOAT, GL_FALSE, layout.mJoints ? 4 : 16);
+    field(4, 4, layout.mWeights ? GL_UNSIGNED_SHORT : GL_FLOAT, layout.mWeights ? GL_TRUE : GL_FALSE, layout.mWeights ? 8 : 16);
     gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
     gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)), &indices[0],
                     GL_STATIC_DRAW);
@@ -361,6 +440,10 @@ static void MakeLods(const PortModels3D::Model& model, LodSource* pOut)
             {
                 continue; // smaller than a grid cell: nothing to see from there
             }
+            if (nameOf(m).find("glass") == std::string::npos)
+            {
+                PortMeshOrder::ForVertexCache(mesh.mIdx, coarse.size()); // turn 1213
+            }
             mesh.mMaterial = meshes[m].mMaterial;
             for (int a = 0; a < 3; a++)
             {
@@ -431,31 +514,92 @@ static void StartLods()
     }
 }
 
-// The mesh's buffers in OpenGL, made before its first draw: the cabin of a car nobody comes near never takes any of the
-// card's memory, and with Vulkan drawing the picture no mesh does.
-static GLuint MeshVao(const GLFuncs& gl, const GpuMesh& range, int model, int code)
+// Turn 1215: one mesh after another out of one pair of buffers, so a body is one bind and the meshes of its shadow one draw.
+// They are made before the first draw of any of them, apart for the two sorts of a model's meshes: the cabin of a car nobody
+// comes near never takes any of the card's memory, and with Vulkan drawing the picture no mesh does. A mesh whose vertices do
+// not fit the small form (LayoutOf) stands apart too. All the fine lists come first, then the far ones: either run on.
+static GLuint MeshVao(const GLFuncs& gl, const std::vector<GpuMesh>& meshes, size_t mesh, int model, int level)
 {
-    if (!range.mVao)
+    if (meshes[mesh].mVao)
     {
-        if (const PortModels3D::Mesh* pMesh = SourceMesh(model, code))
+        return meshes[mesh].mVao;
+    }
+    const auto codeOf = [level](size_t m) { return level < 0 ? static_cast<int>(m) : LodCode(level, m); };
+    const Uint64 start = SDL_GetTicksNS();
+    struct Part
+    {
+        size_t mMesh;
+        const PortModels3D::Mesh* mSource;
+        std::vector<Vertex> mVertices;
+        PackedLayout mLayout;
+    };
+    std::vector<Part> parts;
+    size_t own = 0;
+    for (size_t m = 0; m < meshes.size(); m++)
+    {
+        const PortModels3D::Mesh* pMesh = SourceMesh(model, codeOf(m));
+        if (meshes[m].mVao || !pMesh || meshes[m].mLook.mCabin != meshes[mesh].mLook.mCabin)
         {
-            const Uint64 start = SDL_GetTicksNS();
-            std::vector<Vertex> vertices;
-            vertices.reserve(pMesh->mPos.size() / 3);
-            for (size_t v = 0; v < pMesh->mPos.size() / 3; v++)
+            continue;
+        }
+        Part part = {m, pMesh, {}, {}};
+        part.mVertices.reserve(pMesh->mPos.size() / 3);
+        for (size_t v = 0; v < pMesh->mPos.size() / 3; v++)
+        {
+            part.mVertices.push_back(VertexOf(*pMesh, v));
+        }
+        part.mLayout = LayoutOf(part.mVertices);
+        own = m == mesh ? parts.size() : own;
+        parts.push_back(std::move(part));
+    }
+    if (parts.empty() || parts[own].mMesh != mesh)
+    {
+        return 0;
+    }
+    const PackedLayout layout = parts[own].mLayout;
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    for (int list = 0; list < 2; list++)
+    {
+        uint32_t base = 0;
+        for (const Part& part : parts)
+        {
+            if (part.mLayout.mJoints != layout.mJoints || part.mLayout.mWeights != layout.mWeights)
             {
-                vertices.push_back(VertexOf(*pMesh, v));
+                continue;
             }
-            std::vector<uint32_t> indices(pMesh->mIdx);
-            indices.insert(indices.end(), pMesh->mFarIdx.begin(), pMesh->mFarIdx.end());
-            range.mVao = UploadMesh(gl, vertices, indices);
-            PortModels3D::UploadMeter& meter = PortModels3D::Uploads();
-            meter.mMeshes++;
-            meter.mBytes += static_cast<long long>(vertices.size() * sizeof(Vertex) + indices.size() * sizeof(uint32_t));
-            meter.mMs += static_cast<double>(SDL_GetTicksNS() - start) * 1e-6;
+            const std::vector<uint32_t>& from = list == 0 ? part.mSource->mIdx : part.mSource->mFarIdx;
+            (list == 0 ? meshes[part.mMesh].mFirstIndex : meshes[part.mMesh].mFirstFar) = static_cast<int>(indices.size());
+            for (const uint32_t index : from)
+            {
+                indices.push_back(base + index);
+            }
+            if (list == 0)
+            {
+                vertices.insert(vertices.end(), part.mVertices.begin(), part.mVertices.end());
+            }
+            base += static_cast<uint32_t>(part.mVertices.size());
         }
     }
-    return range.mVao;
+    if (indices.empty())
+    {
+        return 0;
+    }
+    FlushMeshDraws(gl);
+    const GLuint vao = UploadMesh(gl, vertices, indices);
+    sMeshDraws.mBound = vao;
+    PortModels3D::UploadMeter& meter = PortModels3D::Uploads();
+    for (const Part& part : parts)
+    {
+        if (part.mLayout.mJoints == layout.mJoints && part.mLayout.mWeights == layout.mWeights)
+        {
+            meshes[part.mMesh].mVao = vao;
+            meter.mMeshes++;
+        }
+    }
+    meter.mBytes += static_cast<long long>(vertices.size() * layout.Stride() + indices.size() * sizeof(uint32_t));
+    meter.mMs += static_cast<double>(SDL_GetTicksNS() - start) * 1e-6;
+    return vao;
 }
 
 // Hands a built model its copies once the worker has them.

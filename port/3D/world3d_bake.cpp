@@ -48,6 +48,7 @@ bool FaceShadeGroups(float pGroups[8])
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -480,6 +481,97 @@ void ForChangedColumns(Visit visit)
 
 // Those columns as the last bake read them (y * 256 + x), and where it found water.
 std::map<int, unsigned int> sBakedColumns;
+
+// Calls pTexel(0x00RRGGBB) for every pixel of a tile's picture (PalEntry: u16 m565[512], u32 mRgba[2][256], u32 mRaw[256]).
+template <typename F>
+void EachTexel(const STexture* pTile, F pTexel)
+{
+    const u32* pPal = reinterpret_cast<const u32*>(pTile->field_18_pPaltData) + (512 / 2) + 512;
+    for (int y = 0; y < pTile->field_10_height; y++)
+    {
+        const u8* pSrc = pTile->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+        for (int x = 0; x < pTile->field_E_width; x++)
+        {
+            pTexel(pPal[pSrc[x]] & 0xFFFFFFu);
+        }
+    }
+}
+
+// Turn 1211: grass the tile set does not list as `grass_dirt_floor`: bare squares in a lawn that grows blades. The Industrial
+// District lists the lawn of tile 210, the worn grass (202) and the edges of its cobbled paths (192 to 212) as `grass_dirt_wall`;
+// such a tile counts when a twentieth of its picture has the very colours of the map's own grass. Other tiles have no kind or
+// a wrong one, and no measure of the colours tells them from the hazard stripes on a road, so they are named here, for the three tile
+// sets together: lawns beside brick and pink paths, over a rock, worn to the earth. A number means another picture in another
+// set, so the picture has to show some of the lawn's colours as well, and 462 is a metal floor in the Industrial District. The shader still grows blades on the green pixels alone.
+// Returns how many tiles were added.
+constexpr u16 kUnlistedGrass[] = {462, 463, 477, 531, 576, 578, 579, 582, 583, 584, 586, 598, 600, 605, 606, 607};
+
+int AddGrassLikeTiles()
+{
+    const auto texture = [](u32 t) -> const STexture* {
+        const u16 tile = static_cast<u16>(gGtx_0x106C->GetTile(static_cast<u16>(t)));
+        const STexture* pTex = tile ? gTextureCache_15D8->GetTexture(tile) : NULL;
+        return pTex && pTex->field_14_original_pixel_data_ptr && pTex->field_18_pPaltData ? pTex : NULL;
+    };
+    // (GrassGreen in world_frag_main.glsl, half way up its slopes)
+    const auto green = [](u32 c) {
+        const float red = static_cast<float>((c >> 16) & 0xFF), grn = static_cast<float>((c >> 8) & 0xFF), blue = static_cast<float>(c & 0xFF);
+        return grn - 0.5f * (red + blue) > 0.125f * std::max(grn, 10.0f) && grn > 0.965f * red;
+    };
+    std::vector<u32> colours;
+    for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
+    {
+        const STexture* pTex = gGtx_0x106C->mSpec[t] == tile_spec::grass_dirt_floor ? texture(t) : NULL;
+        if (pTex)
+        {
+            EachTexel(pTex, [&](u32 c) {
+                if (green(c))
+                {
+                    colours.push_back(c);
+                }
+            });
+            std::sort(colours.begin(), colours.end());
+            colours.erase(std::unique(colours.begin(), colours.end()), colours.end());
+        }
+    }
+    std::vector<bool> lids(block_face::tile_idx_mask + 1, false);
+    for (s32 cell = 0; cell < 256 * 256 * 8; cell++)
+    {
+        const gmp_block_info* pB = gMap_0x370->GetBlockOrNull(static_cast<u8>(cell & 255), static_cast<u8>((cell >> 8) & 255), static_cast<u8>(cell >> 16));
+        if (pB)
+        {
+            lids[pB->mLid & block_face::tile_idx_mask] = true;
+        }
+    }
+    int added = 0;
+    for (u32 t = 1; t < block_face::tile_idx_mask + 1 && !colours.empty(); t++)
+    {
+        const int kind = gGtx_0x106C->mSpec[t];
+        const bool dirt = kind == tile_spec::grass_dirt_wall;
+        const bool named = kind != tile_spec::grass_dirt_floor && kind != tile_spec::metal_floor &&
+                           std::find(std::begin(kUnlistedGrass), std::end(kUnlistedGrass), t) != std::end(kUnlistedGrass);
+        const STexture* pTex = lids[t] && (dirt || named) ? texture(t) : NULL;
+        if (!pTex)
+        {
+            continue;
+        }
+        int same = 0, all = 0;
+        EachTexel(pTex, [&](u32 c) {
+            same += std::binary_search(colours.begin(), colours.end(), c) ? 1 : 0;
+            all++;
+        });
+        if (same * (dirt ? 20 : 50) >= all)
+        {
+            PortWorld3D::AddGrassTexture(pTex);
+            added++;
+            if (getenv("REG2_3D_GRASSDBG"))
+            {
+                fprintf(stderr, "[grassdbg] tile %u (kind %d) grows grass too: %d of 100 pixels in the colours of the lawn\n", t, kind, same * 100 / std::max(all, 1));
+            }
+        }
+    }
+    return added;
+}
 unsigned char sWaterCells[8 * 256 * 256 / 8];
 
 void NoteBakedColumns()
@@ -1122,6 +1214,7 @@ bool Bake(const std::vector<int>* pAreas, int areaShift, const std::vector<int>*
                 grassTiles++;
             }
         }
+        grassTiles += AddGrassLikeTiles();
         // Where the grass actually is: REG2_3D_GRASSDBG prints the first cells, so the shader can be looked at on
         // real ground instead of hunted for by driving around. Only then: asking every cell of the map against every
         // tile number took half of the whole bake.

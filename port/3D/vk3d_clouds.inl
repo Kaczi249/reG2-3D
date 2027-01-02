@@ -16,7 +16,8 @@ struct CloudPass
     VkPipelineLayout mLayout = VK_NULL_HANDLE;
     VkPipeline mPipeline[2] = {};
     VkDescriptorPool mPool = VK_NULL_HANDLE;
-    VkDescriptorSet mWriteSet = VK_NULL_HANDLE, mReadSet = VK_NULL_HANDLE;
+    VkDescriptorSet mWriteSet[2] = {}, mReadSet = VK_NULL_HANDLE; // the last shot may still be with the card
+    int mNow = 0;                                                   // this shot's write set
     unsigned int mWidth = 0, mHeight = 0;
     bool mFresh = true;
     float mAt[2] = {};
@@ -84,12 +85,12 @@ struct CloudPass
         VkDescriptorSetLayoutCreateInfo readInfo = writeInfo;
         readInfo.bindingCount = 2;
         readInfo.pBindings = read;
-        VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2},
-                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3}};
+        VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4},
+                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
         VkDescriptorPoolCreateInfo poolInfo = {};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = 2;
+        poolInfo.maxSets = 3;
         poolInfo.poolSizeCount = 3;
         poolInfo.pPoolSizes = sizes;
         if (sVk.vkCreateSampler(sDevice, &samplerInfo, nullptr, &mSampler) != VK_SUCCESS ||
@@ -101,12 +102,12 @@ struct CloudPass
             Log("the clouds' layouts failed");
             return false;
         }
-        const VkDescriptorSetLayout layouts[2] = {mWriteLayout, mReadLayout};
-        VkDescriptorSet sets[2] = {};
+        const VkDescriptorSetLayout layouts[3] = {mWriteLayout, mReadLayout, mWriteLayout};
+        VkDescriptorSet sets[3] = {};
         VkDescriptorSetAllocateInfo allocate = {};
         allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         allocate.descriptorPool = mPool;
-        allocate.descriptorSetCount = 2;
+        allocate.descriptorSetCount = 3;
         allocate.pSetLayouts = layouts;
         const VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(SkyPush)};
         VkPipelineLayoutCreateInfo layoutInfo = {};
@@ -121,7 +122,8 @@ struct CloudPass
             Log("the clouds' sets failed");
             return false;
         }
-        mWriteSet = sets[0];
+        mWriteSet[0] = sets[0];
+        mWriteSet[1] = sets[2];
         mReadSet = sets[1];
         const char* names[2] = {"cloud_map.comp", "sky_clouds.comp"};
         for (int i = 0; i < 2; i++)
@@ -148,7 +150,7 @@ struct CloudPass
             }
         }
         VkDescriptorImageInfo images[2];
-        VkWriteDescriptorSet writes[5] = {};
+        VkWriteDescriptorSet writes[8] = {};
         for (int i = 0; i < 2; i++)
         {
             images[i] = {mSampler, mView[i], VK_IMAGE_LAYOUT_GENERAL};
@@ -165,10 +167,15 @@ struct CloudPass
         }
         const VkDescriptorImageInfo depth = {mNearest, sceneDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         writes[4] = writes[3];
-        writes[4].dstSet = mWriteSet;
+        writes[4].dstSet = mWriteSet[0];
         writes[4].dstBinding = 3;
         writes[4].pImageInfo = &depth;
-        sVk.vkUpdateDescriptorSets(sDevice, 5, writes, 0, nullptr);
+        for (int i = 0; i < 3; i++)
+        {
+            writes[5 + i] = writes[2 * i]; // the other write set: the two pictures and the depth
+            writes[5 + i].dstSet = mWriteSet[1];
+        }
+        sVk.vkUpdateDescriptorSets(sDevice, 8, writes, 0, nullptr);
         return true;
     }
 
@@ -220,7 +227,8 @@ struct CloudPass
         const VkDescriptorBufferInfo buffer = {frame, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSet write = {};
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = mWriteSet;
+        mNow = 1 - mNow;
+        write.dstSet = mWriteSet[mNow];
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         write.pBufferInfo = &buffer;
@@ -242,7 +250,7 @@ struct CloudPass
         // The shot before this one may still be reading the picture.
         GatherPass::Barrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-        sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mLayout, 0, 1, &mWriteSet, 0, nullptr);
+        sVk.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mLayout, 0, 1, &mWriteSet[mNow], 0, nullptr);
         sVk.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline[which]);
         if (pSky)
         {

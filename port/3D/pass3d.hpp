@@ -122,6 +122,8 @@ float WeatherFlash();
 // How wet the surfaces are (0..1): the rain soaks the streets quickly and they dry slowly after it stops, so the
 // road glistens through a shower and keeps its sheen for a while (uWet in world_frag_main.glsl).
 float WeatherWet();
+// A loaded game's streets are as wet as they were when it was saved (turn 1219).
+void SetWeatherWet(float wet);
 // A thunder clap that is due now (a strike's sound after its distance delay): true once per clap, with the volume
 // 0..1 and the sample 0..2.
 bool TakeThunder(float* pVolume, int* pVariant);
@@ -338,6 +340,9 @@ void StopVulkan();
 // turns it off): the Vulkan picture of this frame is drawn into the game's target over the GL one, with the same
 // present draw Compose uses. No-op when the frame was not rendered by the Vulkan backend.
 void CompositeVulkanFrame(GLRenderer* pRenderer);
+// Turn 1217: this frame's shot goes to the card first and CompositeVulkanFrame comes after PumpModelShots, with the picture of
+// the frame before. False: the composite comes first, as the shot would change what it reads.
+bool ShotGoesFirst();
 // Turn 306: one renderer at a time. With the per-frame Vulkan path on only the Vulkan
 // backend draws the 3D picture: the GL passes still walk this frame's world, models and sprites to feed the capture
 // the Vulkan shot replays, but nothing is rasterised on GL — no world, no models, no sky, no GL post pass. True from

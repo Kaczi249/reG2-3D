@@ -50,7 +50,6 @@ enum Result
 // reG2-3D (docs-3d/UPSTREAM-3D.md): expose the full-screen pause-tab state to the pause renderer.
 enum PauseTab
 {
-    kLoadTab,
     kBriefTab,
     kMapTab,
     kStatsTab,
@@ -74,7 +73,6 @@ bool PauseTabsActive();
 bool PauseTabBar();
 // The focused page is a tab's direct content (map, statistics, brief): it has no item rows of its own.
 bool PauseTabContent();
-PauseTab ActivePauseTab();
 void SelectPauseTab(PauseTab tab);
 
 // The gamepad gave the last input.
@@ -95,8 +93,12 @@ bool OnStatistics(f32* pTop, f32* pStep);
 // After Open in game: MAP above STATISTICS, the whole city (minimap.hpp), which the pause menu draws and moves.
 void OfferMap();
 bool OnMap();
+// The menu's first page, CLASSIC's list.
+bool OnRoot();
 // After Open in game and OfferMap: straight to the MAP (its key, M).
 void ShowMap();
+// Turn 1214: LOAD GAME's page under the GAME tab; the tab itself with nothing saved.
+void ShowLoad();
 // A text in the pages' font (small: the frontend's smaller one), translated from its English, its top left at a screen
 // position, at that scale; its width on the screen. Needs the frontend's style.
 // reG2-3D (docs-3d/UPSTREAM-3D.md): selected pause tabs use the normal menu's selected-text colour.

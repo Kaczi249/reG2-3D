@@ -45,6 +45,7 @@ const s32 kSafeMargin = 0x4000 * 15 / 100; // 0.15 block in from a cell's edges
 const s32 kNearGroundLevels[5] = {0, 2, 3, 1, 4}; // the cell's own level, then street, up, down, deep
 
 s32 sSlot = 1;
+s32 sOwnSlot; // turn 1214: the slot this game was loaded from or saved into, 0 for none yet
 // Slot line cache (the menu asks every frame; reading a save is expensive).
 struct SlotInfo
 {
@@ -470,6 +471,41 @@ void Start()
     sInfoValid = false;
 }
 
+void Start(const char_type* pSaveName)
+{
+    char_type checkpoint[260];
+    PortSaves::CheckpointName(gGameSession.GetPlySlotIdx(), checkpoint, sizeof(checkpoint));
+    if (pSaveName && !strcmp(pSaveName, checkpoint))
+    {
+        return; // the same game tried again: its slot stays
+    }
+    int profile = 0, slot = 0;
+    const char_type* pName = pSaveName ? strstr(pSaveName, "anyslot") : NULL;
+    sOwnSlot = pName && sscanf(pName, "anyslot%d_%d", &profile, &slot) == 2 && slot >= 1 && slot <= kSlots ? slot : 0;
+}
+
+void PointAtOwnSlot()
+{
+    sInfoValid = false;
+    if (sOwnSlot)
+    {
+        sSlot = sOwnSlot;
+        return;
+    }
+    for (s32 i = 1; i <= kSlots; i++)
+    {
+        char_type name[260];
+        PortSaves::ManualSlotName(gGameSession.GetPlySlotIdx(), i, name, sizeof(name));
+        FILE* pFile = fopen(name, "rb");
+        if (!pFile)
+        {
+            sSlot = i;
+            return;
+        }
+        fclose(pFile);
+    }
+}
+
 bool Enabled()
 {
     return PortSettings::SaveAnywhere() && !IsNetworkGame() && !PortSaves::Replaying() && gGame_0x40 && gScriptManager;
@@ -566,6 +602,7 @@ bool SaveSelected()
         return false;
     }
     const bool ok = PortSaves::SaveManual(gGameSession.GetPlySlotIdx(), sSlot);
+    sOwnSlot = ok ? sSlot : sOwnSlot;
     Log(ok ? "saved" : "failed");
     sInfoValid = false;
     if (ok && gHud_2B00)

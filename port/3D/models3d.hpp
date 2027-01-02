@@ -173,10 +173,16 @@ struct Model
     float mSteeringWheel[3];
     float mSteeringAxis[3]; // of its column, towards the driver
     float mSteeringRadius;
-    // PLAN-VR: the handle a gunner holds in a headset (extras `cockpit.trigger`, the tank), the same axes; mHasTrigger false
-    // without one.
-    float mTrigger[3];
-    bool mHasTrigger;
+    // Turn 1223: a room that turns with the turret and a gun worked by hand in it (carsmith/turret.py, extras `cockpit`), the
+    // same axes. The turret's axis (x, z); the middle of the breech's mouth; the lever that fires, its pin and the middle of its
+    // grip, and its way in radians about the cross axis; the two ends of the rack of shells, at their middle height.
+    bool mGunRoom = false;
+    float mRoomPivot[2];
+    float mBreech[3];
+    float mFirePin[3];
+    float mFireGrip[3];
+    float mFireTurn = 0.0f;
+    float mShells[2][3];
     // The handbrake's lever (extras `cockpit.brake`), the same axes: its pin, the middle of its grip as it lies let go, and
     // how far it is pulled, in radians about the car's cross axis; mBrakeTurn 0 without one.
     float mBrakePin[3];

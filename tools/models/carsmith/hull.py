@@ -221,10 +221,10 @@ class Hull(object):
             pz, proof, pcab = plan
             g0, g1 = zc + st["bow"] + 0.015, zt - st["rbow"] - 0.02
             mid = [(float(q), float(v)) for q, v in zip(pz[::3], pcab[::3]) if g0 + .012 < q < g1 - .012]
-            G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"]), (zc - 0.02, st["hood_wc"]), (g0, float(pcab[0]))] + mid
+            G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"])] + st["hood_rows"] + [(zc - 0.02, st["hood_wc"]), (g0, float(pcab[0]))] + mid
                       + [(g1, float(pcab[-1])), (zt + 0.05, min(st["boot_w"], float(pcab[-1]) * .95)), (b, min(st["boot_wt"], float(pcab[-1]) * .80))])
         else:
-            G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"]), (zc - 0.02, st["hood_wc"]), (zc + st["bow"] + 0.015, cw),
+            G = knots([(a, st["hood_wn"]), (a + 0.04, st["hood_wn"])] + st["hood_rows"] + [(zc - 0.02, st["hood_wc"]), (zc + st["bow"] + 0.015, cw),
                        (0.5 * (zc + zt), cw), (zt - st["rbow"] - 0.02, st["cab_wr"]), (zt + 0.05, st["boot_w"]), (b, st["boot_wt"])])
         if st["cone"]:          # the cabin runs out to a point at the foot of the rear screen, seen from above
             t = np.clip((z - st["cone"][0]) / (zt - st["cone"][0]), 0, 1)
@@ -474,8 +474,16 @@ class Hull(object):
         tr = smoothstep(self.ztl - reach, self.ztl, z)[:, None]
         zz = zz + self.zf(np.abs(x)) * tf - self.zr_(np.abs(x)) * tr
 
+        # Between the bonnet's snout and the wings with the lamps the face stands back (`nose_cleft`): three rounded bodies
+        # side by side, as the sprites shade them, and not one wall with a lamp at either end.
+        foot, xv = st["nose_c"] * self.H, st["nose_cleft_x"] * self.We0
+        cleft = lambda xx, yy: st["nose_cleft"] * np.exp(-((np.abs(xx) - xv) / (.19 * self.We0)) ** 2) * smoothstep(foot, foot + .18 * self.H, yy)
+        rake = lambda yy: st["nose_rake"] * np.maximum(yy - foot, 0)
+        flat = zz[0].copy()
+        zz = zz + (rake(y) + cleft(x, y)) * (1 - smoothstep(0, .28, zz - flat))
+
         def cap(i, sign, D, e, yc, ends, tuck, lean):
-            xs, ys, zs = x[i], y[i], zz[i]
+            xs, ys, zs = x[i], y[i], zz[i] if sign > 0 else flat
             out = []
             yc = yc * self.H
             for a in np.linspace(0, np.pi / 2, nc + 1)[1:]:
@@ -483,14 +491,14 @@ class Hull(object):
                 yy = yc + (ys - yc) * c
                 xx = xs * (1 - tuck * (1 - c))
                 out.append((xx, yy, zs + sign * (D * sn - lean * (yy - yc))))
-            return out
+            return out if sign > 0 else [(a, b, c + rake(b) + cleft(a, b)) for a, b, c in out]
         front = cap(0, -1, st["nose_d"], st["nose_exp"], st["nose_c"], self.zf, st["nose_tuck"], st["nose_lean"])[::-1]
         rear = cap(-1, 1, st["tail_d"], st["tail_exp"], st["tail_c"], self.zr_, st["tail_tuck"], st["tail_lean"])
         X = np.concatenate([[f[0] for f in front], x, [f[0] for f in rear]])
         Y = np.concatenate([[f[1] for f in front], y, [f[1] for f in rear]])
         Z = np.concatenate([[f[2] for f in front], zz, [f[2] for f in rear]])
         half = np.stack([X, Y, Z], -1)
-        if st["fair"]:
+        if st["fair"] or st["hood_fair"]:
             half[..., 1] = self._faired(half, z)
         left = half[:, :-1].copy()
         left[..., 0] *= -1
@@ -532,13 +540,18 @@ class Hull(object):
         bow of the screens fall on different stations: together they left shallow waves of three to six pixels, which
         only show when the light runs over them. The roof is exchanged for the sheet that bends least while it stays
         near the drawn one: waves shorter than about six times `st["fair"]` (cells) go, the arch of the panel stays.
-        The roof rail and the heads of both screens do not move. (Bonnet and boot are eased along the car, see _ease.)"""
+        The roof rail and the heads of both screens do not move. (The boot is eased along the car, see _ease.)"""
         st, nc = self.st, self.nc
         Y = half[..., 1].copy()
         at = lambda q: nc + int(np.argmin(np.abs(z - q)))
         h, r = at(self.zh), at(self.zr)
-        if not st["canvas"] and r - h >= 5:
+        if st["fair"] and not st["canvas"] and r - h >= 5:
             Y[h:r + 1, self.k_edge:] = self._sheet(half[h:r + 1, self.k_edge:], Y[h:r + 1, self.k_edge:], st["fair"])
+        # The bonnet with the valleys beside it, from the crest of one wing to the other (turn 1224): one pressed sheet, without the
+        # dents and the hard folds where the curves of bonnet, valley and wing meet.
+        c = at(self.zc)
+        if st["hood_fair"] and c - nc >= 4:
+            Y[nc:c + 1, self.k_crest:] = self._sheet(half[nc:c + 1, self.k_crest:], Y[nc:c + 1, self.k_crest:], st["hood_fair"])
         return Y
 
     @staticmethod

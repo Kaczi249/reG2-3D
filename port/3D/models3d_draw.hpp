@@ -319,6 +319,9 @@ struct Instance
     float mSteering = 0.0f;
     // How far the handbrake's lever is pulled, 0 let go .. 1 (SetLastBrake).
     float mBrake = 0.0f;
+    // The tank's gun from inside: how far the lever that fires is pulled, 0..1, and whether a round is in it (SetLastGun).
+    float mFire = 0.0f;
+    bool mLoaded = true;
     // What the instruments show: the speed in km/h and how whole the car is, 1 .. 0 (SetLastGauges).
     float mSpeed = 0.0f;
     float mHealth = 1.0f;
@@ -517,6 +520,8 @@ void SetLastRider(int host);
 void SetLastSteering(float angle);
 // And its handbrake's lever pulled by this share of its way, 0..1.
 void SetLastBrake(float pulled);
+// And the gun in its room: the lever's share, and whether it is loaded.
+void SetLastGun(float pulled, bool loaded);
 // What the needles and the picture tubes of the car added last show: km/h, how whole it is (1 .. 0), the km it has gone with
 // the player in it, and how far the tubes have warmed up (Instance::mTubes).
 void SetLastGauges(float speed, float health, float trip, float tubes);
@@ -594,6 +599,8 @@ bool SetOwnBody(const OwnBody& body);
 void SetSteering(int instance, float angle);
 // And the lever of its handbrake.
 void SetBrake(int instance, float pulled);
+// And its gun.
+void SetGun(int instance, float pulled, bool loaded);
 // The instance added last is the first-person view's own body (Instance::mNoHead).
 void SetLastNoHead();
 void SetLastEyeTilt(float pitch);

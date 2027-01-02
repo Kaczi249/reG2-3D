@@ -1,5 +1,6 @@
 #include "gl_renderer.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D pass this renderer hands its function table and target to
+#include "frame_loop.hpp"
 #include "../3D/pass3d.hpp"
 #include "../3D/scene_shader.hpp"
 #include "../3D/frame3d.hpp"
@@ -10,6 +11,7 @@
 #include "reg2_shaders_text.hpp"
 #include <algorithm>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -593,12 +595,10 @@ const char* kAoBakeFS =
 // scene program: the same block the 3D pass uploads, so the top-down view lights with the same numbers.
 PortPass3D::LightUniforms sSceneCore[8];
 
-// Seconds since the start, the clock SceneWater's waves run on (the 3D world's uTime reads the same).
+// The clock SceneWater's waves run on (the 3D world's uTime reads the same): the game's, which stands in the pause.
 f32 WaterClockSeconds()
 {
-    timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<f32>(ts.tv_sec) + static_cast<f32>(ts.tv_nsec) * 1e-9f;
+    return PortFrameLoop::DrawnWorldSeconds();
 }
 const s32 kMaxBatchVerts = 6 * 4096;
 const s32 kMaxLights = 256;
@@ -1233,6 +1233,18 @@ void GLRenderer::SetDesignSize(s32 width, s32 height)
     mDesignW = width > 0 && height > 0 ? width : 0;
     mDesignH = mDesignW ? height : 0;
     mStateValid = false;
+}
+
+void GLRenderer::UiGrid(f32* pShiftX, f32* pShiftY, f32* pScaleX, f32* pScaleY) const
+{
+    // As ApplyState sets the scene program's uScale and uOffset for a draw that is not RS_PIXEL_EXACT.
+    const bool design = mDesignW > 0 && mDesignH > 0;
+    const bool stretched = design && !mDesignPage;
+    const f32 half = mTargetsSamples ? 0.5f : 0.0f;
+    *pShiftX = (design && mDesignPage ? static_cast<f32>(mLogicalW - mDesignW) * 0.5f : 0.0f) + mOffsetX - half;
+    *pShiftY = mOffsetY - half;
+    *pScaleX = static_cast<f32>(mTargetW) / static_cast<f32>(stretched ? mDesignW : mLogicalW);
+    *pScaleY = static_cast<f32>(mTargetH) / static_cast<f32>(stretched ? mDesignH : mLogicalH);
 }
 
 // reG2-3D: the design in its own pixels, centred in the frame, or stretched over it (port_FrontendStretch).
@@ -2273,7 +2285,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform1i(sp.mAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
         gl.glUniform3f(sp.mAoGrid, (f32)mAoGrid[0], (f32)mAoGrid[1], (f32)mAoGrid[2]);
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-        // The water's clock (SceneWater's waves): the same seconds-since-start the 3D view's world uses.
+        // The water's clock (SceneWater's waves): the one the 3D view's world uses.
         gl.glUniform1f(sp.mTime, WaterClockSeconds());
     }
     if (!fresh && state == sp.mState)
@@ -2455,7 +2467,9 @@ void GLRenderer::Flush()
         mEpoch++;
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    gl.glBufferData(GL_ARRAY_BUFFER, mBatch.size() * sizeof(RVertex), &mBatch[0], GL_STREAM_DRAW);
+    // reG2-3D (turn 1215): new storage, then the vertices: in one call the driver's own thread has to run dry first (Mesa)
+    gl.glBufferData(GL_ARRAY_BUFFER, mBatch.size() * sizeof(RVertex), NULL, GL_STREAM_DRAW);
+    gl.glBufferSubData(GL_ARRAY_BUFFER, 0, mBatch.size() * sizeof(RVertex), &mBatch[0]);
     s32 appliedClip = -1;
     for (const BatchDraw& d : mDraws)
     {

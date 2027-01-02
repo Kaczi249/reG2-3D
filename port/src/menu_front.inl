@@ -60,6 +60,12 @@ s32 sFrontRowCount;
 // do next.
 bool FrontResultsOf(const Frontend* pFrontend)
 {
+    // Turn 1214: under the autosave question the page is the question's (FrontDialog). The next area after AREA COMPLETE asks
+    // it from here, and it was drawn as the old menu's, without rows for the mouse.
+    if (pFrontend->mState == FrontendState::Delete_Player_Dialog_4)
+    {
+        return false;
+    }
     const u16 page = pFrontend->mCurrentPageIdx;
     return page == MENUPAGE_DEAD || page == MENUPAGE_AREA_COMPLETE || page == MENUPAGE_BONUS_AREA || page == MENUPAGE_RESULTS_PLAYER_QUIT;
 }
@@ -67,6 +73,10 @@ bool FrontResultsOf(const Frontend* pFrontend)
 // reG2-3D (turn 1014): the pages a finished game ends on (GAME COMPLETE, NICE TRY): a line of text and MAIN MENU.
 bool FrontEndOf(const Frontend* pFrontend)
 {
+    if (pFrontend->mState == FrontendState::Delete_Player_Dialog_4) // turn 1214: see FrontResultsOf
+    {
+        return false;
+    }
     const u16 page = pFrontend->mCurrentPageIdx;
     return page == MENUPAGE_GAME_COMPLETE || page == MENUPAGE_NICE_TRY;
 }
@@ -79,14 +89,13 @@ bool FrontPageOf(const Frontend* pFrontend)
     }
     const u16 page = pFrontend->mCurrentPageIdx;
     return page == MENUPAGE_START_MENU || page == MENUPAGE_PLAY || page == MENUPAGE_VIEW_HIGH_SCORE || FrontResultsOf(pFrontend) ||
-           FrontEndOf(pFrontend);
+           FrontEndOf(pFrontend) || pFrontend->mState == FrontendState::Delete_Player_Dialog_4;
 }
 
-// The red rule across the column, bright over its first stretch (as the shell's header).
+// The red rule across the column, one shade and one thickness from end to end.
 void FrontRule(f32 y)
 {
-    PortMenuShell::Fill(FrontLeft(), y, FrontRight(), y + 1.5f, PortMenuShell::kDarkRed);
-    PortMenuShell::Fill(FrontLeft(), y, FrontLeft() + 120.0f, y + 1.5f, PortMenuShell::kRed);
+    PortMenuShell::Rule(FrontLeft(), FrontRight(), y, PortMenuShell::kDarkRed);
 }
 
 void FrontFooterRule()
@@ -101,8 +110,7 @@ void FrontHeader(const wchar_t* pTitle)
 {
     const f32 left = PortMenuShell::FrameLeft() + PortMenuShell::kMargin;
     const f32 right = PortMenuShell::FrameRight() - PortMenuShell::kMargin;
-    PortMenuShell::Fill(left, PortMenuShell::kHeaderRuleY, right, PortMenuShell::kHeaderRuleY + 1.5f, PortMenuShell::kDarkRed);
-    PortMenuShell::Fill(left, PortMenuShell::kHeaderRuleY, left + 120.0f, PortMenuShell::kHeaderRuleY + 1.5f, PortMenuShell::kRed);
+    PortMenuShell::Rule(left, right, PortMenuShell::kHeaderRuleY, PortMenuShell::kDarkRed);
     // A long title is drawn smaller, to end before the Rockstar logo (30 wide on the right margin).
     const f32 room = right - 44.0f - left;
     const f32 width = static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(pTitle), gFrontendTitleFont));

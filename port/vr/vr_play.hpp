@@ -15,6 +15,12 @@ struct Motion;
 
 namespace PortVRPlay
 {
+// A lever in the cabin: its pin, the middle of its grip let go and pulled, and the turn between the two in radians (0: there is none).
+struct Lever
+{
+    float mPin[3] = {}, mGrip[3] = {}, mPulled[3] = {};
+    float mTurn = 0.0f;
+};
 // The cabin the player drives in, in the level: where the steering wheel is this frame (AddRider in frame3d.cpp).
 struct Cabin
 {
@@ -26,12 +32,12 @@ struct Cabin
     float mLeft[3] = {}; // the car's left
     float mRadius = 0.0f;
     float mSeatSide = 1.0f; // 1 a seat on the car's left, -1 on its right
-    float mTrigger[3] = {}; // the gunner's handle (the tank)
-    bool mHasTrigger = false;
-    // The handbrake's lever: its pin, the middle of its grip let go and pulled, and the turn between the two in radians
-    // (0 in a vehicle without one).
-    float mBrakePin[3] = {}, mBrakeGrip[3] = {}, mBrakePulled[3] = {};
-    float mBrakeTurn = 0.0f;
+    Lever mBrake; // the handbrake
+    // The tank's room, which turns with its turret: the lever that fires, the middle of the breech's mouth (the gun points ahead),
+    // and the two ends of the rack of shells.
+    bool mGunRoom = false;
+    Lever mFire;
+    float mBreech[3] = {}, mShells[2][3] = {};
     float mCar[3] = {}; // the car's own place
     // What the hands touch in there, null in a vehicle without a cabin: the model's own measure (x the car's left, y up, z to
     // the back) with its up and its back in the level, its scale, and a place before the seat that is free in it.
@@ -62,6 +68,7 @@ struct Scene
     float mDt = 0.0f;
     int mView = kViewEyes;
     bool mInCar = false;
+    bool mGunRoom = false;   // in the tank: the right stick turns the turret, and the room with it
     bool mBoarding = false;  // the game walks him into a car or out of it
     bool mSitting = false;   // that far that he climbs in
     bool mDown = false;      // he lies on the ground
@@ -170,6 +177,8 @@ enum Hint
     kHintEject,   // the one in the gun is empty
     kHintWait,    // the change runs by itself
     kHintThrow,   // how a grenade is thrown
+    kHintShell,   // the tank's gun is empty: take a shell from the rack
+    kHintBreech,  // it is in the hand: bring it to the breech
 };
 struct GunState
 {

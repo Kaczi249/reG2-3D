@@ -235,8 +235,20 @@ bool sAtRadio, sRadioHeld, sAtBrake, sBrake;
 float sBrakeFrom;
 BrakeLever sLever;       // the handbrake's lever, where the vehicle has one
 float sLeverEase[2];     // 0 the hand is free .. 1 it is on the grip
-bool sAtGun;             // the right hand has the gunner's handle: its trigger fires
-float sGunEase;
+// The tank's gun, worked by hand (InGunRoom).
+BrakeLever sFire;        // the lever on its breech
+float sFireEase[2];
+bool sAtGun;             // the right hand has that lever: its trigger fires too
+bool sLoaded = true;     // a round is in the breech
+int sShellHand = -1;     // the hand that has a round from the rack
+float sShellGuide;       // how far that one is drawn into line with the breech
+struct Tossed            // a round let go, or the empty case: in the player's own space, which goes with the room
+{
+    int mModel = -1;
+    Vec mAt, mSpeed, mTop, mAhead;
+    float mAge = 0.0f;
+};
+Tossed sTossed;
 Vec sThrow;              // the way the hand last flew (a network game, where the game itself throws)
 float sThrowAge = 1.0f;
 Throwing sThrowing;      // the right hand's swing
@@ -1102,7 +1114,7 @@ void Dashboard(const Vec at[2], const Vec& right)
     const float in = hand ? 1.0f : -1.0f;
     const Controller& c = sRig.mHand[hand];
     const float beside = at[hand].x * in;
-    const bool radio = c.mOn && !sSteer.Held(hand) && !sAtBrake && sLever.Hand() != hand && beside > 0.27f && beside < 0.60f && at[hand].y > -0.20f &&
+    const bool radio = c.mOn && !sSteer.Held(hand) && !sAtBrake && !sCabin.mGunRoom && sLever.Hand() != hand && beside > 0.27f && beside < 0.60f && at[hand].y > -0.20f &&
                        at[hand].y < 0.16f && at[hand].z > -0.20f && at[hand].z < 0.07f;
     if (radio && !sAtRadio && !sGrip[hand])
     {
@@ -1118,11 +1130,11 @@ void Dashboard(const Vec at[2], const Vec& right)
     sRadioHeld = sRadioHeld && sGrip[hand];
     const Vec fromHead = Sub(c.mGrip.mAt, sRig.mHead.mAt);
     const float side = Dot(fromHead, right) * in;
-    if (sCabin.mBrakeTurn > 0.0f)
+    if (sCabin.mBrake.mTurn > 0.0f)
     {
         return;
     }
-    if (sGripNew[hand] && !radio && !sSteer.Held(hand) && !(hand == 1 && sAtGun) && side > 0.10f && side < 0.48f && fromHead.y < -0.40f && fromHead.y > -0.95f)
+    if (sGripNew[hand] && !radio && !sSteer.Held(hand) && side > 0.10f && side < 0.48f && fromHead.y < -0.40f && fromHead.y > -0.95f)
     {
         sAtBrake = true;
         sBrakeFrom = c.mGrip.mAt.y;
@@ -1138,17 +1150,23 @@ void Dashboard(const Vec at[2], const Vec& right)
     sBrake = brake;
 }
 
-// The handbrake's lever: a hand closed at its grip has it, and pulls it up. The hand lies on it from the driver's side.
-void PullLever(const Scene& scene, const Vec& right, PortModels3DDraw::OwnBody* pBody)
+// A hand that works something in the cabin already.
+bool HandBusy(int hand)
 {
-    if (sCabin.mBrakeTurn <= 0.0f || !sCabin.mDriver)
+    return sSteer.Held(hand) || sLever.Hand() == hand || sFire.Hand() == hand || sShellHand == hand;
+}
+
+// A lever, the handbrake's or the one that fires the tank's gun: a hand closed at its grip has it, and pulls it up. The hand lies on it from the driver's side.
+void PullLever(const Scene& scene, const Vec& right, const Lever& place, BrakeLever* pLever, float ease[2], PortModels3DDraw::OwnBody* pBody)
+{
+    if (place.mTurn <= 0.0f || !sCabin.mDriver)
     {
-        sLever.Reset();
-        sLeverEase[0] = sLeverEase[1] = 0.0f;
+        pLever->Reset();
+        ease[0] = ease[1] = 0.0f;
         return;
     }
-    const Vec pin = FromLevel(Of(sCabin.mBrakePin));
-    const Vec rest = Sub(FromLevel(Of(sCabin.mBrakeGrip)), pin), end = Sub(FromLevel(Of(sCabin.mBrakePulled)), pin);
+    const Vec pin = FromLevel(Of(place.mPin));
+    const Vec rest = Sub(FromLevel(Of(place.mGrip)), pin), end = Sub(FromLevel(Of(place.mPulled)), pin);
     const float length = Length(rest);
     const Vec along = Unit(rest), pull = Unit(Sub(end, Scale(along, Dot(end, along)))), across = CrossOf(along, pull);
     Vec at[2];
@@ -1157,39 +1175,34 @@ void PullLever(const Scene& scene, const Vec& right, PortModels3DDraw::OwnBody* 
     {
         const Vec off = Sub(sRig.mHand[hand].mGrip.mAt, pin);
         at[hand] = {Dot(off, along), Dot(off, pull), Dot(off, across)};
-        squeeze[hand] = sGripNew[hand] && !sSteer.Held(hand) && !(hand == 1 && sAtGun) && !sAtDoor;
+        squeeze[hand] = sGripNew[hand] && !HandBusy(hand) && !sAtDoor;
         hold[hand] = sRig.mHand[hand].mOn && sGrip[hand];
     }
-    const int notch = sLever.Notch();
-    const bool was = sLever.On();
-    const bool took = sLever.Update(at, squeeze, hold, length, sCabin.mBrakeTurn, scene.mDt);
-    const int by = sLever.Hand();
+    const int notch = pLever->Notch();
+    const bool was = pLever->On();
+    const bool took = pLever->Update(at, squeeze, hold, length, place.mTurn, scene.mDt);
+    const int by = pLever->Hand();
     if (by >= 0 && took)
     {
         Buzz(by, 0.4f, 0.04f);
     }
-    else if (by >= 0 && sLever.On() != was)
+    else if (by >= 0 && pLever->On() != was)
     {
         Buzz(by, 0.6f, 0.05f);
     }
-    else if (by >= 0 && sLever.Notch() > notch)
+    else if (by >= 0 && pLever->Notch() > notch)
     {
         Buzz(by, 0.3f, 0.015f); // the ratchet
     }
-    sBrake = sLever.On();
-    if (by >= 0 || sLever.Pulled() > 0.0f)
-    {
-        PortModels3DDraw::SetBrake(sCabin.mHost, sLever.Pulled());
-    }
-    const float turned = sLever.Pulled() * sCabin.mBrakeTurn;
+    const float turned = pLever->Pulled() * place.mTurn;
     const Vec bar = Add(Scale(along, cosf(turned)), Scale(pull, sinf(turned)));
     const Vec top = Sub(Scale(pull, cosf(turned)), Scale(along, sinf(turned)));
     const float seat = sCabin.mSeatSide > 0.0f ? 1.0f : -1.0f; // the driver on the left reaches to his right
     for (int hand = 0; hand < 2; hand++)
     {
-        sLeverEase[hand] += ((by == hand ? 1.0f : 0.0f) - sLeverEase[hand]) * (1.0f - expf(-scene.mDt / 0.05f));
+        ease[hand] += ((by == hand ? 1.0f : 0.0f) - ease[hand]) * (1.0f - expf(-scene.mDt / 0.05f));
         PortModels3DDraw::OwnHand& own = pBody->mHand[hand];
-        if (sLeverEase[hand] < 0.01f || !own.mOn)
+        if (ease[hand] < 0.01f || !own.mOn)
         {
             continue;
         }
@@ -1199,13 +1212,151 @@ void PullLever(const Scene& scene, const Vec& right, PortModels3DDraw::OwnBody* 
         Copy(to, PlaceInLevel(Add(pin, Scale(bar, length))));
         for (int i = 0; i < 3; i++)
         {
-            own.mAt[i] += (to[i] - own.mAt[i]) * sLeverEase[hand];
+            own.mAt[i] += (to[i] - own.mAt[i]) * ease[hand];
         }
         Copy(to, WayInLevel(Unit(Sub(Scale(right, over * 0.80f), Scale(top, 0.60f)))));
-        LerpWay(own.mFingers, to, sLeverEase[hand]);
+        LerpWay(own.mFingers, to, ease[hand]);
         Copy(to, WayInLevel(bar));
-        LerpWay(own.mThumb, to, sLeverEase[hand]);
-        own.mRim = sLeverEase[hand];
+        LerpWay(own.mThumb, to, ease[hand]);
+        own.mRim = ease[hand];
+    }
+}
+
+// The tank's gun by hand (VR RELOAD: BY HAND): a round is taken from the rack beside the gun and brought to the breech, which draws
+// it in; the lever on the breech fires, and the empty case comes out. With the other settings it loads itself, as the game has it.
+const int kShellModel = 28, kCaseModel = 29; // tools/models/propsmith/weapons.py, tank_shell
+const float kShellHalf = 0.05f / kCellsPerMetre; // from the fist round its middle to its point
+bool LoadsByHand()
+{
+    return sInCar && sCabin.mGunRoom && sCabin.mDriver && sCabinAge <= 2 && Reload() == kReloadManual;
+}
+
+void Toss(int model, const Vec& at, const Vec& speed, const Vec& top, const Vec& ahead)
+{
+    sTossed = Tossed();
+    sTossed.mModel = model;
+    sTossed.mAt = at;
+    sTossed.mSpeed = speed;
+    sTossed.mTop = top;
+    sTossed.mAhead = ahead;
+}
+
+void WorkGun(const Scene& scene, const Vec& right, PortModels3DDraw::OwnBody* pBody)
+{
+    if (!sCabin.mGunRoom || !sCabin.mDriver)
+    {
+        sShellHand = -1;
+        sTossed.mModel = -1;
+        sLoaded = true;
+        sAtGun = false;
+        sFire.Reset();
+        return;
+    }
+    PullLever(scene, right, sCabin.mFire, &sFire, sFireEase, pBody);
+    sAtGun = sFire.Hand() == 1;
+    const bool byHand = LoadsByHand();
+    const Vec breech = FromLevel(Of(sCabin.mBreech)), back = Unit(WayBack(sCabin.mBack)), up = Unit(WayBack(sCabin.mTop)), ahead = Scale(back, -1.0f);
+    if (!byHand)
+    {
+        sShellHand = -1;
+        sLoaded = true;
+    }
+    const Vec first = FromLevel(Of(sCabin.mShells[0])), rack = Sub(FromLevel(Of(sCabin.mShells[1])), first);
+    for (int hand = 0; byHand && sShellHand < 0 && hand < 2; hand++)
+    {
+        const Vec off = Sub(sRig.mHand[hand].mGrip.mAt, first);
+        const float along = fmaxf(0.0f, fminf(1.0f, Dot(off, rack) / fmaxf(Dot(rack, rack), 1e-6f)));
+        if (sRig.mHand[hand].mOn && sGripNew[hand] && !HandBusy(hand) && Length(Sub(off, Scale(rack, along))) < 0.15f)
+        {
+            sShellHand = hand;
+            sShellGuide = 0.0f;
+            Buzz(hand, 0.6f, 0.06f);
+            if (sDbg)
+            {
+                fprintf(stderr, "[vr] the %s hand takes a shell\n", hand ? "right" : "left");
+            }
+        }
+    }
+    if (sShellHand >= 0)
+    {
+        const int hand = sShellHand;
+        const Controller& c = sRig.mHand[hand];
+        PortModels3DDraw::OwnHand& own = pBody->mHand[hand];
+        Vec fingers, thumb;
+        HandWays(c, &fingers, &thumb);
+        // Near the breech it lies down in line with the bore, whichever way the fist is turned.
+        const Vec off = Sub(c.mGrip.mAt, breech);
+        const float out = Dot(off, back), side = Length(Sub(off, Scale(back, out)));
+        const float away = side + fmaxf(0.0f, out - kShellHalf - 0.06f);
+        const float guide = sLoaded ? 0.0f : fmaxf(0.0f, fminf(1.0f, (0.30f - away) / 0.16f));
+        sShellGuide += (guide - sShellGuide) * (1.0f - expf(-scene.mDt / 0.05f));
+        if (!c.mOn || !sGrip[hand])
+        {
+            Toss(kShellModel, c.mGrip.mAt, c.mSpeed, thumb, fingers);
+            sShellHand = -1;
+        }
+        else if (!sLoaded && side < 0.12f && out < kShellHalf - 0.05f)
+        {
+            sLoaded = true;
+            sShellHand = -1;
+            Buzz(0, 0.6f, 0.05f);
+            Buzz(1, 0.9f, 0.09f);
+            if (sDbg)
+            {
+                fprintf(stderr, "[vr] the gun is loaded\n");
+            }
+        }
+        else if (own.mOn)
+        {
+            float to[3];
+            Copy(to, PlaceInLevel(Add(breech, Scale(back, fmaxf(out, 0.02f)))));
+            for (int i = 0; i < 3; i++)
+            {
+                own.mAt[i] += (to[i] - own.mAt[i]) * sShellGuide;
+            }
+            Copy(to, WayInLevel(ahead));
+            LerpWay(own.mThumb, to, sShellGuide);
+            Copy(to, WayInLevel(Unit(Sub(hand ? Scale(right, -1.0f) : right, Scale(up, 0.4f)))));
+            LerpWay(own.mFingers, to, sShellGuide);
+            own.mHolds = kShellModel;
+        }
+    }
+    if (sTossed.mModel >= 0)
+    {
+        sTossed.mAge += scene.mDt;
+        sTossed.mSpeed.y -= 9.8f * scene.mDt;
+        sTossed.mAt = Add(sTossed.mAt, Scale(sTossed.mSpeed, scene.mDt));
+        if (sTossed.mAge > 0.55f)
+        {
+            sTossed.mModel = -1; // on the floor, out of sight
+        }
+        else
+        {
+            pBody->mLoose = sTossed.mModel;
+            Copy(pBody->mLooseAt, PlaceInLevel(sTossed.mAt));
+            Copy(pBody->mLooseAhead, WayInLevel(sTossed.mAhead));
+            Copy(pBody->mLooseTop, WayInLevel(sTossed.mTop));
+        }
+    }
+    if (byHand)
+    {
+        PortModels3DDraw::SetGun(sCabin.mHost, sFire.Pulled(), sLoaded);
+    }
+}
+
+// The gun has fired: the case comes out of the breech backwards.
+void GunWentOff()
+{
+    if (!LoadsByHand())
+    {
+        return;
+    }
+    sLoaded = false;
+    const Vec back = Unit(WayBack(sCabin.mBack)), up = Unit(WayBack(sCabin.mTop));
+    Toss(kCaseModel, Add(FromLevel(Of(sCabin.mBreech)), Scale(back, kShellHalf)), Add(Scale(back, 1.3f), Scale(up, 0.5f)), Scale(back, -1.0f), up);
+    if (sDbg)
+    {
+        fprintf(stderr, "[vr] the gun has fired: it is empty\n");
     }
 }
 
@@ -1235,7 +1386,16 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     const Vec axis = Unit(WayBack(sCabin.mAxis)), up = Unit(WayBack(sCabin.mUp));
     const Vec right = Scale(Unit(WayBack(sCabin.mLeft)), -1.0f);
     const float radius = sCabin.mRadius / kCellsPerMetre;
-    PullLever(scene, right, pBody);
+    PullLever(scene, right, sCabin.mBrake, &sLever, sLeverEase, pBody);
+    if (sCabin.mBrake.mTurn > 0.0f)
+    {
+        sBrake = sLever.On();
+        if (sLever.Hand() >= 0 || sLever.Pulled() > 0.0f)
+        {
+            PortModels3DDraw::SetBrake(sCabin.mHost, sLever.Pulled());
+        }
+    }
+    WorkGun(scene, right, pBody);
     Vec at[2], still[2];
     bool hold[2];
     StillWheel(hub, axis, up, right, scene.mDt);
@@ -1244,12 +1404,17 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     {
         sTold = 0.0f;
         printf("[vr] steer angle %.3f share %.3f out %.3f wheels %.3f, by the wheel %d, modern %d\n", sSteer.Angle(), sSteer.Steer(), sFeel.Now(), sWheels, sWheelDrive, PortDriving::Modern());
-        const Vec gun = FromLevel(Of(sCabin.mTrigger));
-        printf("[vr] wheel at %.3f %.3f %.3f axis %.2f %.2f %.2f radius %.3f held %d %d ease %.2f %.2f on %d, trigger %d at %.3f %.3f %.3f held %d\n", hub.x, hub.y, hub.z, axis.x,
-               axis.y, axis.z, radius, sSteer.Held(0), sSteer.Held(1), sRimEase[0], sRimEase[1], pBody->mHand[1].mOn, sCabin.mHasTrigger, gun.x, gun.y, gun.z, sAtGun);
-        const Vec grip = FromLevel(Of(sCabin.mBrakeGrip)), end = FromLevel(Of(sCabin.mBrakePulled));
+        printf("[vr] wheel at %.3f %.3f %.3f axis %.2f %.2f %.2f radius %.3f held %d %d ease %.2f %.2f on %d\n", hub.x, hub.y, hub.z, axis.x,
+               axis.y, axis.z, radius, sSteer.Held(0), sSteer.Held(1), sRimEase[0], sRimEase[1], pBody->mHand[1].mOn);
+        if (sCabin.mGunRoom)
+        {
+            const Vec breech = FromLevel(Of(sCabin.mBreech)), shell = FromLevel(Of(sCabin.mShells[0])), fire = FromLevel(Of(sCabin.mFire.mGrip)), shot = FromLevel(Of(sCabin.mFire.mPulled));
+            printf("[vr] breech at %.3f %.3f %.3f shells %.3f %.3f %.3f lever %.3f %.3f %.3f pulled %.3f %.3f %.3f share %.2f loaded %d shell in hand %d\n", breech.x, breech.y, breech.z, shell.x, shell.y, shell.z,
+                   fire.x, fire.y, fire.z, shot.x, shot.y, shot.z, sFire.Pulled(), sLoaded, sShellHand);
+        }
+        const Vec grip = FromLevel(Of(sCabin.mBrake.mGrip)), end = FromLevel(Of(sCabin.mBrake.mPulled));
         printf("[vr] brake at %.3f %.3f %.3f pulled %.3f %.3f %.3f turn %.2f hand %d share %.2f on %d\n", grip.x, grip.y, grip.z, end.x, end.y, end.z,
-               sCabin.mBrakeTurn, sLever.Hand(), sLever.Pulled(), sBrake);
+               sCabin.mBrake.mTurn, sLever.Hand(), sLever.Pulled(), sBrake);
         fflush(stdout);
     }
     for (int hand = 0; hand < 2; hand++)
@@ -1258,35 +1423,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
         at[hand] = {Dot(off, right), Dot(off, up), Dot(off, axis)};
         const Vec from = Sub(sRig.mHand[hand].mGrip.mAt, sStill.mHub);
         still[hand] = {Dot(from, sStill.mRight), Dot(from, sStill.mUp), Dot(from, sStill.mAxis)};
-        hold[hand] = sRig.mHand[hand].mOn && sGrip[hand] && sCabin.mDriver && PortSettings::VrSteer() == 0 && !(sAtBrake && hand == (sCabin.mSeatSide > 0.0f ? 1 : 0)) && sLever.Hand() != hand && !(hand == 1 && sAtGun);
-    }
-    // The gunner's handle: the right hand takes it, and the trigger fires in place of the gas.
-    const Vec trigger = FromLevel(Of(sCabin.mTrigger));
-    if (sCabin.mHasTrigger && sCabin.mDriver && sGripNew[1] && !sSteer.Held(1) && !sAtBrake && sLever.Hand() != 1 &&
-        Length(Sub(sRig.mHand[1].mGrip.mAt, trigger)) < 0.13f)
-    {
-        sAtGun = true;
-        Buzz(1, 0.45f, 0.04f);
-    }
-    sAtGun = sAtGun && sGrip[1];
-    hold[1] = hold[1] && !sAtGun;
-    sGunEase += ((sAtGun ? 1.0f : 0.0f) - sGunEase) * (1.0f - expf(-scene.mDt / 0.05f));
-    if (sGunEase > 0.01f && pBody->mHand[1].mOn)
-    {
-        PortModels3DDraw::OwnHand& own = pBody->mHand[1];
-        float to[3];
-        Copy(to, PlaceInLevel(trigger));
-        for (int i = 0; i < 3; i++)
-        {
-            own.mAt[i] += (to[i] - own.mAt[i]) * sGunEase;
-        }
-        // A fist round an upright stick: the fingers ahead and round it from the right, the thumb over the button.
-        Copy(to, WayInLevel(Unit({right.z - 0.25f * right.x, 0.0f, -right.x - 0.25f * right.z})));
-        LerpWay(own.mFingers, to, sGunEase);
-        Copy(to, WayInLevel({0.0f, 1.0f, 0.0f}));
-        LerpWay(own.mThumb, to, sGunEase);
-        own.mRim = sGunEase;
-        own.mRimThick = 0.0058f; // turret.py: a pistol grip, twice as thick as a steering wheel
+        hold[hand] = sRig.mHand[hand].mOn && sGrip[hand] && sCabin.mDriver && PortSettings::VrSteer() == 0 && !(sAtBrake && hand == (sCabin.mSeatSide > 0.0f ? 1 : 0)) && sLever.Hand() != hand && sFire.Hand() != hand && sShellHand != hand;
     }
     const float before = sSteer.Angle();
     const bool had[2] = {sSteer.Held(0), sSteer.Held(1)};
@@ -1309,7 +1446,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
             Buzz(hand, 0.45f, 0.04f);
         }
         // A hand laid on the middle of the wheel sounds the horn.
-        sHorn = sHorn || (sCabin.mDriver && sRig.mHand[hand].mOn && !sGrip[hand] && fabsf(at[hand].z) < 0.07f &&
+        sHorn = sHorn || (sCabin.mDriver && !HandBusy(hand) && sRig.mHand[hand].mOn && !sGrip[hand] && fabsf(at[hand].z) < 0.07f &&
                           at[hand].x * at[hand].x + at[hand].y * at[hand].y < radius * radius * 0.30f);
         sRimEase[hand] += ((sSteer.Held(hand) ? 1.0f : 0.0f) - sRimEase[hand]) * (1.0f - expf(-scene.mDt / 0.05f));
         PortModels3DDraw::OwnHand& own = pBody->mHand[hand];
@@ -1356,7 +1493,7 @@ void InCabin(const Scene& scene, PortModels3DDraw::OwnBody* pBody)
     const float beside = Dot(fromHead, right) * out;
     const float rim = sqrtf(at[side].x * at[side].x + at[side].y * at[side].y) - radius;
     const bool offRim = !sCabin.mDriver || rim > 0.11f || fabsf(at[side].z) > 0.16f;
-    const bool busy = sSteer.Held(side) || (side == 1 && sAtGun) || sLever.Hand() == side || InMenu();
+    const bool busy = HandBusy(side) || InMenu();
     const bool atDoor = sRig.mHand[side].mOn && !busy && offRim && beside > (sAtDoor ? 0.24f : 0.27f) && fromHead.y < -0.15f && fromHead.y > -0.75f;
     if (atDoor && sGripNew[side])
     {
@@ -1593,6 +1730,11 @@ void LetGo()
     sRimEase[0] = sRimEase[1] = 0.0f;
     sLever.Reset();
     sLeverEase[0] = sLeverEase[1] = 0.0f;
+    sFire.Reset();
+    sFireEase[0] = sFireEase[1] = 0.0f;
+    sShellHand = -1;
+    sTossed.mModel = -1;
+    sLoaded = true;
     sAtDoor = sHorn = sTwoHands = sAtRadio = sRadioHeld = sAtBrake = sBrake = sAtGun = false;
     sShownOk[0] = sShownOk[1] = sGrab[0] = sGrab[1] = sHaveWas = false;
     sTouch[0] = sTouch[1] = kFree;
@@ -1829,6 +1971,14 @@ float BeginFrame(const Scene& scene)
             ReadHands(&sRig);
         }
     }
+    if (scene.mGunRoom && !InMenu() && !PieOpen())
+    {
+        // The turret, and the room in it. Always evenly, whatever TURNING says: a gun laid by steps of 30 degrees hits nothing.
+        const float x = sRig.mHand[1].mStick[0];
+        const float by = sTurn.Update(fabsf(x) > fabsf(sRig.mHand[1].mStick[1]) ? x * fabsf(x) : 0.0f, 0, scene.mDt, 1.2f);
+        turning = by != 0.0f;
+        turn += by;
+    }
     memcpy(sWasAt, scene.mAt, sizeof(sWasAt));
     sHaveWas = !scene.mInCar;
     PlacePie(scene.mDt);
@@ -1966,7 +2116,7 @@ Vec StoppedInside(const Scene& scene, int hand, const Vec& fingers)
         printf("[vr] cabin %s at %.3f %.3f %.3f off %.3f m in it %.4f %.4f\n", hand ? "right" : "left", at.x, at.y, at.z, off / kCellsPerMetre,
                cage.Depth(at, balls[0].mRadius, nullptr), cage.Depth(Add(at, balls[1].mOff), balls[1].mRadius, nullptr));
     }
-    const bool busy = sSteer.Held(hand) || sLever.Hand() == hand || (hand == 1 && sAtGun) || InMenu();
+    const bool busy = HandBusy(hand) || InMenu();
     const bool touch = !busy && off > (sInsideTouch[hand] ? 0.0008f : 0.0024f);
     if (touch && !sInsideTouch[hand])
     {
@@ -2696,6 +2846,14 @@ bool PlaceHands(const Scene& scene, PortPass3D::Camera* pAim, PortPass3D::Camera
         const Vec way = IsThrown(weapon) && !HandThrows(weapon) && sThrowAge < 0.30f ? sThrow : aim[1];
         along3d(1, way, pAim);
     }
+    if (scene.mGunRoom && sCabinAge <= 2 && pAim)
+    {
+        // The tank's gun points ahead in its room, wherever he looks.
+        pAim->mEye = Of(sCabin.mBreech);
+        pAim->mRight = {-sCabin.mLeft[0], -sCabin.mLeft[1], -sCabin.mLeft[2]};
+        pAim->mUp = Of(sCabin.mTop);
+        pAim->mFwd = {-sCabin.mBack[0], -sCabin.mBack[1], -sCabin.mBack[2]};
+    }
     if (!pair || !body.mHand[0].mOn || !pLeft)
     {
         return false;
@@ -2908,6 +3066,13 @@ float SteerFrom()
 
 namespace
 {
+// The weapon ATTACK fires in a vehicle.
+int GunInUse()
+{
+    const Player* p = Local();
+    return p ? p->mCurrWeaponIdx : -1;
+}
+
 bool Held(int control)
 {
     const Controller& left = sRig.mHand[0];
@@ -2916,7 +3081,7 @@ bool Held(int control)
     // down behind him is a weapon too, as it is from the eyes.
     const bool outside = sView != kViewEyes;
     const bool upDown = sView != kViewAbove && fabsf(right.mStick[1]) > 0.85f && fabsf(right.mStick[0]) < 0.35f && !PieOpen();
-    const bool sideways = !outside && fabsf(right.mStick[0]) > 0.7f && fabsf(right.mStick[1]) < 0.5f && !PieOpen();
+    const bool sideways = !outside && !(sInCar && sCabin.mGunRoom && sCabinAge <= 2) && fabsf(right.mStick[0]) > 0.7f && fabsf(right.mStick[1]) < 0.5f && !PieOpen();
     if (outside && !PieOpen() && (control == kPrevWeapon || control == kNextWeapon) && sGrip[control == kNextWeapon ? 1 : 0])
     {
         return true;
@@ -2934,7 +3099,7 @@ bool Held(int control)
             case kRight:
                 return Steering() < -SteerFrom();
             case kAttack:
-                return right.mPrimary || (sAtGun && right.mInput.mTrigger > 0.30f);
+                return (right.mPrimary || sFire.On() || (sAtGun && right.mInput.mTrigger > 0.30f)) && (sLoaded || GunInUse() != weapon_type::tank_main_gun);
             case kHandbrakeJump:
                 return right.mSecondary || sBrake;
             case kPrevWeapon:
@@ -3140,6 +3305,10 @@ static void FeelCarGun(const Player* p, bool attack)
     {
         const bool water = weapon == weapon_type::fire_truck_gun || weapon == weapon_type::fire_truck_flamethrower;
         const bool heavy = weapon == weapon_type::tank_main_gun;
+        if (heavy && ammo < sAmmo)
+        {
+            GunWentOff();
+        }
         if (ammo < sAmmo || (water && attack))
         {
             Buzz(0, heavy ? 1.0f : (water ? 0.2f : 0.5f), heavy ? 0.18f : 0.04f);
@@ -3697,6 +3866,11 @@ GunState Gun()
     Player* p = Local();
     if (!p)
     {
+        return gun;
+    }
+    if (LoadsByHand() && !sLoaded && GunInUse() == weapon_type::tank_main_gun && p->mWeapons[weapon_type::tank_main_gun])
+    {
+        gun.mHint = sShellHand >= 0 ? kHintBreech : kHintShell;
         return gun;
     }
     gun.mWeapon = WeaponInHand(p);

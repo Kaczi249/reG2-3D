@@ -549,6 +549,8 @@ def add(car):
     if st.get("roof_panel"):        # half width, rows, height
         w, a, b, up = st["roof_panel"]
         roof_panel(car, w * cx, z(a), z(b), up)
+    for w, a, b, up in st.get("roof_fields", ()):
+        roof_panel(car, w * cx, z(a), z(b), up, r=.009)
     if st.get("roof_lamps"):        # column, row
         x, a = st["roof_lamps"]
         roof_lamps(car, x * cx, z(a), st["roof_panel"][3] if st.get("roof_panel") else 0)

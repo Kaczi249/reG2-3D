@@ -79,7 +79,72 @@ on the pavement. Before is `aefc0c5f5`. People and cars differ from run to run, 
   about 1.3 ms. The frame period in the street 25.2 to 23.5 ms; at mid, with much sky, within the noise. RX 9070 XT: about 0.1 ms less.
 
 Not done: temporal reuse of the gather, PATH TRACING at half size,
-vertex packing, texture compression, the quality upgrades (softer shadows by distance, another tone curve).
+vertex packing for Vulkan and for the world, texture compression, the quality upgrades (softer shadows by distance, another tone curve).
+
+## Done in turns 1216 to 1218: smaller vertices, no wait for the card, packed tiles
+
+Measured on the integrated Radeon (610M class), HIGH, a street by day, unless a line says otherwise.
+
+- Vertices on Vulkan (1216, `packed_vertex.hpp`): the map's 36 to 28 bytes, a body's 64 to 44. The card's time 7.80 to 7.26 ms a frame, with every post effect 17.22 to 16.75 ms.
+  The ray tracing and its skinning read the packed ones.
+- The wait (1217): what the processor writes for a frame exists twice (`ShotLane`, `vk3d.cpp`), and the frames take turns. The next one is built and submitted before the last is waited for,
+  each has its own fence, pools and shared picture. OpenGL puts the picture of the frame before on the screen, so the 3D view is one frame later.
+  The processor's wait is 0.5 to 0.8 ms shorter (6.00 to 5.17 ms with the post effects). **The frame rate there did not change:** that card is busy all the time. A card with time to spare was not measured.
+- The old order stays for PATH TRACING, a headset, test pictures, the read-back path and a frame after uploads. `REG2_3D_VKAHEAD=0` brings it back everywhere.
+- Tiles (1218, `texture_astc.cpp`): on a phone the map's art and relief are packed into ASTC 4x4 while the level loads, 8.6 KB a map instead of 34.1: 33 MB less for a district.
+  A map that comes out below 36 dB PSNR stays as it was: 1311 of 1665 pass. The specular maps are never packed, their alpha carries codes. It takes 71 ms on eight desktop cores; a phone was not measured.
+- A desktop keeps its tiles as they are: reading a quarter of the texels made the world pass 2 % faster (4.20 to 4.11 ms), the frame 1 %, which does not pay for the loss. `REG2_3D_TEXPACK=1` packs them on OpenGL ES for a test.
+
+## Done in turn 1215: fewer calls into the driver, for processors like a phone's
+
+On a phone every OpenGL call is paid for on the game's own core. A street on HIGH made 13,288 of them a frame by day and 14,764 at night; now 9,692 and 8,895.
+
+| what | before | after |
+| --- | --- | --- |
+| map draws a frame, all passes (day) | 1865 | 316 |
+| model draws by day / at night | 924 / 2356 | 727 / 548 (GL_EXT_multi_draw_arrays) |
+| vertex array binds by day / at night | 974 / 2453 | 172 / 270 |
+| CPU time a frame, all threads, no driver thread: day | 2.60 ms | 2.28 ms |
+| the same at night | 4.87 ms | 4.06 ms |
+
+Measured on a Ryzen 9 9950X3D with its integrated Radeon, `mesa_glthread=false` (a phone has no such thread). **No ARM device was measured.**
+
+- `DrawRun` (world3d.cpp) and `DrawMesh`/`FlushMeshDraws` (models3d_draw.cpp) keep the ranges under one state and send them in one call; without the extension
+  they are drawn one by one. `REG2_3D_NOMERGE=1` does that on purpose.
+- The meshes of one model and detail level share one vertex array (`MeshVao`), the cabin apart.
+- The map's three textures are bound there and back: two unit switches a tile, not four.
+- The map's vertex is 24 bytes, not 36 (`PackedVertex`): less to read from shared memory; no gain in ms on the Radeon.
+- `CoverOver` keeps its answers two seconds and looks in four places: lamps that shared a place were worked out every frame (0.25 ms at night).
+- Poses: finger poses kept, the joints' walk ends with the last joint needed. The sprite cards' and particles' buffers are orphaned, not waited for.
+- Android's RelWithDebInfo builds with -O3, not -O2.
+- Left out: threads for the poses (about 0.1 ms to share, and waking a thread costs as much) and ADPF hints (nothing to measure them on).
+
+## Done in turn 1213: the grass, the poses on the processor, the order and the size of the models' vertices
+
+Radeon 610M, HIGH, render scale 0.75, 1706×960, medians in milliseconds. "lawn" is (67.5, 25.5), "street" (113.5, 127.5), "bridge" (120.5, 140.5) at hour 22.
+
+| what | scene | before | after |
+|---|---|---|---|
+| grass alone, OpenGL (world pass with it less without) | lawn | 11.7 | 7.9 |
+| grass alone, Vulkan (world and sky) | lawn | 11.8 | 7.9 |
+| poses: near shadow pass, processor, Vulkan | street | 0.57 | 0.42 |
+| poses: models pass, processor, OpenGL | street | 0.80 | 0.68 |
+| vertices packed: near shadow + lamp shadows, OpenGL | bridge | 1.66 | 1.43 |
+| triangles ordered: the same passes, OpenGL | bridge | 1.43 | 1.28 |
+| triangles ordered: shadows, Vulkan | bridge | 2.78 | 2.23 |
+| triangles ordered: models, Vulkan | bridge | 0.62 | 0.53 |
+
+- Grass: nearly all of it is the march, the discard and the overdraw are free. The ray starts at the tips of its tuft and takes as many steps as it crosses blades,
+  8 at most (14 before); from about two cells on it looks at one blade instead of four; HIGH draws two slabs (three before), ULTRA three. In the street it costs 0.3 ms.
+- Poses: some 50 bodies are posed a frame. Calls of sine and cosine fell from 66 000 to 20 000 a frame: what all joints share is worked out once (`JointPoseValues`),
+  the trunk once for both sides, and `-fno-math-errno` makes one call of a sine and a cosine. `MatMultiply` uses the compiler's vectors (SSE, NEON).
+- Switches asked for in loops go through `PORT_ENV` (`env_switch.hpp`): `getenv` ran 847 times a frame, now 212.
+- Vertices: OpenGL's model vertex is 40 bytes for a body instead of 64 (`PackVertices`, `models3d_lod.inl`). Vulkan keeps the floats: its ray tracing skins from them.
+- Triangles: `mesh_order.hpp` orders every model's list for the card's vertex cache when it is loaded (a body's file from 1.15 to 0.71 vertices a triangle, 0.58 at best; 320 000 triangles take 6 to 10 ms).
+  `REG2_3D_MESHORDER=0` keeps the file's order.
+- Left to the processor: the skinning itself has long been the card's. What remains is posing (branches, solvers for the arms) and the recording of draws, which a card does not do better.
+- No ARM device was measured. What was changed for them: fewer calls and NEON in the poses, smaller vertices and fewer vertex runs. The phones' grass is unchanged (ULTRA only).
+- The processor's wait for the card on Vulkan (0.6 ms in the street) went in turn 1217.
 
 ## How it was measured
 
@@ -310,19 +375,18 @@ loses detail.
 
 - Instrument the Vulkan-only frame (no GL composite) to separate real pass time from cross-API wait; the stamp
   placement around `mPostPipeline` when POST is off is likely measuring the wait.
-- `CompositeVulkanFrame` waits with `vkQueueWaitIdle`; use a fence or external semaphore (GL has
-  `GL_EXT_semaphore_fd`) so the CPU never blocks on the whole queue, and check the linear shared image's copy
+- (Done in turn 1217: a fence per frame, two frames that take turns.) Check the linear shared image's copy
   (14.7 MB × 2 at 2560×1440) against a compressed/tiled path.
 - Until this is closed, the automatic choice on integrated GPUs must stay OpenGL (turn 1089's measurement already
   picked OpenGL HIGH at scale 0.75; turn 1118 caps integrated GPUs at HIGH).
 
 ### P2 — vertex and texture bandwidth (mobile heat/battery, integrated memory)
 
-- World vertex is 36 B (`VulkanVertex`: 3+3+2 floats + shade) and the model vertex is 64 B (pos, normal, uv,
+- (Done: OpenGL in turn 1213, Vulkan in 1216, 28 B and 44 B.) World vertex was 36 B (`VulkanVertex`: 3+3+2 floats + shade) and the model vertex 64 B (pos, normal, uv,
   `vec4` joints, `vec4` weights). Packing: octahedral normal (2×i16 or 4 B), UV as 2×u16 (4 B), joints and weights
   as 4×u8 each (8 B) → model ~28–32 B; world ~20–24 B (shade folded into a byte attribute). Halves vertex fetch in
   the colour pass and every shadow pass, on all GPUs.
-- Textures are uploaded as raw RGBA8 (`assets/models` is 183 MB on disk). BC7 on desktop and ETC2/ASTC on Android
+- (The map's tiles on a phone: done in turn 1218. Open: the models' textures.) Textures are uploaded as raw RGBA8 (`assets/models` is 183 MB on disk). BC7 on desktop and ETC2/ASTC on Android
   cut VRAM and bandwidth 4–6×; the phone battery/heat issue is #63. The car sheets are resampled at run time, so
   compress the stored texture and keep the upscaled runtime sheet as it is.
 
@@ -355,3 +419,15 @@ to Vulkan. Do not start here.
 Every step is checked the same way: hidden run at 2560×1440, `REG2_3D_PROF=2 REG2_3D_PROFFRAMES=120`
 (+`REG2_3D_VKGPU=1`), fixed-camera screenshots compared with PIL (mean and % > 8), day hour 12 and night hour 22,
 OpenGL and Vulkan, RX 9070 XT and 610M (`DRI_PRIME=1`).
+
+## 0.3.0 beside turn 1226
+
+Release builds, integrated Radeon, HIGH, render scale 0.75, free camera, other work on the machine at times. Milliseconds between two frames, the quieter of two runs, 0.3.0 and then turn 1226:
+
+| place | OpenGL | Vulkan |
+| --- | --- | --- |
+| street by day | 15.3, 15.6 | 16.4, 17.1 |
+| street at night | not comparable (the card: 25.5, 24.9) | 29.1, 29.2 |
+| bridge at night | 13.9, 13.4 | 14.0, 14.0 |
+
+The card's time for shadows on Vulkan fell by 16 to 24 %, for the world and the sky it grew by 4 to 7 %. The frame rate of that card is the same.

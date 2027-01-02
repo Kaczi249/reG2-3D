@@ -699,6 +699,43 @@ vec3 Crt(vec2 uv, vec3 tone, float power)
     dim *= smoothstep(0.004, 0.020, arrow);
     ink += 1.15 * CrtFill(arrow);
   }
+  else if (page == 11)
+  {
+    // The tank's own: the hull from above, its front up, and where the gun points over it. uPaint.x is the turret's turn
+    // against the hull in degrees, to the right.
+    vec2 q = p - vec2(0.5, 0.53);
+    float turn = speed * 0.01745329252;
+    vec2 to = vec2(sin(turn), -cos(turn)), side = vec2(-to.y, to.x);
+    vec2 g = vec2(dot(q, side), dot(q, to)); // in the turret's own axes: to its right, ahead
+    for (int k = 0; k < 12; k++)
+    {
+      float a = float(k) * 0.52359877560;
+      vec2 ray = vec2(sin(a), -cos(a));
+      dim += CrtLine(q, ray * (k % 3 == 0 ? 0.415 : 0.435), ray * 0.455, 0.004) * 1.3;
+    }
+    // The tracks with their links, and the hull between them.
+    float track = CrtFill(max(abs(abs(q.x) - 0.165) - 0.045, abs(q.y) - 0.30));
+    dim += track * (fract(q.y * 18.0) < 0.55 ? 1.9 : 0.9);
+    float hull = max(abs(q.x) - 0.115, abs(q.y) - 0.275);
+    ink += CrtFill(abs(hull) - 0.007) * 0.75;
+    // Its front: a broad arrowhead.
+    vec2 nose = q + vec2(0.0, 0.225);
+    ink += CrtFill(max(abs(nose.x) - 0.065 - 0.9 * nose.y, abs(nose.y) - 0.030)) * 0.85;
+    // The turret and its gun, over the hull.
+    float body = length(g * vec2(1.0, 0.92)) - 0.098;
+    float gun = max(abs(g.x) - 0.017, abs(g.y - 0.215) - 0.170);
+    float muzzle = max(abs(g.x) - 0.030, abs(g.y - 0.372) - 0.024);
+    float over = min(min(body, gun), muzzle);
+    ink *= smoothstep(0.006, 0.022, over);
+    dim *= smoothstep(0.006, 0.022, over);
+    ink += 1.10 * CrtFill(min(gun, muzzle)) + CrtFill(abs(body) - 0.008) + 0.30 * CrtFill(body);
+    ink = min(ink, 1.15);
+    // The turn in degrees, in the corner.
+    int off = int(abs(speed) + 0.5);
+    vec2 d = (p - vec2(0.055, 0.055)) / 0.0165;
+    ink += (off >= 100 ? CrtGlyph(CrtDigitDots(off / 100), d) : 0.0) + (off >= 10 ? CrtGlyph(CrtDigitDots((off / 10) % 10), d - vec2(6.0, 0.0)) : 0.0) +
+           CrtGlyph(CrtDigitDots(off % 10), d - vec2(12.0, 0.0));
+  }
   else
   {
     // Nothing but the speed.

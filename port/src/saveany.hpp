@@ -16,7 +16,7 @@ namespace PortSaveAny
 void Start();
 // After each logic step.
 void AfterStep();
-// SAVE ANYWHERE on, in a single-player game.
+// SAVING at AUTOSAVE or SAVE ANYWHERE, in a single-player game.
 bool Enabled();
 // NULL when the selected slot can be written now, else a short English reason (the pause line's help, to translate).
 const wchar_t* BlockedReason();
@@ -24,6 +24,10 @@ const wchar_t* BlockedReason();
 const s32 kSlots = 10;
 s32 Slot();
 void CycleSlot(s32 delta);
+// Turn 1214: the slot this game was loaded from or last saved into; for a game without one the first empty slot.
+void PointAtOwnSlot();
+// At a game's start, with the save it loads (empty: a new one).
+void Start(const char_type* pSaveName);
 // The line's value: "SLOT 3  EMPTY" or "SLOT 3  INDUSTRIAL 21 14:26".
 void SlotText(wchar_t* pOut, size_t size);
 // A save of the slot was deleted: the line's cached value is read again.

@@ -125,6 +125,8 @@ class GLRenderer : public IRenderer
     // size itself with GTA2GL_NATIVE=0.
     s32 TargetWidth() const { return mTargetW; }
     s32 TargetHeight() const { return mTargetH; }
+    // reG2-3D (turn 1219): where the interface's coordinates fall in the target: pixel = (coordinate + shift) * scale.
+    void UiGrid(f32* pShiftX, f32* pShiftY, f32* pScaleX, f32* pScaleY) const override;
     // reG2-3D (turn 471): the output's pixels per logical frame pixel (the font HD scale).
     f32 PixelScale() const override { return mLogicalH > 0 ? static_cast<f32>(mTargetH) / static_cast<f32>(mLogicalH) : 1.0f; }
 

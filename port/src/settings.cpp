@@ -71,8 +71,7 @@ const Id kGameSettings[] = {
 #if defined(GTA2_UPDATE_CHECK)
                             kUpdateCheck,
 #endif
-                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE after AUTOSAVE
-                            kSavesGroup, kAutosave, kSaveAnywhere,
+                            kSavesGroup, kSaving,
                             kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
                             // reG2-3D (turn 993): the SEUKO MOD group: the mod menu and its native cheats
                             kSeukoGroup, kSeukoMod, kSeukoCheats};
@@ -94,9 +93,9 @@ const s32 kNumMinimapSettings = sizeof(kMinimapSettings) / sizeof(kMinimapSettin
 // reG2-3D (turn 997): the CONTROLS page's GENERAL subpage: the scheme, VEHICLE HANDLING, MOUSE AIM, STRAFE ANIMATION
 // and PUNCH
 const Id kGeneralSettings[] = {kControls, kHandling, kMouseAim, kStrafeAnimation, kPunch,
-#if defined(__ANDROID__)
+#if defined(GTA2_TOUCH_CONTROLS) // turn 1227: Android, and a desktop test build with the touch controls
                                // reG2-3D (turn 1165): the on-screen controls with the other controls, not under DISPLAY
-                               kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity,
+                               kTouchGroup, kTouchControls, kTouchSteer, kTouchSize, kTouchOpacity,
 #endif
 };
 const s32 kNumGeneralSettings = sizeof(kGeneralSettings) / sizeof(kGeneralSettings[0]);
@@ -201,9 +200,8 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"FULL SCREEN", L"BRIGHTNESS", L"TIME OF DAY", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
-                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"MODE", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"DUALSENSE", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", // reG2-3D (turn 848): DUALSENSE follows VIBRATION
-                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
-                                       L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
+                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"MODE", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"DUALSENSE", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"SAVING", // reG2-3D (turn 848): DUALSENSE follows VIBRATION
+                                       L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"CAR STEERING", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): MODERN LIGHTING (SHADERS), RENDERER and 3D VIEW
                                        L"MODERN LIGHTING", L"3D VIEW", L"RENDERER", L"PATH TRACING",
                                        // reG2-3D: HUD STYLE
@@ -339,6 +337,7 @@ const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 // In the order of PortCarCameraMode.
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): FOOTPRINTS' modes
+const wchar_t* const kSaveSystems[] = {L"CHURCH ONLY", L"AUTOSAVE", L"SAVE ANYWHERE"}; // turn 1214, by SaveSystem
 const wchar_t* const kFootprintModes[] = {L"OFF", L"PLAYER", L"NPC", L"ALL"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amounts and BLAST CLOUD styles
 const wchar_t* const kDebrisAmounts[] = {L"OFF", L"FEW", L"MANY"};
@@ -421,6 +420,10 @@ const Translation kTranslations[] = {
     {L"SOON", NULL, "r2_026", {L"BIENTOT", L"BALD", L"PRESTO", L"PRONTO"}},
     {L"CHECK FOR UPDATES", NULL, "r2_027", {L"MISES A JOUR", L"UPDATES SUCHEN", L"AGGIORNAMENTI", L"ACTUALIZACIONES"}},
     {L"AUTOSAVE", NULL, "r2_028", {L"SAUVEGARDE AUTO", L"AUTOSPEICHERN", L"SALVATAGGIO AUTO", L"GUARDADO AUTO"}},
+    {L"CHURCH ONLY", NULL, "r2_814", {L"EGLISE SEULE", L"NUR KIRCHE", L"SOLO CHIESA", L"SOLO IGLESIA"}},
+    {L"SAVE AT THE CHURCH, AS IN THE ORIGINAL", NULL, "r2_815",
+     {L"SAUVEGARDE A L'EGLISE, COMME DANS L'ORIGINAL", L"SPEICHERN IN DER KIRCHE, WIE IM ORIGINAL", L"SALVA IN CHIESA, COME NELL'ORIGINALE",
+      L"GUARDA EN LA IGLESIA, COMO EN EL ORIGINAL"}},
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's texts
     {L"SAVE ANYWHERE", NULL, "r2_344", {L"SAUVEGARDE LIBRE", L"FREIES SPEICHERN", L"SALVA LIBERA", L"GUARDAR LIBRE"}},
     {L"SAVE GAME", NULL, "r2_345", {L"SAUVEGARDER", L"SPEICHERN", L"SALVA", L"GUARDAR"}},
@@ -503,9 +506,9 @@ const Translation kTranslations[] = {
       L"DAS WETTER LÄUFT VON SELBST: SONNE, WOLKEN, REGEN, GEWITTER UND NEBEL WECHSELN SANFT IM TAGESVERLAUF",
       L"IL METEO CAMBIA DA SOLO: SOLE, NUVOLE, PIOGGIA, TEMPORALI E NEBBIA SI ALTERNANO DOLCEMENTE NELLA GIORNATA",
       L"EL TIEMPO EVOLUCIONA SOLO: SOL, NUBES, LLUVIA, TORMENTAS Y NIEBLA CAMBIAN SUAVEMENTE A LO LARGO DEL DÍA"}},
-    {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
-     {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
-      L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
+    {L"AFTER EACH JOB OR FRENZY; SAVE GAME IN THE PAUSE MENU AT ANY TIME", NULL, "r2_029",
+     {L"APRES CHAQUE MISSION OU FRENESIE; SAUVEGARDER DANS LE MENU PAUSE A TOUT MOMENT", L"NACH AUFTRAG ODER AMOKLAUF; SPEICHERN IM PAUSENMENÜ JEDERZEIT",
+      L"DOPO OGNI MISSIONE O FRENESIA; SALVA NEL MENU DI PAUSA IN OGNI MOMENTO", L"TRAS CADA MISIÓN O FRENESÍ; GUARDAR EN EL MENÚ DE PAUSA EN TODO MOMENTO"}},
     {L"SAVE AND QUIT", NULL, "r2_031", {L"SAUVER ET QUITTER", L"SPEICHERN UND BEENDEN", L"SALVA ED ESCI", L"GUARDAR Y SALIR"}},
     {L"QUIT", NULL, "r2_032", {L"QUITTER", L"BEENDEN", L"ESCI", L"SALIR"}},
     {L"NOT DURING A JOB OR FRENZY", NULL, "r2_033",
@@ -1709,6 +1712,25 @@ const Translation kTranslations[] = {
       L"DIE MELDUNGEN DES SPIELS HÄNGEN VOR DIR UND DREHEN SICH MIT DIR",
       L"I MESSAGGI DEL GIOCO STANNO DAVANTI A TE E GIRANO CON TE",
       L"LOS MENSAJES DEL JUEGO FLOTAN DELANTE DE TI Y GIRAN CONTIGO"}},
+    // reG2-3D (turn 1227): TOUCH SCREEN's CAR STEERING
+    {L"CAR STEERING", NULL, "r2_819", {L"DIRECTION EN VOITURE", L"AUTO LENKEN", L"STERZO AUTO", L"DIRECCIÓN DEL COCHE"}},
+    {L"SLIDER", NULL, "r2_820", {L"CURSEUR", L"SCHIEBER", L"CURSORE", L"DESLIZADOR"}},
+    {L"BUTTONS", NULL, "r2_821", {L"BOUTONS", L"TASTEN", L"PULSANTI", L"BOTONES"}},
+    {L"SLIDE YOUR THUMB LEFT OR RIGHT: THE FURTHER, THE SHARPER THE TURN", NULL, "r2_822",
+     {L"GLISSEZ LE POUCE À GAUCHE OU À DROITE : PLUS LOIN, PLUS LE VIRAGE EST SERRÉ",
+      L"SCHIEBE DEN DAUMEN NACH LINKS ODER RECHTS: JE WEITER, DESTO ENGER DIE KURVE",
+      L"FAI SCORRERE IL POLLICE A SINISTRA O A DESTRA: PIÙ LONTANO, PIÙ STRETTA LA CURVA",
+      L"DESLIZA EL PULGAR A IZQUIERDA O DERECHA: CUANTO MÁS LEJOS, MÁS CERRADO EL GIRO"}},
+    {L"TWO LARGE BUTTONS, LEFT AND RIGHT; YOUR THUMB CAN SLIDE FROM ONE TO THE OTHER", NULL, "r2_823",
+     {L"DEUX GRANDS BOUTONS, GAUCHE ET DROITE ; LE POUCE PEUT GLISSER DE L'UN À L'AUTRE",
+      L"ZWEI GROSSE TASTEN, LINKS UND RECHTS; DER DAUMEN KANN VON EINER ZUR ANDEREN GLEITEN",
+      L"DUE GRANDI PULSANTI, SINISTRA E DESTRA; IL POLLICE PUÒ SCORRERE DALL'UNO ALL'ALTRO",
+      L"DOS BOTONES GRANDES, IZQUIERDA Y DERECHA; EL PULGAR PUEDE PASAR DE UNO A OTRO"}},
+    {L"EMPTY: GRIP A SHELL FROM THE RACK", NULL, "r2_818",
+     {L"VIDE : SAISISSEZ UN OBUS AU RÂTELIER",
+      L"LEER: NIMM EINE GRANATE AUS DEM GESTELL",
+      L"VUOTO: PRENDI UN PROIETTILE DALLA RASTRELLIERA",
+      L"VACÍO: COGE UN PROYECTIL DEL ESTANTE"}},
     {L"LOWER BOTH GUNS TO YOUR BELT", NULL, "r2_798",
      {L"BAISSEZ LES DEUX ARMES À LA CEINTURE",
       L"SENKE BEIDE WAFFEN ZUM GÜRTEL",
@@ -1978,6 +2000,8 @@ const char* ScreenName(Id id)
             return "touch_size";
         case kTouchOpacity:
             return "touch_opacity";
+        case kTouchSteer: // reG2-3D (turn 1227)
+            return "port_touch_steer";
         case kLightEffects:
             return "light_effects";
         case kTextureFilter:
@@ -2046,11 +2070,8 @@ const char* ScreenName(Id id)
             return "update_check";
         case kShowFps:
             return "port_show_fps";
-        case kAutosave:
-            return "port_autosave";
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
-        case kSaveAnywhere:
-            return "port_save_anywhere";
+        case kSaving:
+            return "port_saving";
         case kRetry:
             return "port_retry";
         case kKfRespawn:
@@ -2675,8 +2696,8 @@ const PresetValue kModeValues[] = {
     // reG2-3D: play, the saves and the gore
     {kSprint, {0, 1, 1}},              {kJumpAssist, {0, 0, 1}},     {kPunch, {0, 0, 1}},
     {kHandling, {0, 0, 1}}, // reG2-3D: VEHICLE HANDLING: the original's but in MODERN
-    {kWeaponWheel, {0, 1, 1}},         {kWheelSlow, {0, 1, 1}},      {kSaveAnywhere, {0, 1, 1}},
-    {kAutosave, {0, 1, 1}},            {kRetry, {0, 1, 1}},          {kKfRespawn, {0, 1, 1}},
+    {kWeaponWheel, {0, 1, 1}},         {kWheelSlow, {0, 1, 1}},      {kSaving, {kSaveChurch, kSaveAuto, kSaveAuto}},
+              {kRetry, {0, 1, 1}},          {kKfRespawn, {0, 1, 1}},
     {kKeepBodies, {0, 0, 1}},          {kBigPools, {0, 1, 100}}, /* reG2-3D (turn 1049): RE-G2 at 1 */     {kLongBlood, {0, 0, 1}},
     {kFootprints, {0, 3, 3}},          {kScorchMarks, {0, 1, 1}},    {kDebris, {0, 1, 2}},
     {kBlastCloud, {0, 2, 4}},
@@ -2723,6 +2744,8 @@ s32 PresetSetting(Id id)
             return BigPools();
         case kFootprints:
             return Footprints();
+        case kSaving:
+            return Clamp(Screen(kSaving), 0, 2);
         case kDebris:
             return Debris();
         case kBlastCloud:
@@ -3193,6 +3216,12 @@ f32 TouchOpacity()
     return Clamp(Screen(kTouchOpacity), kMinTouchOpacity, kMaxTouchOpacity) / 10 * 10 / 100.0f;
 }
 
+// reG2-3D (turn 1227)
+bool TouchSteerButtons()
+{
+    return Screen(kTouchSteer) == 1;
+}
+
 f32 SafeArea()
 {
     return SafeAreaPercent() / 100.0f;
@@ -3456,13 +3485,13 @@ bool ShowFps()
 
 bool Autosave()
 {
-    return Screen(kAutosave) != 0;
+    return Screen(kSaving) == kSaveAuto;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
 bool SaveAnywhere()
 {
-    return Screen(kSaveAnywhere) != 0;
+    return Screen(kSaving) != kSaveChurch; // turn 1225: with AUTOSAVE too
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
@@ -3867,10 +3896,15 @@ const wchar_t* Help(Id id)
 {
     switch (id)
     {
-        case kAutosave:
-            return L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT";
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
-        case kSaveAnywhere:
+        case kSaving:
+            if (Autosave())
+            {
+                return L"AFTER EACH JOB OR FRENZY; SAVE GAME IN THE PAUSE MENU AT ANY TIME";
+            }
+            if (!SaveAnywhere())
+            {
+                return L"SAVE AT THE CHURCH, AS IN THE ORIGINAL";
+            }
             return L"SAVE THE GAME AT ANY TIME FROM THE PAUSE MENU, INTO ONE OF TEN SLOTS";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
         case kSprint:
@@ -3980,6 +4014,9 @@ const wchar_t* Help(Id id)
             return L"THE TOUCH CONTROLS' SIZE, IN PERCENT";
         case kTouchOpacity:
             return L"HOW SOLID THE TOUCH CONTROLS ARE DRAWN, IN PERCENT";
+        case kTouchSteer: // reG2-3D (turn 1227)
+            return TouchSteerButtons() ? L"TWO LARGE BUTTONS, LEFT AND RIGHT; YOUR THUMB CAN SLIDE FROM ONE TO THE OTHER"
+                                       : L"SLIDE YOUR THUMB LEFT OR RIGHT: THE FURTHER, THE SHARPER THE TURN";
         // reG2-3D (turn 741): the HYBRID help line.
         case kControls:
             return TwinStick() ? L"ON FOOT: WALK, AND AIM WITH THE MOUSE OR RIGHT STICK"
@@ -4520,6 +4557,31 @@ void MigrateDefaults()
             gRegistry.Set_Screen_Setting("port_3d_path_tracing", 0);
         }
     }
+    // Turn 1214: AUTOSAVE and SAVE ANYWHERE were two switches. A profile that set either gets the one it had; with both on,
+    // AUTOSAVE, which has both (turn 1225). -1: never set.
+    if (gRegistry.Get_Screen_Setting("port_saving", -1) < 0)
+    {
+        const s32 automatic = gRegistry.Get_Screen_Setting("port_autosave", -1);
+        const s32 anywhere = gRegistry.Get_Screen_Setting("port_save_anywhere", -1);
+        if (automatic >= 0 || anywhere >= 0)
+        {
+            gRegistry.Set_Screen_Setting("port_saving", automatic && anywhere ? kSaveAuto : (anywhere > 0 ? kSaveAnywhere : (automatic > 0 ? kSaveAuto : kSaveChurch)));
+        }
+        else
+        {
+            gRegistry.Set_Screen_Setting("port_saving", ScreenDefault(kSaving));
+        }
+    }
+    // Turn 1225: turn 1214 took the autosaves from a MODERN profile that had both: given back, once.
+    if (gRegistry.Get_Screen_Setting("port_saving_1225", 0) == 0)
+    {
+        gRegistry.Set_Screen_Setting("port_saving_1225", 1);
+        if (gRegistry.Get_Screen_Setting("port_saving", -1) == kSaveAnywhere && gRegistry.Get_Screen_Setting("port_autosave", 0) > 0 &&
+            gRegistry.Get_Screen_Setting("port_save_anywhere", 0) > 0)
+        {
+            gRegistry.Set_Screen_Setting("port_saving", kSaveAuto);
+        }
+    }
     // reG2-3D (turn 838): AIM LEAD is MODERN's alone now (the original game has no lead), so an old RE-G2 profile
     // still carrying the old ON default loses it once; MODERN keeps it, and a later pick of ON stays.
     if (gRegistry.Get_Screen_Setting("port_aimlead_838", 0) == 0)
@@ -4765,11 +4827,17 @@ void Value(Id id, wchar_t* pOut)
         case kBlastCloud:
             Format(pOut, kValueLength, L"%ls", Translate(kBlastCloudStyles[BlastCloud()]));
             break;
+        case kSaving:
+            Format(pOut, kValueLength, L"%ls", Translate(kSaveSystems[Clamp(Screen(kSaving), 0, 2)]));
+            break;
         case kFootprints:
             Format(pOut, kValueLength, L"%ls", Translate(kFootprintModes[Footprints()]));
             break;
         case kTouchControls:
             Format(pOut, kValueLength, L"%ls", Translate(kTouchModes[TouchControls()]));
+            break;
+        case kTouchSteer: // reG2-3D (turn 1227)
+            Format(pOut, kValueLength, L"%ls", Translate(TouchSteerButtons() ? L"BUTTONS" : L"SLIDER"));
             break;
         case kTouchSize:
         case kTouchOpacity:
@@ -5084,9 +5152,7 @@ void Change(Id id, s32 delta)
         // reG2-3D (turn 848): DUALSENSE, read by haptics.cpp every step
         case kDualSense:
         case kShowFps:
-        case kAutosave:
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE, SPRINT and JUMP ASSIST, KEEP BODIES and LONGER BLOOD
-        case kSaveAnywhere:
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST, KEEP BODIES and LONGER BLOOD
         case kSprint:
         case kJumpAssist:
         case kAnalogWalk: // reG2-3D (turn 1050)
@@ -5254,6 +5320,9 @@ void Change(Id id, s32 delta)
         case kBlastCloud:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(BlastCloud() + delta, 5));
             break;
+        case kSaving:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Clamp(Screen(kSaving), 0, 2) + delta, 3));
+            break;
         case kFootprints:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));
             break;
@@ -5387,6 +5456,9 @@ void Change(Id id, s32 delta)
             break;
         case kTouchControls:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(TouchControls() + delta, 3));
+            break;
+        case kTouchSteer: // reG2-3D (turn 1227)
+            gRegistry.Set_Screen_Setting(ScreenName(id), TouchSteerButtons() ? 0 : 1);
             break;
         case kTouchSize:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(Clamp(Screen(id), kMinTouchSize, kMaxTouchSize) / 10 * 10 + delta * 10,

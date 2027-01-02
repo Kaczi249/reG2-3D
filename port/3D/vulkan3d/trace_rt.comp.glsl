@@ -65,12 +65,13 @@ vec3 Point(uvec2 at, uint i) { Floats v = Floats(at); return vec3(v.f[i], v.f[i 
 vec4 WorldArt(uint part, uint geometry, uint primitive, vec2 bary, float lod, out vec3 n)
 {
     uint tri = uWorld[uWorld[part] + geometry] + primitive;
-    uint at = tri * 27u;
-    n = Point(tr.mWhat.xy, at + 3u);
+    uint at = tri * 21u; // vk3d.cpp, WorldVertex: seven words, the normal in the fourth
+    ivec3 bits = ivec3(floatBitsToUint(Floats(tr.mWhat.xy).f[at + 3u])) << ivec3(22, 12, 2);
+    n = max(vec3(bits >> 22) / 511.0, vec3(-1.0));
     uint tile = uWorld[uWorld[4] + tri];
     if (tile == 0xFFFFFFFFu) { return vec4(uFlatColour, 1.0); }
     Floats v = Floats(tr.mWhat.xy);
-    vec2 a = vec2(v.f[at + 6u], v.f[at + 7u]), b = vec2(v.f[at + 15u], v.f[at + 16u]), c = vec2(v.f[at + 24u], v.f[at + 25u]);
+    vec2 a = vec2(v.f[at + 4u], v.f[at + 5u]), b = vec2(v.f[at + 11u], v.f[at + 12u]), c = vec2(v.f[at + 18u], v.f[at + 19u]);
     return textureLod(uTiles, vec3(a + (b - a) * bary.x + (c - a) * bary.y, float(tile)), lod);
 }
 #define TILE_HOLE(q) (WorldArt(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false) & 3u, \

@@ -1,6 +1,7 @@
 // gbh_* render API on top of IRenderer. Logic ported from GTA2Hax d3ddll.cpp; portable C++.
 #include "gbh_api.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
+#include "../3D/env_switch.hpp"
 #include "../3D/frame_lights.hpp"
 #include "port_exports.hpp"
 #include "cmdlog.hpp"
@@ -290,7 +291,7 @@ STexture* NewTexture(s32 width, s32 height, u8* pData)
 // (the settings read is cached on the registry's generation), so the menu's change shows at once.
 s32 FontHdMode()
 {
-    if (const char* pEnv = getenv("REG2_3D_FONTHD"))
+    if (const char* pEnv = PORT_ENV("REG2_3D_FONTHD"))
     {
         const s32 mode = atoi(pEnv);
         if (mode < 0)
@@ -2310,6 +2311,39 @@ void port_FreePictures()
             gRenderer->FreeTexture(gPictures[i]);
         }
         gPictures[i] = NULL;
+    }
+}
+
+// reG2-3D (turn 1219): a rectangle's edges on whole pixels of the screen. A line (up to four units of a canvas `scale` pixels
+// a unit) has the thickness of every other line as thick, wherever it lies: left to itself a line of 3.4 pixels takes three
+// in one place and four in the next. It hangs on its top and left edge, with atEnd on its bottom and right one.
+void port_SnapRect(f32* pLeft, f32* pTop, f32* pRight, f32* pBottom, f32 scale, bool atEnd)
+{
+    if (!gRenderer)
+    {
+        return;
+    }
+    f32 shift[2];
+    f32 pixels[2];
+    gRenderer->UiGrid(&shift[0], &shift[1], &pixels[0], &pixels[1]);
+    f32* const edges[2][2] = {{pLeft, pRight}, {pTop, pBottom}};
+    for (s32 axis = 0; axis < 2; axis++)
+    {
+        const f32 size = *edges[axis][1] - *edges[axis][0];
+        if (size <= 0.0f || pixels[axis] <= 0.0f)
+        {
+            continue;
+        }
+        f32 from = floorf((*edges[axis][0] + shift[axis]) * pixels[axis] + 0.5f);
+        f32 to = floorf((*edges[axis][1] + shift[axis]) * pixels[axis] + 0.5f);
+        if (size <= 4.01f * scale)
+        {
+            const f32 thick = fmaxf(1.0f, floorf(size * pixels[axis] + 0.5f));
+            from = atEnd ? to - thick : from;
+            to = from + thick;
+        }
+        *edges[axis][0] = from / pixels[axis] - shift[axis];
+        *edges[axis][1] = to / pixels[axis] - shift[axis];
     }
 }
 

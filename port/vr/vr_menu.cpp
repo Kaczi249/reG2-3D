@@ -188,8 +188,9 @@ PortMenu::Result Do(Action action)
             tab = PortMenu::kStatsTab;
             break;
         case kToLoad:
-            tab = PortMenu::kLoadTab;
-            break;
+            sShown = false;
+            PortMenu::ShowLoad(); // turn 1214: a page of the GAME tab
+            return PortMenu::kEntered;
         default:
             break;
     }

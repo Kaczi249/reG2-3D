@@ -7,7 +7,7 @@
 //   - the options (turn 1165): seven categories in a column on the left; a category of more than one of the classic
 //     menu's pages has them as a row of buttons in the panel's head (CONTROLS: GENERAL, AIMING, GAMEPAD, ...); under it
 //     the page's settings, each with a button to step it either way, and the selected one's help at the panel's foot;
-//   - the pause menu: its tabs in the header (MAP, BRIEF, STATS, LOAD, OPTIONS, GAME), the tab's page under it;
+//   - the pause menu: its tabs in the header (MAP, BRIEF, STATS, OPTIONS, GAME; turn 1214: LOAD is a row of GAME), the tab's page under it;
 //   - the saves: the cities as tabs in the panel's head, the saves in columns;
 //   - a list of actions or a question (the GAME tab, LOAD GAME's warning, DELETE SAVE, QUIT GAME): a panel in the
 //     middle of the page.
@@ -140,8 +140,8 @@ Page sModernPart[kNumModernCategories];
 bool sPartFocus;
 
 // The tab row's order, and each tab's name (by PauseTab).
-const PauseTab kModernTabs[kNumPauseTabs] = {kMapTab, kBriefTab, kStatsTab, kLoadTab, kOptionsTab, kGameTab};
-const wchar_t* const kModernTabNames[kNumPauseTabs] = {L"LOAD", L"BRIEF", L"MAP", L"STATS", L"OPTIONS", L"GAME"};
+const PauseTab kModernTabs[kNumPauseTabs] = {kMapTab, kBriefTab, kStatsTab, kOptionsTab, kGameTab};
+const wchar_t* const kModernTabNames[kNumPauseTabs] = {L"BRIEF", L"MAP", L"STATS", L"OPTIONS", L"GAME"};
 
 // The text's size while a page is measured or drawn.
 struct TextScaleScope
@@ -792,9 +792,7 @@ void ModernLayout(Layout* pLayout, ModernView* pView)
     layout.mControls = controls;
     layout.mColumns = columns;
     layout.mX = nameX;
-    layout.mCentredRows = false;
     layout.mOffsetY = 0;
-    layout.mBlockRight = rowRight;
     layout.mPanelLeft = panelLeft;
     layout.mPanelRight = panelRight;
     if (saves)
@@ -1028,13 +1026,16 @@ f32 ModernTabsLayout(f32* pX, f32* pWidths)
     const f32 most = right - left - kTightGap * (kNumPauseTabs - 1);
     const f32 wanted = Sizes().mTabs;
     const f32 scale = total * wanted > most ? most / total : wanted;
-    const f32 gap = (right - left - total * scale) / (kNumPauseTabs - 1);
-    f32 x = left;
+    const f32 room = (right - left - total * scale) / (kNumPauseTabs - 1);
+    const f32 gap = room < kModernTabGap ? room : kModernTabGap;
+    // Turn 1219: in the middle of the page, or as near to it as the logo and the closing button let the row come.
+    const f32 row = total * scale + gap * (kNumPauseTabs - 1);
+    f32 x = Max(left, std::min((PortMenuShell::Left() + PortMenuShell::Right() - row) / 2, right - row));
     for (s32 i = 0; i < kNumPauseTabs; i++)
     {
         pWidths[i] *= scale;
         pX[i] = x;
-        x += pWidths[i] + (gap < kModernTabGap ? gap : kModernTabGap);
+        x += pWidths[i] + gap;
     }
     return scale;
 }
@@ -1073,14 +1074,10 @@ void ModernDrawTabs()
         const wchar_t* pLabel = Translate(kModernTabNames[kModernTabs[i]]);
         if (selected)
         {
-            // The row with the input shows it: a bar behind its tab; the tab of the page shown keeps its underline.
-            if (sPauseTabBar)
-            {
-                PortMenuShell::Fill(tabX[i] - 8, 6.0f, tabX[i] + widths[i] + 8, PortMenuShell::kTabsRuleY, PortMenuShell::kLine,
-                                    0.10f);
-            }
-            PortMenuShell::Fill(tabX[i] - 8, PortMenuShell::kTabsRuleY - 3.0f, tabX[i] + widths[i] + 8, PortMenuShell::kTabsRuleY + 1.0f,
-                                PortMenuShell::kRed);
+            // A bar behind the tab, stronger while the row has the input. No line of its own on the header's rule: it
+            // read as a thicker stretch of it (turn 1221).
+            PortMenuShell::Fill(tabX[i] - 8, 6.0f, tabX[i] + widths[i] + 8, PortMenuShell::kTabsRuleY, PortMenuShell::kLine,
+                                sPauseTabBar ? 0.14f : 0.08f);
         }
         else if (kModernTabs[i] == sPauseTabHover)
         {
@@ -1196,7 +1193,7 @@ void ModernTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
     DrawString(text, Fx(sLeft + x * sScale), Fx(sTop + y * sScale), gFrontendFont6, Fx(sScale * size), palette_types_enum::sprites_2, 0, 0,
                0);
     const f32 width = Frontend::GetMaxTextWidth(text, gFrontendFont6) * size;
-    PortMenuShell::Fill(x + width + 6, y + 9 * sTextScale, right, y + 9 * sTextScale + 1, PortMenuShell::kDarkRed);
+    PortMenuShell::Rule(x + width + 6, right, y + 9 * sTextScale, PortMenuShell::kDarkRed);
 }
 
 // What a greyed setting needs, in the player's language (menu.cpp's DrawRequirement, as a text).
@@ -1269,7 +1266,8 @@ void ModernDraw(f32 scale, f32 left, f32 top)
                                 current ? 0.95f : 0.6f);
             if (current)
             {
-                PortMenuShell::Fill(view.mPartLeft[i], bottom - 2.5f, view.mPartRight[i], bottom, focused ? 0xFFFFFF : PortMenuShell::kRed);
+                PortMenuShell::Fill(view.mPartLeft[i], bottom - PortMenuShell::kRuleThick, view.mPartRight[i], bottom,
+                                    focused ? 0xFFFFFF : PortMenuShell::kRed, 1.0f, true);
             }
             TextScaleScope part(sTextScale * view.mPartText);
             ModernFit(ModernPartName(ModernCategoryOf(sPage), view.mParts[i]), view.mPartLeft[i] + 2, view.mPartRight[i] - 2, view.mPartTop,
@@ -1313,7 +1311,8 @@ void ModernDraw(f32 scale, f32 left, f32 top)
                      !sTabEnabled[i]);
                 if (current)
                 {
-                    PortMenuShell::Fill(tabX[i] - 4, view.mTop + ModernCitiesHeight() - 4, tabX[i] + widths[i] + 4, view.mTop + ModernCitiesHeight() - 1, PortMenuShell::kRed);
+                    PortMenuShell::Rule(tabX[i] - 4, tabX[i] + widths[i] + 4, view.mTop + ModernCitiesHeight() - 1 - PortMenuShell::kRuleThick,
+                                        PortMenuShell::kRed);
                 }
             }
             PortMenuShell::Fill(view.mPanel[0] + 10, view.mTop + ModernCitiesHeight() - 1, view.mPanel[2] - 10, view.mTop + ModernCitiesHeight(), PortMenuShell::kLine, 0.10f);
@@ -1465,7 +1464,7 @@ void ModernDraw(f32 scale, f32 left, f32 top)
                 pHelp = item.mKind == kSaveSlot
                             ? PortSaveAny::BlockedReason()
                             : (item.mKind == kSaveAndQuit
-                                   ? sQuitBlocked
+                                   ? QuitHelp()
                                    : (item.mKind == kQuit && item.mArg && !sNetwork ? L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST" : pHelp));
                 pHelp = pHelp ? Translate(pHelp) : NULL;
                 if (dim && item.mKind == kSetting)

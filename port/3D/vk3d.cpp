@@ -1,5 +1,7 @@
 #include "log3d.hpp"
+#include "packed_vertex.hpp"
 #include "vk3d.hpp"
+#include "env_switch.hpp"
 
 // The Vulkan 3D backend (turn 278, docs-3d/VULKAN-3D.md). Stage 1: the instance/device/queue, the resource helpers
 // the geometry passes will use, and the sky pass — the simplest of the 3D programs (one full screen triangle, no
@@ -57,6 +59,7 @@
 namespace PortVk3D
 {
 void FlushDeferredWait(); // defined with the shots
+void WaitForCard();
 namespace
 {
 #define REG2_VK_INSTANCE_FUNCS(X)                          \
@@ -65,6 +68,7 @@ namespace
     X(PFN_vkGetPhysicalDeviceProperties, vkGetPhysicalDeviceProperties) \
     X(PFN_vkGetPhysicalDeviceMemoryProperties, vkGetPhysicalDeviceMemoryProperties) \
     X(PFN_vkGetPhysicalDeviceFeatures, vkGetPhysicalDeviceFeatures) \
+    X(PFN_vkGetPhysicalDeviceFormatProperties, vkGetPhysicalDeviceFormatProperties) \
     X(PFN_vkGetPhysicalDeviceQueueFamilyProperties, vkGetPhysicalDeviceQueueFamilyProperties) \
     X(PFN_vkEnumerateDeviceExtensionProperties, vkEnumerateDeviceExtensionProperties) \
     X(PFN_vkCreateDevice, vkCreateDevice)                  \
@@ -77,6 +81,10 @@ namespace
     X(PFN_vkDeviceWaitIdle, vkDeviceWaitIdle)              \
     X(PFN_vkQueueSubmit, vkQueueSubmit)                    \
     X(PFN_vkQueueWaitIdle, vkQueueWaitIdle)                \
+    X(PFN_vkCreateFence, vkCreateFence)                    \
+    X(PFN_vkDestroyFence, vkDestroyFence)                  \
+    X(PFN_vkResetFences, vkResetFences)                    \
+    X(PFN_vkWaitForFences, vkWaitForFences)                \
     X(PFN_vkCreateCommandPool, vkCreateCommandPool)        \
     X(PFN_vkDestroyCommandPool, vkDestroyCommandPool)      \
     X(PFN_vkAllocateCommandBuffers, vkAllocateCommandBuffers) \
@@ -169,10 +177,15 @@ PFN_vkGetMemoryWin32HandleKHR sVkGetMemoryWin32Handle = nullptr;
 #endif
 // The last shot copied its picture into the shared frame (as opposed to the readback buffer).
 bool sSharedFrameWritten = false;
-// Turn 479: the command buffer of a shot that was submitted but not yet waited on (WorldParams::mDeferWait) — the
-// frame path's reflection shot. The next shot's wait covers it; the staging cleanup of both uploads runs after that
-// wait. Flushing it early (the same entry reused, entries destroyed, a teardown) waits for it first.
-VkCommandBuffer sDeferredCmd = VK_NULL_HANDLE;
+// Turn 479: a shot may be submitted and not waited for (WorldParams::mDeferWait): the frame path's. The staging buffers of
+// its uploads are freed by whoever waits for it. Entries destroyed, caches changed and a teardown wait first.
+// Turn 1217: with two lanes of everything the processor writes for a shot (ShotLane) the frame path sends a frame to the
+// card before it waits for the one ahead of it (BeginFrame). sFrameLane is the lane of the frame being built.
+bool sInFlight = false; // something was submitted that nobody has waited for
+bool sUploadsInFlight = false; // and it reads staging buffers
+int sFrameLane = 0;
+VkFence sFrameFence[2] = {};
+bool sFrameRuns[2] = {}; // the lane's fence is with the queue
 VkInstance sInstance = VK_NULL_HANDLE;
 VkPhysicalDevice sPhysical = VK_NULL_HANDLE;
 VkDevice sDevice = VK_NULL_HANDLE;
@@ -189,7 +202,8 @@ float sMaxAnisotropy = 1.0f;
 // the post pass. Off unless the switch is set; the pool is created with the device and destroyed with it.
 const int kGpuStamps = 11; // 8..10 (turn 1130): inside PATH TRACING, after its scene, its rays and its smoothing
 // The stage names of the stamps (the order the shot writes them in, see WorldShotBody).
-VkQueryPool sGpuPool = VK_NULL_HANDLE;
+VkQueryPool sGpuPools[2] = {};             // one for each lane
+VkQueryPool sGpuPool = VK_NULL_HANDLE; // the one of the frame being built
 bool sGpuTimeOn = false;
 float sGpuPeriodNs = 0.0f;
 unsigned int sGpuTimestampBits = 0;
@@ -333,46 +347,47 @@ struct SharedFrameState
     VkImage mImage = VK_NULL_HANDLE;
     GpuMemory mMemory = VK_NULL_HANDLE;
 };
-SharedFrameState sSharedFrame;
+// One for each lane (turn 1217): OpenGL shows the one while the card writes the other.
+SharedFrameState sSharedFrames[2];
 
-void DestroySharedFrame()
+void DestroySharedFrame(SharedFrameState& frame)
 {
     if (!sDevice)
     {
         return;
     }
 #if defined(_WIN32)
-    if (sSharedFrame.mHandle)
+    if (frame.mHandle)
     {
-        CloseHandle(static_cast<HANDLE>(sSharedFrame.mHandle));
+        CloseHandle(static_cast<HANDLE>(frame.mHandle));
     }
 #else
     // An open descriptor keeps the picture's memory.
-    if (sSharedFrame.mFd >= 0)
+    if (frame.mFd >= 0)
     {
-        close(sSharedFrame.mFd);
+        close(frame.mFd);
     }
 #endif
-    if (sSharedFrame.mImage)
+    if (frame.mImage)
     {
-        sVk.vkDestroyImage(sDevice, sSharedFrame.mImage, nullptr);
+        sVk.vkDestroyImage(sDevice, frame.mImage, nullptr);
     }
-    if (sSharedFrame.mMemory)
+    if (frame.mMemory)
     {
-        FreeMemory(sSharedFrame.mMemory);
+        FreeMemory(frame.mMemory);
     }
-    sSharedFrame = SharedFrameState();
+    frame = SharedFrameState();
 }
 
 // Builds the shared image for a frame size. False when the device has no VK_KHR_external_memory_fd, the driver
 // refuses a linear image with those usages, or the export fails — the caller then reads the pixels back.
-bool EnsureSharedFrame(int width, int height)
+bool EnsureSharedFrame(SharedFrameState& frame, int width, int height)
 {
-    if (sSharedFrame.mValid && sSharedFrame.mWidth == width && sSharedFrame.mHeight == height)
+    if (frame.mValid && frame.mWidth == width && frame.mHeight == height)
     {
         return true;
     }
-    DestroySharedFrame();
+    DestroySharedFrame(frame);
     if (width <= 0 || height <= 0)
     {
         return false;
@@ -423,26 +438,26 @@ bool EnsureSharedFrame(int width, int height)
     {
         externalInfo.pNext = &modifiers;
         info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
-        byModifier = sVk.vkCreateImage(sDevice, &info, nullptr, &sSharedFrame.mImage) == VK_SUCCESS;
+        byModifier = sVk.vkCreateImage(sDevice, &info, nullptr, &frame.mImage) == VK_SUCCESS;
         if (!byModifier)
         {
-            sSharedFrame.mImage = VK_NULL_HANDLE;
+            frame.mImage = VK_NULL_HANDLE;
             externalInfo.pNext = nullptr;
             info.tiling = VK_IMAGE_TILING_LINEAR;
         }
     }
 #endif
-    if (!sSharedFrame.mImage && sVk.vkCreateImage(sDevice, &info, nullptr, &sSharedFrame.mImage) != VK_SUCCESS)
+    if (!frame.mImage && sVk.vkCreateImage(sDevice, &info, nullptr, &frame.mImage) != VK_SUCCESS)
     {
         Log("shared frame image failed (linear external image refused)");
-        DestroySharedFrame();
+        DestroySharedFrame(frame);
         return false;
     }
     VkMemoryRequirements requirements = {};
-    sVk.vkGetImageMemoryRequirements(sDevice, sSharedFrame.mImage, &requirements);
+    sVk.vkGetImageMemoryRequirements(sDevice, frame.mImage, &requirements);
     VkMemoryDedicatedAllocateInfo dedicated = {};
     dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
-    dedicated.image = sSharedFrame.mImage;
+    dedicated.image = frame.mImage;
     VkExportMemoryAllocateInfo exportInfo = {};
     exportInfo.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
     exportInfo.handleTypes = handleType;
@@ -464,50 +479,50 @@ bool EnsureSharedFrame(int width, int height)
     allocate.allocationSize = requirements.size;
     allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
-        !AllocateMemory(requirements, allocate, true, &sSharedFrame.mMemory) ||
-        BindImageMemory(sSharedFrame.mImage, sSharedFrame.mMemory) != VK_SUCCESS)
+        !AllocateMemory(requirements, allocate, true, &frame.mMemory) ||
+        BindImageMemory(frame.mImage, frame.mMemory) != VK_SUCCESS)
     {
         Log("shared frame memory failed");
-        DestroySharedFrame();
+        DestroySharedFrame(frame);
         return false;
     }
 #if defined(_WIN32)
     VkMemoryGetWin32HandleInfoKHR handleInfo = {};
     handleInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR;
-    handleInfo.memory = sSharedFrame.mMemory->mMemory;
+    handleInfo.memory = frame.mMemory->mMemory;
     handleInfo.handleType = handleType;
     HANDLE handle = nullptr;
     if (sVkGetMemoryWin32Handle(sDevice, &handleInfo, &handle) != VK_SUCCESS || !handle)
     {
         Log("shared frame handle export failed");
-        DestroySharedFrame();
+        DestroySharedFrame(frame);
         return false;
     }
-    sSharedFrame.mHandle = handle;
-    sSharedFrame.mSize = static_cast<unsigned long long>(requirements.size);
-    sSharedFrame.mWidth = width;
-    sSharedFrame.mHeight = height;
-    sSharedFrame.mValid = true;
+    frame.mHandle = handle;
+    frame.mSize = static_cast<unsigned long long>(requirements.size);
+    frame.mWidth = width;
+    frame.mHeight = height;
+    frame.mValid = true;
     fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, handle %p (opaque win32)\n", width, height,
-            sSharedFrame.mSize, sSharedFrame.mHandle);
+            frame.mSize, frame.mHandle);
     return true;
 #else
     VkMemoryGetFdInfoKHR fdInfo = {};
     fdInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
-    fdInfo.memory = sSharedFrame.mMemory->mMemory;
+    fdInfo.memory = frame.mMemory->mMemory;
     fdInfo.handleType = handleType;
     int fd = -1;
     if (sVkGetMemoryFd(sDevice, &fdInfo, &fd) != VK_SUCCESS || fd < 0)
     {
         Log("shared frame fd export failed");
-        DestroySharedFrame();
+        DestroySharedFrame(frame);
         return false;
     }
-    sSharedFrame.mFd = fd;
-    sSharedFrame.mSize = static_cast<unsigned long long>(requirements.size);
-    sSharedFrame.mWidth = width;
-    sSharedFrame.mHeight = height;
-    sSharedFrame.mValid = true;
+    frame.mFd = fd;
+    frame.mSize = static_cast<unsigned long long>(requirements.size);
+    frame.mWidth = width;
+    frame.mHeight = height;
+    frame.mValid = true;
     {
         // Turn 538: the linear image's own layout for the EGL dma-buf import (pitch and offset), logged with the size.
         VkImageSubresource subresource = {};
@@ -515,9 +530,9 @@ bool EnsureSharedFrame(int width, int height)
         VkSubresourceLayout layout = {};
         if (sVk.vkGetImageSubresourceLayout)
         {
-            sVk.vkGetImageSubresourceLayout(sDevice, sSharedFrame.mImage, &subresource, &layout);
-            sSharedFrame.mPitch = static_cast<unsigned long long>(layout.rowPitch);
-            sSharedFrame.mOffset = static_cast<unsigned long long>(layout.offset);
+            sVk.vkGetImageSubresourceLayout(sDevice, frame.mImage, &subresource, &layout);
+            frame.mPitch = static_cast<unsigned long long>(layout.rowPitch);
+            frame.mOffset = static_cast<unsigned long long>(layout.offset);
         }
     }
     {
@@ -534,7 +549,7 @@ bool EnsureSharedFrame(int width, int height)
         }
     }
     fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, pitch %llu offset %llu, fd %d (%s)\n", width, height,
-            sSharedFrame.mSize, sSharedFrame.mPitch, sSharedFrame.mOffset, fd,
+            frame.mSize, frame.mPitch, frame.mOffset, fd,
             byModifier ? "dma-buf, linear by its modifier" : sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
     return true;
 #endif
@@ -557,6 +572,7 @@ void DestroyReflectTarget()
     {
         return;
     }
+    WaitForCard();
     if (sReflectSampler)
     {
         sVk.vkDestroySampler(sDevice, sReflectSampler, nullptr);
@@ -956,6 +972,32 @@ void DispatchPart(VkCommandBuffer commands, const VkRect2D& part)
                           (static_cast<uint32_t>(part.offset.y) + part.extent.height + 7) / 8 - y, 1);
 }
 
+// Turn 1216: the vertices as the card holds them: 28 bytes of the level's 36, 44 of a model's 64. A card that shares its
+// memory with the processor reads them for every shadow map again. The coordinates of the level stay floats: the sea and the
+// fallback floor lie in the same buffer, and theirs run over the whole map.
+struct WorldVertex
+{
+    float mPos[3];
+    uint32_t mNrm; // WorldNormalFormat()
+    float mUv[2];
+    float mShade;
+};
+struct ModelVertex
+{
+    float mPos[3];
+    int16_t mNrm[4]; // its length is a shade (models.vert.glsl)
+    float mUv[2];
+    uint16_t mJoints[4]; // 65535 = none; a car's hold two bytes of its dents
+    uint16_t mWeights[4]; // half floats
+};
+static_assert(sizeof(WorldVertex) == 28 && sizeof(ModelVertex) == 44, "no gaps: the shaders count in words");
+const VkVertexInputAttributeDescription kModelAttributes[5] = {
+    {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(ModelVertex, mPos)},
+    {1, 0, VK_FORMAT_R16G16B16A16_SNORM, offsetof(ModelVertex, mNrm)},
+    {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ModelVertex, mUv)},
+    {3, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(ModelVertex, mJoints)},
+    {4, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(ModelVertex, mWeights)}};
+
 #include "vk3d_rays.inl"
 #include "vk3d_gather.inl"
 #include "vk3d_taa.inl"
@@ -967,6 +1009,29 @@ double sWaitedMs; // the processor's waits for the card (EyeFrameMs)
 bool sTraceAvailable; // turn 1011: PATH TRACING: the device can do it (ray queries, vertex stages that write)
 bool sTaaRefused;     // the temporal anti-aliasing could not be built
 bool sTraceFailed;    // and it could not after all: the frames go on without
+
+// Ten bits an axis where the device reads them (every desktop card), else the eight that all must.
+VkFormat WorldNormalFormat()
+{
+    VkFormatProperties properties = {};
+    sVk.vkGetPhysicalDeviceFormatProperties(sPhysical, VK_FORMAT_A2B10G10R10_SNORM_PACK32, &properties);
+    return properties.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT ? VK_FORMAT_A2B10G10R10_SNORM_PACK32
+                                                                           : VK_FORMAT_R8G8B8A8_SNORM;
+}
+
+void PackWorldVertices(WorldVertex* pOut, const PortWorld3D::VulkanVertex* pFrom, int count)
+{
+    const bool ten = WorldNormalFormat() == VK_FORMAT_A2B10G10R10_SNORM_PACK32;
+    for (int v = 0; v < count; v++)
+    {
+        const PortWorld3D::VulkanVertex& from = pFrom[v];
+        const WorldVertex vertex = {{from.mPos[0], from.mPos[1], from.mPos[2]},
+                                    ten ? PortPacked::Normal(from.mNrm) : PortPacked::NormalBytes(from.mNrm),
+                                    {from.mUv[0], from.mUv[1]},
+                                    from.mShade};
+        pOut[v] = vertex; // write-combined memory: whole and in order
+    }
+}
 
 // One sampled RGBA8 texture of the world pass, with its staging buffer (freed after the upload was submitted).
 struct WorldTexture
@@ -1254,6 +1319,7 @@ void DestroyWorldCache()
     {
         return;
     }
+    WaitForCard();
     // Turn 797: the GPU cache of the world is gone — with the CPU copies dropped after the upload (MarkVulkanUploaded)
     // there is nothing left to rebuild it from, so the world layer is told to have the level baked again.
     PortWorld3D::InvalidateVulkanUpload();
@@ -1397,6 +1463,7 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
         *pFresh = false;
         return true;
     }
+    WaitForCard();
     if (sWorldCache.mVertexBuffer)
     {
         sVk.vkDestroyBuffer(sDevice, sWorldCache.mVertexBuffer, nullptr);
@@ -1414,7 +1481,7 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
         return true;
     }
     const unsigned int vertexBytes =
-        totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+        totalVertices * static_cast<unsigned int>(sizeof(WorldVertex));
     // Turn 670: the world's vertices are read by the GPU every frame (tens of MB at a junction): the device-local
     // host-visible memory (the BAR) when the device has it, so the reads do not cross PCIe.
     VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
@@ -1447,7 +1514,7 @@ bool PatchWorldVertexBuffer()
     {
         return true;
     }
-    FlushDeferredWait();
+    WaitForCard();
     void* pMapped = nullptr;
     if (MapMemory(sWorldCache.mVertexMemory, &pMapped) != VK_SUCCESS)
     {
@@ -1458,8 +1525,7 @@ bool PatchWorldVertexBuffer()
     {
         int first = 0, count = 0;
         const PortWorld3D::VulkanVertex* pVertices = PortWorld3D::VulkanPatchAt(i, &first, &count);
-        memcpy(static_cast<PortWorld3D::VulkanVertex*>(pMapped) + first, pVertices,
-               static_cast<size_t>(count) * sizeof(PortWorld3D::VulkanVertex));
+        PackWorldVertices(static_cast<WorldVertex*>(pMapped) + first, pVertices, count);
     }
     PortWorld3D::ClearVulkanPatches();
     sWorldCache.mPatchVersion = version;
@@ -1538,6 +1604,7 @@ void DestroyAOCache()
     {
         return;
     }
+    WaitForCard();
     DestroyAoVolume(&sAoCache.mDummy);
     DestroyAoVolume(&sAoCache.mUp);
     DestroyAoVolume(&sAoCache.mSides);
@@ -1638,7 +1705,7 @@ bool PatchAOTextures(unsigned int generation)
     {
         return false;
     }
-    FlushDeferredWait();
+    WaitForCard();
     if (sAoCache.mFresh) // no shot has taken the last upload yet
     {
         return false;
@@ -1819,6 +1886,7 @@ void DestroyShadowCache()
     {
         return;
     }
+    WaitForCard();
     if (sShadowCache.mFarFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, sShadowCache.mFarFramebuffer, nullptr); }
     if (sShadowCache.mNearFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, sShadowCache.mNearFramebuffer, nullptr); }
     if (sShadowCache.mLampFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, sShadowCache.mLampFramebuffer, nullptr); }
@@ -2537,11 +2605,15 @@ bool Init()
         queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
         queryInfo.queryCount = static_cast<unsigned int>(kGpuStamps);
-        if (sVk.vkCreateQueryPool(sDevice, &queryInfo, nullptr, &sGpuPool) != VK_SUCCESS)
+        for (VkQueryPool& pool : sGpuPools)
         {
-            sGpuPool = VK_NULL_HANDLE;
-            sGpuTimeOn = false;
+            if (sVk.vkCreateQueryPool(sDevice, &queryInfo, nullptr, &pool) != VK_SUCCESS)
+            {
+                pool = VK_NULL_HANDLE;
+                sGpuTimeOn = false;
+            }
         }
+        sGpuPool = sGpuPools[sFrameLane];
     }
     sReady = true;
     return true;
@@ -2563,20 +2635,21 @@ bool SharedFrameWritten()
     return sSharedFrameWritten;
 }
 
-const SharedFrame* SharedFrameFor(int width, int height)
+const SharedFrame* SharedFrameFor(int lane, int width, int height)
 {
     static SharedFrame sOut;
-    if (!sReady || !EnsureSharedFrame(width, height))
+    SharedFrameState& frame = sSharedFrames[lane & 1];
+    if (!sReady || !EnsureSharedFrame(frame, width, height))
     {
         return nullptr;
     }
-    sOut.mFd = sSharedFrame.mFd;
-    sOut.mHandle = sSharedFrame.mHandle;
-    sOut.mSize = sSharedFrame.mSize;
-    sOut.mWidth = sSharedFrame.mWidth;
-    sOut.mHeight = sSharedFrame.mHeight;
-    sOut.mPitch = sSharedFrame.mPitch;
-    sOut.mOffset = sSharedFrame.mOffset;
+    sOut.mFd = frame.mFd;
+    sOut.mHandle = frame.mHandle;
+    sOut.mSize = frame.mSize;
+    sOut.mWidth = frame.mWidth;
+    sOut.mHeight = frame.mHeight;
+    sOut.mPitch = frame.mPitch;
+    sOut.mOffset = frame.mOffset;
     return &sOut;
 }
 
@@ -2606,13 +2679,17 @@ void Shutdown()
         DestroyAOCache();
         DestroyShotMeshes();
         DestroyModelTextureCache();
-        DestroySharedFrame();
+        DestroySharedFrame(sSharedFrames[0]);
+        DestroySharedFrame(sSharedFrames[1]);
         sEyeClock.Destroy();
-        if (sGpuPool)
+        for (int i = 0; i < 2; i++)
         {
-            sVk.vkDestroyQueryPool(sDevice, sGpuPool, nullptr);
-            sGpuPool = VK_NULL_HANDLE;
+            if (sGpuPools[i]) { sVk.vkDestroyQueryPool(sDevice, sGpuPools[i], nullptr); }
+            if (sFrameFence[i]) { sVk.vkDestroyFence(sDevice, sFrameFence[i], nullptr); }
+            sGpuPools[i] = VK_NULL_HANDLE;
+            sFrameFence[i] = VK_NULL_HANDLE;
         }
+        sGpuPool = VK_NULL_HANDLE;
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -2938,8 +3015,87 @@ struct WorldDraw
 // Owns every Vulkan object WorldShot creates. The V1 world pass is still a test path invoked once per API request
 // (docs-3d/VULKAN-3D.md), so per-call objects are acceptable here; V4/V5 turn the pass into the frame's persistent
 // path, where these objects live with the device.
-struct WorldObjects
+// Turn 1217: what the processor writes for a shot and the card reads while it draws: two of each to a cached shot, so the
+// next shot is built while the card still draws the last one. WorldObjects is one lane and holds the other (Turn).
+struct ShotLane
 {
+    VkBuffer mFrameBuffer = VK_NULL_HANDLE;
+    GpuMemory mFrameMemory = VK_NULL_HANDLE;
+    VkBuffer mDynBuffer = VK_NULL_HANDLE;
+    GpuMemory mDynMemory = VK_NULL_HANDLE;
+    VkBuffer mLampBuffer = VK_NULL_HANDLE;
+    GpuMemory mLampMemory = VK_NULL_HANDLE;
+    VkDescriptorPool mDescriptorPool = VK_NULL_HANDLE;
+    VkCommandBuffer mCommands = VK_NULL_HANDLE;
+    VkBuffer mShadowFrameBuffer = VK_NULL_HANDLE;
+    GpuMemory mShadowFrameMemory = VK_NULL_HANDLE;
+    VkBuffer mModelBuffer = VK_NULL_HANDLE;
+    GpuMemory mModelMemory = VK_NULL_HANDLE;
+    // Turn 717: the skinning matrices of this shot's skinned draws (PortVkModels::BoneBlock, one per pose change).
+    VkBuffer mModelBoneBuffer = VK_NULL_HANDLE;
+    GpuMemory mModelBoneMemory = VK_NULL_HANDLE;
+    unsigned int mModelBoneCapacity = 0;
+    VkBuffer mParticleBuffer = VK_NULL_HANDLE;
+    GpuMemory mParticleMemory = VK_NULL_HANDLE;
+    unsigned int mParticleCapacity = 0;
+    VkBuffer mSpriteBuffer = VK_NULL_HANDLE;
+    GpuMemory mSpriteMemory = VK_NULL_HANDLE;
+    VkBuffer mSpriteVertexBuffer = VK_NULL_HANDLE;
+    GpuMemory mSpriteVertexMemory = VK_NULL_HANDLE;
+    VkBuffer mCasterModelBuffer = VK_NULL_HANDLE;
+    // Turn 345: the top-down sprite cards' quads (world vertex format), drawn by the shadow passes with the world's
+    // depth pipeline and one shadow descriptor set per card texture.
+    VkBuffer mCasterCardBuffer = VK_NULL_HANDLE;
+    GpuMemory mCasterCardMemory = VK_NULL_HANDLE;
+    unsigned int mCasterCardCapacity = 0;
+    GpuMemory mCasterModelMemory = VK_NULL_HANDLE;
+    VkBuffer mCasterSpriteBuffer = VK_NULL_HANDLE;
+    GpuMemory mCasterSpriteMemory = VK_NULL_HANDLE;
+    VkDescriptorPool mPostPool = VK_NULL_HANDLE;
+    VkBuffer mPostParamsBuffer = VK_NULL_HANDLE;
+    GpuMemory mPostParamsMemory = VK_NULL_HANDLE;
+    VkDescriptorSet mPostSet = VK_NULL_HANDLE;
+    unsigned int mFrameCapacity = 0;
+    unsigned int mDynCapacity = 0;
+    unsigned int mLampCapacity = 0;
+    unsigned int mShadowFrameCapacity = 0;
+    unsigned int mModelCapacity = 0;
+    unsigned int mSpriteCapacity = 0;
+    unsigned int mSpriteQuadCapacity = 0;
+    unsigned int mCasterModelCapacity = 0;
+    unsigned int mCasterSpriteCapacity = 0;
+    VkDescriptorPool mShotPool = VK_NULL_HANDLE;
+    int mShotPoolSets = 0;
+    std::vector<VkDescriptorSet> mWorldSets;
+    std::vector<VkDescriptorSet> mShadowSets;
+    bool mLaneBuilt = false; // its sets name the buffers and the pictures
+
+    void Destroy()
+    {
+        for (VkDescriptorPool pool : {mShotPool, mDescriptorPool, mPostPool})
+        {
+            if (pool) { sVk.vkDestroyDescriptorPool(sDevice, pool, nullptr); }
+        }
+        if (mCommands && sPool) { sVk.vkFreeCommandBuffers(sDevice, sPool, 1, &mCommands); }
+        for (VkBuffer buffer : {mFrameBuffer, mDynBuffer, mLampBuffer, mShadowFrameBuffer, mModelBuffer, mModelBoneBuffer, mParticleBuffer,
+                                mSpriteBuffer, mSpriteVertexBuffer, mCasterModelBuffer, mCasterCardBuffer, mCasterSpriteBuffer,
+                                mPostParamsBuffer})
+        {
+            if (buffer) { sVk.vkDestroyBuffer(sDevice, buffer, nullptr); }
+        }
+        for (GpuMemory memory : {mFrameMemory, mDynMemory, mLampMemory, mShadowFrameMemory, mModelMemory, mModelBoneMemory, mParticleMemory,
+                                 mSpriteMemory, mSpriteVertexMemory, mCasterModelMemory, mCasterCardMemory, mCasterSpriteMemory,
+                                 mPostParamsMemory})
+        {
+            if (memory) { FreeMemory(memory); }
+        }
+    }
+};
+
+struct WorldObjects : ShotLane
+{
+    ShotLane mOther;
+    void TurnLanes() { std::swap(static_cast<ShotLane&>(*this), mOther); }
     VkImage mColour = VK_NULL_HANDLE;
     VkImage mDepth = VK_NULL_HANDLE;
     GpuMemory mColourMemory = VK_NULL_HANDLE;
@@ -2971,7 +3127,6 @@ struct WorldObjects
     VkFramebuffer mFramebuffer = VK_NULL_HANDLE;
     VkRenderPass mSkyRenderPass = VK_NULL_HANDLE; // turn 1154: mRenderPass again, on top of the world it drew
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
-    VkDescriptorPool mDescriptorPool = VK_NULL_HANDLE;
     VkPipelineLayout mWorldLayout = VK_NULL_HANDLE;
     VkPipelineLayout mSkyLayout = VK_NULL_HANDLE;
     VkPipeline mWorldOpaque = VK_NULL_HANDLE;
@@ -2986,18 +3141,11 @@ struct WorldObjects
     VkSampler mWaterSampler = VK_NULL_HANDLE;
     VkBuffer mVertexBuffer = VK_NULL_HANDLE;
     GpuMemory mVertexMemory = VK_NULL_HANDLE;
-    VkBuffer mFrameBuffer = VK_NULL_HANDLE;
-    GpuMemory mFrameMemory = VK_NULL_HANDLE;
-    VkBuffer mDynBuffer = VK_NULL_HANDLE;
-    GpuMemory mDynMemory = VK_NULL_HANDLE;
-    VkBuffer mLampBuffer = VK_NULL_HANDLE;
-    GpuMemory mLampMemory = VK_NULL_HANDLE;
     VkBuffer mReadback = VK_NULL_HANDLE;
     GpuMemory mReadbackMemory = VK_NULL_HANDLE;
     // Turn 342: the shadow-only shot's depth readback (the far and near cascades and the lamp atlas, one buffer).
     VkBuffer mShadowReadback = VK_NULL_HANDLE;
     GpuMemory mShadowReadbackMemory = VK_NULL_HANDLE;
-    VkCommandBuffer mCommands = VK_NULL_HANDLE;
     WorldTexture mWaterSpec;
     WorldTexture mDummy;
     std::vector<WorldTexture> mTiles;
@@ -3016,8 +3164,6 @@ struct WorldObjects
     VkPipelineLayout mShadowLayout = VK_NULL_HANDLE;
     VkPipeline mShadowSunPipeline = VK_NULL_HANDLE, mShadowLampPipeline = VK_NULL_HANDLE;
     VkSampler mShadowSampler = VK_NULL_HANDLE;
-    VkBuffer mShadowFrameBuffer = VK_NULL_HANDLE;
-    GpuMemory mShadowFrameMemory = VK_NULL_HANDLE;
     // V2: the model pass — the captured GL model draws (vk_models.cpp) with their own set layout, pipeline and
     // per-draw frame slices.
     VkDescriptorSetLayout mModelSetLayout = VK_NULL_HANDLE;
@@ -3029,12 +3175,6 @@ struct WorldObjects
     VkSampler mModelSpriteSampler = VK_NULL_HANDLE;
     // The pedestrians' detail tiles repeat across the body (kDetailRepeat): a tiling sampler of their own.
     VkSampler mModelRepeatSampler = VK_NULL_HANDLE;
-    VkBuffer mModelBuffer = VK_NULL_HANDLE;
-    GpuMemory mModelMemory = VK_NULL_HANDLE;
-    // Turn 717: the skinning matrices of this shot's skinned draws (PortVkModels::BoneBlock, one per pose change).
-    VkBuffer mModelBoneBuffer = VK_NULL_HANDLE;
-    GpuMemory mModelBoneMemory = VK_NULL_HANDLE;
-    unsigned int mModelBoneCapacity = 0;
     std::vector<WorldTexture> mModelTextures;
     // V2 part 2: the sprite program's quads (cards, flames, effects) — its own pipeline per blend/depth state.
     VkShaderModule mSpriteVert = VK_NULL_HANDLE;
@@ -3042,27 +3182,11 @@ struct WorldObjects
     VkPipeline mSpritePipelines[6] = {}; // 5: the particles (turn 1167)
     VkShaderModule mParticleVert = VK_NULL_HANDLE;
     VkShaderModule mParticleFrag = VK_NULL_HANDLE;
-    VkBuffer mParticleBuffer = VK_NULL_HANDLE;
-    GpuMemory mParticleMemory = VK_NULL_HANDLE;
-    unsigned int mParticleCapacity = 0;
-    VkBuffer mSpriteBuffer = VK_NULL_HANDLE;
-    GpuMemory mSpriteMemory = VK_NULL_HANDLE;
-    VkBuffer mSpriteVertexBuffer = VK_NULL_HANDLE;
-    GpuMemory mSpriteVertexMemory = VK_NULL_HANDLE;
     // V3 casters: the model and sprite depth passes' draws, captured from the GL shadow passes.
     VkPipeline mCasterModelSunPipeline = VK_NULL_HANDLE;
     VkPipeline mCasterModelLampPipeline = VK_NULL_HANDLE;
     VkPipeline mCasterModelSunSolid = VK_NULL_HANDLE, mCasterModelLampSolid = VK_NULL_HANDLE; // bodies without holes
     VkPipeline mCasterSpritePipeline = VK_NULL_HANDLE;
-    VkBuffer mCasterModelBuffer = VK_NULL_HANDLE;
-    // Turn 345: the top-down sprite cards' quads (world vertex format), drawn by the shadow passes with the world's
-    // depth pipeline and one shadow descriptor set per card texture.
-    VkBuffer mCasterCardBuffer = VK_NULL_HANDLE;
-    GpuMemory mCasterCardMemory = VK_NULL_HANDLE;
-    unsigned int mCasterCardCapacity = 0;
-    GpuMemory mCasterModelMemory = VK_NULL_HANDLE;
-    VkBuffer mCasterSpriteBuffer = VK_NULL_HANDLE;
-    GpuMemory mCasterSpriteMemory = VK_NULL_HANDLE;
     // V4: the post pass (docs-3d/VULKAN-3D.md) — its colour target, render pass, set (colour at 0, the R32 scene
     // depth at 1 since turn 339, the PostFrame block at 2), the two samplers and the pipeline.
     VkImage mPostColour = VK_NULL_HANDLE;
@@ -3071,7 +3195,6 @@ struct WorldObjects
     EyeBlur mEyeBlur; // the headset's picture behind the open menu
     VkRenderPass mPostRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mPostFramebuffer = VK_NULL_HANDLE;
-    VkDescriptorPool mPostPool = VK_NULL_HANDLE;
     VkDescriptorSetLayout mPostSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mPostLayout = VK_NULL_HANDLE;
     VkPipeline mPostPipeline = VK_NULL_HANDLE;
@@ -3079,9 +3202,6 @@ struct WorldObjects
     VkShaderModule mPostFrag = VK_NULL_HANDLE;
     VkSampler mPostColourSampler = VK_NULL_HANDLE;
     VkSampler mPostDepthSampler = VK_NULL_HANDLE;
-    VkBuffer mPostParamsBuffer = VK_NULL_HANDLE;
-    GpuMemory mPostParamsMemory = VK_NULL_HANDLE;
-    VkDescriptorSet mPostSet = VK_NULL_HANDLE;
     bool mTraced = false; // turn 1011: PATH TRACING: this shot's light comes from traced rays
     TracePass* mpTrace = nullptr;
     GatherPass mGather; // turn 1004: the light gather ahead of the post pass
@@ -3094,22 +3214,9 @@ struct WorldObjects
     // configuration; only its contents change. The host buffers grow (EnsureBuffer) instead of being recreated, the
     // world and shadow tile sets stay allocated under mDescriptorPool and the per-shot model/sprite/caster sets come
     // from mShotPool, which is reset every shot.
-    unsigned int mFrameCapacity = 0;
-    unsigned int mDynCapacity = 0;
-    unsigned int mLampCapacity = 0;
-    unsigned int mShadowFrameCapacity = 0;
-    unsigned int mModelCapacity = 0;
-    unsigned int mSpriteCapacity = 0;
-    unsigned int mSpriteQuadCapacity = 0;
-    unsigned int mCasterModelCapacity = 0;
-    unsigned int mCasterSpriteCapacity = 0;
     unsigned int mPostParamsCapacity = 0;
     unsigned int mReadbackCapacity = 0;
     unsigned int mShadowReadbackCapacity = 0;
-    VkDescriptorPool mShotPool = VK_NULL_HANDLE;
-    int mShotPoolSets = 0;
-    std::vector<VkDescriptorSet> mWorldSets;
-    std::vector<VkDescriptorSet> mShadowSets;
 
     ~WorldObjects()
     {
@@ -3126,14 +3233,8 @@ struct WorldObjects
             if (pipeline) { sVk.vkDestroyPipeline(sDevice, pipeline, nullptr); }
         }
         DestroyTracePass(mpTrace);
-        if (mShotPool)
-        {
-            sVk.vkDestroyDescriptorPool(sDevice, mShotPool, nullptr);
-        }
-        if (mCommands && sPool)
-        {
-            sVk.vkFreeCommandBuffers(sDevice, sPool, 1, &mCommands);
-        }
+        ShotLane::Destroy();
+        mOther.Destroy();
         if (!mWorldCacheBorrowed)
         {
             DestroyWorldTexture(&mWaterSpec);
@@ -3159,33 +3260,18 @@ struct WorldObjects
         }
         if (mParticleVert) { sVk.vkDestroyShaderModule(sDevice, mParticleVert, nullptr); }
         if (mParticleFrag) { sVk.vkDestroyShaderModule(sDevice, mParticleFrag, nullptr); }
-        if (mParticleBuffer) { sVk.vkDestroyBuffer(sDevice, mParticleBuffer, nullptr); }
-        if (mParticleMemory) { FreeMemory(mParticleMemory); }
         if (mSpriteVert) { sVk.vkDestroyShaderModule(sDevice, mSpriteVert, nullptr); }
         if (mSpriteFrag) { sVk.vkDestroyShaderModule(sDevice, mSpriteFrag, nullptr); }
-        if (mSpriteBuffer) { sVk.vkDestroyBuffer(sDevice, mSpriteBuffer, nullptr); }
-        if (mSpriteMemory) { FreeMemory(mSpriteMemory); }
-        if (mSpriteVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mSpriteVertexBuffer, nullptr); }
-        if (mSpriteVertexMemory) { FreeMemory(mSpriteVertexMemory); }
         if (mCasterModelSunPipeline) { sVk.vkDestroyPipeline(sDevice, mCasterModelSunPipeline, nullptr); }
         if (mCasterModelLampPipeline) { sVk.vkDestroyPipeline(sDevice, mCasterModelLampPipeline, nullptr); }
         if (mCasterModelSunSolid) { sVk.vkDestroyPipeline(sDevice, mCasterModelSunSolid, nullptr); }
         if (mCasterModelLampSolid) { sVk.vkDestroyPipeline(sDevice, mCasterModelLampSolid, nullptr); }
         if (mCasterSpritePipeline) { sVk.vkDestroyPipeline(sDevice, mCasterSpritePipeline, nullptr); }
-        if (mCasterModelBuffer) { sVk.vkDestroyBuffer(sDevice, mCasterModelBuffer, nullptr); }
-        if (mCasterCardBuffer) { sVk.vkDestroyBuffer(sDevice, mCasterCardBuffer, nullptr); }
-        if (mCasterCardMemory) { FreeMemory(mCasterCardMemory); }
-        if (mCasterModelMemory) { FreeMemory(mCasterModelMemory); }
-        if (mCasterSpriteBuffer) { sVk.vkDestroyBuffer(sDevice, mCasterSpriteBuffer, nullptr); }
-        if (mCasterSpriteMemory) { FreeMemory(mCasterSpriteMemory); }
         if (mPostPipeline) { sVk.vkDestroyPipeline(sDevice, mPostPipeline, nullptr); }
         if (mPostVert) { sVk.vkDestroyShaderModule(sDevice, mPostVert, nullptr); }
         if (mPostFrag) { sVk.vkDestroyShaderModule(sDevice, mPostFrag, nullptr); }
         if (mPostColourSampler) { sVk.vkDestroySampler(sDevice, mPostColourSampler, nullptr); }
         if (mPostDepthSampler) { sVk.vkDestroySampler(sDevice, mPostDepthSampler, nullptr); }
-        if (mPostParamsBuffer) { sVk.vkDestroyBuffer(sDevice, mPostParamsBuffer, nullptr); }
-        if (mPostParamsMemory) { FreeMemory(mPostParamsMemory); }
-        if (mPostPool) { sVk.vkDestroyDescriptorPool(sDevice, mPostPool, nullptr); }
         if (mPostLayout) { sVk.vkDestroyPipelineLayout(sDevice, mPostLayout, nullptr); }
         if (mPostSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mPostSetLayout, nullptr); }
         if (mPostFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mPostFramebuffer, nullptr); }
@@ -3200,10 +3286,6 @@ struct WorldObjects
         if (mModelLinearSampler) { sVk.vkDestroySampler(sDevice, mModelLinearSampler, nullptr); }
         if (mModelRepeatSampler) { sVk.vkDestroySampler(sDevice, mModelRepeatSampler, nullptr); }
         if (mModelSpriteSampler) { sVk.vkDestroySampler(sDevice, mModelSpriteSampler, nullptr); }
-        if (mModelBuffer) { sVk.vkDestroyBuffer(sDevice, mModelBuffer, nullptr); }
-        if (mModelMemory) { FreeMemory(mModelMemory); }
-        if (mModelBoneBuffer) { sVk.vkDestroyBuffer(sDevice, mModelBoneBuffer, nullptr); }
-        if (mModelBoneMemory) { FreeMemory(mModelBoneMemory); }
         if (!mModelTexturesBorrowed)
         {
             for (size_t i = 0; i < mModelTextures.size(); i++) { DestroyWorldTexture(&mModelTextures[i]); }
@@ -3229,8 +3311,6 @@ struct WorldObjects
             if (mLampShadowImage) { sVk.vkDestroyImage(sDevice, mLampShadowImage, nullptr); }
             if (mLampShadowMemory) { FreeMemory(mLampShadowMemory); }
         }
-        if (mShadowFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mShadowFrameBuffer, nullptr); }
-        if (mShadowFrameMemory) { FreeMemory(mShadowFrameMemory); }
         if (mShadowLayout) { sVk.vkDestroyPipelineLayout(sDevice, mShadowLayout, nullptr); }
         if (mShadowSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mShadowSetLayout, nullptr); }
         if (!mWorldCacheBorrowed)
@@ -3238,12 +3318,6 @@ struct WorldObjects
             if (mVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mVertexBuffer, nullptr); }
             if (mVertexMemory) { FreeMemory(mVertexMemory); }
         }
-        if (mFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mFrameBuffer, nullptr); }
-        if (mFrameMemory) { FreeMemory(mFrameMemory); }
-        if (mDynBuffer) { sVk.vkDestroyBuffer(sDevice, mDynBuffer, nullptr); }
-        if (mDynMemory) { FreeMemory(mDynMemory); }
-        if (mLampBuffer) { sVk.vkDestroyBuffer(sDevice, mLampBuffer, nullptr); }
-        if (mLampMemory) { FreeMemory(mLampMemory); }
         if (mReadback) { sVk.vkDestroyBuffer(sDevice, mReadback, nullptr); }
         if (mReadbackMemory) { FreeMemory(mReadbackMemory); }
         if (mShadowReadback) { sVk.vkDestroyBuffer(sDevice, mShadowReadback, nullptr); }
@@ -3258,7 +3332,6 @@ struct WorldObjects
         if (mFrag) { sVk.vkDestroyShaderModule(sDevice, mFrag, nullptr); }
         if (mSkyVert) { sVk.vkDestroyShaderModule(sDevice, mSkyVert, nullptr); }
         if (mSkyFrag) { sVk.vkDestroyShaderModule(sDevice, mSkyFrag, nullptr); }
-        if (mDescriptorPool) { sVk.vkDestroyDescriptorPool(sDevice, mDescriptorPool, nullptr); }
         if (mSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mSetLayout, nullptr); }
         if (mWorldLayout) { sVk.vkDestroyPipelineLayout(sDevice, mWorldLayout, nullptr); }
         if (mSkyLayout) { sVk.vkDestroyPipelineLayout(sDevice, mSkyLayout, nullptr); }
@@ -3374,22 +3447,22 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     stages[1].pName = "main";
     VkVertexInputBindingDescription binding = {};
     binding.binding = 0;
-    binding.stride = sizeof(PortWorld3D::VulkanVertex);
+    binding.stride = sizeof(WorldVertex);
     binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
     VkVertexInputAttributeDescription attributes[4] = {};
     attributes[0].location = 0;
     attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[0].offset = offsetof(PortWorld3D::VulkanVertex, mPos);
+    attributes[0].offset = offsetof(WorldVertex, mPos);
     attributes[1].location = 1;
-    attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[1].offset = offsetof(PortWorld3D::VulkanVertex, mNrm);
+    attributes[1].format = WorldNormalFormat();
+    attributes[1].offset = offsetof(WorldVertex, mNrm);
     attributes[2].location = 2;
     attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
-    attributes[2].offset = offsetof(PortWorld3D::VulkanVertex, mUv);
+    attributes[2].offset = offsetof(WorldVertex, mUv);
     // Turn 299: the face's shade code (Vertex::mShade).
     attributes[3].location = 3;
     attributes[3].format = VK_FORMAT_R32_SFLOAT;
-    attributes[3].offset = offsetof(PortWorld3D::VulkanVertex, mShade);
+    attributes[3].offset = offsetof(WorldVertex, mShade);
     VkPipelineVertexInputStateCreateInfo vertexInput = {};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
@@ -3508,30 +3581,14 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     stages[1].pName = "main";
     VkVertexInputBindingDescription binding = {};
     binding.binding = 0;
-    binding.stride = sizeof(float) * 16;
+    binding.stride = sizeof(ModelVertex);
     binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attributes[5] = {};
-    attributes[0].location = 0;
-    attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[0].offset = 0;
-    attributes[1].location = 1;
-    attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[1].offset = sizeof(float) * 3;
-    attributes[2].location = 2;
-    attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
-    attributes[2].offset = sizeof(float) * 6;
-    attributes[3].location = 3;
-    attributes[3].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[3].offset = sizeof(float) * 8;
-    attributes[4].location = 4;
-    attributes[4].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[4].offset = sizeof(float) * 12;
     VkPipelineVertexInputStateCreateInfo vertexInput = {};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
     vertexInput.vertexAttributeDescriptionCount = 5;
-    vertexInput.pVertexAttributeDescriptions = attributes;
+    vertexInput.pVertexAttributeDescriptions = kModelAttributes;
     VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
     inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -3901,7 +3958,7 @@ void DestroyShotMeshes()
     sShotMeshes.clear();
 }
 
-// The model mesh as Vulkan buffers, built on first use: 16 floats a vertex (position, normal, uv, four joints, four
+// The model mesh as Vulkan buffers, built on first use: a ModelVertex each (position, normal, uv, four joints, four
 // weights — the layout the model pipeline declares) and one uint32 index list. Null when the model, the mesh or its
 // data is missing; a mesh that fails to upload is remembered as empty so a later shot does not retry every frame.
 const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
@@ -3928,7 +3985,7 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
     }
     const Uint64 start = SDL_GetTicksNS();
     const size_t vertexCount = src.mPos.size() / 3u;
-    const unsigned int vertexBytes = static_cast<unsigned int>(vertexCount * 16u * sizeof(float));
+    const unsigned int vertexBytes = static_cast<unsigned int>(vertexCount * sizeof(ModelVertex));
     const unsigned int fineBytes = static_cast<unsigned int>(src.mIdx.size() * sizeof(unsigned int));
     const unsigned int farBytes = static_cast<unsigned int>(src.mFarIdx.size() * sizeof(unsigned int));
     const unsigned int indexBytes = fineBytes + farBytes;
@@ -3961,20 +4018,22 @@ const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
     {
         const bool haveNrm = src.mNrm.size() > v * 3 + 2;
         const bool haveUv = src.mUv.size() > v * 2 + 1;
-        float values[16] = {src.mPos[v * 3 + 0],
-                            src.mPos[v * 3 + 1],
-                            src.mPos[v * 3 + 2],
-                            haveNrm ? src.mNrm[v * 3 + 0] : 0.0f,
-                            haveNrm ? src.mNrm[v * 3 + 1] : 0.0f,
-                            haveNrm ? src.mNrm[v * 3 + 2] : 1.0f,
-                            haveUv ? src.mUv[v * 2 + 0] : 0.0f,
-                            haveUv ? src.mUv[v * 2 + 1] : 0.0f};
+        ModelVertex vertex = {{src.mPos[v * 3 + 0], src.mPos[v * 3 + 1], src.mPos[v * 3 + 2]},
+                              {0, 0, 32767, 0},
+                              {haveUv ? src.mUv[v * 2 + 0] : 0.0f, haveUv ? src.mUv[v * 2 + 1] : 0.0f},
+                              {},
+                              {}};
+        for (size_t k = 0; haveNrm && k < 3; k++)
+        {
+            vertex.mNrm[k] = static_cast<int16_t>(lroundf(std::min(std::max(src.mNrm[v * 3 + k], -1.0f), 1.0f) * 32767.0f));
+        }
         for (size_t k = 0; k < 4; k++)
         {
-            values[8 + k] = src.mJoints.size() > v * 4 + k ? static_cast<float>(src.mJoints[v * 4 + k]) : -1.0f;
-            values[12 + k] = src.mWeights.size() > v * 4 + k ? src.mWeights[v * 4 + k] : 0.0f;
+            const int joint = src.mJoints.size() > v * 4 + k ? src.mJoints[v * 4 + k] : -1;
+            vertex.mJoints[k] = static_cast<uint16_t>(joint < 0 ? 65535 : std::min(joint, 65534));
+            vertex.mWeights[k] = PortPacked::Half(src.mWeights.size() > v * 4 + k ? src.mWeights[v * 4 + k] : 0.0f);
         }
-        memcpy(static_cast<unsigned char*>(pVertices) + v * sizeof(values), values, sizeof(values));
+        memcpy(static_cast<unsigned char*>(pVertices) + v * sizeof(vertex), &vertex, sizeof(vertex));
     }
     // The far list follows the fine one (PortVkModels::Draw::mFirstIndex).
     memcpy(pIndices, src.mIdx.data(), fineBytes);
@@ -4080,11 +4139,11 @@ void ReleaseAfterShotWait()
 
 // Turn 1089: the means of the finished shots' stages, in the words of the OpenGL timers (frame3d.cpp, REG2_3D_PROF=2).
 // REG2_3D_VKGPU=1 sets the stamps.
-void NoteStageTimes()
+void NoteStageTimes(VkQueryPool pool)
 {
     unsigned long long at[kGpuStamps] = {};
-    if (!sGpuTimeOn || !sGpuPool ||
-        sVk.vkGetQueryPoolResults(sDevice, sGpuPool, 0, 7, sizeof(at), at, sizeof(at[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS ||
+    if (!sGpuTimeOn || !pool ||
+        sVk.vkGetQueryPoolResults(sDevice, pool, 0, 7, sizeof(at), at, sizeof(at[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS ||
         at[5] < at[0])
     {
         return;
@@ -4094,7 +4153,7 @@ void NoteStageTimes()
     // Turn 1130: what the gather's stage holds under PATH TRACING. Stamps a plain shot never writes: "not ready" then.
     static double sTraceSum[4];
     unsigned long long inside[3] = {};
-    if (sVk.vkGetQueryPoolResults(sDevice, sGpuPool, 8, 3, sizeof(inside), inside, sizeof(inside[0]), VK_QUERY_RESULT_64_BIT) ==
+    if (sVk.vkGetQueryPoolResults(sDevice, pool, 8, 3, sizeof(inside), inside, sizeof(inside[0]), VK_QUERY_RESULT_64_BIT) ==
             VK_SUCCESS &&
         inside[0] >= at[3] && inside[2] >= inside[1] && inside[1] >= inside[0])
     {
@@ -4126,22 +4185,60 @@ void NoteStageTimes()
     }
 }
 
-// Turn 479: finishes a deferred shot's wait before the command buffer is recorded again or destroyed.
-void FlushDeferredWait()
+// Waits until the card has done everything it was given. Safe in the middle of a shot's build: what was uploaded for that
+// shot stays (FlushDeferredWait frees it).
+void WaitForCard()
 {
-    if (sDeferredCmd == VK_NULL_HANDLE)
+    if (!sInFlight || !sQueue || !sVk.vkQueueWaitIdle)
     {
         return;
     }
-    sDeferredCmd = VK_NULL_HANDLE;
-    if (sQueue && sVk.vkQueueWaitIdle)
+    const auto from = std::chrono::steady_clock::now();
+    sVk.vkQueueWaitIdle(sQueue);
+    sWaitedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    sInFlight = sFrameRuns[0] = sFrameRuns[1] = false;
+    NoteStageTimes(sGpuPool);
+}
+
+// Turn 479: finishes a deferred shot's wait, and frees what it was uploaded from. Between shots only.
+void FlushDeferredWait()
+{
+    const bool pending = sInFlight || sUploadsInFlight;
+    WaitForCard();
+    if (pending)
     {
-        const auto from = std::chrono::steady_clock::now();
-        sVk.vkQueueWaitIdle(sQueue);
-        sWaitedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        sUploadsInFlight = false;
+        ReleaseAfterShotWait();
     }
-    NoteStageTimes();
-    ReleaseAfterShotWait();
+}
+
+// Turn 1217: waits for the picture of one lane. The other lane's frame may be with the card by then, and what it is
+// uploaded from stays until that one is done too.
+void WaitForFrame(int lane)
+{
+    if (!sFrameRuns[lane])
+    {
+        if (!sFrameRuns[1 - lane]) { FlushDeferredWait(); }
+        return;
+    }
+    const auto from = std::chrono::steady_clock::now();
+    if (sVk.vkWaitForFences(sDevice, 1, &sFrameFence[lane], VK_TRUE, ~0ull) != VK_SUCCESS)
+    {
+        FlushDeferredWait(); // a lost device: the next submit says so
+        return;
+    }
+    sWaitedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    sFrameRuns[lane] = false;
+    NoteStageTimes(sGpuPools[lane]);
+    if (!sFrameRuns[1 - lane])
+    {
+        sInFlight = false;
+    }
+    if (!sInFlight || !sUploadsInFlight)
+    {
+        sUploadsInFlight = false;
+        ReleaseAfterShotWait();
+    }
 }
 
 void DestroyModelTextureCache()
@@ -4150,6 +4247,7 @@ void DestroyModelTextureCache()
     {
         return;
     }
+    WaitForCard();
     for (size_t i = 0; i < sModelTextures.size(); i++)
     {
         FreeWorldTextureStaging(&sModelTextures[i].mTexture);
@@ -4176,8 +4274,12 @@ const WorldTexture* EnsureModelTexture(int index, bool* pFresh, bool* pOk)
     }
     ShotModelTexture& entry = sModelTextures[static_cast<size_t>(index)];
     if (entry.mVersion != view.mVersion || entry.mWidth != view.mWidth || entry.mHeight != view.mHeight ||
-        entry.mFilter != view.mFilter || !entry.mTexture.mImage || getenv("REG2_3D_VKNOTEXCACHE"))
+        entry.mFilter != view.mFilter || !entry.mTexture.mImage || PORT_ENV("REG2_3D_VKNOTEXCACHE"))
     {
+        if (entry.mTexture.mImage)
+        {
+            WaitForCard();
+        }
         FreeWorldTextureStaging(&entry.mTexture);
         DestroyWorldTexture(&entry.mTexture);
         entry.mTexture = WorldTexture();
@@ -5349,6 +5451,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("post pipeline failed");
                 return false;
             }
+        }
+        if (!o.mLaneBuilt)
+        {
             VkDescriptorPoolSize postPoolSizes[3] = {};
             postPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             postPoolSizes[0].descriptorCount = 5;
@@ -5635,11 +5740,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     missing = true;
                     return;
                 }
-                const unsigned int bytes = static_cast<unsigned int>(batch.mVertexCount) *
-                                           static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
-                memcpy(static_cast<unsigned char*>(pMapped) +
-                           static_cast<size_t>(first) * sizeof(PortWorld3D::VulkanVertex),
-                       batch.mVertices, bytes);
+                PackWorldVertices(static_cast<WorldVertex*>(pMapped) + first, batch.mVertices, batch.mVertexCount);
             };
             for (int i = 0; i < batchCount; i++)
             {
@@ -6165,8 +6266,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     if (casterCardCount > 0 && !shadowReuse)
     {
         std::unordered_map<int, int> groupIndex;
-        std::vector<float> verts;
-        verts.reserve(static_cast<size_t>(casterCardCount) * 6u * 9u);
+        std::vector<PortWorld3D::VulkanVertex> verts;
+        verts.reserve(static_cast<size_t>(casterCardCount) * 6u);
         const int order[6] = {0, 1, 2, 0, 2, 3};
         for (int i = 0; i < casterCardCount; i++)
         {
@@ -6195,24 +6296,23 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             for (int k = 0; k < 6; k++)
             {
                 const int c = order[k];
-                verts.push_back(pCard->mPos[c][0]);
-                verts.push_back(pCard->mPos[c][1]);
-                verts.push_back(pCard->mPos[c][2]);
-                verts.push_back(0.0f);
-                verts.push_back(0.0f);
-                verts.push_back(1.0f); // normal: the depth pass reads only the alpha test
-                verts.push_back(pCard->mUv[c][0]);
-                verts.push_back(pCard->mUv[c][1]);
-                verts.push_back(0.0f); // shade
+                // The normal is not read: the depth pass takes only the alpha test.
+                PortWorld3D::VulkanVertex vertex = {};
+                memcpy(vertex.mPos, pCard->mPos[c], sizeof(vertex.mPos));
+                vertex.mNrm[2] = 1.0f;
+                memcpy(vertex.mUv, pCard->mUv[c], sizeof(vertex.mUv));
+                verts.push_back(vertex);
             }
         }
         casterCardSetCount = verts.empty() ? 0 : static_cast<int>(casterCardTextures.size());
         if (!verts.empty())
         {
-            const unsigned int bytes = static_cast<unsigned int>(verts.size() * sizeof(float));
+            std::vector<WorldVertex> packed(verts.size());
+            PackWorldVertices(&packed[0], &verts[0], static_cast<int>(verts.size()));
+            const unsigned int bytes = static_cast<unsigned int>(packed.size() * sizeof(WorldVertex));
             if (!EnsureBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mCasterCardBuffer, &o.mCasterCardMemory,
                               &o.mCasterCardCapacity) ||
-                !UploadBuffer(o.mCasterCardBuffer, o.mCasterCardMemory, &verts[0], bytes))
+                !UploadBuffer(o.mCasterCardBuffer, o.mCasterCardMemory, &packed[0], bytes))
             {
                 Log("caster card buffer failed");
                 return false;
@@ -6280,7 +6380,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // The shadow pass has the same number of sets under its own layout (dynamic frame buffer). Both families belong to
     // the cached shot: the pool and the sets are created with it.
     const int setCount = tileCount + 1;
-    if (!reuse)
+    if (!o.mLaneBuilt)
     {
         VkDescriptorPoolSize poolSizes[3] = {};
         poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -6429,7 +6529,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     VkDescriptorBufferInfo shadowFrameInfo = {o.mShadowFrameBuffer, 0, static_cast<unsigned int>(sizeof(params.mFrame))};
     VkDescriptorBufferInfo modelFrameInfo = {o.mModelBuffer, 0, static_cast<unsigned int>(sizeof(PortVkModels::Block))};
     // The tile sets name the frame, light and shadow-slice buffers, which keep their size: written once.
-    if (!reuse)
+    if (!o.mLaneBuilt)
     {
         for (int s = 0; s < setCount; s++)
         {
@@ -6957,14 +7057,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     VkCommandBufferBeginInfo beginInfo = {};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    // Turn 479: this command buffer may still be running from a deferred submit (the previous frame's reflection shot
-    // on a frame whose colour shot failed to build); its wait has to finish before it is recorded again.
-    if (sDeferredCmd == o.mCommands)
-    {
-        FlushDeferredWait();
-    }
     sVk.vkResetCommandBuffer(o.mCommands, 0);
     sVk.vkBeginCommandBuffer(o.mCommands, &beginInfo);
+    // Turn 1217: the card may still be at the last frame, whose targets, shadow maps and history this one goes on with.
+    {
+        VkMemoryBarrier after = {};
+        after.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        after.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        after.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &after, 0,
+                                 nullptr, 0, nullptr);
+    }
     if (sShadowCache.mValid && !sShadowCache.mLaidOut)
     {
         // Turn 1086: the shaders name every map, also one that no light has been drawn into yet.
@@ -7663,7 +7766,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             return false;
         }
         const auto shadowGpuDone = std::chrono::steady_clock::now();
-        sDeferredCmd = VK_NULL_HANDLE;
+        sInFlight = false;
         if (freshTiles)
         {
             for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
@@ -8208,7 +8311,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // the readback stays for the PNG shots (vkworld/vkmodels/vkpost) and when the export is unavailable.
     sSharedFrameWritten = false;
     const bool wantShared = params.mSharedFrame && !params.mReflectionMode && !wantPng &&
-                            EnsureSharedFrame(outWidth, outHeight);
+                            EnsureSharedFrame(sSharedFrames[sFrameLane], outWidth, outHeight);
     const bool wantReadback = (wantPng || pPixels != nullptr) && !wantShared;
     const bool wantEye = params.mEyeImage != 0 && !params.mReflectionMode;
     if (wantReadback || wantShared || !params.mReflectionMode)
@@ -8267,7 +8370,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             inBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
             inBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             inBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            inBarrier.image = sSharedFrame.mImage;
+            inBarrier.image = sSharedFrames[sFrameLane].mImage;
             inBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
             inBarrier.subresourceRange.levelCount = 1;
             inBarrier.subresourceRange.layerCount = 1;
@@ -8281,7 +8384,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             imageCopy.extent.width = static_cast<unsigned int>(outWidth);
             imageCopy.extent.height = static_cast<unsigned int>(outHeight);
             imageCopy.extent.depth = 1;
-            sVk.vkCmdCopyImage(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sSharedFrame.mImage,
+            sVk.vkCmdCopyImage(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sSharedFrames[sFrameLane].mImage,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageCopy);
             inBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             inBarrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
@@ -8311,11 +8414,20 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &o.mCommands;
-    if (sVk.vkQueueSubmit(sQueue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS)
+    const bool defer = params.mDeferWait && !getenv("REG2_3D_VKNODEFER") && !pPngPath && (!pPixels || wantShared);
+    // The frame's picture has a fence, which covers the mirror's shot ahead of it as well.
+    VkFence fence = defer && wantShared ? sFrameFence[sFrameLane] : VK_NULL_HANDLE;
+    if (fence && sVk.vkResetFences(sDevice, 1, &fence) != VK_SUCCESS)
+    {
+        fence = VK_NULL_HANDLE;
+    }
+    if (sVk.vkQueueSubmit(sQueue, 1, &submit, fence) != VK_SUCCESS)
     {
         Log("world submit failed");
         return false;
     }
+    sInFlight = true;
+    sUploadsInFlight = sUploadsInFlight || freshTiles || freshModelTextures || sAoCache.mFresh || sWorldCache.mFreshVertices;
     // Turn 479: a deferred shot (WorldParams::mDeferWait) submits and returns — the GPU runs it while the caller
     // records the next shot, whose own submission ends in one vkQueueWaitIdle that covers both (the shot's ending
     // barrier is a release for the queue's later commands, so the colour pass may sample the mirror; the staging
@@ -8325,9 +8437,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // next frame's composite waits for it (PortVk3D::WaitDeferredShot) before it samples the shared image, so the
     // GPU renders this frame while the CPU finishes it and captures the next. pass3d only sets mDeferWait for the
     // frame shot when the pipeline switch is on (REG2_3D_VKPIPELINE).
-    if (params.mDeferWait && !getenv("REG2_3D_VKNODEFER") && !pPngPath && (!pPixels || wantShared))
+    if (defer)
     {
-        sDeferredCmd = o.mCommands;
+        sFrameRuns[sFrameLane] = fence != VK_NULL_HANDLE;
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
         {
             const double buildMs = std::chrono::duration<double, std::milli>(buildDone - shotStart).count();
@@ -8342,7 +8454,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         Log("world submit failed");
         return false;
     }
-    sDeferredCmd = VK_NULL_HANDLE;
+    sInFlight = sUploadsInFlight = sFrameRuns[0] = sFrameRuns[1] = false;
     const auto gpuDone = std::chrono::steady_clock::now();
     // Turn 479: the stage timestamps of this shot's command buffer (REG2_3D_VKGPU=1): shadow passes, sky+world,
     // models+sprites, post pass, readback copy, as GPU milliseconds from the first stamp.
@@ -8366,7 +8478,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     // The uploads were submitted: the cached textures no longer need their staging buffers (and a deferred shot's
     // too — this wait covered them, turn 477).
-    NoteStageTimes();
+    NoteStageTimes(sGpuPool);
     ReleaseAfterShotWait();
     (void)freshTiles;
     (void)freshModelTextures;
@@ -8463,6 +8575,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         return false;
     }
+    if (!params.mInFrame)
+    {
+        FlushDeferredWait(); // a shot for the test API or the top-down shadows: BeginFrame did not look after it
+    }
     const int tileCount = PortWorld3D::VulkanTileCount();
     if (PortWorld3D::VulkanBatchCount() <= 0)
     {
@@ -8521,12 +8637,14 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     const bool reuse = pEntry->mBuilt;
     pEntry->mObjects.mTraced = traced;
+    pEntry->mObjects.TurnLanes();
     if (getenv("REG2_3D_VULKANFRAMEDBG"))
     {
         fprintf(stderr, "[vk3d] shot %s reuse %d epoch %s\n", key.c_str(), reuse ? 1 : 0, epoch.c_str());
     }
     if (!WorldShotBody(params, width, height, pPngPath, pPixels, pEntry->mObjects, reuse))
     {
+        WaitForCard();
         sShotEntries.erase(key);
         delete pEntry;
         if (traced && !sTraceFailed)
@@ -8538,6 +8656,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
     pEntry->mBuilt = true;
+    pEntry->mObjects.mLaneBuilt = true;
     return true;
 }
 
@@ -8558,12 +8677,49 @@ float EyeFrameMs(float* pWaitedMs)
 
 bool WaitDeferredShot()
 {
-    if (sDeferredCmd == VK_NULL_HANDLE)
+    if (!sInFlight)
     {
         return false;
     }
     FlushDeferredWait();
     return true;
+}
+
+int BeginFrame(bool ahead)
+{
+    if (!Init())
+    {
+        return sFrameLane;
+    }
+    for (VkFence& fence : sFrameFence)
+    {
+        VkFenceCreateInfo info = {};
+        info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        if (!fence && sVk.vkCreateFence(sDevice, &info, nullptr, &fence) != VK_SUCCESS)
+        {
+            fence = VK_NULL_HANDLE;
+        }
+    }
+    sFrameLane = 1 - sFrameLane;
+    sGpuPool = sGpuPools[sFrameLane];
+    // What the last frame uploaded is freed by the wait for it: a frame that carried something has the card to itself.
+    if (!ahead || sUploadsInFlight || !sFrameFence[0] || !sFrameFence[1] || (sInFlight && !sFrameRuns[1 - sFrameLane]))
+    {
+        FlushDeferredWait();
+    }
+    else if (sFrameRuns[sFrameLane])
+    {
+        WaitForFrame(sFrameLane);
+    }
+    return sFrameLane;
+}
+
+void WaitFrame(int lane)
+{
+    if (sInFlight)
+    {
+        WaitForFrame(lane & 1);
+    }
 }
 
 } // namespace PortVk3D

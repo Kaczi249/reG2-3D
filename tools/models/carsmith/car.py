@@ -330,7 +330,7 @@ class Car(object):
         for i in range(h.nc + 1, len(h.zs) - h.nc - 1):
             col = s.p[i, h.k_base:h.k_edge + 1]
             zi = float(col[:, 2].mean())
-            if not z0 <= zi <= z1:
+            if not z0 <= zi <= z1 or float(y(zi)) > col[-1, 1] + .003:       # (ahead of the roof it ran down the windscreen's post)
                 continue
             nn = np.array([s.n[i, j, 1, 1] + s.n[i, j, 0, 1] + s.n[i, j, 1, 0] + s.n[i, j, 0, 0] for j in range(h.k_base, h.k_edge + 1)])
             t = np.clip(np.interp(float(y(zi)), col[:, 1], np.arange(len(col))), 0, len(col) - 1.001)
@@ -516,6 +516,7 @@ class Car(object):
             for ln in outs:
                 if ln.length() > .02 and name == "paint":
                     frame(m, "car_trim", ln, [(0, 0), (.0006, -.0135), (.0085, -.0125)])     # and a rabbet behind it
+        self._join(lines[1])
         for d in self.doors:
             if d["post_z1"]:
                 self._post(d["side"], d["z1"])
@@ -551,6 +552,31 @@ class Car(object):
         w = min(st["pillar"] * .55, .009)
         rows = [[h.side(side, v, z + s) for v in y] for s in (-w, 0, w)]
         self.m.grid("car_trim", np.array([[p - unit(n) * .0125 for p, n in r] for r in rows]), np.array([[n for p, n in r] for r in rows]))
+
+    def _join(self, cuts):
+        """A door's gap is cut into the side alone. Where its upper front corner runs over the deck to the foot of the windscreen's
+        post, the edge of the leaf is the border of the lattice's part and nothing was drawn: the two loose ends are joined."""
+        for s in (1, -1):
+            ends = []
+            for (name, inside), outs in cuts.items():
+                for ln in outs if name == "paint" else ():
+                    if not ln.closed and ln.length() > .02 and ln.p[:, 0].mean() * s > 0:
+                        ends += [(ln.p[0], ln.n[0], id(ln)), (ln.p[-1], ln.n[-1], id(ln))]
+            pairs = sorted((float(np.linalg.norm(a[0] - b[0])), i, j) for i, a in enumerate(ends) for j, b in enumerate(ends[:i]))
+            used = set()
+            for d, i, j in pairs:
+                a, b = ends[i], ends[j]
+                low = min(a[0][1], b[0][1])
+                if i in used or j in used or not .012 < d < .10 or low < float(self.hull.B(.5 * (a[0][2] + b[0][2]))) - .05:
+                    continue
+                used |= {i, j}
+                pts, nn = [], []
+                for t in np.linspace(0, 1, max(3, int(d / .005) + 2)):
+                    p, n = a[0] * (1 - t) + b[0] * t, unit(a[1] * (1 - t) + b[1] * t)
+                    hit = self.hull.surface.cast(p + n * .05, -n)
+                    pts.append(hit[0] if hit and np.linalg.norm(hit[0] - p) < .03 else p)
+                    nn.append(hit[1] if hit else n)
+                sweep(self.m, "car_trim", np.array(pts), unit(np.array(nn)), [(-.0016, -.0012), (-.0011, .0010), (.0011, .0010), (.0016, -.0012)], caps=False)
 
     def _by_door(self, outs):
         """Two doors that share a pillar can come out as one outline: cut it where the door changes."""
@@ -649,7 +675,7 @@ class Car(object):
                          frame_r=.0066 * st["bars"], bar_r=.0027 * st["bars"])
             elif g[0] == "shell":
                 foot = st["bumper"][1] * H + st["bumper"][2] * st["bumper_size"] * .5 + .010
-                self.shell_top = P.shell_grille(m, h, foot, g[1], g[2], g[3] * H, g[4])
+                self.shell_top = P.shell_grille(m, h, foot, g[1], g[2], g[3] * H, g[4], fill=g[5] if len(g) > 5 else .34)
             elif g[0] in ("mouth", "twin"):
                 self.mouth(g)
         self.lamps_front()
@@ -659,7 +685,7 @@ class Car(object):
             mat, y, bh, bd = b
             bh, bd = bh * st["bumper_size"], bd * st["bumper_size"]
             room = lambda gap: float(np.clip(gap - st["wheel"] * st["arch"] - .055, .003, .030))
-            self.front_bar = P.bumper(m, h, True, y * H, bh, bd, width=st["bar_width"], wrap=room(st["zwf"] + o.L / 2) if st["bar_width"] == 1 else 0, mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0),
+            self.front_bar = P.bumper(m, h, True, y * H, bh, bd, width=st["bar_width"], wrap=room(st["zwf"] + o.L / 2) if st["bar_width"] == 1 else 0, mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We0 * .42, ram=st["ram"], split=st.get("bumper_split", 0.0), gap=st.get("bumper_gap", .006),
                                       limit=-o.L / 2 + .012 if "blocks" in st["kit"] else None)     # (the rams are the foremost)
             if st["rear_bumper"]:
                 P.bumper(m, h, False, y * H, bh, bd, width=st["bar_width"], wrap=room(o.L / 2 - st["zwr"]) if st["bar_width"] == 1 else 0, mat=mat, guards=1 if st["guards"] else 0, guard_x=h.We1 * .42, ram=st["ram"], split=st.get("rear_split", 0.0))
@@ -703,8 +729,13 @@ class Car(object):
             self.seams()
             self.cloth() if st["canvas"] else self.mouldings()
 
-    def _line(self, x, z, mat="car_trim", w=.0014, t=.0006):
+    def _line(self, x, z, mat="car_trim", w=.0015, t=.0012):
         """A fine line drawn on the body from above, through the points x, z."""
+        # (close enough together that the body does not rise through it between two of them: the lines came out broken)
+        x, z = np.asarray(x, float), np.asarray(z, float)
+        s = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(z)))])
+        q = np.linspace(0, s[-1], max(len(x), int(s[-1] / .007) + 2))
+        x, z = np.interp(q, s, x), np.interp(q, s, z)
         pts, nn = zip(*[self.hull.top_y(float(a), float(b)) for a, b in zip(x, z)])
         sweep(self.m, mat, np.array(pts), unit(np.array(nn)), [(-w, -.0012), (-w * .7, t), (w * .7, t), (w, -.0012)], caps=False)
 
@@ -723,7 +754,16 @@ class Car(object):
                     self._line(x, c + self._set_back(np.abs(x), np.full(len(x), c)))
         if not st.get("engine_front") and st["zc"] - h.zn > .12:
             shell = st["grille"] and st["grille"][0] == "shell"
-            lid(h.zn + .075 if shell else h.zn + .016, st["zc"] - .014, .94, not (st["grille"] and st["grille"][0] in ("tall", "shell")), True)
+            za = h.zn + .075 if shell else h.zn + .016
+            # (where the nose rolls down early the front line stands further back, or it ran down over the face)
+            for _ in range(10):
+                x = np.linspace(0, .94 * float(h.R(za)), 9)
+                y = np.array([h.top_y(float(a), float(za + b))[0][1] for a, b in zip(x, self._set_back(x, np.full(9, za)))])
+                back = [h.top_y(float(a), float(za + b + .03))[0][1] for a, b in zip(x, self._set_back(x, np.full(9, za)))]
+                if (np.array(back) - y).max() < .012 or za > h.zn + .35 * (st["zc"] - h.zn):
+                    break
+                za += .010
+            lid(za, st["zc"] - .014, .94, True, True)
         busy = any(st.get(k) for k in ("engine_rear", "mid_louvre", "mid_vents", "bed", "spine", "cab_only", "no_boot_lid", "canvas"))
         if not st["box"] and not busy and h.ztl - st["zt"] > .09:
             lid(st["zt"] + .016, h.ztl - .012, .92, True, True)

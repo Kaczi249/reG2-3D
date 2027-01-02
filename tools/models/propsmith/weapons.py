@@ -592,6 +592,18 @@ def in_hand(kind, mesh):
     return kit.moved(mesh, turn, k, FIST - np.array([0, c, r]) * k)
 
 
+def tank_shell(spent=False):
+    """A round of the tank (carsmith/turret.py `shell`, the same measures), held round its middle with its point past the thumb; `spent`: the empty case."""
+    m = core.Mesh()
+    brass, steel = kit.colour("round_case", 158, 112, 41), kit.colour("round_point", 87, 92, 77)        # plain, as those in the rack
+    foot, up = FIST + np.array([0, 0, .050]), np.array([0, 0, -1.0])
+    case = [(.0002, 0), (.0118, 0), (.0118, .0022), (.0108, .0030), (.0108, .060), (.0092, .066)]
+    core.lathe(m, brass, foot, up, case + ([(.0084, .066), (.0090, .058), (.0002, .050)] if spent else []), 18, crease=(1, 2, 3))
+    if not spent:
+        core.lathe(m, steel, foot, up, [(.0092, .066), (.0090, .074), (.0066, .088), (.0026, .098), (.0002, .100)], 18)
+    return m
+
+
 def cigarette(thrown=False):
     """7.7 cm. In the hand: across the first bones of the index and the middle finger, the mouth's end on the palm's side
     (vr_play.cpp, ForCigarette, has the same two ends). Thrown: its middle where the fist would be, the lit end ahead."""

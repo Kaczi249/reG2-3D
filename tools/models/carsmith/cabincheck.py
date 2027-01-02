@@ -267,7 +267,7 @@ def check(path, verbose=False):
     own = np.char.endswith(names, "_inside")
     room_only = bool(own.any())
     if room_only:
-        tris, names, glass = tris[own], np.char.replace(names[own], "_inside", ""), glass[own]
+        tris, names, glass = tris[own], np.char.replace(np.char.replace(names[own], "_inside", ""), "_turret", ""), glass[own]
     solid = ~glass
     # --- the room around the eye
     dist = point_tri_distance(eye, tris[solid])

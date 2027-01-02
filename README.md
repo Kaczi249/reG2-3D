@@ -62,6 +62,7 @@ The missions are those of the original, and most extras can be switched off.
 ## Controls
 
 These are the defaults. You can change them in **OPTIONS > CONTROLS**. Android has its own touch controls.
+There, a car is steered with a slider or with two arrow buttons: **OPTIONS > CONTROLS > GENERAL > CAR STEERING**.
 
 <!-- reG2-3D: the controls the 3D view adds -->
 | Action | Keyboard and mouse | Gamepad |
@@ -106,9 +107,9 @@ Everything is in **OPTIONS**, in the main menu and in the pause menu. Start with
 | CONTROLS | CONTROLS > GENERAL | HYBRID (default) suits mouse and gamepad, CLASSIC has the 1999 steering of the character |
 | VEHICLE HANDLING | CONTROLS > GENERAL | ORIGINAL (default), or MODERN with real grip and drifts |
 | AIM ASSIST | CONTROLS > AIMING | Helps you aim in the 3D view |
-| CHARACTER MODEL | GAME > PLAYER | The man of GTA2's cover, or a hero in the style of GTA III |
+| CHARACTER MODEL | GAME > PLAYER | The man of GTA2's cover, or the man of GTA2's film |
 | TIME OF DAY, DYNAMIC WEATHER | GAME > WORLD | Day and night, changing weather, or one weather of your choice with its own fog |
-| SAVE ANYWHERE | GAME | Ten save slots, in the pause menu under GAME. Not while you are wanted, in a car or on a job |
+| SAVING | GAME | CHURCH ONLY; AUTOSAVE after each job, with SAVE GAME (ten slots, in the pause menu under GAME) too; or SAVE ANYWHERE: SAVE GAME alone. SAVE GAME does not save while you are wanted, in a car or on a job |
 | MOD MENU, CHEATS | GAME | Spawn cars and weapons, teleport and more. Both are off by default |
 
 **MIXTAPE:** put a folder of MP3, FLAC, WAV or Ogg files in `media/` in the game's data folder. It comes after the last

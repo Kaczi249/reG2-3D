@@ -18,6 +18,7 @@ struct RiderCar
     float mTilt[2];
     float mFade;
     float mSteering; // its steering wheel's turn (CarSteering)
+    float mTurn = 0.0f, mShift[2] = {0.0f, 0.0f}; // a room that turns with the turret: by how much, and where that puts its origin (TurnRoom)
 };
 
 // The last picture of a car: its doors, its height over its sprite, and how it leans.

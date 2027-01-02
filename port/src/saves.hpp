@@ -64,7 +64,8 @@ bool IsValid(const char_type* pFileName, Header* pHeader = NULL);
 
 // The port's own part of a save, after the game's (written by Write, which the original's loader stops before): at most
 // size bytes of it into pOut, the bytes read; 0 if the save has none or it is damaged. It holds PortExplored's cells
-// then, from version 2, the hour of LIGHTING's DAY-NIGHT CYCLE (PortDayNight::Minute, a u16).
+// then, from version 2, the hour of LIGHTING's DAY-NIGHT CYCLE (PortDayNight::Minute, a u16) and, from version 3, the
+// weather (PortWeather::Keep).
 u32 ReadExtra(const char_type* pFileName, void* pOut, u32 size);
 
 // A profile's saves in player\, per city: the church save (plyslotN.svg, the latest as the original writes it, and

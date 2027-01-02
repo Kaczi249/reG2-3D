@@ -43,6 +43,7 @@ set(RE_G2_3D_RENDER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/3D/stream3d.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tdsprites.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tex_rgba.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/3D/texture_astc.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/tile_relief.cpp
     ${CMAKE_CURRENT_LIST_DIR}/3D/world3d.cpp)
 
@@ -160,6 +161,7 @@ set(REG2_SHADER_TEXT_ENTRIES
     BlurFrag=${REG2_SHADER_TEXT_DIR}/blur.frag.glsl
     # Turn 962: the view change's veil and defocus, prepended to the picture shaders of both renderers.
     VeilFrag=${REG2_SHADER_TEXT_DIR}/veil.glsl
+    # Turn 1221: a movie's frames: the ones between two of them, and their enlarging to the window.
     PresentVert=${REG2_SHADER_TEXT_DIR}/present.vert.glsl
     PresentFrag=${REG2_SHADER_TEXT_DIR}/present.frag.glsl
     TdSpritesVert=${REG2_SHADER_TEXT_DIR}/tdsprites.vert.glsl

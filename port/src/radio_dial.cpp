@@ -26,6 +26,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(GTA2_PORT_SDL)
+unsigned port_RegistryGeneration(); // port/compat/src/registry.cpp
+#endif
+
 // compat/src/pad.cpp: the NEXT STATION control's state, the sticks and the arrow keys' edges, and the port's own
 // interface triangles (slot -1: no texture, colours r|g<<8|b<<16|a<<24).
 bool port_RadioHeld();
@@ -99,9 +103,20 @@ s32 sPretendSlot; // the headless test's pretend radio car: its station slot (on
 
 void ReadOptions()
 {
+#if defined(GTA2_PORT_SDL)
+    // Turn 1215: asked several times a frame; from the registry again only once it changed.
+    static unsigned sReadAt;
+    if (sReadAt == port_RegistryGeneration() + 1)
+    {
+        return;
+    }
+#endif
     sEnabled = gRegistry.Get_Screen_Setting("port_radio_dial", 1) != 0;
     sStyle = gRegistry.Get_Screen_Setting("port_radio_style", 0);
     sRememberOn = gRegistry.Get_Screen_Setting("port_radio_remember", 0) != 0;
+#if defined(GTA2_PORT_SDL)
+    sReadAt = port_RegistryGeneration() + 1; // after the reads: a value not there yet is written by them
+#endif
 }
 
 Player* Local()

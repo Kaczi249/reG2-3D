@@ -199,7 +199,7 @@ def grille(m, ride, half_at, s0, s1, bars=9, across=False, frame_r=.0066, bar_r=
     return P, N
 
 
-def shell_grille(m, hull, foot, w0, w1, top, blades=10, band=.019, lift=.0165, drop=(.004, .006), deep=.115):
+def shell_grille(m, hull, foot, w0, w1, top, blades=10, band=.019, lift=.0165, drop=(.004, .006), deep=.115, fill=.34):
     """A radiator as a body of its own before the bonnet: a broad polished shell with a round head, a groove round its outer
     edge and thick upright blades set back in it, as in the official render of the Z-Type. It stands `lift` ahead of the nose and
     leans with it, from `foot` to `top` (heights), and a painted casing of the same outline runs back from it into the bonnet.
@@ -210,7 +210,7 @@ def shell_grille(m, hull, foot, w0, w1, top, blades=10, band=.019, lift=.0165, d
     face, last = [], None
     for y in foot + q:                      # the nose as far up as it is a face; above that the same lean goes on
         hit = hull.front(0, y)
-        if hit is not None and unit(hit[1])[1] < .45 and (last is None or hit[0][2] < last + .004):
+        if hit is not None and unit(hit[1])[1] < .45 + .6 * hull.st["nose_rake"] and (last is None or hit[0][2] < last + .004):
             last = hit[0][2]
             face.append((y, last))
     lean = np.polyfit(*np.array(face).T, 2 if len(face) > 20 else 1)
@@ -287,7 +287,7 @@ def shell_grille(m, hull, foot, w0, w1, top, blades=10, band=.019, lift=.0165, d
         ok = np.abs(x) < half(s) - band * .45
         p, n = at(x[ok], s[ok], 0.0)
         if len(p) > 6:
-            sweep(m, "car_chrome", p[::3], n[::3], [(a * pitch, h) for a, h in vane], caps=False)
+            sweep(m, "car_chrome", p[::3], n[::3], [(a * pitch * fill / .34, h) for a, h in vane], caps=False)
     return at(np.zeros(1), np.array([S - band * .5]), .004)[0][0]
 
 

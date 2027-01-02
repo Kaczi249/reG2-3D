@@ -368,7 +368,6 @@ void ComposeModern(f32 fraction)
     {
         const f32 ruleTop = 156.0f * u;
         Rect(barLeft, ruleTop, barRight, ruleTop + 1.5f * u, Rgba(0x7A, 0x1A, 0x1A, 255));
-        Rect(barLeft, ruleTop, barLeft + 120.0f * u, ruleTop + 1.5f * u, Rgba(0xB7, 0x23, 0x23, 255));
     }
     const f32 barBottom = barTop + 4.0f * u;
     Rect(barLeft, barTop, barRight, barBottom, Rgba(255, 255, 255, 36));

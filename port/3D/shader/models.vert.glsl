@@ -8,7 +8,8 @@ in vec4 aWeights;
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec2 aUv;
-layout(location = 3) in vec4 aJoints;
+layout(location = 3) in uvec4 aJointBits; // turn 1216: 65535 = none
+#define aJoints (mix(vec4(aJointBits), vec4(-1.0), equal(aJointBits, uvec4(65535u))))
 layout(location = 4) in vec4 aWeights;
 #endif
 #ifndef REG2_VK_UNIFORMS
@@ -136,9 +137,10 @@ void main()
   {
     vec3 p = vec3(0.0);
     vec3 np = vec3(0.0);
+    vec4 joints = aJoints;
     for (int i = 0; i < 4; i++)
     {
-      int joint = int(aJoints[i] + 0.5);
+      int joint = int(floor(joints[i] + 0.5));
       float w = aWeights[i];
       if (joint >= 0 && w > 0.0)
       {

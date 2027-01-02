@@ -1108,13 +1108,13 @@ JAWS = [
      (-0.0190, 0.724, 0.684, -0.220),
      (-0.0170, 0.734, 0.716, -0.185),
      (-0.0145, 0.734, 0.766, -0.152)],
-    # the hero's with the jacket (9): the man of GTA III: a long, lean face, straight down to a flat, squared chin
-    [(-0.0318, 0.305, 0.315, -0.478),
-     (-0.0268, 0.458, 0.530, -0.408),
-     (-0.0220, 0.560, 0.625, -0.292),
-     (-0.0190, 0.604, 0.660, -0.224),
-     (-0.0170, 0.636, 0.700, -0.190),
-     (-0.0145, 0.672, 0.762, -0.156)],
+    # the hero's with the jacket (9): the man of GTA2's film (turn 1224): a long face, the jaw's corners square, a broad flat chin
+    [(-0.0322, 0.370, 0.335, -0.480),
+     (-0.0270, 0.530, 0.548, -0.412),
+     (-0.0220, 0.622, 0.636, -0.294),
+     (-0.0190, 0.648, 0.664, -0.225),
+     (-0.0170, 0.664, 0.702, -0.190),
+     (-0.0145, 0.682, 0.762, -0.156)],
 ]
 
 
@@ -1210,11 +1210,11 @@ FACE_TRAITS = [
     dict(bridge=1.18, nose_w=1.12, nose_len=0.98, tip=1.02, lips=0.95, cheek=1.15, hollow=0.80, chin=1.40, mouth=0.292,
          root=0.9, orbit=1.1, turned=0.4, level=1.0,
          lids=0.80, tilt=0.003, droop=0.75, fold=1.35, frown=1.15, ridge=2.00, brow=(0.066, 0.030, 1.65), stubble=0.27, worn=0.65),
-    # the hero with the jacket (9): the man of GTA III: a calm face, straight thick brows close over the eyes, a straight nose,
-    # a thin level mouth
-    dict(bridge=1.08, nose_w=0.90, nose_len=0.95, tip=0.96, lips=1.00, cheek=1.0, hollow=1.10, chin=1.10, mouth=0.256,
-         root=0.9, orbit=0.9, turned=1.0, level=1.0,
-         lids=1.06, tilt=0.002, droop=-0.04, fold=0.80, frown=0.06, ridge=1.30, brow=(0.004, -0.004, 1.00), stubble=0.05, worn=0.20),
+    # the hero with the jacket (9): the man of GTA2's film (turn 1224): straight heavy brows low over deep-set, narrowed eyes, a
+    # straight nose, hollow cheeks, a thin firm mouth over a square chin
+    dict(bridge=1.16, nose_w=1.00, nose_len=1.03, tip=1.00, lips=0.72, cheek=1.12, hollow=1.65, chin=1.35, mouth=0.268,
+         root=0.9, orbit=1.25, turned=0.8, level=1.0,
+         lids=0.84, tilt=0.002, droop=0.28, fold=1.10, frown=0.50, ridge=1.75, brow=(0.036, 0.006, 1.45), stubble=0.12, worn=0.40),
 ]
 FACE_DEFAULTS = dict(level=0.0, soft=0.0, root=0.0, orbit=0.0, turned=0.0, lids=1.0, tilt=0.012, droop=0.0, fold=1.0, frown=0.0, ridge=1.0, brow=(0.0, 0.0, 1.0), stubble=0.0, worn=0.0)
 for _t in FACE_TRAITS:
@@ -1923,12 +1923,13 @@ def smooth_cap(edge, material, k=1.022, k_top=1.050, out=0.0005, sides=40, rows=
 # wins, so two locks meet in a groove. (They were a hundred loose blades a head on a cap: scales with open edges.)
 def hair_mass(material, edge, flow, volume, locks, length, width, height, fall=None, taper=0.88, ear=0.0, teeth=30, tip=0.05,
               tip_length=0.40, tuck=1, thick=0.10, columns=112, rows=30, seed=0,
-              ragged=lambda a: 1.0, first_row=True, deep_shade=0.46):
+              ragged=lambda a: 1.0, first_row=True, deep_shade=0.46, relief=None):
     """`volume(q)` is the hair's depth over the scalp in skull radii; `locks` ridges `length` long, `width` wide and `height`
     high lie on it. The lower edge follows `edge` and hangs `tip` under it in `teeth` rounded points. Below the height `fall`
     the hair leaves the scalp and hangs, its radius going down to `taper`; `tuck` rows close it `thick` deep on the inside.
     `ragged` scales `tip` round the head; where it is small, `first_row` starts a row of locks at the hairline.
-    `deep_shade` is the shade between the locks and along the edge: dark in long hair, near 1 in a close crop (turn 1206)."""
+    `deep_shade` is the shade between the locks and along the edge: dark in long hair, near 1 in a close crop (turn 1206).
+    `relief(q)` scales the locks' height over the head: clipped sides under a tousled top (turn 1224)."""
     def upright(q, n):
         """Towards the height where the hair leaves the scalp its outward side turns level, so the two parts meet smoothly."""
         w = 0.0 if fall is None else 1.0 - step(fall, fall + 0.50, q.y)
@@ -2030,6 +2031,9 @@ def hair_mass(material, edge, flow, volume, locks, length, width, height, fall=N
         half = 0.5 * w * (0.55 + 0.45 * rise) * (1.0 - 0.60 * end ** 1.5)
         body = rise * rise * (3.0 - 2.0 * rise) * (1.0 - end * end)
         ridge = np.maximum(ridge, h * body * np.sqrt(np.clip(1.0 - (best / half) ** 2, 0.0, 1.0)))
+
+    if relief is not None:
+        ridge *= np.array([relief(Vector(q)) for q in points])
 
     def lay_vert(q, n, h, shade):
         v = vert(to_head(q + n * h), "Head")
@@ -2350,32 +2354,45 @@ def hair_fade(edge, material, face_id, reach, over=0.015, seed=0, columns=168, r
 
 hair_fade(_CROP_EDGE, MATERIALS.index("ped_hair_9_fade"), 8, lambda a: 0.075 + 0.020 * bell(abs(a), 1.10, 0.25), seed=61)
 
-# 10 — the hero's with the jacket (turn 1072, the man of GTA III): full and swept over from a side parting, standing up a little
-# along the forehead, with sideburns down to the lobe of the ear
-_SWEPT_EDGE = hairline_curve([(0.00, 0.0210), (0.30, 0.0214), (0.55, 0.0226), (0.76, 0.0222), (0.93, 0.0178),
-                              (1.07, 0.0108), (1.18, 0.0040), (1.28, -0.0020), (1.37, -0.0030), (1.43, 0.0005), (1.50, 0.0066),
-                              (1.74, 0.0066), (1.98, 0.0005), (2.32, -0.0130), (math.pi, -0.0165)])
+# 10 — the hero's with the jacket (turn 1224, the man of GTA2's film; it was the swept hair of the man of GTA III): short and tousled,
+# the locks on top standing up in all directions and highest over the forehead, the sides and the nape clipped close
+_SWEPT_EDGE = hairline_curve([(0.00, 0.0226), (0.28, 0.0229), (0.50, 0.0240), (0.68, 0.0248), (0.82, 0.0228), (0.95, 0.0164),
+                              (1.08, 0.0088), (1.20, 0.0022), (1.30, -0.0008), (1.38, -0.0012), (1.44, 0.0012), (1.51, 0.0066),
+                              (1.74, 0.0066), (1.98, 0.0008), (2.32, -0.0115), (math.pi, -0.0150)])
+_tousle_whorl = comb((0.06, 1.10, 0.36), down=0.30)
 
 
 def _swept_flow(q):
-    side = comb((0.0, 1.10, 0.30), down=1.0, back=0.35)(q)
-    top = Vector((0.42, 0.25 + 0.75 * step(-0.35, -0.60, q.z), 0.80))
-    if q.x < -0.42 and q.z > -0.45:                      # the short side of the parting
-        top = Vector((-0.7, -0.5, 0.6))
-    w = step(0.52, 0.82, q.y) * (1.0 - step(0.35, 0.75, q.z))
+    side = Vector((0.10 * q.x, -1.0, 0.30))
+    # every handful of hair has a way of its own
+    turn = 1.10 * math.sin(9.0 * q.x + 4.0 * q.z + 0.7) + 0.80 * math.sin(7.0 * q.z - 11.0 * q.x + 2.1)
+    top = _tousle_whorl(q).normalized()
+    c, n = math.cos(turn), math.sin(turn)
+    top = Vector((top.x * c - top.z * n, top.y, top.x * n + top.z * c))
+    w = step(0.50, 0.82, q.y)
     return side.normalized() * (1.0 - w) + top.normalized() * w
 
 
+def _swept_grown(q):
+    """How far the hair has risen off its edge: over the forehead it stands up out of the skin, no visor over it."""
+    return step(-0.02, 0.34, q.y - _SWEPT_EDGE(scalp_angle(q)) / s)
+
+
 def _swept_volume(q):
-    top = step(0.45, 0.90, q.y)
-    thin = 0.25 + 0.75 * step(0.0, 0.30, q.y - _SWEPT_EDGE(scalp_angle(q)) / s)      # it grows out of the forehead, no visor over it
-    return (0.018 + 0.085 * top + 0.050 * top * step(0.10, -0.55, q.z)) * thin
+    top = step(0.40, 0.95, q.y)
+    return 0.005 + (0.006 + 0.055 * top + 0.125 * top * step(0.20, -0.50, q.z)) * _swept_grown(q)
 
 
-hair_mass(HAIR_SWEPT, _SWEPT_EDGE, _swept_flow, _swept_volume, 230, 0.80, 0.100, 0.055, teeth=44, tip=0.025, tip_length=0.22,
-          columns=144, rows=36, seed=37, ragged=lambda a: step(0.80, 1.15, abs(a)))
+def _swept_relief(q):
+    top = step(0.38, 0.85, q.y)
+    return (0.20 + (1.15 + 0.75 * step(0.05, -0.45, q.z)) * top) * (0.35 + 0.65 * _swept_grown(q))
 
-hair_fade(_SWEPT_EDGE, MATERIALS.index("ped_hair_10_fade"), 9, lambda a: 0.045 + 0.030 * bell(abs(a), 1.25, 0.30), seed=67)
+
+hair_mass(HAIR_SWEPT, _SWEPT_EDGE, _swept_flow, _swept_volume, 380, 0.32, 0.115, 0.085, teeth=64, tip=0.026, tip_length=0.12,
+          columns=192, rows=52, seed=37, ragged=lambda a: 0.50 + 0.25 * step(0.40, 0.10, abs(a)) - 0.15 * bell(abs(a), 0.68, 0.22), deep_shade=0.50,
+          relief=_swept_relief)
+
+hair_fade(_SWEPT_EDGE, MATERIALS.index("ped_hair_10_fade"), 9, lambda a: 0.065 + 0.025 * bell(abs(a), 1.25, 0.30), seed=67)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Facial hair, one material per style and face (ped_beard_1_f0..7 a moustache, 2 a goatee, 3 a full beard, 4 a
@@ -3810,6 +3827,43 @@ def turned_collar(material, shell, stand, fold_back, fold_front, throat, leaf, t
 turned_collar(COLLAR, over({SHIRT}), (0.0262 * girth, 0.0236 * girth), torso[1] + 0.0862, torso[1] + 0.0785, 0.50, 0.0068,
               (0.0168 * girth, torso[1] + 0.0560), lift=0.0020)
 
+def standing_collar(material, foot, top_back, top_front, throat, flare, lean, thick=0.0016, cols=44):
+    """A jacket's stand-up collar, open at the throat (turn 1224): cloth of `thick` rising from the neckline `foot` (height, half
+    width, half depth) to `top_back` behind and `top_front` at its front corners, `flare` wider at the top; the corners fall open by `lean`."""
+    y0, hx, hz = foot
+    rows = 6
+    grid = []
+    for i in range(cols):
+        a = throat + (2.0 * math.pi - 2.0 * throat) * i / (cols - 1.0)
+        side = min(a, 2.0 * math.pi - a)
+        f = 1.0 - step(throat, throat + 0.80, side)
+        top = top_front + (top_back - top_front) * step(throat, 1.9, side)
+        dx, dz = -math.sin(a), -math.cos(a)
+
+        def at(u, off):
+            out = flare * u ** 1.3 + lean * f * u ** 1.6 + 0.0008 * math.sin(math.pi * u) + 0.0004 * math.sin(7.0 * a) * u + off
+            return Vector((dx * (hx + out) + math.copysign(0.55 * lean * f * u ** 1.5, dx), y0 + (top - y0) * u, dz * (hz + out)))
+        outer = [at(k / (rows - 1.0), 0.0) for k in range(rows)]
+        inner = [at(k / (rows - 1.0), -thick) for k in range(rows - 1, -1, -1)]
+        rim = (outer[-1] + inner[0]) * 0.5 + Vector((0.0, thick * 0.45, 0.0))
+        grid.append(outer + [rim] + inner)
+    wide = len(grid[0])
+    vs = [[vert(q, torso_weights(min(q.y, torso[1] + 0.074))) for q in line] for line in grid]
+    for line in vs:
+        for k, v in enumerate(line):
+            shade_of[v] = 0.62 if k in (0, wide - 1) else (0.86 if k > rows else 1.0)
+    for i in range(cols - 1):
+        for k in range(wide - 1):
+            q = (grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], grid[i][k + 1])
+            out_ = Vector((q[0].x + q[1].x, 0.0, q[0].z + q[1].z)).normalized()
+            out_ = out_ if k < rows - 1 else (Vector((0.0, 1.0, 0.0)) if k <= rows else -out_)
+            face([vs[i][k], vs[i + 1][k], vs[i + 1][k + 1], vs[i][k + 1]], material, out_)
+    for i, sign in ((0, 1.0), (cols - 1, -1.0)):                # the front edges
+        for k in range(rows - 1):
+            face([vs[i][k], vs[i][k + 1], vs[i][wide - 2 - k], vs[i][wide - 1 - k]], material, Vector((sign * 0.8, 0.0, -0.6)))
+        face([vs[i][rows - 1], vs[i][rows], vs[i][rows + 1]], material, Vector((sign * 0.8, 0.0, -0.6)))
+
+
 def vee(closed, points):
     """Half the opening of a front that is shut up to `closed`, then runs through the (height, half width) points."""
     knots = [(closed, 0.0)] + list(points)
@@ -3829,21 +3883,20 @@ tailored_top(lambda y: tuple(v + 0.0010 * bell(y, waist - 0.004, 0.006) for v in
              _jk_hem, sleeve_radii(0.0147, 0.0146, 0.0132, 0.0126, _jk_cuff), (0.0322 * girth, 0.0290 * girth), JACKET,
              [(SLEEVE_JACKET, _jk_cuff, 0.0), (SLEEVE_ROLLED, ROLL_Y, 0.0)],
              torso_drape(1.15, _jk_hem), arm_drape(1.2, _jk_cuff), drop=0.0015,
-             gap=vee(torso[1] + 0.006, ((torso[1] + 0.014, 0.0040), (torso[1] + 0.034, 0.0118), (torso[1] + 0.054, 0.0178),
-                                        (torso[1] + 0.069, 0.0208))), thick=0.0014)
+             gap=vee(torso[1] + 0.024, ((torso[1] + 0.032, 0.0030), (torso[1] + 0.046, 0.0088), (torso[1] + 0.060, 0.0140),
+                                        (torso[1] + 0.071, 0.0178))), thick=0.0014)
 jacket_front = front_of({JACKET})
 _jacket_tree = over({JACKET})
 
-# the collar: turned down over the shoulders, its points on the chest either side of the V (the official render)
-turned_collar(JACKET, over({JACKET, SLEEVE_JACKET, SHIRT, COLLAR_CREW}), (0.0318 * girth, 0.0286 * girth), torso[1] + 0.0890, torso[1] + 0.0790,
-              0.60, 0.0082, (0.0262 * girth, torso[1] + 0.0500), lift=0.0018, tuck=0.0045)
+# the collar: standing up round the neck and falling open at the throat (the jacket of GTA2's film, turn 1224)
+standing_collar(JACKET, (torso[1] + 0.0690, 0.0318 * girth, 0.0286 * girth), torso[1] + 0.0915, torso[1] + 0.0860, 0.55, 0.0016, 0.0050)
 
 # the zip on the closed part of the front and its pull at the top
-welt([(0.0, _jk_hem + 0.0010), (0.0, torso[1] + 0.0110)], jacket_front, ZIP, wide=0.0046, high=0.0014)
+welt([(0.0, _jk_hem + 0.0010), (0.0, torso[1] + 0.0275)], jacket_front, ZIP, wide=0.0046, high=0.0014)
 for _sx in (1.0, -1.0):                                     # the leather turned back beside it, and its stitching up the V
-    cloth_seam([(_sx * 0.0052, _jk_hem + 0.002), (_sx * 0.0052, torso[1] + 0.006), (_sx * 0.0100, torso[1] + 0.018), (_sx * 0.0158, torso[1] + 0.034)],
+    cloth_seam([(_sx * 0.0052, _jk_hem + 0.002), (_sx * 0.0052, torso[1] + 0.024), (_sx * 0.0092, torso[1] + 0.036), (_sx * 0.0136, torso[1] + 0.048)],
                jacket_front, JACKET)
-_pull_y = torso[1] + 0.0075
+_pull_y = torso[1] + 0.0245
 box((0.0, _pull_y, jacket_front(0.0, _pull_y) - 0.0020), (0.0036, 0.0085, 0.0020), ZIP, torso_weights(_pull_y))
 # the slanted chest zip pocket on the left of the chest (the reference sheet's left breast)
 _px0, _py0 = 0.0215 * girth, torso[1] + 0.0225

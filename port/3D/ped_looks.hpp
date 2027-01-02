@@ -56,9 +56,9 @@ inline Look Of(int blockBase, int remap, bool heroJacket = false)
         // The character body's own look: the player (25), as his sprite draws him: a grey sleeveless jacket closed in
         // front, a brown strap over the right shoulder, the arms bare from the shoulder; with the duty belt, the
         // drop-leg holster, cargo trousers, combat boots and the watch of the reference sheet. Or, with CHARACTER
-        // NEW, the leather jacket of the official render, open at the throat, its sleeves rolled below the elbow.
+        // NEW, the black jacket of GTA2's film (turn 1224): a stand-up collar open over a white T-shirt, long sleeves.
         return {"player",
-                (heroJacket ? kPedJacket | kPedRolledSleeves : kPedGilet | kPedBareArms) | kPedDutyBelt | kPedBoots | kPedCargoPants | kPedWatch};
+                (heroJacket ? kPedJacket : kPedGilet | kPedBareArms | kPedWatch) | kPedDutyBelt | kPedBoots | kPedCargoPants};
     }
     if (blockBase == 158 && remap == 0)
     {

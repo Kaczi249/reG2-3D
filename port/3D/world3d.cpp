@@ -1,4 +1,6 @@
 #include "world3d.hpp"
+#include "frame_loop.hpp"
+#include "packed_vertex.hpp"
 #include "worldmap3d.hpp"
 
 #include "cull3d.hpp"
@@ -11,6 +13,7 @@
 #include "world3d_capture.hpp"
 
 #include "options3d.hpp"
+#include "texture_astc.hpp"
 #include "tile_relief.hpp"
 #include "shader_common.hpp"
 #include "tex_rgba.hpp"
@@ -34,6 +37,7 @@ unsigned long long NeonTilesSum();
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -41,6 +45,7 @@ unsigned long long NeonTilesSum();
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +64,31 @@ struct Vertex
     // group (PortPass3D::FaceShadeGroups). The top-down view multiplies a tile's art by this face colour.
     float mShade = 1.0f;
 };
+
+// Turn 1215: a Vertex as OpenGL holds the level: 24 bytes in place of 36. The normal in ten bits an axis (a wall's and a
+// floor's are exact, a slope's within a twentieth of a degree), the tile's coordinates in halves, which hold every n/64.
+struct PackedVertex
+{
+    float mPos[3];
+    unsigned int mNrm;
+    unsigned short mUv[2];
+    float mShade;
+};
+
+std::vector<PackedVertex> Packed(const std::vector<Vertex>& vertices)
+{
+    std::vector<PackedVertex> out(vertices.size());
+    for (size_t v = 0; v < vertices.size(); v++)
+    {
+        const Vertex& from = vertices[v];
+        memcpy(out[v].mPos, from.mPos, sizeof(out[v].mPos));
+        out[v].mNrm = PortPacked::Normal(from.mNrm);
+        out[v].mUv[0] = PortPacked::Half(from.mUv[0]);
+        out[v].mUv[1] = PortPacked::Half(from.mUv[1]);
+        out[v].mShade = from.mShade;
+    }
+    return out;
+}
 
 struct RawTriangle
 {
@@ -558,41 +588,62 @@ bool sOccludersBuilt;
 // A bit per cell per level (256x256x8), from the bake (SetMassBits).
 std::vector<unsigned char> sMassBits;
 
-// Draws of neighbouring ranges of the packed buffer under one state, joined into one glDrawArrays: the batches lie in
+// Draws of neighbouring ranges of the packed buffer under one state, joined into one draw: the batches lie in
 // the buffer in the loop's own order, so the triangles and their order are the ones the single draws had (the Vulkan
 // list joins them the same way, vk3d.cpp appendDraw). Flush before any state change and at the end.
 // REG2_3D_NOMERGE=1 draws every batch by itself, for a comparison.
 struct DrawRun
 {
     const GLFuncs& mGl;
-    int mFirst = 0;
-    int mCount = 0;
     int mCalls = 0;
     const bool mSingle; // read per pass, so the test API's "env" switches it between two frames
+    // Turn 1215: what the culling left between the ranges broke a run into some four draws, each of them a call into the
+    // driver: a phone's processor pays for the calls, not for the triangles. All ranges under one state go in one.
+    static std::vector<GLint> sFirst;
+    static std::vector<GLsizei> sCount;
 
     explicit DrawRun(const GLFuncs& gl)
         : mGl(gl), mSingle(getenv("REG2_3D_NOMERGE") != nullptr && atoi(getenv("REG2_3D_NOMERGE")) != 0)
     {
+        sFirst.clear();
+        sCount.clear();
     }
     void Flush()
     {
-        if (mCount > 0)
+        const size_t ranges = sFirst.size();
+        if (ranges > 1 && mGl.glMultiDrawArrays)
         {
-            mGl.glDrawArrays(GL_TRIANGLES, mFirst, mCount);
+            mGl.glMultiDrawArrays(GL_TRIANGLES, sFirst.data(), sCount.data(), static_cast<GLsizei>(ranges));
             mCalls++;
-            mCount = 0;
         }
+        else
+        {
+            for (size_t i = 0; i < ranges; i++)
+            {
+                mGl.glDrawArrays(GL_TRIANGLES, sFirst[i], sCount[i]);
+                mCalls++;
+            }
+        }
+        sFirst.clear();
+        sCount.clear();
     }
     void Add(const Batch& batch)
     {
-        if (mCount == 0 || mSingle || mFirst + mCount != batch.mFirst)
+        if (mSingle)
         {
             Flush();
-            mFirst = batch.mFirst;
         }
-        mCount += batch.mVertexCount;
+        if (!sFirst.empty() && sFirst.back() + sCount.back() == batch.mFirst)
+        {
+            sCount.back() += batch.mVertexCount;
+            return;
+        }
+        sFirst.push_back(batch.mFirst);
+        sCount.push_back(batch.mVertexCount);
     }
 };
+std::vector<GLint> DrawRun::sFirst;
+std::vector<GLsizei> DrawRun::sCount;
 
 // REG2_3D_CULLAUDIT: the level's vertices kept on the CPU for CullAudit, empty otherwise.
 std::vector<Vertex> sAuditVertices;
@@ -668,15 +719,15 @@ void SetupBatchVao(const GLFuncs& gl)
     }
     gl.glBindVertexArray(sVao);
     gl.glBindBuffer(GL_ARRAY_BUFFER, sPackedVbo);
-    const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
+    const GLsizei stride = static_cast<GLsizei>(sizeof(PackedVertex));
     gl.glEnableVertexAttribArray(0);
     gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
     gl.glEnableVertexAttribArray(1);
-    gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 3));
+    gl.glVertexAttribPointer(1, 4, GL_INT_2_10_10_10_REV, GL_TRUE, stride, reinterpret_cast<const void*>(offsetof(PackedVertex, mNrm)));
     gl.glEnableVertexAttribArray(2);
-    gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glVertexAttribPointer(2, 2, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(PackedVertex, mUv)));
     gl.glEnableVertexAttribArray(3);
-    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 8));
+    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(PackedVertex, mShade)));
     gl.glBindVertexArray(0);
 }
 
@@ -1150,7 +1201,7 @@ int GrassLayers()
     const int lowest = PortDeviceTier::kHigh;
 #endif
     const int tier = PortDeviceTier::Current();
-    return tier < 0 ? 4 : (tier >= lowest ? 3 : 0);
+    return tier < 0 ? 4 : (tier < lowest ? 0 : (tier >= PortDeviceTier::kUltra ? 3 : 2)); // turn 1213: HIGH took 3
 }
 
 void AddGrassTexture(const void* pTexture)
@@ -2725,6 +2776,94 @@ void BuildTileRelief(TileLoader loader)
     }
 }
 
+// Turn 1218: the tiles' art and relief in ASTC blocks, a quarter of the memory and of what the card reads. On a phone, whose
+// memory is the processor's too, where the driver has the format; a desktop's driver would only unpack them again. The
+// specular maps stay as they are, their alpha carries exact codes. REG2_3D_TEXPACK=0 off, =1 on for a desktop's OpenGL ES.
+bool TilesPacked(const GLFuncs& gl)
+{
+#if defined(__ANDROID__)
+    bool wanted = true;
+#else
+    bool wanted = false;
+#endif
+    if (const char* pSwitch = getenv("REG2_3D_TEXPACK"); pSwitch && *pSwitch)
+    {
+        wanted = *pSwitch != '0';
+    }
+    if (!wanted)
+    {
+        return false;
+    }
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    return es && gl.glCompressedTexImage2D && SDL_GL_ExtensionSupported("GL_KHR_texture_compression_astc_ldr");
+}
+
+struct PackedTile
+{
+    std::vector<PortAstc::Level> mArt; // empty: uploaded as it is
+    std::vector<PortAstc::Level> mNormal;
+};
+
+// Every padded tile of sTileRelief packed, on all the cores.
+std::map<const void*, PackedTile> PackTiles()
+{
+    std::map<const void*, PackedTile> packed;
+    std::vector<std::pair<const std::vector<unsigned int>*, std::vector<PortAstc::Level>*>> jobs;
+    const size_t texels = static_cast<size_t>(PortTileRelief::kPaddedSize) * PortTileRelief::kPaddedSize;
+    for (const auto& [pTexture, relief] : sTileRelief)
+    {
+        PackedTile& tile = packed[pTexture];
+        if (relief.mArt.size() == texels)
+        {
+            jobs.push_back({&relief.mArt, &tile.mArt});
+        }
+        if (relief.mNormal.size() == texels)
+        {
+            jobs.push_back({&relief.mNormal, &tile.mNormal});
+        }
+    }
+    const Uint64 start = SDL_GetTicksNS();
+    std::atomic<size_t> next{0};
+    const auto work = [&] {
+        for (size_t i = next++; i < jobs.size(); i = next++)
+        {
+            // 36 dB: an error of 4 steps of 255. A tile with more in a block than two colours can say stays as it is.
+            *jobs[i].second = PortAstc::Encode(jobs[i].first->data(), PortTileRelief::kPaddedSize,
+                                               PortTileRelief::kPaddedSize, 36.0f);
+        }
+    };
+    std::vector<std::thread> helpers;
+    for (int t = 1; t < std::min(SDL_GetNumLogicalCPUCores(), 8); t++)
+    {
+        helpers.emplace_back(work);
+    }
+    work();
+    for (std::thread& helper : helpers)
+    {
+        helper.join();
+    }
+    size_t done = 0;
+    for (const auto& job : jobs)
+    {
+        done += job.second->empty() ? 0 : 1;
+    }
+    fprintf(stderr, "[render3d] tiles packed: %d of %d maps in ASTC, %.0f ms\n", static_cast<int>(done),
+            static_cast<int>(jobs.size()), static_cast<double>(SDL_GetTicksNS() - start) / 1e6);
+    return packed;
+}
+
+// The levels of the bound texture.
+void UploadPacked(const GLFuncs& gl, const std::vector<PortAstc::Level>& levels)
+{
+    for (size_t i = 0; i < levels.size(); i++)
+    {
+        gl.glCompressedTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(i), 0x93B0 /* GL_COMPRESSED_RGBA_ASTC_4x4_KHR */,
+                                  levels[i].mWidth, levels[i].mHeight, 0, static_cast<GLsizei>(levels[i].mBlocks.size()),
+                                  levels[i].mBlocks.data());
+    }
+}
+
 // Turn 871: defined below, next to the view cull they serve.
 void BuildClusters();
 void BuildOccluders();
@@ -3162,8 +3301,9 @@ bool Patch(const GLFuncs& gl, TileLoader loader, const std::vector<int>& cluster
     {
         std::vector<Vertex>& verts = fresh[i].mVertices;
         written += verts.size();
-        gl.glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(static_cast<size_t>(fresh[i].mBatch.mFirst) * sizeof(Vertex)),
-                           static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0]);
+        const std::vector<PackedVertex> small = Packed(verts);
+        gl.glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(static_cast<size_t>(fresh[i].mBatch.mFirst) * sizeof(PackedVertex)),
+                           static_cast<GLsizeiptr>(small.size() * sizeof(PackedVertex)), small.data());
         if (VulkanWorldReady())
         {
             sVulkanPatches.push_back({fresh[i].mBatch.mFirst, std::move(verts)});
@@ -3406,6 +3546,11 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             sBatchVerts.push_back(verts);
         }
     };
+    std::map<const void*, PackedTile> packedTiles;
+    if (!sTileRelief.empty() && TilesPacked(gl))
+    {
+        packedTiles = PackTiles();
+    }
     // The whole tile set, not only what the faces show now: an animated tile goes on to other art.
     for (const auto& [pTileKey, number] : sTileNumber)
     {
@@ -3483,14 +3628,22 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         const int uploadH = haveArt ? padSize : source.mHeight;
         const unsigned int* pUpload = haveArt ? &reliefIt->second.mArt[0] : pPixels;
         const size_t uploadCount = static_cast<size_t>(uploadW) * static_cast<size_t>(uploadH);
+        const std::map<const void*, PackedTile>::const_iterator packed = packedTiles.find(pTileKey);
         gl.glGenTextures(1, &id);
         gl.glBindTexture(GL_TEXTURE_2D, id);
         gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pUpload);
         // Mipmaps and linear filtering: at a distance a 64x64 tile sampled with NEAREST shimmered between frames,
         // which reads as a texture that never finishes loading. Nearest magnification keeps the pixel art crisp up
         // close; the mip chain only decides what happens when a tile is smaller than a pixel on screen.
-        gl.glGenerateMipmap(GL_TEXTURE_2D);
+        if (packed != packedTiles.end() && !packed->second.mArt.empty())
+        {
+            UploadPacked(gl, packed->second.mArt);
+        }
+        else
+        {
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pUpload);
+            gl.glGenerateMipmap(GL_TEXTURE_2D);
+        }
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -3504,9 +3657,16 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             gl.glGenTextures(1, &bumpId);
             gl.glBindTexture(GL_TEXTURE_2D, bumpId);
             gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, padSize, padSize, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                            &reliefIt->second.mNormal[0]);
-            gl.glGenerateMipmap(GL_TEXTURE_2D);
+            if (packed != packedTiles.end() && !packed->second.mNormal.empty())
+            {
+                UploadPacked(gl, packed->second.mNormal);
+            }
+            else
+            {
+                gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, padSize, padSize, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                                &reliefIt->second.mNormal[0]);
+                gl.glGenerateMipmap(GL_TEXTURE_2D);
+            }
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -3612,9 +3772,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         sPackedEnd = static_cast<int>(packed.size());
         sPackedCapacity = sPackedEnd + (sPackedEnd / 48 + 1024) * 3;
         sPackedFree.clear();
-        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(static_cast<size_t>(sPackedCapacity) * sizeof(Vertex)),
+        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(static_cast<size_t>(sPackedCapacity) * sizeof(PackedVertex)),
                         nullptr, GL_STATIC_DRAW);
-        gl.glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(packed.size() * sizeof(Vertex)), &packed[0]);
+        const std::vector<PackedVertex> small = Packed(packed);
+        gl.glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(small.size() * sizeof(PackedVertex)), small.data());
         SetupBatchVao(gl);
         if (getenv("REG2_3D_CULLAUDIT"))
         {
@@ -5242,6 +5403,10 @@ void Draw(const GLFuncs& gl)
         gl.glUniform4f(uFaceShadeA, shadeGroups[0], shadeGroups[1], shadeGroups[2], shadeGroups[3]);
         gl.glUniform4f(uFaceShadeB, shadeGroups[4], shadeGroups[5], shadeGroups[6], shadeGroups[7]);
     }
+    // Before the program's first draw: a cube sampler left on the tile's own unit 0 fails that draw.
+    gl.glUniform1i(uTileNrm, 12);
+    gl.glUniform1i(uTileSpec, 13);
+    gl.glUniform1i(uEnvCube, PortScene::kEnvCubeUnit);
     gl.glActiveTexture(GL_TEXTURE0);
 
     // The floor first, in the fog's own colour so a hole reads as distance and not as a hole. Both shadow passes
@@ -5285,13 +5450,10 @@ void Draw(const GLFuncs& gl)
     gl.glBindSampler(13, sBumpSampler);
     gl.glActiveTexture(GL_TEXTURE13);
     gl.glBindTexture(GL_TEXTURE_2D, sFlatSpecTex);
-    gl.glUniform1i(uTileSpec, 13);
     gl.glBindSampler(PortScene::kEnvCubeUnit, 0);
     gl.glActiveTexture(GL_TEXTURE0 + PortScene::kEnvCubeUnit);
     gl.glBindTexture(GL_TEXTURE_CUBE_MAP, PortPass3D::EnvCubeTexture(gl));
-    gl.glUniform1i(uEnvCube, PortScene::kEnvCubeUnit);
     gl.glActiveTexture(GL_TEXTURE0);
-    gl.glUniform1i(uTileNrm, 12);
     {
         // Turn 543: read per visible pass so a test run can flip the switch through the API without a reload.
         // Turn 694: the tile relief and its parallax slide are two extra texture fetches per world pixel, so a phone's
@@ -5379,12 +5541,13 @@ void Draw(const GLFuncs& gl)
     float alphaTestState = -1.0f;
     float waterState = -1.0f;
     bool offsetState = false;
+    GLenum unit = GL_TEXTURE0; // the active one, inside the loop over the batches
     DrawRun run(gl);
     gl.glUniform1f(uGrass, 0.0f);
     const int grassLayers = shadowPass || lampPass || reflectionPass ? 0 : GrassLayers();
     static std::vector<size_t> sGrassNear;
     sGrassNear.clear();
-    gl.glUniform1f(uTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
+    gl.glUniform1f(uTime, PortFrameLoop::DrawnWorldSeconds());
     // The open sea beyond the map edge: a flat water ring at the level's own water surface height, drawn with the
     // same water material and tile as the ponds, so the edge of the city reads as water to the horizon instead of
     // the void the removed border wall left behind.
@@ -5686,31 +5849,32 @@ void Draw(const GLFuncs& gl)
             sBatchState[i] = 1;
         }
         const GLuint texture = sBatchGl[i];
-        if (texture != boundTexture)
-        {
-            run.Flush();
-            gl.glBindTexture(GL_TEXTURE_2D, texture);
-            boundTexture = texture;
-        }
         // Turn 543: the tile's relief map on unit 12 (the flat normal when the tile has none, or bump is off).
         const GLuint bumpTexture = sBatchBump[i] ? sBatchBump[i] : sFlatBumpTex;
-        if (bumpTexture != boundBumpTexture)
-        {
-            run.Flush();
-            gl.glActiveTexture(GL_TEXTURE12);
-            gl.glBindTexture(GL_TEXTURE_2D, bumpTexture);
-            gl.glActiveTexture(GL_TEXTURE0);
-            boundBumpTexture = bumpTexture;
-        }
         // Turn 831: the tile's specular map on unit 13 (the flat matte map when it has none).
         const GLuint specTexture = sBatchSpec[i] ? sBatchSpec[i] : sFlatSpecTex;
-        if (specTexture != boundSpecTexture)
+        if (texture != boundTexture || bumpTexture != boundBumpTexture || specTexture != boundSpecTexture)
         {
             run.Flush();
-            gl.glActiveTexture(GL_TEXTURE13);
-            gl.glBindTexture(GL_TEXTURE_2D, specTexture);
-            gl.glActiveTexture(GL_TEXTURE0);
-            boundSpecTexture = specTexture;
+            // Turn 1215: the three from the unit the last tile ended on, there and back: two switches for a tile, not four.
+            const bool back = unit == GL_TEXTURE13;
+            for (int k = 0; k < 3; k++)
+            {
+                const int which = back ? 2 - k : k;
+                GLuint& bound = which == 0 ? boundTexture : (which == 1 ? boundBumpTexture : boundSpecTexture);
+                const GLuint wanted = which == 0 ? texture : (which == 1 ? bumpTexture : specTexture);
+                const GLenum on = which == 0 ? GL_TEXTURE0 : (which == 1 ? GL_TEXTURE12 : GL_TEXTURE13);
+                if (bound != wanted)
+                {
+                    if (unit != on)
+                    {
+                        gl.glActiveTexture(on);
+                        unit = on;
+                    }
+                    gl.glBindTexture(GL_TEXTURE_2D, wanted);
+                    bound = wanted;
+                }
+            }
         }
         // REG2_3D_NOCUTSHADOW: the old behaviour in the sun's pass (a cut-out tile shadowing as a full block), so the
         // change can be compared against what it replaced.
@@ -5764,6 +5928,10 @@ void Draw(const GLFuncs& gl)
         }
     }
     run.Flush();
+    if (unit != GL_TEXTURE0)
+    {
+        gl.glActiveTexture(GL_TEXTURE0);
+    }
     if (depthFirst)
     {
         gl.glDepthMask(GL_TRUE);
